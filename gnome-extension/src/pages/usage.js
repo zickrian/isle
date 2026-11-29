@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Usage: how much of each AI plan's limits is used (Claude, ChatGPT as Codex saw it, Grok), a bar per
-// limit. One provider at a time, scrolled through like a widget stack, or all on the page at once (Settings), in
-// the order chosen there; no tab without any.
+// Usage: how much of each AI plan's limits is used (Claude, ChatGPT as Codex saw it, Grok, Antigravity, OpenCode Go,
+// Qwen Code's plans), a bar per limit. One provider at a time, scrolled through like a widget stack, or all on the
+// page at once (Settings), in the order chosen there; no tab without any.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -117,7 +117,7 @@ const Bar = GObject.registerClass({
 export const UsagePage = GObject.registerClass(
 class UsagePage extends Page {
     /** `height` is the expanded island's page height. */
-    _init(daemon, {height}) {
+    _init(daemon, settings, {height}) {
         super._init(daemon, {
             style_class: 'isle-page isle-usage',
             layout_manager: new Clutter.BinLayout(),
@@ -125,6 +125,7 @@ class UsagePage extends Page {
             reactive: true,
         });
         this.name = 'usage';
+        this._settings = settings;
         this._marks = {...MARKS};
         this._order = PROVIDER_ORDER;
         this._layout = 'single';
@@ -149,9 +150,14 @@ class UsagePage extends Page {
 
     /** As isled last read them, in the order Settings gives (one it does not know goes last). */
     _providers() {
-        // Antigravity's pools ("agy-argon") go with it, in the order isled gives them.
+        if (!this._settings.get_boolean('usage-enabled'))
+            return [];
+        // Antigravity's pools ("agy-argon") go with it, in the order isled gives them. OpenCode and Qwen Code go as
+        // soon as their switch is off, before isled reads again.
         const place = id => (this._order.indexOf(own(id)) + 1) || this._order.length + 1;
-        return [...this.daemon.state.usage?.providers ?? []].sort((a, b) => place(a.id) - place(b.id));
+        return (this.daemon.state.usage?.providers ?? [])
+            .filter(({id}) => (id !== 'opencode' && id !== 'qwen') || this._settings.get_boolean(`usage-${id}`))
+            .sort((a, b) => place(a.id) - place(b.id));
     }
 
     /** Whether every provider is on the page at once: asked for in Settings, and with more than one to show. */
@@ -356,8 +362,12 @@ class UsagePage extends Page {
         const limits = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-limits'});
         for (const window of provider.windows.slice(0, 3))
             limits.add_child(this._limit(window, accent));
-        if (provider.windows.length === 0)
-            limits.add_child(label(provider.empty || 'No limits reported yet', 'isle-usage-empty'));
+        if (provider.windows.length === 0) {
+            const empty = label(provider.empty || 'No limits reported yet', 'isle-usage-empty');
+            empty.clutter_text.line_wrap = true;
+            empty.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+            limits.add_child(empty);
+        }
         content.add_child(limits);
         return content;
     }

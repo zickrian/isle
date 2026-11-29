@@ -1213,6 +1213,27 @@
 .isle-apps-fill { height: 4px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.8); }
 .isle-apps-time { font-size: 12px; color: rgba(255, 255, 255, 0.6); min-width: 44px; text-align: right; }
 
+/* ── System ───────────────────────────────────────────── */
+
+/* Four steady lines (system.js): a name, a meter and a value; CPU, memory and GPU as a share, network as
+ * two rates with no meter. The list stays at the page's top; the note shows when no metric is selected. */
+.isle-system-list { spacing: 6px; }
+.isle-system-row { height: 30px; spacing: 10px; }
+.isle-system-name { min-width: 70px; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.9); }
+.isle-system-track { height: 5px; border-radius: 3px; background-color: rgba(255, 255, 255, 0.1); }
+.isle-system-fill { height: 5px; border-radius: 3px; background-color: rgba(255, 255, 255, 0.8); }
+.isle-system-value { min-width: 112px; font-size: 13px; font-weight: 600; color: #ffffff; text-align: right; font-feature-settings: "tnum"; }
+.isle-system-value.unavailable { color: rgba(255, 255, 255, 0.55); font-weight: 500; }
+.isle-system-scroll { -st-vfade-offset: 16px; }
+.isle-system-empty { spacing: 4px; padding: 0 12px; }
+.isle-system-empty-title { font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, 0.85); }
+.isle-system-empty-hint { font-size: 12px; color: rgba(255, 255, 255, 0.55); }
+
+#isleIsland.isle-translucent .isle-system-empty-title { color: rgba(255, 255, 255, 0.92); }
+#isleIsland.isle-translucent .isle-system-value.unavailable,
+#isleIsland.isle-translucent .isle-system-empty-hint { color: rgba(255, 255, 255, 0.7); }
+#isleIsland.isle-translucent .isle-system-track { background-color: rgba(255, 255, 255, 0.16); }
+
 /* ── Devices ──────────────────────────────────────────── */
 
 /* A card per connected device, every one alike, a shade lighter than the island: the device's icon in white on a
@@ -1362,6 +1383,10 @@
 .isle-page.isle-large .isle-apps-total { font-size: 12.5px; }
 .isle-page.isle-large .isle-apps-name { font-size: 14.5px; }
 .isle-page.isle-large .isle-apps-time { font-size: 13.5px; }
+.isle-page.isle-large .isle-system-name { font-size: 14.5px; }
+.isle-page.isle-large .isle-system-value { font-size: 14.5px; }
+.isle-page.isle-large .isle-system-empty-title { font-size: 15.5px; }
+.isle-page.isle-large .isle-system-empty-hint { font-size: 13.5px; }
 .isle-page.isle-large .isle-device-name { font-size: 15.5px; }
 .isle-page.isle-large .isle-device-status { font-size: 13.5px; }
 .isle-page.isle-large .isle-device-none { font-size: 13.5px; }
@@ -1754,6 +1779,7 @@
 #isleIsland.isle-glass-dark .isle-level { background-color: rgba(255, 255, 255, 0.16); }
 #isleIsland.isle-glass-dark .isle-usage-track,
 #isleIsland.isle-glass-dark .isle-apps-track { background-color: rgba(255, 255, 255, 0.12); }
+#isleIsland.isle-glass-dark .isle-system-track { background-color: rgba(255, 255, 255, 0.12); }
 #isleIsland.isle-glass-dark .isle-reminder-line { background-color: rgba(255, 255, 255, 0.12); }
 #isleIsland.isle-glass-dark .isle-cal-world-strip { border-top-color: rgba(255, 255, 255, 0.12); }
 
