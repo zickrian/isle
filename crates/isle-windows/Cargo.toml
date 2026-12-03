@@ -25,7 +25,7 @@ subtle.workspace = true
 
 # Everything that draws or talks to Windows; on Linux only the parts that are sums are built (and tested).
 [target.'cfg(windows)'.dependencies]
-windows-core = "0.62"
+windows-core = "0.101"
 windows-numerics = "0.3"
 windows-future = "0.3"
 # Already built for the `windows` crate: the lists WinRT takes (the properties asked of each device).
