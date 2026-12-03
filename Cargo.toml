@@ -47,7 +47,7 @@ log = "0.4"
 # Names the shelf's previews as the extension does (the URI's MD5); no security rides on it.
 md5 = "0.8"
 # Phone sharing's QR code, as modules only: the extension draws them.
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Compares phone sharing's secret token in constant time.
