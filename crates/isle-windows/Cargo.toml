@@ -30,7 +30,7 @@ windows-numerics = "0.3"
 windows-future = "0.3"
 # Already built for the `windows` crate: the lists WinRT takes (the properties asked of each device).
 windows-collections = "0.3"
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "ApplicationModel",
     "ApplicationModel_Appointments",
     "Devices_Bluetooth",
