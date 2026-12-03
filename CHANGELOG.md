@@ -25,6 +25,9 @@ in. On Windows: Update on the alert or in Settings → About; if Isle 1.8.0 neve
   optimization, so a short request took minutes and the island showed "Still working" all along. It is built
   optimized now, about seven times faster, and if it ever takes longer than two minutes it stops and says so,
   with what to do, instead of waiting without end.
+- **One speech model, nothing to choose.** Settings → Assistant no longer asks which of four speech models to
+  use: Isle hears with Small (265 MB, downloaded once), the smallest that writes down more than English well. If
+  you picked another in 1.8.0, the assistant asks to set up once more.
 - **A colour of your own for the assistant.** Settings → Assistant → Look → Colour now ends with a tile that
   opens Windows' colour dialog, as GNOME's has, and Glow offers "Your own colour" too. Before, Windows offered
   only Natural and Isle's eleven colours, and kept a colour of your own only if it was already in settings.json.
