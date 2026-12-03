@@ -9,12 +9,13 @@ import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
+import {CavaSource, cavaInstalled} from '../cava.js';
 import {vividColorOfFile} from '../colors.js';
 import {VERTICAL, onUiScale, px} from '../compat.js';
 import {EXPANDED_WIDTH, LARGE_WIDTH, PAGE_HEIGHT} from '../expanded.js';
 import * as Format from '../format.js';
 import * as Playback from '../playback.js';
-import {Art, Bars, Slider, fence, icon, iconButton, label, ownIcon, restsAt, setButtonIcon, setEnabled, smallCover, coverKey} from '../widgets.js';
+import {Art, Bars, Slider, fence, icon, iconButton, label, ownIcon, restsAt, setButtonIcon, setEnabled, smallCover, coverKey, underGear} from '../widgets.js';
 import {LyricsPane} from './lyrics.js';
 import {Page} from './page.js';
 
@@ -58,7 +59,7 @@ export const MediaPage = GObject.registerClass({
     },
 }, class MediaPage extends Page {
     /** Builds all three layouts up front; only the mode's is shown. */
-    _init(daemon, audio, {height}) {
+    _init(daemon, audio, settings, {height}) {
         super._init(daemon, {
             style_class: 'isle-page isle-media',
             layout_manager: new Clutter.BinLayout(),
@@ -66,6 +67,13 @@ export const MediaPage = GObject.registerClass({
         });
         this.name = 'music';
         this._audio = audio;
+        this._settings = settings;
+        // The seekbar's wave (#78): cava's levels to every scrubber; null puts back the plain line.
+        this._cava = new CavaSource(levels => this._scrubbers.forEach(scrubber => (scrubber.levels = levels)));
+        this._waveSetting = settings.connect('changed::seekbar-wave', () => {
+            this._syncWaveLook();
+            this._syncWave();
+        });
         /** 'player', 'lyrics' or 'audio' (volume and outputs). */
         this._mode = 'player';
         /** The lyrics' pin (#62): the island stays open on them with the pointer away; see `holdsOpen`. */
@@ -91,6 +99,7 @@ export const MediaPage = GObject.registerClass({
         for (const child of [this._player, this._lyricsLayout, this._audioLayout, this._empty])
             this.add_child(child);
         fence(this);
+        this._syncWaveLook();
 
         this.watch(['nowPlaying', 'lyrics'], () => this._update());
         // Left out of the island, it follows the songs again once it is back.
@@ -270,8 +279,8 @@ export const MediaPage = GObject.registerClass({
             () => this.daemon.call('media', 'Dismiss'), {size: 14, accessibleName: 'Hide until it plays again'});
         this._dismiss.visible = false;
         modes.add_child(this._dismiss);
-        // The last icon on the page's right edge, as the header's settings; its padding hangs past it.
-        onUiScale(modes, scale => (modes.translation_x = 5 * scale));
+        // The last icon on the page's right edge: under the header's gear, its padding hanging past the edge.
+        onUiScale(modes, scale => (modes.translation_x = 6 * scale));
         head.add_child(modes);
         column.add_child(head);
         column.add_child(this._progress());
@@ -345,7 +354,9 @@ export const MediaPage = GObject.registerClass({
         volume.add_child(this._muteButton);
         volume.add_child(this._volumeSlider);
         volume.add_child(this._volumeText);
-        volume.add_child(this._modeButton('audio', 'isle-output', 'Back to the player', true));
+        const back = this._modeButton('audio', 'isle-output', 'Back to the player', true);
+        underGear(back);
+        volume.add_child(back);
         layout.add_child(volume);
 
         this._outputList = new St.BoxLayout({...VERTICAL, style_class: 'isle-output-list'});
@@ -402,6 +413,11 @@ export const MediaPage = GObject.registerClass({
     /** Whether the island stays open with the pointer away: the lyrics pinned, and showing. */
     get holdsOpen() {
         return this._pinned && this._shown('lyrics');
+    }
+
+    /** Pinned on the lyrics with no song just now (one ended, the next not yet told): the island waits for one. */
+    get waitsForSong() {
+        return this._pinned && this._mode === 'lyrics' && !Playback.hasTrack(this.daemon.state.nowPlaying);
     }
 
     /** Tells the island when `holdsOpen` changed: pinned, unpinned, or the lyrics gone (no song, another mode). */
@@ -600,7 +616,7 @@ export const MediaPage = GObject.registerClass({
         smallCover(path).then(cover => {
             if (key !== this._tintPath || this._destroyed)
                 return;
-            this._tint = vividColorOfFile(cover ?? path);
+            this._tint = vividColorOfFile(cover);
             if (this._shown('lyrics'))
                 this.emit('tint-changed');
         });
@@ -632,6 +648,30 @@ export const MediaPage = GObject.registerClass({
         const opacity = playing ? 255 : PAUSED_BARS_OPACITY;
         if (!restsAt(this._lyricsBars, 'opacity', opacity))
             this._lyricsBars.ease({opacity, duration: 200});
+        this._syncWave();
+    }
+
+    /** With the wave on (and cava there to move it), the seekbar is white throughout, as the wave is: also before
+     * cava's first frame and while paused, when it is the plain line, which otherwise takes the accent colour. */
+    _syncWaveLook() {
+        const white = this._settings.get_boolean('seekbar-wave') && cavaInstalled();
+        for (const scrubber of this._scrubbers) {
+            if (white)
+                scrubber.add_style_class_name('isle-slider-white');
+            else
+                scrubber.remove_style_class_name('isle-slider-white');
+        }
+    }
+
+    /** Cava runs for the seekbar's wave only while Settings want it, the page is open on the player or the lyrics,
+     * and a song plays: paused, closed or on another page, it is stopped and the line is plain. */
+    _syncWave() {
+        const wanted = this._settings.get_boolean('seekbar-wave') && this.active && this._mode !== 'audio' &&
+            !this._destroyed && Playback.isPlaying(this.daemon.state.nowPlaying);
+        if (wanted)
+            this._cava.start();
+        else
+            this._cava.stop();
     }
 
     /** Starts the bars, the clock and the lyrics' scrolling. */
@@ -654,6 +694,7 @@ export const MediaPage = GObject.registerClass({
     /** Has isled read the player every second while the position shows (see Media1.SetWatching); never
      * while closed, so a closed island costs nothing. `again` tells isled even if unchanged. */
     _syncWatching({again = false} = {}) {
+        this._syncWave();
         const watching = this.active && this._mode !== 'audio' && !this._destroyed;
         if (watching === Boolean(this._watching) && !again)
             return;
@@ -664,6 +705,8 @@ export const MediaPage = GObject.registerClass({
 
     /** Stops listening to the audio outputs, and isled reading the player. */
     _onDestroy() {
+        this._settings.disconnect(this._waveSetting);
+        this._cava.destroy();
         this._audioIds.forEach(id => this._audio.disconnect(id));
         if (this._watching)
             this.daemon.attemptQuietly('media', 'SetWatching', false);

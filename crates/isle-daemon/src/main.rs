@@ -51,8 +51,6 @@ use crate::usage::UsageService;
 
 const BUS_NAME: &str = "io.github.zickrian.isle.Daemon";
 const OBJECT_PATH: &str = "/io/github/zickrian/isle/Daemon";
-/// Songs whose cover and lyrics stay cached.
-const CACHED_SONGS: usize = 500;
 
 const HELP: &str = "isled: the Isle background service (started by systemd or D-Bus, not by hand)
 
@@ -144,8 +142,8 @@ async fn run() -> anyhow::Result<()> {
 
     // One cover and one lyrics file per song: only the latest few hundred are kept.
     tokio::task::spawn_blocking(|| {
-        for kind in ["art", "lyrics"] {
-            store::prune_newest(&store::cache_dir().join(kind), CACHED_SONGS);
+        for kind in ["art", "lyrics", "lyrics-netease"] {
+            store::prune_newest(&store::cache_dir().join(kind), store::CACHED_SONGS);
         }
     });
     let (assistant, assistant_commands) = AssistantService::new();
@@ -241,11 +239,14 @@ async fn run() -> anyhow::Result<()> {
         },
         _ = terminate.recv() => {
             info!("asked to stop");
+            // `exit` runs no drops: the AI CLIs' groups, each its own, would outlive isled.
+            assistant::kill_all();
             store::flush();
             // At once, as the signal itself did: a download or helper still running goes with it.
             std::process::exit(0);
         }
     }
+    assistant::kill_all();
     store::flush();
     Ok(())
 }

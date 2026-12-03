@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use log::warn;
@@ -16,6 +17,8 @@ use tokio::sync::Notify;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::{fdo, interface};
 
+use crate::assistant::AgyUsageError;
+use crate::assistant::Installed;
 use crate::clock::now_ms;
 use crate::store::Store;
 
@@ -35,10 +38,24 @@ const OFFLINE_RETRIES: [Duration; 4] = [
     Duration::from_secs(2 * 60),
     Duration::from_secs(5 * 60),
 ];
+/// After a server's first and second failure in a row (a passing error), it is asked again after these; then
+/// ever later, up to CLAUDE_BACKOFF.
+const BUSY_RETRIES: [Duration; 2] = [Duration::from_secs(60), Duration::from_secs(5 * 60)];
 /// Only the end of a Codex log is read: its newest limits are written last.
 const CODEX_TAIL: u64 = 256 * 1024;
 /// Asked to refresh (the page opened), Claude is asked again only after this long.
 const CLAUDE_AT_MOST: Duration = Duration::from_secs(2 * 60);
+/// Antigravity is read only when the page opens, and then at most this often (see `agy_wait_after`).
+const AGY_AT_MOST: Duration = Duration::from_secs(30 * 60);
+/// After a failed read, opening the page asks again after this long.
+const AGY_AFTER_FAILURE: Duration = Duration::from_secs(5 * 60);
+/// A failed read (the network slow, agy busy starting up at login) is tried again by itself this long after the
+/// first, second and third failure in a row; after that, on opening the page.
+const AGY_RETRIES: [Duration; 3] = [
+    Duration::from_secs(20),
+    Duration::from_secs(60),
+    Duration::from_secs(3 * 60),
+];
 const CLAUDE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Only Codex's newest session logs are looked at.
 const CODEX_FILES: usize = 8;
@@ -52,7 +69,8 @@ pub struct Usage {
 }
 
 /// One AI's plan and its limits.
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct Provider {
     pub id: String,
     pub name: String,
@@ -69,7 +87,8 @@ pub struct Provider {
 }
 
 /// One limit: how much is used and when it starts over.
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct Window {
     pub label: String,
     pub percent: f64,
@@ -87,6 +106,8 @@ struct Config {
     /// Missing from an older extension: on, like the setting's own default.
     #[serde(default = "on")]
     grok: bool,
+    /// Antigravity, off unless Settings turn it on.
+    agy: bool,
     /// The AI assistant turned on: off, a plan seen here starts no AI to list its models.
     #[serde(default = "on")]
     assistant: bool,
@@ -108,6 +129,7 @@ impl Default for Config {
             claude: true,
             codex: true,
             grok: true,
+            agy: false,
             assistant: true,
             warn: 80.0,
             critical: 95.0,
@@ -120,6 +142,8 @@ pub struct UsageService {
     usage: Usage,
     config: Config,
     refresh: Arc<Notify>,
+    /// The page opened since the loop last looked (`Refresh`): only then is Antigravity asked.
+    opened: AtomicBool,
 }
 
 impl UsageService {
@@ -131,6 +155,7 @@ impl UsageService {
                 usage: Usage::default(),
                 config: Config::default(),
                 refresh: refresh.clone(),
+                opened: AtomicBool::new(false),
             },
             refresh,
         )
@@ -139,7 +164,7 @@ impl UsageService {
 
 #[interface(name = "io.github.zickrian.isle.Usage1")]
 impl UsageService {
-    /// JSON `{enabled, claude, codex, grok, assistant, warn, critical}`, from Settings.
+    /// JSON `{enabled, claude, codex, grok, agy, assistant, warn, critical}`, from Settings.
     fn set_config(&mut self, config: &str) -> fdo::Result<()> {
         self.config =
             serde_json::from_str(config).map_err(|err| fdo::Error::InvalidArgs(err.to_string()))?;
@@ -148,8 +173,9 @@ impl UsageService {
         Ok(())
     }
 
-    /// Reads the usage again now, Claude's too.
+    /// Reads the usage again now, Claude's too: the page opened.
     fn refresh(&self) {
+        self.opened.store(true, Ordering::Relaxed);
         self.refresh.notify_one();
     }
 
@@ -189,6 +215,15 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
     let mut grok_failures = 0;
     let mut grok_last_error = None;
     let mut codex = CodexReader::default();
+    // Antigravity's last numbers are kept, so its cards show them from the start, as old as they say.
+    let mut agy_store: Store<Vec<Provider>> = Store::new("usage-agy");
+    let mut agy: Vec<Provider> = Vec::new();
+    let mut agy_loaded = false;
+    let mut asked_agy: Option<Instant> = None;
+    let mut agy_wait = AGY_AT_MOST;
+    let mut agy_failures = 0;
+    // A failed read's one retry: when it is due.
+    let mut agy_retry: Option<Instant> = None;
     // Unlocking wakes the loop, to ask Claude if it came due meanwhile.
     let mut locked = crate::system::locked();
     // Until Settings sends its config, and while usage is off, no timer at all: `None`.
@@ -206,7 +241,13 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
             },
         };
         let paused = *locked.borrow_and_update();
-        let config = iface.get().await.config.clone();
+        let (config, opened) = {
+            let service = iface.get().await;
+            (
+                service.config.clone(),
+                service.opened.swap(false, Ordering::Relaxed),
+            )
+        };
         if !config.enabled {
             next = None;
             publish(&iface, Usage::default()).await;
@@ -249,7 +290,11 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
             }
             providers.extend(claude.clone());
         } else {
+            // Turned off (or signed out): turned on again, it is read at once, not after a wait left from before.
             claude = None;
+            asked_claude = None;
+            failures = 0;
+            last_error = None;
         }
         if config.grok && grok_auth().exists() {
             let due = |every| asked_grok.is_none_or(|at: Instant| at.elapsed() >= every);
@@ -289,7 +334,11 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
             }
             providers.extend(grok.clone());
         } else {
+            // Turned off (or signed out): turned on again, it is read at once, not after a wait left from before.
             grok = None;
+            asked_grok = None;
+            grok_failures = 0;
+            grok_last_error = None;
         }
         if config.codex && paused && !forced {
             // Locked, nobody sees them: the last numbers stand until unlocking wakes the loop.
@@ -305,6 +354,88 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
             {
                 codex = back;
                 providers.extend(read);
+            }
+        }
+        // Not on a timer: only on opening the page, at most every 30 minutes, with nobody looking never.
+        let agy_from = providers.len();
+        if config.agy
+            && config.assistant
+            && let Some(program) = agy_program()
+        {
+            // The numbers kept from before (a login, isled restarted, signed out and in) first: a read that fails
+            // now keeps them, saying why they are old, rather than the kept ones hiding why.
+            if !agy_loaded {
+                agy_loaded = true;
+                agy = agy_store.load();
+            }
+            let retry = agy_retry.is_some_and(|at| Instant::now() >= at);
+            let due = asked_agy.is_none_or(|at| at.elapsed() >= agy_wait);
+            if !paused && (retry || (opened && due)) {
+                asked_agy = Some(Instant::now());
+                // The others show at once: agy may take a few seconds.
+                // With no numbers yet, its card says it is being read, not that it waits for the page.
+                let reading = Provider {
+                    empty: "Reading from Antigravity…".into(),
+                    ..agy_shell()
+                };
+                let cards = if agy.iter().any(|card| card.updated_ms > 0) {
+                    agy.clone()
+                } else {
+                    vec![reading]
+                };
+                let shown = providers.iter().chain(&cards).cloned().collect();
+                publish(&iface, Usage { providers: shown }).await;
+                let fresh = crate::assistant::agy_usage(&program)
+                    .await
+                    .and_then(|response| agy_cards(&response, now_ms()));
+                agy_wait = agy_wait_after(fresh.as_ref().map(|_| ()).map_err(|why| *why));
+                agy_failures = if fresh.is_ok() { 0 } else { agy_failures + 1 };
+                agy_retry = match fresh {
+                    Err(AgyUsageError::Offline | AgyUsageError::Busy) => AGY_RETRIES
+                        .get(agy_failures - 1)
+                        .map(|wait| Instant::now() + *wait),
+                    _ => None,
+                };
+                if let Ok(cards) = &fresh {
+                    agy_store.save(cards);
+                }
+                if let Err(why) = &fresh {
+                    warn!("could not read Antigravity's usage: {why:?}");
+                }
+                agy = match fresh {
+                    Ok(cards) => cards,
+                    // The last numbers stay, saying why they are old.
+                    Err(why) if !agy.is_empty() && agy[0].updated_ms > 0 => agy
+                        .into_iter()
+                        .map(|card| Provider {
+                            note: agy_note(why).into(),
+                            ..card
+                        })
+                        .collect(),
+                    Err(why) => vec![Provider {
+                        empty: agy_note(why).into(),
+                        ..agy_shell()
+                    }],
+                };
+            }
+            if agy.is_empty() {
+                agy.push(agy_shell());
+            }
+            providers.extend(agy.clone());
+        } else {
+            // Turned off (or signed out): turned on again, it is read at once.
+            agy.clear();
+            agy_loaded = false;
+            asked_agy = None;
+            agy_retry = None;
+            agy_failures = 0;
+            // On in Settings but not to be read now: its card says why rather than going, and the numbers come
+            // back by themselves once the cause is gone.
+            if config.agy {
+                providers.push(agy_unavailable(
+                    config.assistant,
+                    crate::assistant::Provider::Agy.program().is_some(),
+                ));
             }
         }
         for provider in &mut providers {
@@ -333,14 +464,18 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
             .as_ref()
             .filter(|_| !paused)
             .map(|_| due_in(asked_grok, grok_wait));
-        let remote_due = match (claude_due_in, grok_due_in) {
-            (Some(claude_in), Some(grok_in)) => Some(claude_in.min(grok_in)),
-            (due, None) | (None, due) => due,
-        };
+        let agy_due_in = agy_retry
+            .filter(|_| !paused)
+            .map(|at| at.saturating_duration_since(Instant::now()));
+        let remote_due = [claude_due_in, grok_due_in, agy_due_in]
+            .into_iter()
+            .flatten()
+            .min();
+        // Antigravity's resets wake nothing: it is read again only on opening the page.
         next = Some(next_wait(
             config.codex && !paused && codex_signed_in(),
             remote_due,
-            next_reset(&providers, now_ms()),
+            next_reset(&providers[..agy_from], now_ms()),
         ));
         publish(&iface, Usage { providers }).await;
     }
@@ -387,10 +522,15 @@ fn wait_after(outcome: Option<Result<(), &ClaudeError>>, failures: usize) -> Dur
             .copied()
             .unwrap_or(CLAUDE_EVERY),
         Some(Err(ClaudeError::SignIn)) => CLAUDE_EVERY,
-        Some(Err(ClaudeError::Busy)) | None => {
-            let doubled = 2u32.saturating_pow(u32::try_from(failures).unwrap_or(u32::MAX));
-            CLAUDE_EVERY.saturating_mul(doubled).min(CLAUDE_BACKOFF)
-        }
+        // A server that failed once (a 503 in passing) is asked again soon; one that keeps failing, ever later.
+        Some(Err(ClaudeError::Busy)) | None => match failures {
+            0 | 1 => BUSY_RETRIES[0],
+            2 => BUSY_RETRIES[1],
+            more => {
+                let doubled = 2u32.saturating_pow(u32::try_from(more - 2).unwrap_or(u32::MAX));
+                CLAUDE_EVERY.saturating_mul(doubled).min(CLAUDE_BACKOFF)
+            }
+        },
     }
 }
 
@@ -471,8 +611,14 @@ fn marks_passed(
             }
             if level > alerted.get(&key).copied().unwrap_or(0) {
                 alerted.insert(key, level);
+                // "Antigravity Gemini": the pool's name alone would read as another AI.
+                let name = if provider.id.starts_with("agy") {
+                    format!("Antigravity {}", provider.name)
+                } else {
+                    provider.name.clone()
+                };
                 passed.push((
-                    provider.name.clone(),
+                    name,
                     window.label.clone(),
                     window.percent,
                     window.resets_at_ms,
@@ -762,6 +908,141 @@ fn grok_period(kind: &str) -> String {
     }
 }
 
+/// Antigravity's limits, as one `agy --print /usage` answers: a card for each pool it lists for the plan (Gemini,
+/// Claude and GPT, Argon), each with its 5-hour and weekly windows. After @naufalgholib's work (#32).
+fn agy_cards(response: &Value, now: i64) -> Result<Vec<Provider>, AgyUsageError> {
+    let groups = response["command"]["data"]["groups"]
+        .as_array()
+        .ok_or(AgyUsageError::Busy)?;
+    let mut pools: [(&str, &str, Vec<Window>); 3] = [
+        ("agy", "Gemini", Vec::new()),
+        ("agy-claude-gpt", "Claude and GPT", Vec::new()),
+        ("agy-argon", "Argon", Vec::new()),
+    ];
+    for group in groups {
+        if let (Some(pool), Some(buckets)) = (agy_pool(group), group["buckets"].as_array()) {
+            pools[pool].2.extend(buckets.iter().filter_map(agy_window));
+        }
+    }
+    let cards: Vec<Provider> = pools
+        .into_iter()
+        .filter(|(_, _, windows)| !windows.is_empty())
+        .map(|(id, name, mut windows)| {
+            // agy lists the week first; the 5-hour session goes above it, as on the other cards.
+            windows.sort_by_key(|window| window.label != "5 hours");
+            Provider {
+                id: id.into(),
+                name: name.into(),
+                plan: "Antigravity".into(),
+                windows,
+                updated_ms: now,
+                ..Provider::default()
+            }
+        })
+        .collect();
+    if cards.is_empty() {
+        return Err(AgyUsageError::Busy);
+    }
+    Ok(cards)
+}
+
+/// The pool a group of agy's limits belongs to (an index into `agy_cards`' pools), from its name and its
+/// buckets' ids ("gemini-5h", "3p-weekly", "gemini-argon-wtu-weekly").
+fn agy_pool(group: &Value) -> Option<usize> {
+    let name = group["name"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let starts = |prefix: &str| {
+        group["buckets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|bucket| bucket["id"].as_str())
+            .any(|id| id.starts_with(prefix))
+    };
+    if name.contains("argon") || starts("gemini-argon") {
+        Some(2)
+    } else if name.contains("claude") || name.contains("gpt") || starts("3p-") {
+        Some(1)
+    } else if name.contains("gemini") || starts("gemini-") {
+        Some(0)
+    } else {
+        None
+    }
+}
+
+/// One of agy's buckets as a window: agy says what is left, Isle shows what is used, as on every card.
+fn agy_window(bucket: &Value) -> Option<Window> {
+    let remaining = bucket["remaining_fraction"].as_f64()?;
+    if !(0.0..=1.0).contains(&remaining) {
+        return None;
+    }
+    let label = match bucket["window"].as_str().unwrap_or_default() {
+        "5h" => "5 hours".to_owned(),
+        "weekly" => "Week".to_owned(),
+        "daily" => "Day".to_owned(),
+        "" => "Limit".to_owned(),
+        other => title_case(other),
+    };
+    Some(Window {
+        label,
+        percent: (1.0 - remaining) * 100.0,
+        resets_at_ms: bucket["reset_time"].as_str().map_or(0, rfc3339_ms),
+    })
+}
+
+/// What Antigravity's card says when its numbers could not be read.
+fn agy_note(why: AgyUsageError) -> &'static str {
+    match why {
+        AgyUsageError::NeedsUpdate => "Update Antigravity (agy) to 1.1.11 or newer",
+        AgyUsageError::SignIn => "Sign in again with Antigravity",
+        AgyUsageError::Offline => "Offline; open this page again in a few minutes",
+        AgyUsageError::Busy => "Antigravity didn’t answer; open this page again in a few minutes",
+    }
+}
+
+/// How long before opening the page asks Antigravity again, after how the last ask went.
+fn agy_wait_after(outcome: Result<(), AgyUsageError>) -> Duration {
+    match outcome {
+        Ok(()) | Err(AgyUsageError::SignIn | AgyUsageError::NeedsUpdate) => AGY_AT_MOST,
+        Err(AgyUsageError::Offline | AgyUsageError::Busy) => AGY_AFTER_FAILURE,
+    }
+}
+
+/// Antigravity's card while it is on in Settings but cannot be read: with the assistant off (Isle asks no AI
+/// then), with agy not installed, or not signed in to.
+fn agy_unavailable(assistant: bool, installed: bool) -> Provider {
+    let why = if !assistant {
+        "Turn on the AI Assistant (Settings → Assistant) to read Antigravity"
+    } else if !installed {
+        "Install Antigravity (agy) to read its limits"
+    } else {
+        "Sign in with Antigravity (agy) to read its limits"
+    };
+    Provider {
+        empty: why.into(),
+        ..agy_shell()
+    }
+}
+
+/// Antigravity before its first numbers.
+fn agy_shell() -> Provider {
+    Provider {
+        id: "agy".into(),
+        name: "Antigravity".into(),
+        empty: "Read from Antigravity when this page opens, at most every 30 minutes".into(),
+        ..Provider::default()
+    }
+}
+
+/// `agy`, when it is installed and signed in: nothing is asked of it otherwise.
+fn agy_program() -> Option<PathBuf> {
+    crate::assistant::agy_signed_in()
+        .then(|| crate::assistant::Provider::Agy.program())
+        .flatten()
+}
+
 /// ChatGPT's plan and limits: asked as Codex's /status does, as often as Claude's, and in between as Codex
 /// last saw them in its logs (read again only when its newest log changed).
 #[derive(Default)]
@@ -895,7 +1176,9 @@ fn codex_limits(file: &Path) -> Option<Provider> {
     })?;
     let modified = std::fs::metadata(file)
         .and_then(|m| m.modified())
-        .map(|t| chrono::DateTime::<chrono::Local>::from(t).timestamp_millis())
+        .ok()
+        .and_then(|t| jiff::Timestamp::try_from(t).ok())
+        .map(jiff::Timestamp::as_millisecond)
         .unwrap_or(0);
     Some(Provider {
         id: "codex".into(),
@@ -967,7 +1250,8 @@ fn find_key<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
 
 /// 0 when the time does not parse.
 fn rfc3339_ms(text: &str) -> i64 {
-    chrono::DateTime::parse_from_rfc3339(text).map_or(0, |t| t.timestamp_millis())
+    text.parse::<jiff::Timestamp>()
+        .map_or(0, jiff::Timestamp::as_millisecond)
 }
 
 /// A limit's kind as a label: "weekly_opus" reads "Weekly Opus".
@@ -989,6 +1273,77 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn antigravity_on_but_unreadable_keeps_its_card_and_says_why() {
+        let card = |assistant, installed| {
+            let card = agy_unavailable(assistant, installed);
+            assert_eq!((card.id.as_str(), card.windows.len()), ("agy", 0));
+            card.empty
+        };
+        assert!(card(false, true).contains("Turn on the AI Assistant"));
+        assert!(card(true, false).contains("Install Antigravity"));
+        assert!(card(true, true).contains("Sign in with Antigravity"));
+    }
+
+    #[test]
+    fn reads_antigravitys_pools_as_agy_lists_them() {
+        // As agy 1.5.14 answers `--print /usage --output-format json`, with some of each limit used.
+        let response = serde_json::json!({"status": "SUCCESS", "command": {"name": "usage", "data": {
+            "description": "For paid Pro plans, Argon quota is separate.",
+            "groups": [
+                {"name": "Gemini Models", "buckets": [
+                    {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.75, "reset_time": "2026-11-29T03:51:45Z"},
+                    {"id": "gemini-5h", "window": "5h", "remaining_fraction": 1, "reset_time": "2026-11-22T08:51:45Z"}]},
+                {"name": "Claude and GPT models", "buckets": [
+                    {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 0.5, "reset_time": "2026-11-29T03:51:45Z"},
+                    {"id": "3p-5h", "window": "5h", "remaining_fraction": 0.1, "reset_time": "2026-11-22T08:51:45Z"}]},
+                {"name": "Gemini 4 Argon", "buckets": [
+                    {"id": "gemini-argon-wtu-weekly", "window": "weekly", "remaining_fraction": 2, "reset_time": ""}]}]}}});
+        let cards = agy_cards(&response, 42).unwrap();
+        let ids: Vec<&str> = cards.iter().map(|c| c.id.as_str()).collect();
+        // Argon's only bucket is no real share: no card for it.
+        assert_eq!(ids, ["agy", "agy-claude-gpt"]);
+        assert_eq!(
+            (cards[0].name.as_str(), cards[0].plan.as_str()),
+            ("Gemini", "Antigravity")
+        );
+        // Used, not left; the 5-hour session first; no plan guessed from agy's words.
+        let gemini: Vec<(&str, f64)> = cards[0]
+            .windows
+            .iter()
+            .map(|w| (w.label.as_str(), w.percent))
+            .collect();
+        assert_eq!(gemini, [("5 hours", 0.0), ("Week", 25.0)]);
+        assert_eq!(cards[1].windows[0].label, "5 hours");
+        assert!((cards[1].windows[0].percent - 90.0).abs() < 1e-9);
+        assert_eq!(cards[0].windows[1].resets_at_ms, 1_795_924_305_000);
+        assert_eq!(cards[0].updated_ms, 42);
+        // Nothing it knows: no cards.
+        assert_eq!(
+            agy_cards(&serde_json::json!({"command": {"data": {"groups": []}}}), 0),
+            Err(AgyUsageError::Busy)
+        );
+        assert_eq!(
+            agy_cards(&serde_json::json!({}), 0),
+            Err(AgyUsageError::Busy)
+        );
+    }
+
+    #[test]
+    fn antigravity_is_asked_again_at_most_every_half_hour() {
+        assert_eq!(agy_wait_after(Ok(())), AGY_AT_MOST);
+        assert_eq!(agy_wait_after(Err(AgyUsageError::SignIn)), AGY_AT_MOST);
+        assert_eq!(
+            agy_wait_after(Err(AgyUsageError::Offline)),
+            AGY_AFTER_FAILURE
+        );
+        assert_eq!(agy_wait_after(Err(AgyUsageError::Busy)), AGY_AFTER_FAILURE);
+        assert_eq!(agy_wait_after(Err(AgyUsageError::NeedsUpdate)), AGY_AT_MOST);
+        // Off unless Settings say otherwise, also from an extension that doesn't send it.
+        let config: Config = serde_json::from_str(r#"{"enabled": true}"#).unwrap();
+        assert!(!config.agy);
+    }
 
     #[test]
     fn reads_chatgpts_plan_and_limits_as_status_does() {
@@ -1092,7 +1447,8 @@ mod tests {
         let waits: Vec<u64> = (1..=6).map(|n| wait_after(offline, n).as_secs()).collect();
         assert_eq!(waits, [30, 60, 120, 300, 600, 600]);
         let busy = Some(Err(&ClaudeError::Busy));
-        assert_eq!(wait_after(busy, 1), CLAUDE_EVERY * 2);
+        let waits: Vec<u64> = (1..=5).map(|n| wait_after(busy, n).as_secs()).collect();
+        assert_eq!(waits, [60, 300, 1200, 2400, 3600]);
         assert_eq!(wait_after(busy, 9), CLAUDE_BACKOFF);
         assert_eq!(wait_after(Some(Ok(())), 0), CLAUDE_EVERY);
         assert_eq!(

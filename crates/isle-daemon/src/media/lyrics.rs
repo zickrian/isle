@@ -2,7 +2,8 @@
 // Copyright (C) 2026 zickrian
 
 //! Lyrics from LRCLIB (<https://lrclib.net>), a free database of synced lyrics,
-//! cached on disk so each song is only looked up once (a song without any, once a week).
+//! cached on disk so each song is only looked up once (a song without any, once a week). With
+//! Settings' say, a song LRCLIB has none for is looked up on NetEase too (see [`super::netease`]).
 
 use std::fmt;
 use std::fs;
@@ -17,11 +18,12 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::art::fnv1a;
+use super::netease;
 use crate::store::cache_dir;
 
 const API: &str = "https://lrclib.net/api";
 const TIMEOUT: Duration = Duration::from_secs(10);
-const USER_AGENT: &str = concat!(
+pub(super) const USER_AGENT: &str = concat!(
     "Isle/",
     env!("CARGO_PKG_VERSION"),
     " (https://github.com/zickrian/isle)"
@@ -158,35 +160,70 @@ impl Failure {
     }
 }
 
-/// Looks up lyrics, consulting the disk cache first. Blocking.
-pub fn fetch(query: &TrackQuery) -> Lyrics {
+/// Looks up lyrics, consulting the disk cache first; with `netease`, there too when LRCLIB has none.
+/// Blocking.
+pub fn fetch(query: &TrackQuery, netease: bool) -> Lyrics {
     let (title, artist) = search_terms(&query.title, &query.artist);
     // Without an artist it is rarely a song (a browser tab called
     // "Instagram"), and searching would match any song of that name.
     if title.is_empty() || artist.is_empty() || query.length_s > LONGEST_SONG_S {
         return query.status(LyricsStatus::NotFound);
     }
-    let cache = cache_path(query);
+    let cache = cache_path(query, "lyrics");
+    let lyrics = match cached(&cache) {
+        Some(cached) => cached,
+        None => {
+            let lyrics = match lookup(query, title.clone(), artist.clone()) {
+                Ok(Some(record)) => from_record(query, record),
+                Ok(None) => query.status(LyricsStatus::NotFound),
+                Err(err) => {
+                    warn!("lyrics lookup failed: {err}");
+                    return query.status(err.status());
+                }
+            };
+            // Misses too, with the file's time saying when (see `cached`).
+            store(&cache, &lyrics);
+            lyrics
+        }
+    };
+    if !netease || lyrics.status != LyricsStatus::NotFound {
+        return lyrics;
+    }
+    // Its answers in a cache of their own: LRCLIB's miss stays one with NetEase turned off again.
+    let cache = cache_path(query, "lyrics-netease");
     if let Some(cached) = cached(&cache) {
         return cached;
     }
-
-    let lyrics = match lookup(query, title, artist) {
-        Ok(Some(record)) => from_record(query, record),
-        Ok(None) => query.status(LyricsStatus::NotFound),
+    match netease::lookup(query, &title, &artist) {
+        Ok(found) => {
+            let (status, lines) = found.unwrap_or((LyricsStatus::NotFound, Vec::new()));
+            let lyrics = Lyrics {
+                track: query.key(),
+                status,
+                lines,
+            };
+            store(&cache, &lyrics);
+            lyrics
+        }
+        // Not kept, so the song is asked for again when it next plays; LRCLIB's answer stands.
         Err(err) => {
             warn!("lyrics lookup failed: {err}");
-            return query.status(err.status());
+            lyrics
         }
-    };
-    // Misses too, with the file's time saying when (see `cached`).
-    if let Some(parent) = cache.parent() {
+    }
+}
+
+/// Keeps `lyrics` at `path`, for [`cached`].
+fn store(path: &Path, lyrics: &Lyrics) {
+    if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    if let Ok(json) = serde_json::to_string(&lyrics) {
-        let _ = fs::write(cache, json);
+    if let Ok(json) = serde_json::to_string(lyrics) {
+        let _ = fs::write(path, json);
     }
-    lyrics
+    if let Some(dir) = path.parent() {
+        crate::store::prune_newest(dir, crate::store::CACHED_SONGS);
+    }
 }
 
 /// The cached lyrics at `path`; a miss only while younger than [`NOT_FOUND_RETRY`].
@@ -366,10 +403,10 @@ fn from_record(query: &TrackQuery, record: Record) -> Lyrics {
     }
 }
 
-/// Where the track's lyrics are cached, named by a hash of its key.
-fn cache_path(query: &TrackQuery) -> PathBuf {
+/// Where the track's lyrics are cached in `folder`, named by a hash of its key.
+fn cache_path(query: &TrackQuery, folder: &str) -> PathBuf {
     cache_dir()
-        .join("lyrics")
+        .join(folder)
         .join(format!("{:016x}.json", fnv1a(&query.key())))
 }
 
@@ -433,7 +470,7 @@ mod tests {
             length_s: 3.0 * 60.0 * 60.0,
         };
         // Answered at once, without the network or the cache.
-        assert_eq!(fetch(&query).status, LyricsStatus::NotFound);
+        assert_eq!(fetch(&query, true).status, LyricsStatus::NotFound);
     }
 
     #[test]

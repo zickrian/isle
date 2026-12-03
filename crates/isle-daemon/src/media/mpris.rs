@@ -216,6 +216,8 @@ struct Watcher {
     chosen: Option<OwnedBusName>,
     /// Whether lyrics are looked up online (Settings); `None` until the extension says.
     lyrics_online: Option<bool>,
+    /// Whether a song LRCLIB has no lyrics for is looked up on NetEase too (Settings; off until said).
+    lyrics_netease: bool,
     /// The current track's lyrics wait to be looked up (see [`lyrics_step`]).
     lyrics_waiting: bool,
     /// The island shows the position: the active player is read every [`POLL`] while it plays.
@@ -263,6 +265,7 @@ pub async fn watch(
         gap_check: None,
         chosen: None,
         lyrics_online: None,
+        lyrics_netease: false,
         lyrics_waiting: false,
         watching: false,
         polled_at: None,
@@ -730,6 +733,13 @@ impl Watcher {
                 self.lyrics_lookup += 1;
             }
             Wish::Lyrics(_) => {}
+            Wish::LyricsNetease(netease) if netease != self.lyrics_netease => {
+                self.lyrics_netease = netease;
+                // As above: the current track is looked up again, there too or no longer.
+                self.lyrics_query = None;
+                self.lyrics_lookup += 1;
+            }
+            Wish::LyricsNetease(_) => {}
             Wish::Watching(watching, by) => self.set_watching(watching, by),
             Wish::Dismiss => {
                 if let Some(name) = self.active_name().cloned() {
@@ -939,8 +949,9 @@ impl Watcher {
         self.lyrics_lookup += 1;
         let lookup = self.lyrics_lookup;
         let events = self.events.clone();
+        let netease = self.lyrics_netease;
         tokio::task::spawn_blocking(move || {
-            let lyrics = lyrics::fetch(&query);
+            let lyrics = lyrics::fetch(&query, netease);
             let _ = events.send(Event::Lyrics { lookup, lyrics });
         });
     }

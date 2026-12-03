@@ -29,12 +29,10 @@ const SHADOW_BELOW = 50;
 const BAR_CLASS = 'isle-panel';
 /** Style class giving the glass bar's text a shadow to read on any wallpaper. */
 const GLASS_BAR_CLASS = 'isle-glass-bar';
-/** Style class making the top bar slimmer; see stylesheet.css. */
-const COMPACT_BAR_CLASS = 'isle-compact-bar';
-/** Style class making the top bar as tall as the closed island. */
+/** Style class of the top bar with the closed island inside it (its height stays GNOME's own). */
 const NOTCH_BAR_CLASS = 'isle-notch-bar';
-/** Style class making the top bar taller round a pill inside it, as tall as a notched display's (see stylesheet.css). */
-const PILL_BAR_CLASS = 'isle-pill-bar';
+/** Style class making that bar taller, round a large closed island (Settings → Size). */
+const LARGE_BAR_CLASS = 'isle-large-bar';
 /** The space left below the island inside the bar (Settings): the island is this much shorter, the bar
  * keeps its height, so its other buttons stay centred (#14). */
 const GAP_PX = 4;
@@ -42,8 +40,9 @@ const GAP_PX = 4;
 const PRIMARY_BUTTON = 1;
 /** Isle's own clock in the bar (Settings → Clock in the top bar): its role among the bar's items, Isle's alone. */
 const BAR_CLOCK_ROLE = 'isle-clock';
-/** What the bar's clock shows (Settings → Top bar clock shows), before the time: nothing, the day, or the date. */
-const BAR_CLOCK_DAY = {time: null, day: '%a', date: '%a %-d %b'};
+/** What the bar's clock shows (Settings → Top bar clock shows), before the time: nothing, the day, or the date;
+ * 'date-only' is the date with no time after it, the island's own clock having it. */
+const BAR_CLOCK_DAY = {time: null, day: '%a', date: '%a %-d %b', 'date-only': '%a %-d %b'};
 /** A window whose top is this close below the bar (in px) reaches it: maximized, tiled or moved up there. */
 export const REACH_PX = 5;
 /** Looked again once a window's animation is over (minimizing, closing), as some signals come as it starts. */
@@ -83,13 +82,13 @@ export class TopBar extends Signals.EventEmitter {
                 if (this.blendsIn !== blended)
                     this.emit('style-changed');
             })),
-            settings.connect('changed::compact-top-bar', () => this._applyStyle()),
             settings.connect('changed::top-bar-clock', () => this._syncBarClock({again: true})),
             // The 12/24-hour setting reaches it as every clock of Isle's (`refreshClocks`).
             settings.connect('changed::top-bar-clock-shows', () => this._tickBarClock()),
             settings.connect('changed::top-bar-black-with-windows', () => this._syncWindowWatch()),
             settings.connect('changed::island-in-top-bar', () => this._applyStyle()),
             settings.connect('changed::island-shape', () => this._applyStyle()),
+            settings.connect('changed::open-size', () => this._applyStyle()),
             // The bar keeps its height: the island is laid out again for its own.
             settings.connect('changed::notch-gap', () => {
                 const gap = this._gap;
@@ -461,8 +460,10 @@ export class TopBar extends Signals.EventEmitter {
             return;
         const now = GLib.DateTime.new_now_local();
         const {time, meridiem} = Format.clockParts(now);
-        const day = BAR_CLOCK_DAY[this._settings.get_string('top-bar-clock-shows')];
-        const text = [day && now.format(day), time + (meridiem ? ` ${meridiem}` : '')].filter(Boolean).join('  ');
+        const shows = this._settings.get_string('top-bar-clock-shows');
+        const day = BAR_CLOCK_DAY[shows];
+        const clock = shows === 'date-only' ? null : time + (meridiem ? ` ${meridiem}` : '');
+        const text = [day && now.format(day), clock].filter(Boolean).join('  ');
         if (text === this._barClockLabel.text)
             return;
         this._barClockLabel.text = text;
@@ -491,9 +492,8 @@ export class TopBar extends Signals.EventEmitter {
         const colored = styled && this.colors;
         setStyleClasses(Main.panel, {
             [BAR_CLASS]: colored,
-            [COMPACT_BAR_CLASS]: styled && this._settings.get_boolean('compact-top-bar'),
             [NOTCH_BAR_CLASS]: styled && inBar,
-            [PILL_BAR_CLASS]: styled && inBar && this._settings.get_string('island-shape') === 'pill',
+            [LARGE_BAR_CLASS]: styled && inBar && this._settings.get_string('open-size') === 'large',
             [GLASS_BAR_CLASS]: colored && this.opacity < SHADOW_BELOW,
         });
     }
@@ -596,7 +596,7 @@ export class TopBar extends Signals.EventEmitter {
         // No colour of Isle's: the theme's again.
         this._syncColor(null);
         setStyleClasses(Main.panel, {
-            [BAR_CLASS]: false, [COMPACT_BAR_CLASS]: false, [NOTCH_BAR_CLASS]: false, [PILL_BAR_CLASS]: false,
+            [BAR_CLASS]: false, [NOTCH_BAR_CLASS]: false, [LARGE_BAR_CLASS]: false,
             [GLASS_BAR_CLASS]: false,
         });
         this._dateMenu.set_width(-1);
@@ -649,6 +649,10 @@ export class OsdHook {
         this._manager = manager;
         const self = this;
         const perMonitor = typeof manager.showAll === 'function';
+        // GNOME's own `show`, for what the handler leaves of an OSD about all displays (on the others only). Not
+        // `manager.show`, which is Isle's own once hooked.
+        const originalShow = manager.show;
+        const monitorCount = () => Main.layoutManager.monitors.length;
         // What GNOME is left to show of a `show(icon, label, levels)` the handler took some displays of.
         const rest = (shown, [icon, label, levels]) => {
             if (!Array.isArray(shown))
@@ -664,14 +668,36 @@ export class OsdHook {
                         Object.values(levels ?? {}).find(Boolean) ?? {};
                     return rest(handler(icon, label, level, maxLevel, levels ?? {}), [icon, label, levels ?? {}]);
                 },
-                showAll: (icon, label, level, maxLevel) => handler(icon, label, level, maxLevel, null),
+                showAll: (icon, label, level, maxLevel) => {
+                    const shown = handler(icon, label, level, maxLevel, null);
+                    if (!Array.isArray(shown))
+                        return shown;
+                    // The handler took some displays (the island's): GNOME shows it on the others, never there.
+                    const others = {};
+                    for (let i = 0; i < monitorCount(); i++) {
+                        if (!shown.includes(i))
+                            others[i] = {level, maxLevel};
+                    }
+                    if (Object.keys(others).length)
+                        originalShow.call(manager, icon, label, others);
+                    return true;
+                },
             }
             : {
                 show: (monitorIndex, icon, label, level, maxLevel) => {
                     const displays = monitorIndex >= 0 ? {[monitorIndex]: {level, maxLevel}} : null;
                     // One display only: the handler shows it there, or GNOME does.
                     const shown = handler(icon, label, level, maxLevel, displays);
-                    return Array.isArray(shown) ? true : shown;
+                    if (!Array.isArray(shown))
+                        return shown;
+                    // All displays (-1), some taken by the handler: GNOME shows it on each of the others.
+                    if (monitorIndex < 0) {
+                        for (let i = 0; i < monitorCount(); i++) {
+                            if (!shown.includes(i))
+                                originalShow.call(manager, i, icon, label, level, maxLevel);
+                        }
+                    }
+                    return true;
                 },
             };
         this._hooks = Object.entries(adapters).map(([name, handled]) => {

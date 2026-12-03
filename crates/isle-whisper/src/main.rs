@@ -71,7 +71,25 @@ fn threads() -> i32 {
         })
 }
 
+/// Where Isle for Windows downloaded the models, as it says (ISLE_WHISPER_MODELS: its known folder, which follows a
+/// moved one where %LOCALAPPDATA% may not); else %LOCALAPPDATA%\Isle\models. Built there without Vulkan, on the
+/// processor: `cargo build -p isle-whisper --no-default-features`.
+#[cfg(windows)]
+fn models_dir() -> PathBuf {
+    std::env::var_os("ISLE_WHISPER_MODELS")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .unwrap_or_else(|| {
+            std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_default()
+                .join("Isle")
+                .join("models")
+        })
+}
+
 /// Where `isle-setup-voice` put the models: `$XDG_DATA_HOME`, else `~/.local/share`.
+#[cfg(not(windows))]
 fn models_dir() -> PathBuf {
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)

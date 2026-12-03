@@ -11,7 +11,9 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, bail};
-use chrono::{DateTime, Local, NaiveDate};
+use jiff::civil::Date;
+
+use crate::clock::local_date;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -183,7 +185,7 @@ async fn read_turn<R: AsyncRead + Unpin>(
         "\"agent_end\"",
     ];
     let mut written = String::new();
-    let mut shown = String::new();
+    let mut shown = super::answer::Draft::default();
     // The last answer's words, or why it failed: Pi says an error there, and still exits 0.
     let mut last: Option<anyhow::Result<String>> = None;
     while let Some(event) = events.next(words).await? {
@@ -198,11 +200,8 @@ async fn read_turn<R: AsyncRead + Unpin>(
                 let delta = &event["assistantMessageEvent"];
                 if delta["type"] == "text_delta" {
                     written.push_str(delta["delta"].as_str().unwrap_or_default());
-                    if let (Some(draft), Some(say)) = (draft, super::answer::partial_say(&written))
-                        && say != shown
-                    {
-                        draft.send(say.clone()).ok();
-                        shown = say;
+                    if let (Some(draft), Some(say)) = (draft, shown.after(&written)) {
+                        draft.send(say.to_owned()).ok();
                     }
                 }
             }
@@ -347,17 +346,17 @@ pub fn forget(id: &str) {
 }
 
 /// Deletes Isle's Pi conversations last written before `today`.
-pub fn prune(today: NaiveDate) {
+pub fn prune(today: Date) {
     prune_in(&sessions(), today);
 }
 
 /// `prune` on a given folder.
-fn prune_in(dir: &Path, today: NaiveDate) {
+fn prune_in(dir: &Path, today: Date) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let old = entry
             .metadata()
             .and_then(|meta| meta.modified())
-            .is_ok_and(|time| DateTime::<Local>::from(time).date_naive() < today);
+            .is_ok_and(|time| local_date(time).is_some_and(|day| day < today));
         let file = entry.file_type().is_ok_and(|kind| kind.is_file());
         if old && file && entry.path().extension().is_some_and(|e| e == "jsonl") {
             std::fs::remove_file(entry.path()).ok();
@@ -421,6 +420,39 @@ mod tests {
             ("Halo, aku Isle.", 1)
         );
         assert_eq!(drafts.last().map(String::as_str), Some("Halo, aku Isle."));
+    }
+
+    #[tokio::test]
+    async fn an_answer_streamed_a_letter_at_a_time_costs_no_more_than_its_length() {
+        // Each piece reading the whole answer again, 40,000 letters took 3.6 s of isled's CPU in a release build, and
+        // these 60,000 130 s in a test build.
+        let letters = 60_000;
+        let say = "aaaa ".repeat(letters / 5);
+        let text = format!(r#"{{"say":"{say}","actions":[]}}"#);
+        let mut lines = vec![
+            serde_json::json!({"type": "message_start", "message": {"role": "assistant", "content": []}}),
+        ];
+        lines.extend(text.chars().map(|letter| {
+            serde_json::json!({"type": "message_update",
+                "assistantMessageEvent": {"type": "text_delta", "delta": letter.to_string()}})
+        }));
+        lines.push(serde_json::json!({"type": "message_end",
+            "message": assistant(serde_json::json!([{"type": "text", "text": text}]), "stop", None)}));
+        lines.push(serde_json::json!({"type": "agent_end", "messages": []}));
+        let started = std::time::Instant::now();
+        let (_, answer, drafts) = read(&lines).await;
+        let took = started.elapsed();
+        assert_eq!(answer.unwrap().say.len(), letters);
+        // The island shows a draft cut to what its pill shows: the last one shows what the answer would.
+        let shown = |text: &str| {
+            text.trim()
+                .chars()
+                .take(super::super::answer::SHOWN + 1)
+                .collect::<String>()
+        };
+        assert_eq!(shown(drafts.last().unwrap()), shown(&say));
+        // Most of what is left is the test's own 60,000 events made and parsed: ~3 s in a test build on a busy machine.
+        assert!(took < std::time::Duration::from_secs(10), "took {took:?}");
     }
 
     #[tokio::test]
@@ -506,6 +538,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs Pi installed"]
     async fn real_pi_lists_its_models() {
+        use super::super::brain::Installed;
         let program = super::super::brain::Provider::Pi
             .program()
             .expect("pi installed");
@@ -550,7 +583,7 @@ mod tests {
                 .set_modified(yesterday)
                 .unwrap();
         }
-        prune_in(&dir, Local::now().date_naive());
+        prune_in(&dir, crate::clock::local_today());
         assert!(!old.exists() && new.exists() && other.exists());
         std::fs::remove_dir_all(dir).ok();
     }

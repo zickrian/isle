@@ -8,10 +8,10 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 
 import {timerColor} from '../compact.js';
-import {VERTICAL, onUiScale} from '../compat.js';
+import {VERTICAL, onUiScale, px} from '../compat.js';
 import * as Format from '../format.js';
-import {typedMinutes} from '../timerRules.js';
-import {Ring, icon, iconButton, label, setEnabled} from '../widgets.js';
+import {LENGTHS, SWITCHES, canStep, heldNow, stepped, typedMinutes} from '../timerRules.js';
+import {Ring, icon, iconButton, label, setEnabled, underGear} from '../widgets.js';
 import {PAGE_HEIGHT} from '../expanded.js';
 import {Page} from './page.js';
 
@@ -28,15 +28,16 @@ const RING_SIZE = 104;
 const CONTROLS_WIDTH = 160;
 /** Shown until isled reports the timer: a fresh 25-minute focus session. */
 const DEFAULT_STATE = {phase: 'idle', running: false, remaining_ms: 25 * 60000, duration_ms: 25 * 60000, today_sessions: 0};
-/** The lengths the steppers keep to, in minutes (as Settings). */
-const STEPPERS = [
-    {key: 'focus_minutes', label: 'Work', min: 1, max: 180},
-    {key: 'short_break_minutes', label: 'Break', min: 1, max: 60},
-];
+/** The lengths beside the ring: work and break. "More" shows every one (`LENGTHS`) and the switches. */
+const FRONT_LENGTHS = LENGTHS.slice(0, 2);
 /** ClutterText's room either side of an editable line (its TEXT_PADDING), in device pixels. */
 const CARET_ROOM = 2;
+/** A switch's knob travels this far from off to on (CSS px): its 30 px track less the 14 px knob and 2 px each side. */
+const KNOB_TRAVEL = 12;
+const KNOB_MS = 150;
 
-// The Timer page: a ring with the time left, the lengths of work and break as steppers, and Start.
+// The Timer page: a ring with the time left, the lengths of work and break as steppers, "More", and Start. "More"
+// turns its right side over to every length and what starts on its own; ✓ turns it back.
 export const TimerPage = GObject.registerClass(
 class TimerPage extends Page {
     /** `height` is the expanded island's page height. */
@@ -57,25 +58,51 @@ class TimerPage extends Page {
         this._ring = new Ring({size: RING_SIZE, lineWidth: 5, trackOpacity: 0.14, child: inside});
         this._ring.y_align = Clutter.ActorAlign.CENTER;
         this.add_child(this._ring);
-        this.add_child(new St.Widget({x_expand: true}));
 
-        const steppers = new St.BoxLayout({...VERTICAL, style_class: 'isle-steppers', y_align: Clutter.ActorAlign.CENTER});
-        this._values = new Map();
-        // The fields and − / + buttons, locked while a session is under way (see `_syncLock`), and their pills.
-        this._lockable = [];
-        this._stepperRows = [];
+        // Each length's field ({length, entry}), its − and + ({length, step, button}), the rows of the lengths a
+        // session holds still, and the switches by their key: on both sides, the front's two and the other's four.
+        this._fields = [];
+        this._buttons = [];
+        this._heldRows = [];
+        this._switches = new Map();
         this._locked = false;
-        for (const stepper of STEPPERS)
-            steppers.add_child(this._buildStepper(stepper));
-        this.add_child(steppers);
+        this._more = false;
+        this._front = this._buildFront();
+        this.add_child(this._front);
+        this._moreSide = this._buildMore();
+        this.add_child(this._moreSide);
+
+        this.watch(['pomodoro'], () => this._update());
+        this.watch(['pomodoroConfig'], () => this._syncConfig());
+        this._update();
+        this._syncConfig();
+    }
+
+    /** Work and Break, "More" under them, then Reset and Start (Pause, Resume) at the right. */
+    _buildFront() {
+        const front = new St.BoxLayout({x_expand: true});
+        front.add_child(new St.Widget({x_expand: true}));
+        const steppers = new St.BoxLayout({...VERTICAL, style_class: 'isle-steppers', y_align: Clutter.ActorAlign.CENTER});
+        for (const length of FRONT_LENGTHS)
+            steppers.add_child(this._buildStepper(length));
+        this._moreButton = this._buildRowButton('More', 'isle-stepper-name', 'isle-timer-more');
+        this._moreButton.accessible_name = 'More timer settings';
+        const chevron = new St.Icon({gicon: icon('isle-chevron-right-symbolic'), icon_size: 10, opacity: 178,
+            y_align: Clutter.ActorAlign.CENTER});
+        this._moreButton.child.add_child(chevron);
+        // Bundled icons are white pictures, which take no colour: brighter under the pointer by their opacity.
+        this._moreButton.connect('notify::hover', () => (chevron.opacity = this._moreButton.hover ? 255 : 178));
+        this._moreButton.connect('clicked', () => this._showMore(true));
+        steppers.add_child(this._moreButton);
+        front.add_child(steppers);
         this._steppers = steppers;
-        this.add_child(new St.Widget({x_expand: true}));
+        front.add_child(new St.Widget({x_expand: true}));
 
         // Reset only once started; then Start, Pause or Resume.
         const controls = new St.BoxLayout({style_class: 'isle-timer-controls', x_expand: true,
             x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.CENTER});
         this._reset = iconButton('isle-reset', 'isle-button-round',
-            () => daemon.call('pomodoro', 'Stop'), {size: 14, accessibleName: 'Reset the timer'});
+            () => this.daemon.call('pomodoro', 'Stop'), {size: 14, accessibleName: 'Reset the timer'});
         this._reset.y_align = Clutter.ActorAlign.CENTER;
         controls.add_child(this._reset);
         const pill = new St.BoxLayout({style_class: 'isle-start-pill-box'});
@@ -93,30 +120,59 @@ class TimerPage extends Page {
                 this._centreSteppers();
         });
         slot.add_child(controls);
-        this.add_child(slot);
+        front.add_child(slot);
         this._slot = slot;
-
-        this.watch(['pomodoro'], () => this._update());
-        this.watch(['pomodoroConfig'], () => this._syncSteppers());
-        this._update();
-        this._syncSteppers();
+        return front;
     }
 
-    /** "Work  25  −  +": a length to type, and buttons a minute down or up. */
-    _buildStepper({key, label: name, min, max}) {
+    /** Every length and what starts on its own, in two columns between the ring and ✓ (Done), which hangs under the
+     * header's gear as every page's last button does. */
+    _buildMore() {
+        const side = new St.BoxLayout({x_expand: true, visible: false});
+        side.add_child(new St.Widget({x_expand: true}));
+        const columns = new St.BoxLayout({style_class: 'isle-timer-columns', y_align: Clutter.ActorAlign.CENTER});
+        const lengths = new St.BoxLayout({...VERTICAL, style_class: 'isle-steppers'});
+        for (const length of LENGTHS.slice(0, 3))
+            lengths.add_child(this._buildStepper(length, {wide: true}));
+        const rest = new St.BoxLayout({...VERTICAL, style_class: 'isle-steppers'});
+        rest.add_child(this._buildStepper(LENGTHS[3], {wide: true}));
+        for (const one of SWITCHES)
+            rest.add_child(this._buildSwitch(one));
+        columns.add_child(lengths);
+        columns.add_child(rest);
+        side.add_child(columns);
+        side.add_child(new St.Widget({x_expand: true}));
+        this._done = iconButton('isle-check-symbolic', 'isle-button-round isle-timer-done', () => this._showMore(false),
+            {size: 14, accessibleName: 'Done'});
+        underGear(this._done);
+        side.add_child(this._done);
+        return side;
+    }
+
+    /** A row that is a button as a whole, as tall as a stepper, `name` at its left: "More", or a switch. */
+    _buildRowButton(name, nameClass, styleClass) {
+        const box = new St.BoxLayout({style_class: 'isle-timer-row-box', x_expand: true});
+        box.add_child(label(name, nameClass, {x_expand: true}));
+        return new St.Button({style_class: `isle-stepper isle-timer-row ${styleClass}`, child: box, can_focus: true,
+            x_expand: true});
+    }
+
+    /** "Work  25  −  +": a length to type, and buttons one down or up; `wide` with room for "Long break". */
+    _buildStepper(length, {wide = false} = {}) {
         const row = new St.BoxLayout({style_class: 'isle-stepper'});
-        this._stepperRows.push(row);
-        row.add_child(label(name, 'isle-stepper-name'));
-        // The number is a field: click it, type a length, Enter or a click away keeps it. The
-        // buttons still step a minute, which stays quicker for a small change.
+        if (length.held)
+            this._heldRows.push(row);
+        row.add_child(label(length.label, wide ? 'isle-stepper-name isle-stepper-name-wide' : 'isle-stepper-name'));
+        // The number is a field: click it, type a number, Enter or a click away keeps it. The buttons still step
+        // one, which stays quicker for a small change.
         const value = new St.Entry({
             style_class: 'isle-stepper-value isle-stepper-entry',
             text: '',
             can_focus: true,
             y_align: Clutter.ActorAlign.CENTER,
-            accessible_name: `Set ${name.toLowerCase()} minutes`,
+            accessible_name: length.field,
         });
-        this._values.set(key, value);
+        this._fields.push({length, entry: value});
         const text = value.clutter_text;
         text.x_align = Clutter.ActorAlign.END;
         // Editable only while typed in: drawn editable with no input method on it, the caret ClutterText
@@ -132,25 +188,25 @@ class TimerPage extends Page {
         // A click on it, beside the digits too, takes the keyboard (see the controller's `_onFieldPress`).
         // All of it, so typing replaces it: after the click, which puts the cursor where it lands.
         text.connect('key-focus-in', () => {
-            setEditable(!this._locked);
+            setEditable(!this._held(length));
             this.later('select-length', 0, () => {
                 if (text.has_key_focus())
                     text.set_selection(0, -1);
             });
         });
         text.connect('activate', () => {
-            this._saveValue(key, value, min, max);
+            this._saveValue(length, value);
             this._giveKeyboardBack();
         });
-        // Clicking elsewhere keeps the typed length, as renaming a reminder does.
+        // Clicking elsewhere keeps the typed number, as renaming a reminder does.
         text.connect('key-focus-out', () => {
-            this._saveValue(key, value, min, max);
+            this._saveValue(length, value);
             setEditable(false);
         });
         text.connect('key-press-event', (_text, event) => {
             if (event.get_key_symbol() !== Clutter.KEY_Escape)
                 return Clutter.EVENT_PROPAGATE;
-            this._cancelValue(key, value);
+            this._showValue(length, value);
             this._giveKeyboardBack();
             return Clutter.EVENT_STOP;
         });
@@ -165,60 +221,102 @@ class TimerPage extends Page {
             }
         });
         row.add_child(value);
-        this._lockable.push(value);
-        for (const [glyph, step, accessibleName] of [['isle-minus-symbolic', -1, `Shorter ${name.toLowerCase()}`],
-            ['isle-plus-symbolic', 1, `Longer ${name.toLowerCase()}`]]) {
+        for (const [glyph, step, accessibleName] of [['isle-minus-symbolic', -1, length.less],
+            ['isle-plus-symbolic', 1, length.more]]) {
             const button = iconButton(glyph, 'isle-button-flat isle-stepper-button',
-                () => this._step(key, step, min, max), {size: 12, accessibleName});
+                () => this._step(length, step), {size: 12, accessibleName});
             row.add_child(button);
-            this._lockable.push(button);
+            this._buttons.push({length, step, button});
         }
         return row;
     }
 
-    /** One stepper click, kept within `min`..`max` minutes. */
-    _step(key, step, min, max) {
-        if (this._locked)
-            return;
-        // From what was last asked for: clicks faster than isled answers each count.
-        const config = this._asked ?? this.daemon.state.pomodoroConfig;
-        if (!config)
-            return;
-        const minutes = Math.min(max, Math.max(min, (config[key] ?? min) + step));
-        this._setMinutes(key, minutes);
+    /** "Auto-start breaks  ⬤": a switch, its whole row pressed to flip it. */
+    _buildSwitch({key, label: name}) {
+        const button = this._buildRowButton(name, 'isle-timer-switch-name', 'isle-timer-switch');
+        button.set({toggle_mode: true, accessible_name: name});
+        const track = new St.Widget({style_class: 'isle-switch', layout_manager: new Clutter.BinLayout(),
+            y_align: Clutter.ActorAlign.CENTER});
+        // Expanding, so the track lays it at its start (a child that doesn't expand is centred, whatever its align):
+        // off, the knob rests at the left end; on, it has travelled to the right one.
+        const knob = new St.Widget({style_class: 'isle-switch-knob', x_expand: true, x_align: Clutter.ActorAlign.START,
+            y_align: Clutter.ActorAlign.CENTER});
+        track.add_child(knob);
+        button.child.add_child(track);
+        // The knob slides as the track turns green (the row's :checked); straight there while out of sight.
+        const place = () => {
+            const x = button.checked ? px(KNOB_TRAVEL) : 0;
+            if (knob.mapped)
+                knob.ease({translation_x: x, duration: KNOB_MS, mode: Clutter.AnimationMode.EASE_IN_OUT_QUAD});
+            else
+                knob.translation_x = x;
+        };
+        button.connect('notify::checked', place);
+        onUiScale(knob, place);
+        // Toggled already as the click arrives.
+        button.connect('clicked', () => this._setConfig(key, button.checked));
+        this._switches.set(key, button);
+        return button;
     }
 
-    /** Keeps a typed length, within the stepper's limits. */
-    _saveValue(key, value, min, max) {
-        const minutes = this._locked ? null : typedMinutes(value.text, min, max);
-        if (minutes === null) {
-            this._showValue(key, value);
+    /** What isled holds, or the changes it hasn't answered yet. */
+    _config() {
+        return this._asked ?? this.daemon.state.pomodoroConfig;
+    }
+
+    /** Whether `length` holds still now (from Start until Reset). */
+    _held(length) {
+        return heldNow(length, this._phaseNow);
+    }
+
+    /** One − or + click, kept within the length's limits. */
+    _step(length, step) {
+        const config = this._config();
+        if (this._held(length) || !config)
+            return;
+        this._setNumber(length, stepped(length, config[length.key], step));
+    }
+
+    /** Keeps a typed number, within its limits. */
+    _saveValue(length, value) {
+        const typed = this._held(length) ? null : typedMinutes(value.text, length.min, length.max);
+        if (typed === null) {
+            this._showValue(length, value);
             return;
         }
-        this._setMinutes(key, minutes);
+        this._setNumber(length, typed);
     }
 
-    /** Puts back the length isled has on Esc. */
-    _cancelValue(key, value) {
-        this._showValue(key, value);
+    /** A number from this page, as isled will hold it; its fields on both sides show it at once. */
+    _setNumber(length, number) {
+        if (!this._config())
+            return;
+        for (const {length: other, entry} of this._fields) {
+            if (other === length)
+                entry.text = String(number);
+        }
+        this._setConfig(length.key, number);
     }
 
-    /** A length from this page, as isled will hold it; the field shows it at once. */
-    _setMinutes(key, minutes) {
-        const config = this._asked ?? this.daemon.state.pomodoroConfig;
-        if (!config)
+    /** Asks isled to keep `value` for `key`, counted from what was last asked: changes faster than isled answers each
+     * count. Without isled's config yet, nothing is asked and the page shows what it has. */
+    _setConfig(key, value) {
+        const config = this._config();
+        if (!config) {
+            this._syncConfig();
             return;
-        this._values.get(key).text = String(minutes);
-        if (minutes === config[key])
+        }
+        if (config[key] === value)
             return;
-        this._asked = {...config, [key]: minutes};
+        this._asked = {...config, [key]: value};
         this.daemon.call('pomodoro', 'SetConfig', JSON.stringify(this._asked));
+        this._syncSteps();
     }
 
-    /** The length isled holds, or the clicks it hasn't answered yet. */
-    _showValue(key, value) {
-        const shown = this._asked ?? this.daemon.state.pomodoroConfig;
-        value.text = shown?.[key] !== undefined ? String(shown[key]) : '–';
+    /** The number isled holds, or the change it hasn't answered yet. */
+    _showValue(length, value) {
+        const shown = this._config()?.[length.key];
+        value.text = shown !== undefined ? String(shown) : '–';
     }
 
     /** Ends typing: the keyboard goes back to the island, or to the page's next field. */
@@ -227,54 +325,96 @@ class TimerPage extends Page {
         this.emit('request-keyboard', false);
     }
 
-    /** Ends any typing with isled's length back in the field. */
-    _cancelTyping() {
-        for (const {key} of STEPPERS) {
-            const value = this._values.get(key);
-            if (!value.clutter_text.has_key_focus())
+    /** Ends any typing in the fields `which` picks, with isled's number back in the field. */
+    _cancelTyping(which = () => true) {
+        for (const {length, entry} of this._fields) {
+            if (!which(length) || !entry.clutter_text.has_key_focus())
                 continue;
-            this._showValue(key, value);
+            this._showValue(length, entry);
             this._giveKeyboardBack();
         }
     }
 
-    /** From Start until Reset the lengths hold still and take no clicks, keys or focus: each length reads on in grey
+    /** Keeps what is being typed, as a click elsewhere does; whether anything was. */
+    _settleTyping() {
+        let saved = false;
+        for (const {length, entry} of this._fields) {
+            if (!entry.clutter_text.has_key_focus())
+                continue;
+            this._saveValue(length, entry);
+            this._giveKeyboardBack();
+            saved = true;
+        }
+        return saved;
+    }
+
+    /** From Start until Reset a phase's length holds still and takes no clicks, keys or focus: each reads on in grey
      * (`.isle-stepper-locked`, not faded), its − / + dimmed. Only on a change: this runs every tick. */
     _syncLock(locked) {
         if (locked === this._locked)
             return;
         this._locked = locked;
         if (locked)
-            this._cancelTyping();
-        for (const row of this._stepperRows) {
+            this._cancelTyping(length => length.held);
+        for (const row of this._heldRows) {
             if (locked)
                 row.add_style_class_name('isle-stepper-locked');
             else
                 row.remove_style_class_name('isle-stepper-locked');
         }
-        for (const actor of this._lockable) {
-            if (actor instanceof St.Entry) {
-                // The field's text takes clicks of its own; it is editable only while typed in.
-                actor.reactive = actor.can_focus = actor.clutter_text.reactive = !locked;
-            } else {
-                setEnabled(actor, !locked);
-            }
+        // The field's text takes clicks of its own; it is editable only while typed in.
+        for (const {length, entry} of this._fields) {
+            if (length.held)
+                entry.reactive = entry.can_focus = entry.clutter_text.reactive = !locked;
+        }
+        this._syncSteps();
+    }
+
+    /** Each − and + dimmed where it would change nothing (at a limit) or while its length holds still. One that has
+     * the keys keeps them: pressed again it does nothing, where handing them to the other would count back. */
+    _syncSteps() {
+        const config = this._config();
+        for (const {length, step, button} of this._buttons) {
+            const enabled = !this._held(length) && canStep(length, config?.[length.key], step);
+            if (button._isleDisabled !== !enabled)
+                setEnabled(button, enabled);
         }
     }
 
-    /** Steppers show isled's lengths, or the clicks it hasn't answered yet. */
-    _syncSteppers() {
+    /** Fields, steppers and switches show isled's config, or the changes it hasn't answered yet. */
+    _syncConfig() {
         const config = this.daemon.state.pomodoroConfig;
-        // isled has caught up with the clicks (or another change came): its config holds again.
-        if (this._asked && (!config || STEPPERS.every(({key}) => config[key] === this._asked[key])))
+        // isled has caught up with the changes (or another came): its config holds again.
+        if (this._asked && (!config || Object.keys(this._asked).every(key => config[key] === this._asked[key])))
             this._asked = null;
-        for (const {key} of STEPPERS) {
-            const value = this._values.get(key);
-            // Not while a length is being typed: its field is the user's until they leave it.
-            if (value.clutter_text.has_key_focus())
+        for (const {length, entry} of this._fields) {
+            // Not while a number is being typed: its field is the user's until they leave it.
+            if (entry.clutter_text.has_key_focus())
                 continue;
-            this._showValue(key, value);
+            this._showValue(length, entry);
         }
+        const shown = this._config();
+        for (const [key, button] of this._switches) {
+            const on = Boolean(shown?.[key]);
+            if (button.checked !== on)
+                button.checked = on;
+        }
+        this._syncSteps();
+    }
+
+    /** "More": every length and the switches in the steppers' and Start's place; ✓ puts them back. A number being
+     * typed is kept. Turned over from the keyboard, the keys go to the button in the other's place (✓, or "More"),
+     * so the same key turns it back. */
+    _showMore(more) {
+        if (more === this._more)
+            return;
+        const fromKeys = (more ? this._moreButton : this._done).has_key_focus();
+        this._settleTyping();
+        this._more = more;
+        this._front.visible = !more;
+        this._moreSide.visible = more;
+        if (fromKeys)
+            (more ? this._done : this._moreButton).grab_key_focus();
     }
 
     /** Only once a session has started. */
@@ -304,6 +444,7 @@ class TimerPage extends Page {
         this._playIcon.gicon = icon(state.running ? 'isle-pause-symbolic' : 'isle-play-symbolic');
         this._playLabel.text = state.running ? 'Pause' : idle ? 'Start' : 'Resume';
         this._reset.visible = !idle;
+        this._phaseNow = state.phase;
         this._syncLock(!idle);
         this._scheduleTick(state);
     }
@@ -332,7 +473,7 @@ class TimerPage extends Page {
     /** The time may be stale after a while off screen. */
     onActivate() {
         this._update();
-        this._syncSteppers();
+        this._syncConfig();
         this._centreSteppers();
     }
 
@@ -348,21 +489,14 @@ class TimerPage extends Page {
             this._steppers.translation_x = shift;
     }
 
-    /** Forgets unanswered clicks, and settles a length still being typed. */
+    /** Forgets unanswered changes, settles a number still being typed, and turns back to the ring and Start: the
+     * other side is for one visit. */
     onDeactivate() {
-        let saved = false;
-        for (const {key, min, max} of STEPPERS) {
-            const value = this._values.get(key);
-            if (!value.clutter_text.has_key_focus())
-                continue;
-            this._saveValue(key, value, min, max);
-            this._giveKeyboardBack();
-            saved = true;
-        }
-        // A click isled refused, or a change from Settings meanwhile: what it holds shows next time.
-        // A length just typed stays shown until isled answers it.
-        if (!saved)
+        // A change isled refused, or one from elsewhere meanwhile: what it holds shows next time. A number just typed
+        // stays shown until isled answers it.
+        if (!this._settleTyping())
             this._asked = null;
-        this._syncSteppers();
+        this._syncConfig();
+        this._showMore(false);
     }
 });

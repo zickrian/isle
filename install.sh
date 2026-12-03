@@ -32,9 +32,11 @@ put() {
 }
 VERSION="$(grep -oE '"version-name": *"[^"]*"' gnome-extension/metadata.json | cut -d'"' -f4)"
 # An update keeps the user's choices; only a first install sets Isle's look.
-# Settings still saved (Isle uninstalled, now back) count as an update too.
+# Settings still saved (Isle uninstalled, now back) count as an update too; so does Isle's own data, which
+# uninstall.sh keeps, where no dconf command can say whether settings are saved.
 if [ -d "$DATA/gnome-shell/extensions/$UUID" ] || [ -x "$BINDIR/isled" ] ||
-    [ -n "$(dconf list /org/gnome/shell/extensions/isle/ 2>/dev/null)" ]; then
+    [ -n "$(dconf list /org/gnome/shell/extensions/isle/ 2>/dev/null)" ] ||
+    [ -n "$(find "$DATA/isle" -mindepth 1 -maxdepth 1 ! -name install.lock ! -name 'extension-new*' -print -quit 2>/dev/null)" ]; then
     FIRST=0
 else
     FIRST=1
@@ -195,10 +197,9 @@ fi
 
 if [ "$FIRST" = 1 ]; then
 step "Setting up the top bar"
-# Isle's look: a slim glass top bar with the island hanging from it like a notch.
+# Isle's look: a glass top bar with the island inside it like a notch; the bar's height and type stay GNOME's.
 # Only on a first install; an update keeps what the user chose since.
 gsettings --schemadir "$DEST/schemas" set org.gnome.shell.extensions.isle top-bar-style glass
-gsettings --schemadir "$DEST/schemas" set org.gnome.shell.extensions.isle compact-top-bar true
 gsettings --schemadir "$DEST/schemas" set org.gnome.shell.extensions.isle island-in-top-bar true
 fi
 

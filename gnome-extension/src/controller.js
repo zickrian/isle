@@ -76,6 +76,8 @@ const MOVE_CHECK_MS = 250;
 const STILL_OUTSIDE_MS = 30000;
 /** Grace period before closing when the pointer leaves. */
 const COLLAPSE_DELAY_MS = 300;
+/** The lyrics pinned open wait this long with no song (between one and the next) before they close and unpin. */
+const PINNED_GAP_MS = 5000;
 /** An alert the pointer rested on stays this long once it leaves, to finish reading. */
 const ALERT_LEAVE_MS = 1500;
 /** Touchpad travel over an alert that puts it away (up) or opens the island (down); a wheel's click is one. */
@@ -124,14 +126,20 @@ const PEEK_SHOULDER = 13;
 const EXPANDED_RADIUS = 32;
 const EXPANDED_SHOULDER = 22;
 const VOICE_RADIUS = 26;
-// The pill (Settings → Shape) floats with room above it: centred in the top bar (36 px round a pill, see shell.js), 3 px
-// above and below; just below a bar it hangs under; from a display's top edge without one. Closed, it is 30 px tall in
-// the bar and 32 off it, its signs and clock the bar's size in it as the notch's are (larger off it), and fully round;
-// open, an alert or the assistant grow down from where it sits, round all over.
+// The pill (Settings → Shape) floats with room above it: centred in the top bar, 3 px above and below (the bar keeps
+// the notch's 34 px, so windows start where they do with a notch); just below a bar it hangs under; from a display's
+// top edge without one. Closed, it is 28 px tall in the bar and 32 off it, its signs and clock the bar's size in it
+// as the notch's are (larger off it), and fully round; open, an alert or the assistant grow down from
+// PILL_OPEN_GAP below the top at least, round all over, and go back up as they close.
 const PILL_IN_BAR_GAP = 3;
+const PILL_OPEN_GAP = 8;
 const PILL_BELOW_BAR_GAP = 6;
 const PILL_EDGE_GAP = 8;
 const PILL_HEIGHT = 32;
+/** Settings → Size on Large: the closed island this much taller below the bar (a pill and a notch alike), and its
+ * corners this much rounder. Inside the bar, the bar itself is taller (see stylesheet.css). */
+const LARGE_TALLER = 4;
+const LARGE_ROUNDER = 1;
 /** Open, a pill's tabs sit this much lower in it (CSS px): 11 px from its edge, clear of its 32 px corners, as the
  * notch's sit in the bar; its pages keep their 20 px to the sides and the bottom. */
 const PILL_HEADER_TOP = 8;
@@ -193,6 +201,9 @@ export class Controller {
         this._askedAt = new Map();
         /** The AIs whose hook isled is changing now, and whether to ask again after (see `_hookAgent`). */
         this._hooking = new Map();
+        /** Why each AI's hook was last refused, said once on the island, and when its config had last changed then
+         * (see `_setHooked`, `_hookNewAgents`). */
+        this._agentRefusals = new Map();
         this._presentation = 'compact';
         /** Whether auto-hide has faded the closed island away (see `_syncAutoHide`). */
         this._autoHidden = false;
@@ -427,7 +438,7 @@ export class Controller {
         const size = {height: PAGE_HEIGHT};
         return [
             () => new CallPage(this._daemon, this._call, this._privacy, this._settings, size),
-            () => new MediaPage(this._daemon, this._audio, size),
+            () => new MediaPage(this._daemon, this._audio, this._settings, size),
             () => new NotificationsPage(this._daemon, this._notifications, size),
             () => new TimerPage(this._daemon, size),
             () => new TasksPage(this._daemon, size),
@@ -550,7 +561,7 @@ export class Controller {
                 this._render();
         });
 
-        this._settingsChanged = ['notch-depth', 'island-in-top-bar'].map(key =>
+        this._settingsChanged = ['notch-depth', 'island-in-top-bar', 'open-size'].map(key =>
             this._settings.connect(`changed::${key}`, () => this._render()));
         // Notch or pill: where the island starts, whether it blends into a black bar, and its open header.
         this._settingsChanged.push(this._settings.connect('changed::island-shape', () => this._updateGeometry()));
@@ -583,6 +594,8 @@ export class Controller {
             this._syncMonitor();
             this._syncFullscreen();
         });
+        // The overview over a full-screen app shows the island and its alerts, and takes them back as it closes.
+        this._windowsShown = global.window_group.connect('notify::visible', () => this._syncFullscreen());
         this._settingsChanged.push(this._settings.connect('changed::voice-assistant', () => {
             this._syncVoiceEnabled();
             this._syncUsage();
@@ -590,7 +603,8 @@ export class Controller {
         this._settingsChanged.push(this._settings.connect('changed::voice-shortcut', () => (this._voice.shortcut = this._voiceShortcut)));
         for (const key of ['bot-shape', 'bot-color', 'bot-glow'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncBotLook()));
-        for (const key of ['usage-enabled', 'usage-claude', 'usage-codex', 'usage-grok', 'usage-warn', 'usage-critical'])
+        for (const key of ['usage-enabled', 'usage-claude', 'usage-codex', 'usage-grok', 'usage-agy', 'usage-warn', 'usage-critical',
+            'usage-order', 'usage-layout'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncUsage()));
         for (const key of ['event-alerts', 'event-alert-minutes'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncEventAlerts()));
@@ -614,7 +628,7 @@ export class Controller {
         }));
         for (const provider of AGENT_PROVIDERS) {
             this._settingsChanged.push(this._settings.connect(`changed::agent-alerts-${provider}`, () =>
-                this._hookAgent(provider)));
+                this._hookAgent(provider, true)));
         }
 
         this._topBar.connect('height-changed', () => this._updateGeometry());
@@ -713,7 +727,8 @@ export class Controller {
                 this._onShare();
         });
         this._settingsChanged.push(this._settings.connect('changed::check-updates', () => this._syncUpdates()));
-        this._settingsChanged.push(this._settings.connect('changed::lyrics-online', () => this._syncLyrics()));
+        for (const key of ['lyrics-online', 'lyrics-netease'])
+            this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncLyrics()));
         this._voice.connect('orb-clicked', () => this._onVoiceKey());
         // The × on an answer or an alert puts it away, as a click on the answer or a right click on the alert does.
         this._voice.connect('close-requested', () => this.collapse());
@@ -992,17 +1007,41 @@ export class Controller {
             !(global.window_group.visible && this._monitor?.inFullscreen));
     }
 
+    /** Whether `monitor` has a full-screen app the island waits over for the pointer at the top edge (Settings). */
+    _revealsOverFullscreen(monitor) {
+        return this._settings.get_boolean('reveal-in-fullscreen') && global.window_group.visible &&
+            Boolean(monitor?.inFullscreen);
+    }
+
     // GNOME hides the island under a fullscreen window only when fullscreen changes, not when it moves
     // to another display: its rule (layout.js `_updateActorVisibility`), here.
     _syncFullscreen() {
+        if (this._destroying)
+            return;
         this._island.visible = this._canShowOverFullscreen() ||
             !(global.window_group.visible && this._monitor?.inFullscreen);
-        // Hidden under a full-screen app, pinned lyrics let go: kept open, they would hold the alerts back after it.
-        if (!this._island.visible && this._lyricsHeld)
+        // Hidden under a full-screen app (or kept there for the pointer alone), pinned lyrics let go: kept open,
+        // they would hold the alerts back after it.
+        if (!this._alertsAllowed && this._lyricsHeld)
             this.collapse();
-        // Leaving full screen with the island kept visible for edge reveal: queued alerts can show now.
-        if (this._alertsAllowed && !this._alert)
-            this._nextAlert();
+        // On X11 the band to point at is the island's own over a full-screen app (see `_chromeParams`).
+        this._trackIsland();
+        this._syncHeldAlerts();
+    }
+
+    /** Kept over a full-screen app for the pointer alone (Reveal in full screen), alerts wait as under a hidden
+     * island: the one on screen and the agents' asks as the app takes the screen (see `_onHidden`), and what waited
+     * shows once it lets go, or in the overview. */
+    _syncHeldAlerts() {
+        // Hidden, or shown again: `notify::visible` has done both.
+        if (!this._island.visible)
+            return;
+        if (this._alertsAllowed) {
+            if (!this._alert && this._queue.length)
+                this._nextAlert();
+        } else if (this._alert || this._queue.some(alert => alert.onDismissed && !alert.answered)) {
+            this._onHidden();
+        }
     }
 
     // Auto-hide
@@ -1021,7 +1060,7 @@ export class Controller {
         const monitor = mirror?.monitor ?? this._monitor;
         const mode = this._settings.get_string('auto-hide');
         const fullscreen = this._overFullscreenOn(monitor);
-        const revealInFullscreen = this._settings.get_boolean('reveal-in-fullscreen');
+        const revealInFullscreen = this._revealsOverFullscreen(monitor);
         const when = autoHide({
             mode, fullscreen, revealInFullscreen,
             // A copy shows the island's alert, or else the closed island.
@@ -1077,7 +1116,8 @@ export class Controller {
     /** Fades the island, or a copy of it (`mirror`), out or back (see Island.setAutoHidden). */
     _setAutoHidden(hidden, band = 0, mirror = null) {
         if (mirror) {
-            if (mirror.setAutoHidden(hidden, band, this._isOnBar(mirror.monitor)))
+            const inBar = this._isOnBar(mirror.monitor) && !this._revealsOverFullscreen(mirror.monitor);
+            if (mirror.setAutoHidden(hidden, band, inBar))
                 this._syncScanout();
             return;
         }
@@ -1089,12 +1129,13 @@ export class Controller {
         this._syncScanout();
     }
 
-    /** As chrome: over a full-screen app only for alerts (Settings). On X11 (GNOME 49 and older) hidden in the bar,
-     * out of the input region, so clicks below reach the windows; the band stays in the bar's own. */
+    /** As chrome: over a full-screen app only for alerts or the pointer at the top edge (Settings). On X11 (GNOME 49
+     * and older) hidden in the bar, out of the input region, so clicks below reach the windows; the band stays in the
+     * bar's own. Over a full-screen app the bar is away, its input region with it: the band there is the island's. */
     _chromeParams() {
         const params = {trackFullscreen: !this._canShowOverFullscreen()};
         if (!isWayland())
-            params.affectsInputRegion = !this._autoHidden || !this._onBar;
+            params.affectsInputRegion = !this._autoHidden || !this._onBar || this._revealsOverFullscreen(this._monitor);
         return params;
     }
 
@@ -1195,6 +1236,12 @@ export class Controller {
             : this._topBar.height + PILL_BELOW_BAR_GAP * scale;
     }
 
+    /** A pill's room above it while it shows more than the closed island: never nearer the top than PILL_OPEN_GAP. */
+    _pillOpenGapOn(onBar) {
+        const gap = this._pillGapOn(onBar);
+        return gap === null ? null : Math.max(gap, PILL_OPEN_GAP * uiScale());
+    }
+
     // Calendar and AI agents
 
     /** The calendar alarms, as Settings say (see `CalendarPage.alarmLead`). */
@@ -1279,6 +1326,9 @@ export class Controller {
 
     /** Lyrics are looked up online only for the Music page, and only while it is in the island. */
     _syncLyrics() {
+        // Before the lyrics are turned on: the first lookup then knows where it may ask. An isled from before
+        // NetEase (Isle updated, isled not yet restarted) refuses it, and looks on LRCLIB alone.
+        this._daemon.attemptQuietly('media', 'SetLyricsNetease', this._settings.get_boolean('lyrics-netease'));
         this._daemon.call('media', 'SetLyrics', this._settings.get_boolean('lyrics-online') &&
             !this._settings.get_strv('hidden-pages').includes('music'));
     }
@@ -1332,33 +1382,43 @@ export class Controller {
                 this._agentsFound[provider] = Boolean(found);
             if (appeared && !hooked && this._settings.get_boolean(`agent-alerts-${provider}`))
                 this._hookAgent(provider);
-        }
-    }
-
-    /** `_setHooked`, one call at a time per AI: two at once (isled appearing as its state comes) would race
-     * on the AI's config file, and the one refused would turn the switch off. One asked meanwhile runs after. */
-    async _hookAgent(provider) {
-        if (this._hooking.has(provider)) {
-            this._hooking.set(provider, true);
-            return;
-        }
-        this._hooking.set(provider, false);
-        try {
-            await this._setHooked(provider);
-        } finally {
-            const again = this._hooking.get(provider);
-            this._hooking.delete(provider);
-            if (again && !this._destroying)
+            // Refused before (its config not JSON, say) and its config changed since: tried again. A refusal
+            // writes nothing, so this never repeats by itself.
+            const refused = this._agentRefusals.get(provider);
+            if (refused && !appeared && found && !hooked && agents[provider].edited_ms !== refused.edited &&
+                this._settings.get_boolean(`agent-alerts-${provider}`))
                 this._hookAgent(provider);
         }
     }
 
-    /** Puts in or takes out `provider`'s hook, as its switch says; refused, the switch goes off and says why. */
-    async _setHooked(provider) {
+    /** `_setHooked`, one call at a time per AI: two at once (isled appearing as its state comes) would race
+     * on the AI's config file. One asked meanwhile runs after, `byUser` if either was. */
+    async _hookAgent(provider, byUser = false) {
+        if (this._hooking.has(provider)) {
+            this._hooking.set(provider, {again: true, byUser: byUser || this._hooking.get(provider).byUser});
+            return;
+        }
+        this._hooking.set(provider, {again: false, byUser: false});
+        try {
+            await this._setHooked(provider, byUser);
+        } finally {
+            const next = this._hooking.get(provider);
+            this._hooking.delete(provider);
+            if (next.again && !this._destroying)
+                this._hookAgent(provider, next.byUser);
+        }
+    }
+
+    /** Puts in or takes out `provider`'s hook, as its switch says; refused, it says why, on the island and in
+     * Settings' row. The switch always stays as the user set it, and the hook is tried again once the AI's config
+     * changes (see `_hookNewAgents`). */
+    async _setHooked(provider, byUser) {
         const on = this._settings.get_boolean(`agent-alerts-${provider}`);
         const {error} = await this._daemon.attempt('agents', 'SetHooked', provider, on);
         if (this._destroying)
             return;
+        if (!error)
+            this._agentRefusals.delete(provider);
         // On by default: the first time it connects, it says so once, so nothing changes unseen.
         if (!error && on) {
             const told = this._settings.get_strv('agents-announced');
@@ -1370,8 +1430,11 @@ export class Controller {
         }
         if (!error || !on)
             return;
-        this._settings.set_boolean(`agent-alerts-${provider}`, false);
-        this._post(Alerts.agentRefused(provider, error));
+        const edited = this._daemon.state.agents?.[provider]?.edited_ms ?? 0;
+        const told = this._agentRefusals.get(provider)?.error === error;
+        this._agentRefusals.set(provider, {error, edited});
+        if (byUser || !told)
+            this._post(Alerts.agentRefused(provider, error));
     }
 
     /** Whether alerts are on for `provider`. Grok runs Claude's hooks, so it follows Claude's switch. */
@@ -1424,10 +1487,16 @@ export class Controller {
         return windows.filter(named).sort((a, b) => b.get_user_time() - a.get_user_time())[0] ?? null;
     }
 
-    /** Sizes and shapes the island for what it shows now: the assistant, the pages, an alert, or nothing. */
-    _render() {
+    /** Sizes and shapes the island for what it shows now: the assistant, the pages, an alert, or nothing. With
+     * `answer`, the assistant's answer came on: the island grows to it without bouncing (see `morph`). */
+    _render({answer = false} = {}) {
         if (this._destroying)
             return;
+        // Several changes made as one (see `_renderOnce`): shown once they are all made.
+        if (this._renderHeld) {
+            this._renderWaits = true;
+            return;
+        }
         const presentation = this._voiceOpen ? 'voice'
             : this._expandWanted ? 'expanded' : this._alert ? 'peek' : 'compact';
         this._presentation = presentation;
@@ -1447,8 +1516,8 @@ export class Controller {
         // Alerts hang below the top bar; the open island's header sits in the bar. The compact island
         // either hangs too or sits inside the bar like a notch, covering no window.
         // A pill floats this far below the top, whatever it shows; the notch starts at it.
-        const gap = this._pillGapOn(this._onBar);
-        this._island.pillGap = gap;
+        this._island.pillGap = this._pillGapOn(this._onBar);
+        const gap = this._pillOpenGapOn(this._onBar);
         // The open island's padding, kept as it will be while it is closed too: the warm-up then lays its pages out
         // styled as they show. Set only as it opened, it restyled every page then, each paying for it as it first
         // showed. A new one later (another display, another shape) has them laid out ahead again.
@@ -1470,6 +1539,7 @@ export class Controller {
                 height: header + (this._expanded.pageHeight + BOTTOM_PADDING) * scale,
                 radius: EXPANDED_RADIUS * scale,
                 shoulder: gap === null ? EXPANDED_SHOULDER * scale : 0,
+                gap: gap ?? undefined,
             };
             view = this._expanded;
             break;
@@ -1478,7 +1548,7 @@ export class Controller {
             // Like an alert, it hangs below the bar (or near the top of the screen); a pill's from where it floats.
             const inset = gap ?? (this._blendsIn ? top : PEEK_TOP_GLASS * scale);
             size = {width: this._voice.preferredWidth, height: inset + this._voice.fit(), radius: VOICE_RADIUS * scale,
-                shoulder: gap === null ? PEEK_SHOULDER * scale : 0};
+                shoulder: gap === null ? PEEK_SHOULDER * scale : 0, gap: gap ?? undefined};
             view = this._voice;
             view.style = `padding-top: ${inset / scale}px;`;
             break;
@@ -1496,7 +1566,7 @@ export class Controller {
         view.set_size(size.width, size.height);
         if (this._onBar)
             this._topBar.reserveWidth(this._compact.preferredWidth, this._footprint(this._compact));
-        this._island.morph(size, view);
+        this._island.morph(size, view, {gentle: answer && presentation === 'voice' && this._island.view === view});
         this._expanded.setActive(presentation === 'expanded');
         this._voice.setActive(presentation === 'voice');
         // A new alert under the pointer: its × shows (or not) at once.
@@ -1525,24 +1595,27 @@ export class Controller {
         const top = onBar ? this._topBar.height : 0;
         const inBar = onBar && this._settings.get_boolean('island-in-top-bar');
         compact.inBar = this._compactInBar(onBar);
+        const large = this._settings.get_string('open-size') === 'large';
+        compact.large = large;
+        const taller = large ? LARGE_TALLER : 0, rounder = large ? LARGE_ROUNDER : 0;
         const gap = this._pillGapOn(onBar);
         if (gap !== null) {
             // A pill: centred in the bar, or PILL_HEIGHT tall off it; round all over (the island caps the radius).
-            const body = inBar ? Math.max(0, top - 2 * gap) : PILL_HEIGHT * scale;
+            const body = inBar ? Math.max(0, top - 2 * gap) : (PILL_HEIGHT + taller) * scale;
             compact.pill = true;
             compact.bodyHeight = body;
             compact.style = `padding-top: ${gap / scale}px;`;
-            return {width: compact.preferredWidth, height: gap + body, radius: body / 2, shoulder: 0};
+            return {width: compact.preferredWidth, height: gap + body, radius: body / 2, shoulder: 0, gap};
         }
         compact.pill = false;
         // Closed inside the bar, it leaves the bar's last few pixels free (Settings); open, it fills the bar.
         const band = top - (inBar ? this._topBar.gap : 0);
-        const depth = this._settings.get_int('notch-depth') * scale;
+        const depth = (this._settings.get_int('notch-depth') + taller) * scale;
         compact.bodyHeight = inBar ? band : depth;
         const size = {
             width: compact.preferredWidth,
             height: inBar ? band : top + depth,
-            radius: (inBar ? IN_BAR_RADIUS : COMPACT_RADIUS) * scale,
+            radius: ((inBar ? IN_BAR_RADIUS : COMPACT_RADIUS) + rounder) * scale,
             shoulder: (inBar ? IN_BAR_SHOULDER : COMPACT_SHOULDER) * scale,
         };
         compact.style = inBar ? null : `padding-top: ${top / scale}px;`;
@@ -1561,11 +1634,16 @@ export class Controller {
     /** An alert's size on a display with the top bar (`onBar`) or without, `peek` (showing it) styled for it. */
     _peekShape(peek, onBar) {
         const scale = uiScale();
+        // Settings → Size → Large: its type larger, as the closed island's and the pages'.
+        if (this._settings.get_string('open-size') === 'large')
+            peek.add_style_class_name('isle-peek-large');
+        else
+            peek.remove_style_class_name('isle-peek-large');
         // Off a black bar its room above counts from the screen's top, as much as below; a pill's from where it floats.
-        const gap = this._pillGapOn(onBar);
+        const gap = this._pillOpenGapOn(onBar);
         const inset = gap ?? (this._blendsInOn(onBar) ? this._topBar.height : 0);
         const size = {width: peek.preferredWidth, height: inset + peek.preferredHeight, radius: PEEK_RADIUS * scale,
-            shoulder: gap === null ? PEEK_SHOULDER * scale : 0};
+            shoulder: gap === null ? PEEK_SHOULDER * scale : 0, gap: gap ?? undefined};
         peek.style = `padding-top: ${inset / scale}px;`;
         return size;
     }
@@ -1635,6 +1713,22 @@ export class Controller {
             if (this._voiceBound)
                 steps.push(() => island.warmView(this._voice, true) && island.warmView(this._voice, false));
         }
+        // The conversation, when it changed: laid out ahead, a frame given to it, so opening the assistant on it
+        // (the ✦) builds none of it in the frames the island grows in.
+        if (this._voiceBound && this._chatCold && this._history.length) {
+            steps.push(() => {
+                this._voice.setHistory(this._history);
+                this._voice.warmChat(true);
+                this._chatWarming = island.warmView(this._voice, true);
+            });
+            steps.push(() => {
+                if (this._chatWarming)
+                    island.warmView(this._voice, false);
+                this._voice.warmChat(false);
+                this._chatWarming = false;
+                this._chatCold = false;
+            });
+        }
         if (pages.length || all) {
             steps.push(() => {
                 this._warmShown = island.warmView(expanded, true);
@@ -1680,8 +1774,9 @@ export class Controller {
 
     /** Lays out the pages that changed out of sight, once the island has rested closed a while. */
     _scheduleWarm() {
+        const chat = this._voiceBound && this._chatCold && this._history.length > 0;
         if (this._presentation !== 'compact' || !this._island.mapped || this._timeouts.has('warm') ||
-            !this._expanded.pages.some(page => page.cold && !page.hidden))
+            !(chat || this._expanded.pages.some(page => page.cold && !page.hidden)))
             return;
         const sinceLast = GLib.get_monotonic_time() / 1000 - (this._warmedAt ?? -Infinity);
         this._later('warm', Math.max(WARM_AFTER_CLOSE_MS, WARM_GAP_MS - sinceLast), () => this._warmUp(false));
@@ -1689,8 +1784,8 @@ export class Controller {
 
     /** The assistant's shape and colours, from Settings (see bot.js). */
     _readBotLook() {
-        return {shape: this._settings.get_string('bot-shape'),
-            palette: paletteFor(this._settings.get_string('bot-color'), this._settings.get_string('bot-glow'))};
+        const shape = this._settings.get_string('bot-shape');
+        return {shape, palette: paletteFor(this._settings.get_string('bot-color'), this._settings.get_string('bot-glow'), shape)};
     }
 
     /** Settings changed the bot: the voice view and the island's glow follow. */
@@ -1930,8 +2025,12 @@ export class Controller {
                 this._setKeyboard(false);
             return;
         }
-        if (this._expandWanted && !this._voiceOpen && !this._keyboardGrab && !this._island.hovered)
-            this._later('collapse', COLLAPSE_DELAY_MS, () => this._collapseUnlessHeld());
+        if (this._expandWanted && !this._voiceOpen && !this._keyboardGrab && !this._island.hovered) {
+            // Still pinned, only no song just now (one ended, the next not yet told): the pin waits for it.
+            const music = this._expanded.pageNamed('music');
+            const between = this._expanded.page === music && music?.waitsForSong;
+            this._later('collapse', between ? PINNED_GAP_MS : COLLAPSE_DELAY_MS, () => this._collapseUnlessHeld());
+        }
     }
 
     /** What a click on the closed island does: an alert's own action, or else the island opens. */
@@ -2059,7 +2158,9 @@ export class Controller {
         case Clutter.BUTTON_PRIMARY:
             return this._openFromClosed();
         case Clutter.BUTTON_MIDDLE:
-            this._daemon.call('media', 'PlayPause');
+            // Nothing playing, nothing to play or pause (isled would refuse it).
+            if (Playback.hasTrack(this._daemon.state.nowPlaying))
+                this._daemon.call('media', 'PlayPause');
             return Clutter.EVENT_STOP;
         case Clutter.BUTTON_SECONDARY:
             // On an alert: puts it away without opening what it is about.
@@ -2474,12 +2575,14 @@ export class Controller {
             this._postOsd(icon, label, mine.level, mine.maxLevel);
             return this._mirrors.length ? true : [own];
         }
-        // Working on another display, the user would not see it: GNOME shows its own there. Not with a copy of
-        // the island on each display, which shows it too.
-        if (Main.layoutManager.monitors.length > 1 && !this._mirrors.length && global.display.get_current_monitor() !== own)
+        // The volume, about every display: the island's display's is the island's wherever the pointer is, and
+        // GNOME shows its own on the other displays only, where the user may be looking (#66). GNOME's own on the
+        // island's display flickered there as the island and GNOME took it in turn. With a copy of the island on
+        // each display, the island shows it everywhere.
+        if (own === undefined && Main.layoutManager.monitors.length > 1)
             return false;
         this._postOsd(icon, label, level, maxLevel);
-        return true;
+        return Main.layoutManager.monitors.length > 1 && !this._mirrors.length ? [own] : true;
     }
 
     /** Shows an OSD as the island's alert. */
@@ -2500,8 +2603,9 @@ export class Controller {
         const track = Playback.hasTrack(nowPlaying) ? `${nowPlaying.title}\u001f${nowPlaying.artist}` : null;
         const changed = track !== this._lastTrack;
         this._lastTrack = track;
+        // Not over the lyrics pinned open: they show the new song already, and an alert would close and unpin them.
         if (changed && track && Playback.isPlaying(nowPlaying) && this._settings.get_boolean('track-peek') &&
-            !this._notifications.dnd && !this._expanded.pageNamed('music').hidden)
+            !this._notifications.dnd && !this._expanded.pageNamed('music').hidden && !this._lyricsHeld)
             this._post(Alerts.track(nowPlaying));
     }
 
@@ -2573,12 +2677,15 @@ export class Controller {
             claude: this._settings.get_boolean('usage-claude'),
             codex: this._settings.get_boolean('usage-codex'),
             grok: this._settings.get_boolean('usage-grok'),
+            agy: this._settings.get_boolean('usage-agy'),
             // Off, a plan seen there starts no AI to list its models.
             assistant: this._settings.get_boolean('voice-assistant'),
             warn: this._settings.get_int('usage-warn'),
             critical: this._settings.get_int('usage-critical'),
         };
-        this._expanded.pageNamed('usage')?.setMarks(config.warn, config.critical);
+        const page = this._expanded.pageNamed('usage');
+        page?.setMarks(config.warn, config.critical);
+        page?.setLook(this._settings.get_strv('usage-order'), this._settings.get_string('usage-layout'));
         this._daemon.call('usage', 'SetConfig', JSON.stringify(config));
     }
 
@@ -2640,6 +2747,30 @@ export class Controller {
     _openVoice({typing = false} = {}) {
         if (!this._voiceBound)
             return;
+        this._renderOnce(() => this._openVoiceNow(typing));
+    }
+
+    /** Runs `change`, which may ask to render several times over (the field, then the conversation above it), and
+     * renders once after it: each render measures and lays out the island, and three of them before the first
+     * frame held the assistant's opening back by as many frames. */
+    _renderOnce(change, options = {}) {
+        if (this._renderHeld) {
+            change();
+            return;
+        }
+        this._renderHeld = true;
+        this._renderWaits = false;
+        try {
+            change();
+        } finally {
+            this._renderHeld = false;
+            if (this._renderWaits)
+                this._render(options);
+        }
+    }
+
+    /** `_openVoice`, its renders held (see there). */
+    _openVoiceNow(typing) {
         // Opened again before the last answer's actions ran: they belonged to that one.
         this._cancel('voice-after');
         this._voiceAfter = [];
@@ -2899,11 +3030,11 @@ export class Controller {
             return;
         }
         this._voice.setState(state);
-        this._render();
+        this._render({answer: true});
         // New text is only measured right once styled; fit the island again then.
         this._later('voice-fit', ALERT_FIT_DELAY_MS, () => {
             if (this._presentation === 'voice')
-                this._render();
+                this._render({answer: true});
         });
         // Once answered, typing goes back to the windows; the answer closes on its own.
         if (state.phase === 'reply' || state.phase === 'error') {
@@ -2967,7 +3098,12 @@ export class Controller {
 
     /** The conversation changed; one brought back by Undo opens again. */
     _onHistory() {
-        this._voice.setHistory(this._history);
+        // An answer joining the open conversation grows the island as the answer itself does (see `_render`).
+        const grew = this._history.length > this._voice.history.length;
+        this._renderOnce(() => this._voice.setHistory(this._history), {answer: grew});
+        // Laid out ahead once the island next rests closed (see `_warmUp`).
+        this._chatCold = true;
+        this._scheduleWarm();
         if (this._openWhenBack) {
             this._cancel('chat-undo');
             this._openWhenBack = false;
@@ -3222,6 +3358,8 @@ export class Controller {
         const monitor = global.backend.get_core_idle_monitor();
         const rest = () => {
             this._setCompact('idle', true);
+            if (this._expanded)
+                this._expanded.idle = true;
             // Away: a reminder or a notification on screen waits for them.
             if (this._alert && waitsWhileAway(this._alert))
                 this._cancel('alert');
@@ -3229,6 +3367,8 @@ export class Controller {
                 this._activeWatch = monitor.add_user_active_watch(() => {
                     this._activeWatch = 0;
                     this._setCompact('idle', false);
+                    if (this._expanded)
+                        this._expanded.idle = false;
                     // Back: one that waited is seen, and starts its time now.
                     this._timeAlert();
                 });
@@ -3296,6 +3436,7 @@ export class Controller {
         this._focusChanged = 0;
         global.display.disconnect(this._focusMonitorChanged);
         global.display.disconnect(this._fullscreenChanged);
+        global.window_group.disconnect(this._windowsShown);
         stopPending();
         if (this._voiceBound)
             Main.wm.removeKeybinding('voice-shortcut');
@@ -3382,6 +3523,8 @@ export class Controller {
             Main.layoutManager.uiGroup.disconnect(this._panelAdded);
         for (const id of [this._focusChanged, this._focusMonitorChanged, this._fullscreenChanged].filter(Boolean))
             global.display.disconnect(id);
+        if (this._windowsShown)
+            global.window_group.disconnect(this._windowsShown);
         this._focusChanged = 0;
         if (this._voiceBound)
             Main.wm.removeKeybinding('voice-shortcut');

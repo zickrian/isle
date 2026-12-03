@@ -490,6 +490,7 @@ export class CallMonitor extends Signals.EventEmitter {
 
     /** Runs `callback` once after `ms`, under `name` so it can be cancelled. */
     _later(name, ms, callback) {
+        this._cancel(name);
         this._timeouts[name] = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
             this._timeouts[name] = 0;
             callback();

@@ -8,18 +8,9 @@ use std::path::{Path, PathBuf};
 
 use super::json_hooks::{self, Spec};
 
-/// What marks a hook as Isle's, whichever isled it runs.
-const MARK: &str = "--agent-hook claude";
-/// The hook events Isle listens to; a permission waits for the user's answer up to ten minutes.
-pub const SPEC: Spec = Spec {
-    events: &[
-        ("PermissionRequest", Some(600)),
-        ("Notification", None),
-        ("Stop", None),
-    ],
-    mark: MARK,
-    retired: &[],
-};
+/// The hook events Isle listens to, and what marks a hook as Isle's whichever isled it runs (isle-core's, the
+/// same on Windows); a permission waits for the user's answer up to ten minutes.
+pub const SPEC: Spec = isle_core::agents::hooks::CLAUDE;
 
 /// Whether Isle's hooks are in the settings file.
 pub fn hooked(path: &Path) -> bool {

@@ -14,6 +14,10 @@ import {Bot} from './bot.js';
 import {onUiScale, px} from './compat.js';
 import * as Theme from './theme.js';
 
+/** Room past its box, as a part of its size, that a hop or a shake may take (an ear, the top of its head): drawn,
+ * never laid out, so the icon takes its size in the layout and is never cut. Used with `room`. */
+export const ROOM = 0.12;
+
 /** How long (ms) a gesture plays; the icon is still again after it. */
 const GESTURE_MS = 750;
 /** It settles into its pose over this much (s) of its own time, drawn once. */
@@ -24,11 +28,13 @@ const ALIVE_MS = 2600;
 /** The bot drawn small, with an optional status badge. */
 export const BotIcon = GObject.registerClass(
 class BotIcon extends St.DrawingArea {
-    /** `size` in CSS pixels; with `body` (CSS pixels) its body is that big, against the box's end. */
-    _init(size, look = {}, {body = 0} = {}) {
+    /** `size` in CSS pixels; with `body` (CSS pixels) its body is that big, against the box's end. With `room`, it
+     * draws past its box by ROOM, for its gestures. */
+    _init(size, look = {}, {body = 0, room = false} = {}) {
         super._init();
         this._size = size;
         this._body = body;
+        this._room = room ? ROOM : 0;
         onUiScale(this, scale => this.set_size(this._size * scale, this._size * scale));
         this._bot = new Bot(look);
         this._bot.holdEyes();
@@ -122,10 +128,17 @@ class BotIcon extends St.DrawingArea {
         this.set_size(px(size), px(size));
     }
 
+    /** Laid out at its size; drawn with its room round it. */
+    vfunc_allocate(box) {
+        super.vfunc_allocate(withRoom(box, this._room * px(this._size)));
+    }
+
     /** Draws the bot, then the badge on top. */
     _paint(area) {
         const cr = area.get_context();
         const size = px(this._size);
+        const room = Math.ceil(this._room * size);
+        cr.translate(room, room);
         if (this._body) {
             // Its body's box scaled to `body`, against the end and centred, on whole pixels so its edges stay
             // sharp; a shape that is not round sits level too.
@@ -183,3 +196,11 @@ class BotIcon extends St.DrawingArea {
         }
     }
 });
+
+/** `box` grown by `room` pixels (rounded up) on every side, or `box` itself with none. */
+export function withRoom(box, room) {
+    const by = Math.ceil(room);
+    if (!by)
+        return box;
+    return new Clutter.ActorBox({x1: box.x1 - by, y1: box.y1 - by, x2: box.x2 + by, y2: box.y2 + by});
+}

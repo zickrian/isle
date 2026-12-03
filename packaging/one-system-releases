@@ -1,0 +1,4 @@
+# Releases for one system only, a line each: the version, then linux or windows ("1.8.1 windows").
+# The release workflow reads it as a version's tag is pushed and builds that system alone; a version with no line
+# here is released for every system. Each system's Isle finds its own newest version by itself, the newest release
+# that has its package (docs/platforms.md), so a release for the other system is never offered to it.

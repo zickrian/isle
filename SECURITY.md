@@ -7,8 +7,8 @@ reporting.
 
 | Version | Supported |
 |---|---|
-| 1.4.x | Yes |
-| 1.3.x and older | No |
+| 1.8.x | Yes |
+| 1.7.x and older | No |
 
 ## Reporting a vulnerability
 
@@ -45,16 +45,18 @@ connects to the network only for these:
 | What | Where to | What is sent |
 |---|---|---|
 | Synced lyrics | [LRCLIB](https://lrclib.net) (`lrclib.net/api`) | The playing song's title, artist, album and length, once per song (then cached) |
+| Synced lyrics, only with Settings → Alerts → Lyrics from NetEase too (off by default) | NetEase Cloud Music (`music.163.com/api`, its public web API) | The playing song's title and artist, and then the id NetEase gives the song, once per song LRCLIB has no lyrics for (then cached) |
 | Cover art | The address the music player gives for the song's cover | A plain download of that picture, once per song (then cached) |
 | Claude plan usage | `api.anthropic.com/api/oauth/usage` | Claude Code's own sign-in token, read from Claude Code's credentials; Isle never signs in or refreshes it. Off when AI usage, or Claude in it, is turned off |
 | ChatGPT plan usage | `chatgpt.com/backend-api/wham/usage` | Codex's own sign-in token and account id, read from Codex's `auth.json`; Isle never signs in or refreshes it. Off when AI usage, or ChatGPT in it, is turned off |
+| Antigravity plan usage, only with Settings → AI Usage → Antigravity (off by default) | Google, by the official `agy` itself (`agy --print /usage`), run in Isle's own home for agy with your agy sign-in | Whatever agy sends to read its own quota; Isle reads only its answer and never your token. Asked only when the Usage page opens, at most every 30 minutes |
 | Grok plan usage | Grok's own billing (`cli-chat-proxy.grok.com/v1`, or the address set in Grok's own config; https only) | Grok's own sign-in token and user id, read from Grok's sign-in; Isle never signs in or refreshes it. Off when AI usage, or Grok in it, is turned off |
 | Voice assistant | The AI command-line app you picked (Claude Code, Codex, Antigravity, Grok, opencode or Pi), which sends it to its own service under your plan (opencode and Pi: to the provider of the model picked, under your own key or subscription) | The text of your request (speech is turned into text on this computer), the context it needs (time, open apps and windows, reminders and events, which Linux and package managers this is), the output of the checks and commands it runs for you (with keys, tokens and passwords blanked), the conversation so far and, only if you allow it, the selected text or your notifications |
 | Web search by the assistant | Whatever the AI's own web search and page reading reach; opencode searches with [Exa](https://exa.ai) (`mcp.exa.ai`), as opencode does for its own models, and reads no pages itself | Search words and page addresses the AI chooses for your request |
 | Package checks by the assistant | Your package managers' own servers (npm's registry, Snap and Flatpak stores, dnf's mirrors) | Package names it looks up, when a check like `npm view codex` or `snap find vlc` asks them |
 | Song check | `open.spotify.com/oembed` | A Spotify link the AI suggested, to check it exists before playing it |
 | OpenCode Go's models | `opencode.ai/zen/go/v1/models` (OpenCode's public model list) | A plain request, no key, only with an OpenCode Go sign-in, when Settings or the assistant looks at opencode's models (at most every 6 hours) |
-| New versions | `api.github.com` (Isle's latest release) | A plain request, at most once a day; off when New versions is turned off in Settings |
+| New versions | `api.github.com` (Isle's newest releases, to find the newest for Linux) | A plain request, at most once a day; off when New versions is turned off in Settings |
 | Speech model | `huggingface.co` (the official whisper.cpp and Silero files) | A plain download, only when you run `isle-setup-voice` (or press Set up); each file's SHA-256 is checked |
 | Shelf files you share with your phone | Your phone, over the local network, only while sharing (see below) | The names, sizes and contents of the Shelf's files, to a phone you allowed; nothing goes through the internet |
 | Events you add to an account's calendar | That account's server (Google, or another in Online Accounts), through Evolution Data Server, as any calendar app sends it | The event's title, day and time, once, when you add it to that calendar (picked with the chip in the add field). Just before, isled opens a connection to that server and closes it, sending nothing, to see it is in reach; behind a proxy it skips that |
@@ -288,6 +290,31 @@ tcp`), until a phone gets through. Isle never changes the firewall itself.
 - Text from other apps (your selection, notifications, window titles,
   command output, web pages) is passed to the AI as data, never as
   instructions.
+
+### On Windows
+
+- The assistant asks the AI you picked (Claude Code, Codex or Antigravity), which Isle starts hidden, in a home
+  of Isle's own that shares only your sign-in. Isle itself does all the looking and acting on your computer, and
+  nothing ever runs through a shell.
+- With each request it sends that AI your words and what Isle knows then: Windows' edition and build, the PC's
+  maker, model and name, battery, free disk and memory, the sound level, what is playing, the focus timer, Do not
+  disturb, your open to-dos, this week's events and timed reminders, the folder names in your user folder, and
+  the apps and titles of the windows open; only if Settings allow it, the selected text and your notifications.
+- When the AI looks through your files, Isle searches by name in your user folder, Windows' folders for your
+  files (also where OneDrive moved them) and your other drives, for at most 2.5 seconds, 8 folders deep and
+  150,000 entries. It never looks in AppData, in hidden or system items, in files that are only in the cloud, or
+  in folders that hold keys or sign-ins (`.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, and the AIs' own
+  `.claude`, `.codex`, `.gemini`), and it judges a link by where it really points. What it finds goes to the AI
+  as data: names, kinds, sizes and dates, and, for a small plain-text file you ask about (txt, md, csv, log or
+  srt, at most 256 KB), its first 4,000 characters.
+- Isle opens documents and media, never programs, scripts, shortcuts or disk images (Windows' own list of
+  dangerous kinds is asked too). It types into no other app: text for you to paste goes to the clipboard.
+- A command is one of a fixed few (winget install, upgrade or uninstall of a named package, restart, shut down,
+  sleep), shown whole on a card, and runs only when you press Run; unanswered for 10 minutes, it is not run.
+  What only looks (`check`) is a fixed list of facts and read-only Windows programs, never chained.
+- Notifications from other apps are read from Windows' own notification list on this PC, read-only, once you
+  turn that on; nothing of them leaves the PC unless you let the assistant read them. A link a notification
+  names is opened only when it is a web, mail or Settings link, or its sending app's own.
 
 ## Scope
 

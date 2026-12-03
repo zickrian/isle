@@ -364,7 +364,7 @@ fn truncate_chars(text: &str, max: usize) -> &str {
 
 /// The decoded last path segment of a `file://` URI, e.g. "My notes.txt"
 /// for `file:///home/me/My%20notes.txt`.
-fn file_name(uri: &str) -> String {
+pub fn file_name(uri: &str) -> String {
     let path = uri.trim_end_matches('/');
     let name = path.rsplit('/').next().unwrap_or(path);
     percent_decode(name)

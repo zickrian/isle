@@ -1,0 +1,2246 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 zickrian
+
+//! What Settings shows on Windows, as Windows 11's own Settings lays it out: sections listed on the left, each
+//! section's settings on the right in groups of rows, every row a name, a line saying what it does, and its
+//! control. Only what Isle on Windows does is here; the words are GNOME Settings' own where the setting is the same.
+
+use isle_assistant::provider::Provider;
+
+use crate::settings::{AutoHide, ClockFormat, Look, Monitor, Settings, Shape, UsageLayout};
+
+/// A section on the left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Island,
+    Pages,
+    Calendar,
+    /// What shows in the island on its own (GNOME Settings' Alerts page).
+    Alerts,
+    Usage,
+    Assistant,
+    About,
+}
+
+pub const SECTIONS: [Section; 7] = [
+    Section::Island,
+    Section::Pages,
+    Section::Calendar,
+    Section::Alerts,
+    Section::Usage,
+    Section::Assistant,
+    Section::About,
+];
+
+impl Section {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Island => "Island",
+            Self::Calendar => "Calendar",
+            Self::Pages => "Pages",
+            Self::Alerts => "Alerts",
+            Self::Usage => "AI Usage",
+            Self::Assistant => "Assistant",
+            Self::About => "About",
+        }
+    }
+}
+
+/// An AI plan the Usage page can show, as Settings names it (prefs.js's `usageProviders`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Plan {
+    Claude,
+    Codex,
+    Grok,
+    Agy,
+}
+
+impl Plan {
+    const ALL: [Plan; 4] = [Plan::Claude, Plan::Codex, Plan::Grok, Plan::Agy];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Plan::Claude => "claude",
+            Plan::Codex => "codex",
+            Plan::Grok => "grok",
+            Plan::Agy => "agy",
+        }
+    }
+
+    fn of(id: &str) -> Option<Plan> {
+        Self::ALL.into_iter().find(|plan| plan.id() == id)
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Plan::Claude => "Claude",
+            Plan::Codex => "ChatGPT",
+            Plan::Grok => "Grok",
+            Plan::Agy => "Antigravity",
+        }
+    }
+
+    fn subtitle(self) -> &'static str {
+        match self {
+            Plan::Claude => "Signed in with Claude Code",
+            Plan::Codex => "Signed in with Codex",
+            Plan::Grok => "Signed in with Grok",
+            Plan::Agy => "Read with agy when the Usage page opens, at most every 30 minutes",
+        }
+    }
+}
+
+/// Each plan's place on the Usage page, as a choice; and the shares of a limit that warn (50 to 99, 50 to 100:
+/// GNOME's spin rows, as a list to pick from).
+const PLACES: [&str; 4] = ["First", "Second", "Third", "Fourth"];
+const PERCENTS: [&str; 51] = [
+    "50%", "51%", "52%", "53%", "54%", "55%", "56%", "57%", "58%", "59%", "60%", "61%", "62%",
+    "63%", "64%", "65%", "66%", "67%", "68%", "69%", "70%", "71%", "72%", "73%", "74%", "75%",
+    "76%", "77%", "78%", "79%", "80%", "81%", "82%", "83%", "84%", "85%", "86%", "87%", "88%",
+    "89%", "90%", "91%", "92%", "93%", "94%", "95%", "96%", "97%", "98%", "99%", "100%",
+];
+
+/// One setting a row changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    Look,
+    GlassTint,
+    Shape,
+    ClockFormat,
+    IslandClock,
+    ShowDate,
+    ReserveTop,
+    OpenOnHover,
+    HideInFullscreen,
+    /// Kept by Windows (your Run list), not in Isle's file.
+    StartWithWindows,
+    /// GNOME's Island page: the notch's height, the song's title on the closed island, how long the pointer rests
+    /// before it opens, tabs turning on hover, hiding itself, its display, alerts over a full-screen app; and
+    /// Alerts → Music's new song.
+    SongTitle,
+    HoverDelay,
+    HoverTabs,
+    AutoHide,
+    AutoHideDelay,
+    IslandMonitor,
+    AlertsOverFullscreen,
+    RevealInFullscreen,
+    TrackPeek,
+    /// A page's shortcut, by the page's name.
+    PageShortcut(&'static str),
+    CheckUpdates,
+    /// The Calendar page's: alerts before events, how long before, and the world clocks.
+    EventAlerts,
+    EventAlertMinutes,
+    WorldClocks,
+    PrivacyIndicators,
+    AppUsage,
+    DevicesPage,
+    /// A button: Isle forgets the app usage, once asked whether to.
+    ClearAppUsage,
+    /// The tabs back in Isle's own order, and every setting back to how Isle came.
+    ResetPageOrder,
+    ResetSettings,
+    AlertPower,
+    AlertBluetooth,
+    AlertBluetoothBattery,
+    Lyrics,
+    LyricsNetease,
+    UsageEnabled,
+    /// A plan shown on the Usage page, and its place there.
+    UsagePlan(Plan),
+    UsageOrder(Plan),
+    UsageLayout,
+    UsageWarn,
+    UsageCritical,
+    ReplaceOsd,
+    AlertNetwork,
+    AlertCapsLock,
+    SeekbarWave,
+    Chimes,
+    FocusDnd,
+    WindowsBanners,
+    /// Other apps' notifications read from Windows' own list (an Isle Windows shares none with), and Isle left
+    /// out of screenshots, recordings and shared screens.
+    NotificationsDirect,
+    HideFromCapture,
+    CallActivity,
+    CallPreview,
+    /// A page's tab (GNOME's Pages → Tabs, `hidden-pages`), by its name there.
+    PageTab(&'static str),
+    ClipboardHistory,
+    /// Buttons: the clipboard's history cleared (once asked whether to); a program off the list of those whose
+    /// copies are never kept, by its place there; and one of the programs open now onto it.
+    ClearClipboard,
+    IgnoredApp(usize),
+    AddIgnoredApp,
+    /// Answering Claude Code, and Codex, from the island (`agent-alerts-claude`, `agent-alerts-codex`).
+    AgentClaude,
+    AgentCodex,
+    /// The assistant (GNOME's Assistant page).
+    VoiceAssistant,
+    VoiceShortcut,
+    VoiceProvider,
+    /// The model of the AI picked (Claude's when Automatic).
+    VoiceModel,
+    SpeechModel,
+    VoiceLanguage,
+    KeepChat,
+    UseSelection,
+    ReadNotifications,
+    BotShape,
+    BotColor,
+    BotGlow,
+    /// A button: the conversation gone now, here and the AI's copy (once asked whether to).
+    ClearChat,
+    /// What the Assistant page says about the AIs, a line each.
+    AboutAi(u8),
+    /// Where updating stands, with its button (Update, Check now, Try again); and the bug report, copied.
+    Update,
+    BugReport,
+}
+
+/// What Settings says that is not a setting, as Isle last noted it (`note`): where updating stands and the time it
+/// is told by (seconds since 1970, and how far the clock here is ahead of UTC), whether the bug report was just
+/// copied, whether the assistant has a conversation to clear, and which of Claude Code and Codex are on this
+/// computer (`Agent::ALL`'s order) with why Isle's hook could not go into one, if it could not.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Notes {
+    pub update: crate::updating::UpdateNote,
+    pub now: u64,
+    pub offset: i64,
+    pub report_copied: bool,
+    pub chat: bool,
+    pub agents_found: [bool; 2],
+    pub agents_refused: [Option<String>; 2],
+}
+
+static NOTES: std::sync::Mutex<Option<Notes>> = std::sync::Mutex::new(None);
+
+/// Notes what Settings says besides the settings; whether anything changed.
+pub fn note(change: impl FnOnce(&mut Notes)) -> bool {
+    let mut notes = NOTES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let before = notes.clone().unwrap_or_default();
+    let mut next = before.clone();
+    change(&mut next);
+    let changed = next != before;
+    *notes = Some(next);
+    changed
+}
+
+/// What was last noted.
+pub fn notes() -> Notes {
+    NOTES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .unwrap_or_default()
+}
+
+/// Words made as Isle runs (a program's name, a version found) for a row, which holds its words for good: each
+/// kept once, however often asked for. They are few: the programs on a list, the versions Isle hears of.
+fn kept(words: &str) -> &'static str {
+    static KEPT: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut kept = KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(same) = kept.iter().find(|have| **have == words) {
+        return same;
+    }
+    let made: &'static str = Box::leak(words.to_owned().into_boxed_str());
+    kept.push(made);
+    made
+}
+
+/// The AIs Isle on Windows asks, as prefs.js names them.
+const PROVIDERS: [(&str, &str); 3] = [
+    ("claude", "Claude Code"),
+    ("codex", "Codex (ChatGPT)"),
+    ("agy", "Antigravity"),
+];
+
+/// The AIs Settings offers: "auto" first, then only those of `installed` (their ids), as prefs.js offers only what
+/// is on the computer; and the one picked in Settings even if it has since been removed, so the row still says
+/// what is set (one Isle on Windows does not ask is never offered).
+pub fn offered_providers(installed: &[&str], picked: &str) -> Vec<(&'static str, &'static str)> {
+    let mut offered = vec![("auto", "Automatic")];
+    offered.extend(
+        PROVIDERS
+            .iter()
+            .filter(|(id, _)| installed.contains(id) || *id == picked)
+            .copied(),
+    );
+    offered
+}
+
+/// Whether Windows shares no notifications with this Isle (it has no package identity), so reading Windows' own
+/// list is Isle's to offer: said once as Isle starts (`notifications_turned_away`).
+static TURNED_AWAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn notifications_turned_away(away: bool) {
+    TURNED_AWAY.store(away, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The AIs installed here, by their ids.
+fn installed_ids() -> Vec<&'static str> {
+    crate::ai::installed_here()
+        .into_iter()
+        .map(|provider| provider.id())
+        .collect()
+}
+
+/// What Automatic is called: with the AI it will ask (`automatic`, its id), as prefs.js's "Automatic (Claude Code)".
+fn automatic_name(automatic: Option<&str>) -> &'static str {
+    match automatic {
+        Some("claude") => "Automatic (Claude Code)",
+        Some("codex") => "Automatic (Codex)",
+        Some("agy") => "Automatic (Antigravity)",
+        _ => "Automatic",
+    }
+}
+
+/// The AI that answers for Automatic here, by its id.
+fn automatic_id() -> Option<&'static str> {
+    crate::ai::automatic_here().map(|provider| provider.id())
+}
+
+/// `offered`'s names as a row's choices, Automatic with the AI it will ask (`automatic`). A row holds its choices
+/// for good, so each list is kept once made: there are only as many lists as sets of the three AIs, times which
+/// one Automatic asks.
+fn provider_names(
+    offered: &[(&'static str, &'static str)],
+    automatic: Option<&str>,
+) -> &'static [&'static str] {
+    static KEPT: std::sync::Mutex<Vec<&'static [&'static str]>> = std::sync::Mutex::new(Vec::new());
+    let names: Vec<&'static str> = offered
+        .iter()
+        .enumerate()
+        .map(|(i, (_, name))| match (i, offered.len()) {
+            (0, 1) => "None installed",
+            (0, _) => automatic_name(automatic),
+            _ => *name,
+        })
+        .collect();
+    let mut kept = KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(same) = kept.iter().find(|list| **list == names.as_slice()) {
+        return same;
+    }
+    let made: &'static [&'static str] = Box::leak(names.into_boxed_slice());
+    kept.push(made);
+    made
+}
+const SPEECH: [(&str, &str); 4] = [
+    ("tiny", "Tiny (44 MB)"),
+    ("base", "Base (82 MB)"),
+    ("small", "Small (265 MB)"),
+    ("medium", "Medium (823 MB)"),
+];
+const SPEECH_NAMES: [&str; 4] = [
+    "Tiny (44 MB)",
+    "Base (82 MB)",
+    "Small (265 MB)",
+    "Medium (823 MB)",
+];
+const LANGUAGES: [(&str, &str); 4] = [
+    ("", "Any (detected)"),
+    ("id,en", "Indonesian or English"),
+    ("id", "Indonesian"),
+    ("en", "English"),
+];
+const LANGUAGE_NAMES: [&str; 4] = [
+    "Any (detected)",
+    "Indonesian or English",
+    "Indonesian",
+    "English",
+];
+const KEEP: [(&str, &str); 3] = [
+    ("day", "Until midnight"),
+    ("idle-2h", "2 hours without a word"),
+    ("idle-30m", "30 minutes without a word"),
+];
+const KEEP_NAMES: [&str; 3] = [
+    "Until midnight",
+    "2 hours without a word",
+    "30 minutes without a word",
+];
+/// The bot's shapes as Settings names them (bot.js's and botMascots.js's labels, in their order).
+const SHAPE_NAMES: [&str; 25] = [
+    "Circle",
+    "Pebble",
+    "Squircle",
+    "Capsule",
+    "Cloud",
+    "Hexagon",
+    "Drop",
+    "Ghost",
+    "Cat",
+    "Bunny",
+    "Bull",
+    "Star",
+    "Shield",
+    "Rocket",
+    "Speech bubble",
+    "Light bulb",
+    "Brain",
+    "Book",
+    "Mug",
+    "Magnifier",
+    "Controller",
+    "Witch hat",
+    "Paint brush",
+    "Sprout",
+    "Watering can",
+];
+/// Natural, then Isle's colours (bot.js's COLORS); with one of the user's own, it too.
+const COLOR_NAMES: [&str; 12] = [
+    "Natural: each object\u{2019}s own colours",
+    "Cloud",
+    "Ink",
+    "Peach",
+    "Coral",
+    "Amber",
+    "Mint",
+    "Teal",
+    "Sky",
+    "Lavender",
+    "Rose",
+    "Graphite",
+];
+const COLOR_NAMES_OWN: [&str; 13] = [
+    "Natural: each object\u{2019}s own colours",
+    "Cloud",
+    "Ink",
+    "Peach",
+    "Coral",
+    "Amber",
+    "Mint",
+    "Teal",
+    "Sky",
+    "Lavender",
+    "Rose",
+    "Graphite",
+    "Your own colour",
+];
+const GLOW_NAMES: [&str; 2] = ["Its colour", "Violet to cyan"];
+const GLOW_NAMES_OWN: [&str; 3] = ["Its colour", "Violet to cyan", "Your own colour"];
+
+/// The place of `value` among `choices`' values (the first when it isn't one).
+fn place(choices: &[(&str, &str)], value: &str) -> usize {
+    choices.iter().position(|(v, _)| *v == value).unwrap_or(0)
+}
+
+/// The colours' ids in COLOR_NAMES' order.
+fn color_ids() -> impl Iterator<Item = &'static str> {
+    std::iter::once(crate::bot::NATURAL).chain(crate::bot::COLORS.iter().map(|c| c.id))
+}
+
+/// The AI whose model row shows: the one picked; for Automatic the one it will ask (`automatic`), Claude Code
+/// while none is installed.
+fn model_provider<'a>(settings: &'a Settings, automatic: Option<&'a str>) -> &'a str {
+    match settings.voice_provider.as_str() {
+        "auto" | "" => automatic.unwrap_or("claude"),
+        other => other,
+    }
+}
+
+/// The model row of the AI that answers (`ai::models::row`): its plan's models as last found, by their names.
+fn model_row(settings: &Settings) -> (Provider, crate::ai::models::Row) {
+    let id = model_provider(settings, automatic_id());
+    let provider = Provider::from_id(id)
+        .filter(|&provider| crate::ai::runs_here(provider))
+        .unwrap_or(Provider::Claude);
+    let found = crate::ai::found_here()
+        .into_iter()
+        .find(|found| found.provider == provider);
+    let (installed, signed_in) = found.map_or((false, false), |f| (f.installed, f.signed_in));
+    let picked = settings.model_for(provider.id());
+    let row = crate::ai::models::read(|known| {
+        crate::ai::models::row(known, provider, picked, installed, signed_in)
+    });
+    (provider, row)
+}
+
+/// `names` as a row's choices, kept for good as a row holds them: each list once, however often asked for. They are
+/// few: one per plan's list of models seen while Isle runs.
+fn kept_names(names: &[String]) -> &'static [&'static str] {
+    static KEPT: std::sync::Mutex<Vec<&'static [&'static str]>> = std::sync::Mutex::new(Vec::new());
+    let names: Vec<&'static str> = names.iter().map(|name| kept(name)).collect();
+    let mut kept = KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(same) = kept.iter().find(|list| **list == names.as_slice()) {
+        return same;
+    }
+    let made: &'static [&'static str] = Box::leak(names.into_boxed_slice());
+    kept.push(made);
+    made
+}
+
+/// The model rows drawn so far: each list of names with its AI and the model each name stands for. A pick from a
+/// row's menu is the model it showed (`choose`), whatever list has come since.
+type Drawn = Vec<(&'static [&'static str], Provider, Vec<String>)>;
+static DRAWN: std::sync::Mutex<Drawn> = std::sync::Mutex::new(Vec::new());
+
+/// The model row for drawing: its names kept (`kept_names`), and the models they stand for noted (`DRAWN`).
+fn drawn_model_row(settings: &Settings) -> (&'static [&'static str], &'static str) {
+    let (provider, row) = model_row(settings);
+    let names = kept_names(&row.names);
+    let mut drawn = DRAWN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let same = |(list, by, _): &(&'static [&'static str], Provider, Vec<String>)| {
+        std::ptr::eq(*list, names) && *by == provider
+    };
+    match drawn.iter_mut().find(|entry| same(entry)) {
+        Some(entry) => entry.2.clone_from(&row.ids),
+        None => drawn.push((names, provider, row.ids)),
+    }
+    (names, kept(&row.subtitle))
+}
+
+/// Settings' pick `model` for `provider`.
+fn set_model(next: &mut Settings, provider: Provider, model: String) {
+    match provider {
+        Provider::Codex => next.voice_codex_model = model,
+        Provider::Agy => next.voice_agy_model = model,
+        _ => next.voice_claude_model = model,
+    }
+}
+
+/// The settings with the `i`th of `names`, the choices a row's menu showed, picked: as `set`, except that a model is
+/// the one the menu named, though the AI's list may have changed while it was open.
+pub fn choose(settings: &Settings, key: Key, names: &'static [&'static str], i: usize) -> Settings {
+    if key == Key::VoiceProvider {
+        let mut next = settings.clone();
+        next.voice_provider = PROVIDERS
+            .iter()
+            .find(|(_, name)| names.get(i).filter(|_| i > 0) == Some(name))
+            .map_or("auto", |(id, _)| id)
+            .into();
+        return next;
+    }
+    if let Key::UsageOrder(plan) = key {
+        let mut next = settings.clone();
+        let listed = LISTED_PLANS.with_borrow(Clone::clone);
+        next.usage_order = crate::usage::moved(&settings.usage_order, &listed, plan.id(), i);
+        return next;
+    }
+    if key == Key::VoiceModel {
+        let drawn = DRAWN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let shown = drawn
+            .iter()
+            .find(|(list, _, _)| std::ptr::eq(*list, names))
+            .and_then(|(_, provider, ids)| Some((*provider, ids.get(i)?.clone())));
+        if let Some((provider, model)) = shown {
+            let mut next = settings.clone();
+            set_model(&mut next, provider, model);
+            return next;
+        }
+    }
+    set(settings, key, Value::Chosen(i))
+}
+
+/// The assistant's groups: the voice assistant itself, then its look (prefs.js's `_voicePage` and `lookGroup`).
+fn assistant(settings: &Settings) -> Vec<Group> {
+    let automatic = automatic_id();
+    let (model_names, model_about) = drawn_model_row(settings);
+    let own_color = settings.bot_color.starts_with('#');
+    let own_glow = settings.bot_glow.starts_with('#');
+    let offered = offered_providers(&installed_ids(), &settings.voice_provider);
+    let chat = self::notes().chat;
+    // What a person should know before asking (prefs.js's "About the AIs", said for Windows).
+    let mut notes = vec![
+        Row {
+            key: Key::AboutAi(0),
+            title: "Your own AI, signed in as you",
+            subtitle: "Isle starts the AI program you installed; it has no AI and no account of its own",
+            control: Control::Note,
+        },
+        Row {
+            key: Key::AboutAi(1),
+            title: "What leaves this computer",
+            subtitle: "What you ask, and what you let it see above, goes to the AI you picked, nowhere else",
+            control: Control::Note,
+        },
+        Row {
+            key: Key::AboutAi(2),
+            title: "Within your plan",
+            subtitle: "Each answer counts toward your own plan\u{2019}s limits with that AI",
+            control: Control::Note,
+        },
+    ];
+    if installed_ids().contains(&"agy") {
+        notes.push(Row {
+            key: Key::AboutAi(3),
+            title: "Antigravity",
+            subtitle: "Its terms bar third-party tools; Isle runs only the official agy, at your own risk",
+            control: Control::Note,
+        });
+    }
+    vec![
+        Group {
+            title: "Voice Assistant",
+            rows: vec![
+                Row {
+                    key: Key::VoiceAssistant,
+                    title: "AI Assistant",
+                    subtitle: "The shortcut and the \u{2726} in the open island. Off: Isle never asks an AI",
+                    control: Control::Switch,
+                },
+                Row {
+                    key: Key::VoiceShortcut,
+                    title: "Shortcut",
+                    subtitle: "Opens the assistant and listens",
+                    control: Control::Recorder,
+                },
+                Row {
+                    key: Key::VoiceProvider,
+                    title: "AI to answer",
+                    subtitle: if offered.len() > 1 {
+                        "Which AI answers, signed in as you"
+                    } else {
+                        "Install Claude Code, Codex or Antigravity (agy), and sign in"
+                    },
+                    control: Control::Choice(provider_names(&offered, automatic)),
+                },
+                Row {
+                    key: Key::VoiceModel,
+                    title: "Model",
+                    subtitle: model_about,
+                    control: Control::Choice(model_names),
+                },
+                Row {
+                    key: Key::SpeechModel,
+                    title: "Speech recognition",
+                    subtitle: "Bigger is more accurate, and slower; downloaded once",
+                    control: Control::Choice(&SPEECH_NAMES),
+                },
+                Row {
+                    key: Key::VoiceLanguage,
+                    title: "Language",
+                    subtitle: "The language you speak",
+                    control: Control::Choice(&LANGUAGE_NAMES),
+                },
+                Row {
+                    key: Key::KeepChat,
+                    title: "Keep the conversation",
+                    subtitle: "Never more than a day; then it is deleted, with the AI\u{2019}s copy",
+                    control: Control::Choice(&KEEP_NAMES),
+                },
+                // Clickable only while there is one (prefs.js's `clearChat`).
+                Row {
+                    key: Key::ClearChat,
+                    title: "Clear the conversation now",
+                    subtitle: if chat {
+                        "Deletes it here and the AI\u{2019}s copy of it"
+                    } else {
+                        "There is no conversation to clear"
+                    },
+                    control: if chat {
+                        Control::Button("Clear\u{2026}")
+                    } else {
+                        Control::Note
+                    },
+                },
+                Row {
+                    key: Key::UseSelection,
+                    title: "Use selected text",
+                    subtitle: "The AI sees what you select; never from terminals or password managers",
+                    control: Control::Switch,
+                },
+                Row {
+                    key: Key::ReadNotifications,
+                    title: "Read notifications",
+                    subtitle: "Let the AI read your recent notifications when you ask about them",
+                    control: Control::Switch,
+                },
+            ],
+        },
+        Group {
+            title: "Look",
+            rows: vec![
+                Row {
+                    key: Key::BotShape,
+                    title: "Shape",
+                    subtitle: "How the assistant looks",
+                    control: Control::Picker(&SHAPE_NAMES, Tiles::BotShape),
+                },
+                Row {
+                    key: Key::BotColor,
+                    title: "Colour",
+                    subtitle: "Its body, and the light it brings to the island",
+                    control: Control::Picker(
+                        if own_color {
+                            &COLOR_NAMES_OWN
+                        } else {
+                            &COLOR_NAMES
+                        },
+                        Tiles::BotColor,
+                    ),
+                },
+                Row {
+                    key: Key::BotGlow,
+                    title: "Glow",
+                    subtitle: "The light along the island\u{2019}s edge while the assistant is open",
+                    control: Control::Choice(if own_glow {
+                        &GLOW_NAMES_OWN
+                    } else {
+                        &GLOW_NAMES
+                    }),
+                },
+            ],
+        },
+        Group {
+            title: "About the AI",
+            rows: notes,
+        },
+    ]
+}
+
+/// The clipboard's groups (prefs.js's Clipboard and "Never Keep Copies From"): the history and its clearing, then
+/// the programs whose copies are never kept, each with a way off the list, and a way onto it.
+fn clipboard(settings: &Settings) -> Vec<Group> {
+    let mut never: Vec<Row> = settings
+        .clipboard_ignored_apps
+        .iter()
+        .enumerate()
+        .map(|(place, name)| Row {
+            key: Key::IgnoredApp(place),
+            title: kept(name),
+            subtitle: "Copies made in it are never kept",
+            control: Control::Button("Remove"),
+        })
+        .collect();
+    never.push(Row {
+        key: Key::AddIgnoredApp,
+        title: "Add an app",
+        subtitle: "One that copied lately, or one open now",
+        control: Control::Button("Add\u{2026}"),
+    });
+    vec![
+        Group {
+            title: "Clipboard",
+            rows: vec![
+                Row {
+                    key: Key::ClipboardHistory,
+                    title: "Keep clipboard history",
+                    subtitle: "What you copy; passwords from password managers are never kept",
+                    control: Control::Switch,
+                },
+                Row {
+                    key: Key::ClearClipboard,
+                    title: "Clear history",
+                    subtitle: "Pinned items are kept",
+                    control: Control::Button("Clear\u{2026}"),
+                },
+            ],
+        },
+        Group {
+            title: "Never keep copies from",
+            rows: never,
+        },
+    ]
+}
+
+/// The About page's groups: where updating stands and the switch to look (prefs.js's `updateRows`), the bug
+/// report, and the reset.
+fn about(settings: &Settings) -> Vec<Group> {
+    let notes = notes();
+    let (title, subtitle, button) = crate::updating::update_row(
+        &notes.update,
+        settings.check_updates,
+        notes.now,
+        notes.offset,
+    );
+    vec![
+        Group {
+            title: "Updates",
+            rows: vec![
+                Row {
+                    key: Key::Update,
+                    title: kept(&title),
+                    subtitle: kept(&subtitle),
+                    control: button.map_or(Control::Note, Control::Button),
+                },
+                Row {
+                    key: Key::CheckUpdates,
+                    title: "Look for new versions",
+                    subtitle: "Once a day, on GitHub; Isle says when one is out and updates in a click",
+                    control: Control::Switch,
+                },
+            ],
+        },
+        Group {
+            title: "Help",
+            rows: vec![Row {
+                key: Key::BugReport,
+                title: "Copy a bug report",
+                subtitle: if notes.report_copied {
+                    "Copied: paste it in a new issue at github.com/zickrian/isle/issues"
+                } else {
+                    "Versions, displays, settings, recent errors; nothing personal"
+                },
+                // Copied, the button leads to where it is pasted.
+                control: Control::Button(if notes.report_copied {
+                    "Open GitHub"
+                } else {
+                    "Copy"
+                }),
+            }],
+        },
+        Group {
+            title: "Settings",
+            rows: vec![Row {
+                key: Key::ResetSettings,
+                title: "Reset all settings",
+                subtitle: "Back to how Isle came; your data stays",
+                control: Control::Button("Reset"),
+            }],
+        },
+    ]
+}
+
+/// How long before an event its alert comes: GNOME's 1 to 60 minutes (`event-alert-minutes`), as a choice.
+pub const EVENT_ALERT_MINUTES: [u32; 7] = [1, 2, 5, 10, 15, 30, 60];
+const EVENT_ALERT_NAMES: [&str; 7] = [
+    "1 minute",
+    "2 minutes",
+    "5 minutes",
+    "10 minutes",
+    "15 minutes",
+    "30 minutes",
+    "1 hour",
+];
+
+/// The choices for the rows of GNOME's spin buttons: the rest before opening (60 to 1000 ms), and how long the
+/// closed island waits before hiding (1 to 60 s).
+pub const HOVER_DELAYS: [u32; 7] = [60, 120, 200, 300, 500, 750, 1000];
+const HOVER_DELAY_NAMES: [&str; 7] = [
+    "60 ms", "120 ms", "200 ms", "300 ms", "500 ms", "750 ms", "1 second",
+];
+pub const AUTO_HIDE_DELAYS: [u32; 7] = [1, 2, 3, 5, 10, 30, 60];
+const AUTO_HIDE_DELAY_NAMES: [&str; 7] = [
+    "1 second",
+    "2 seconds",
+    "3 seconds",
+    "5 seconds",
+    "10 seconds",
+    "30 seconds",
+    "1 minute",
+];
+
+/// The pages that can have a shortcut, by their names in Settings (`win/shortcuts.rs`' order), and their titles.
+const SHORTCUT_PAGES: [(&str, &str); 9] = [
+    ("music", "Music"),
+    ("notifications", "Notifications"),
+    ("focus", "Timer"),
+    ("reminders", "Reminders"),
+    ("shelf", "Shelf"),
+    ("calendar", "Calendar"),
+    ("apps", "Apps"),
+    ("devices", "Devices"),
+    ("usage", "Usage"),
+];
+
+/// The choice nearest `value` in `choices`.
+fn nearest(choices: &[u32], value: u32) -> usize {
+    (0..choices.len())
+        .min_by_key(|&i| choices[i].abs_diff(value))
+        .unwrap_or(0)
+}
+
+/// How a row changes its setting.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Control {
+    Switch,
+    /// One of these, by their names.
+    Choice(&'static [&'static str]),
+    /// On or off, with arrows to move its tab left or right (prefs.js's `pagesGroup`).
+    Ordered,
+    /// One of these, by their names, each shown as a picture of what it gives (prefs.js's `pickerRow`).
+    Picker(&'static [&'static str], Tiles),
+    /// 0 to 100, its ends named.
+    Slider(&'static str, &'static str),
+    /// A button with this word, which does something rather than set something.
+    Button(&'static str),
+    /// Nothing to press: the row only says something.
+    Note,
+    /// A question in place of a button (`questions.rs`): the button that does it, with this word, and Cancel.
+    Asking(&'static str),
+    /// A shortcut, set by pressing it (prefs.js's `shortcutRow`): clicked, the next keys pressed are it; Esc
+    /// leaves it as it was, Backspace clears it.
+    Recorder,
+}
+
+/// What a picker's tiles show: the island in each look, shape or size, or the assistant in each shape or colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tiles {
+    Look,
+    Shape,
+    /// Where the island goes with more than one display, and when auto-hide tucks it away.
+    Display,
+    AutoHide,
+    /// Windows under the island, or below it (the top kept for it).
+    Space,
+    BotShape,
+    BotColor,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    pub key: Key,
+    pub title: &'static str,
+    pub subtitle: &'static str,
+    pub control: Control,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group {
+    pub title: &'static str,
+    pub rows: Vec<Row>,
+}
+
+/// What a value of a row is now.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    On(bool),
+    /// Which choice, by its place.
+    Chosen(usize),
+    Level(u8),
+    /// A shortcut as Isle writes it ("Ctrl+Alt+M"); empty for none.
+    Shortcut(String),
+}
+
+/// The groups of `section`, as they are with `settings` (glass's tint only while the island is glass).
+pub fn groups(section: Section, settings: &Settings) -> Vec<Group> {
+    let mut groups = listed(section, settings);
+    // The clipboard's groups after the Pages' shortcuts.
+    if section == Section::Pages {
+        let at = groups.len().min(2);
+        groups.splice(at..at, clipboard(settings));
+    }
+    groups
+}
+
+fn listed(section: Section, settings: &Settings) -> Vec<Group> {
+    match section {
+        Section::Island => {
+            let mut look = vec![Row {
+                key: Key::Look,
+                title: "Island",
+                subtitle: "Black, or glass that shows what is behind it, blurred",
+                control: Control::Picker(&["Black", "Glass"], Tiles::Look),
+            }];
+            if settings.look == Look::Glass {
+                look.push(Row {
+                    key: Key::GlassTint,
+                    title: "Glass",
+                    subtitle: "From clear glass to dark smoked glass",
+                    control: Control::Slider("Clear", "Dark"),
+                });
+            }
+            look.push(Row {
+                key: Key::Shape,
+                title: "Shape",
+                subtitle: "Joined to the top of the screen, or floating free",
+                control: Control::Picker(&["Notch", "Pill"], Tiles::Shape),
+            });
+            // No Size and no Island height on Windows: the island is GNOME's Standard at its one height, as
+            // Isle's own (docs/platforms.md).
+            let mut behaviour = vec![Row {
+                key: Key::OpenOnHover,
+                title: "Open on hover",
+                subtitle: "Rest the pointer on the island to open it; a click always does",
+                control: Control::Switch,
+            }];
+            if settings.open_on_hover {
+                behaviour.push(Row {
+                    key: Key::HoverDelay,
+                    title: "Hover delay",
+                    subtitle: "How long the pointer rests before the island opens",
+                    control: Control::Choice(&HOVER_DELAY_NAMES),
+                });
+            }
+            behaviour.push(Row {
+                key: Key::HoverTabs,
+                title: "Switch tabs on hover",
+                subtitle: "Rest the pointer on a tab to turn to its page",
+                control: Control::Switch,
+            });
+            behaviour.push(Row {
+                key: Key::ReserveTop,
+                title: "Windows and the island",
+                subtitle: "Its own space: windows stay below the island, as below a notch",
+                control: Control::Picker(&["Over windows", "Its own space"], Tiles::Space),
+            });
+            behaviour.push(Row {
+                key: Key::AutoHide,
+                title: "Auto-hide",
+                subtitle: "Hide the closed island; point at its place to bring it back",
+                control: Control::Picker(&["Off", "Always", "Window at the top"], Tiles::AutoHide),
+            });
+            // The wait counts wherever the island hides on its own (prefs.js's `hideDelay`).
+            if settings.auto_hide != AutoHide::Off {
+                behaviour.push(Row {
+                    key: Key::AutoHideDelay,
+                    title: "Hide after",
+                    subtitle: "How long the closed island waits with the pointer away",
+                    control: Control::Choice(&AUTO_HIDE_DELAY_NAMES),
+                });
+            }
+            behaviour.push(Row {
+                key: Key::IslandMonitor,
+                title: "Display",
+                subtitle: "With more than one display, where the island is",
+                control: Control::Picker(
+                    &["Main display", "Display in use", "All displays"],
+                    Tiles::Display,
+                ),
+            });
+            behaviour.push(Row {
+                key: Key::HideInFullscreen,
+                title: "Hide in full screen",
+                subtitle: "Out of the way of games, videos and anything full screen",
+                control: Control::Switch,
+            });
+            if settings.hide_in_fullscreen {
+                behaviour.push(Row {
+                    key: Key::RevealInFullscreen,
+                    title: "Reveal in full screen",
+                    subtitle: "The pointer at the top edge brings it out; borderless games keep a thin strip",
+                    control: Control::Switch,
+                });
+                behaviour.push(Row {
+                    key: Key::AlertsOverFullscreen,
+                    title: "Alerts over full-screen apps",
+                    subtitle: "Notifications, calls and timers show over a video or a game",
+                    control: Control::Switch,
+                });
+            }
+            // Every clock row together: the format, then the island's clock and its day (prefs.js's order).
+            let mut clock = vec![
+                Row {
+                    key: Key::ClockFormat,
+                    title: "Time format",
+                    subtitle: "12- or 24-hour, wherever Isle shows the time",
+                    control: Control::Choice(&["As Windows", "24-hour", "12-hour"]),
+                },
+                Row {
+                    key: Key::IslandClock,
+                    title: "Clock in the island",
+                    subtitle: "Off: a plain dark island; the open island still shows the time",
+                    control: Control::Switch,
+                },
+            ];
+            if settings.island_clock {
+                clock.push(Row {
+                    key: Key::ShowDate,
+                    title: "Show the date",
+                    subtitle: "The day beside the time on the closed island, as \u{201c}Thu 26\u{201d}",
+                    control: Control::Switch,
+                });
+            }
+            clock.push(Row {
+                key: Key::SongTitle,
+                title: "Song title in the closed island",
+                subtitle: "While music plays, the song\u{2019}s title and artist take the clock\u{2019}s place",
+                control: Control::Switch,
+            });
+            vec![
+                Group {
+                    title: "Look",
+                    rows: look,
+                },
+                Group {
+                    title: "Clock",
+                    rows: clock,
+                },
+                Group {
+                    title: "Behaviour",
+                    rows: behaviour,
+                },
+                Group {
+                    title: "Privacy and start",
+                    rows: vec![
+                        Row {
+                            key: Key::PrivacyIndicators,
+                            title: "Privacy indicators",
+                            subtitle: "Dots when the camera or microphone is in use",
+                            control: Control::Switch,
+                        },
+                        Row {
+                            key: Key::HideFromCapture,
+                            title: "Hide Isle from screen captures",
+                            subtitle: "Left out of screenshots, recordings and shared screens",
+                            control: Control::Switch,
+                        },
+                        Row {
+                            key: Key::StartWithWindows,
+                            title: "Start with Windows",
+                            subtitle: "Isle waits in the notification area, bottom right",
+                            control: Control::Switch,
+                        },
+                    ],
+                },
+            ]
+        }
+        Section::Calendar => {
+            // GNOME's Alerts → Calendar and Timer, and Pages → World Clocks; the minutes only while alerts are on.
+            let mut alerts = vec![Row {
+                key: Key::EventAlerts,
+                title: "Calendar events",
+                subtitle: "Before each event with a time, with Join for a Meet, Zoom or Teams link",
+                control: Control::Switch,
+            }];
+            if settings.event_alerts {
+                alerts.push(Row {
+                    key: Key::EventAlertMinutes,
+                    title: "Minutes before an event",
+                    subtitle: "When its alert shows",
+                    control: Control::Choice(&EVENT_ALERT_NAMES),
+                });
+            }
+            vec![
+                Group {
+                    title: "Alerts",
+                    rows: alerts,
+                },
+                Group {
+                    title: "World Clocks",
+                    rows: vec![Row {
+                        key: Key::WorldClocks,
+                        title: "Show world clocks",
+                        subtitle: "Windows\u{2019} additional clocks, under the day\u{2019}s events; click them for more",
+                        control: Control::Switch,
+                    }],
+                },
+            ]
+        }
+        // GNOME's Pages: the Apps and Devices pages' own switches with the tabs, and what the Apps page keeps (the
+        // clipboard's groups come after the shortcuts: `groups`).
+        Section::Pages => vec![
+            Group {
+                title: "Tabs",
+                rows: tab_rows(
+                    settings,
+                    vec![
+                        Row {
+                            key: Key::PageTab("music"),
+                            title: "Music",
+                            subtitle: "The song playing, its lyrics and its controls",
+                            control: Control::Ordered,
+                        },
+                        Row {
+                            key: Key::PageTab("notifications"),
+                            title: "Notifications",
+                            subtitle: "What apps have said, newest first",
+                            control: Control::Ordered,
+                        },
+                        Row {
+                            key: Key::PageTab("focus"),
+                            title: "Timer",
+                            subtitle: "Focus sessions and breaks",
+                            control: Control::Ordered,
+                        },
+                        Row {
+                            key: Key::PageTab("reminders"),
+                            title: "Reminders",
+                            subtitle: "A list of things to do",
+                            control: Control::Ordered,
+                        },
+                        Row {
+                            key: Key::PageTab("shelf"),
+                            title: "Shelf",
+                            subtitle: "Clipboard history, the files tray and sharing with a phone",
+                            control: Control::Ordered,
+                        },
+                        Row {
+                            key: Key::PageTab("calendar"),
+                            title: "Calendar",
+                            subtitle: "The month, the day\u{2019}s events and world clocks",
+                            control: Control::Ordered,
+                        },
+                        Row {
+                            key: Key::AppUsage,
+                            title: "Apps",
+                            subtitle: "Time spent in each app, kept on this computer for 30 days",
+                            control: Control::Ordered,
+                        },
+                        Row {
+                            key: Key::DevicesPage,
+                            title: "Devices",
+                            subtitle: "Bluetooth devices and their battery, while one is connected",
+                            control: Control::Ordered,
+                        },
+                        Row {
+                            key: Key::UsageEnabled,
+                            title: "AI Usage",
+                            subtitle: "Your AI plans\u{2019} limits, and warnings as one nears its end",
+                            control: Control::Ordered,
+                        },
+                    ],
+                ),
+            },
+            Group {
+                title: "Shortcuts",
+                rows: SHORTCUT_PAGES
+                    .iter()
+                    .map(|(name, title)| Row {
+                        key: Key::PageShortcut(name),
+                        title,
+                        subtitle: "Opens the island on this page; pressed again, closes it",
+                        control: Control::Recorder,
+                    })
+                    .collect(),
+            },
+            Group {
+                title: "Apps",
+                rows: vec![Row {
+                    key: Key::ClearAppUsage,
+                    title: "Clear app usage",
+                    subtitle: "Forget every day recorded so far",
+                    control: Control::Button("Clear\u{2026}"),
+                }],
+            },
+            // The Timer's group (`_addTimer`): what a focus session does besides counting.
+            Group {
+                title: "Timer",
+                rows: vec![Row {
+                    key: Key::FocusDnd,
+                    title: "Do not disturb while focusing",
+                    // Windows lets an app switch its Do Not Disturb only with a token from Microsoft (see focus.rs).
+                    subtitle: "Isle\u{2019}s own alerts wait during focus sessions; apps can\u{2019}t turn on Windows\u{2019} own",
+                    control: Control::Switch,
+                }],
+            },
+        ],
+        Section::Alerts => {
+            // Only the AIs found on this computer; none, and the group is not there at all (prefs.js's AI Agents).
+            let notes = notes();
+            let agents: Vec<Row> = crate::agents::Agent::ALL
+                .into_iter()
+                .zip(notes.agents_found)
+                .zip(notes.agents_refused)
+                .filter(|&((_, found), _)| found)
+                .map(|((agent, _), refused)| {
+                    let (title, subtitle) = agent.row();
+                    let subtitle = refused.as_deref().map_or(subtitle, kept);
+                    Row {
+                        key: match agent {
+                            crate::agents::Agent::Claude => Key::AgentClaude,
+                            crate::agents::Agent::Codex => Key::AgentCodex,
+                        },
+                        title,
+                        subtitle,
+                        control: Control::Switch,
+                    }
+                })
+                .collect();
+            let mut calls = vec![Row {
+                key: Key::CallActivity,
+                title: "Calls in the island",
+                subtitle: "The call\u{2019}s length, mute and a way back to it",
+                control: Control::Switch,
+            }];
+            // Only with calls in the island, as GNOME's row is only sensitive then.
+            if settings.call_activity {
+                calls.push(Row {
+                    key: Key::CallPreview,
+                    title: "Live preview",
+                    subtitle: "See yourself and whoever you call, live in the open island",
+                    control: Control::Switch,
+                });
+            }
+            // GNOME's Alerts → Music: the new song, the lyrics, and NetEase only while they are looked up at all.
+            let mut music = vec![Row {
+                key: Key::TrackPeek,
+                title: "Show the new song",
+                subtitle: "Briefly show the new song when the track changes",
+                control: Control::Switch,
+            }];
+            music.push(Row {
+                key: Key::Lyrics,
+                title: "Lyrics",
+                subtitle: "Look up the playing song\u{2019}s lyrics on LRCLIB",
+                control: Control::Switch,
+            });
+            if settings.lyrics_online {
+                music.push(Row {
+                    key: Key::LyricsNetease,
+                    title: "Lyrics from NetEase too",
+                    subtitle: "When LRCLIB has none; sends the song\u{2019}s title and artist to music.163.com",
+                    control: Control::Switch,
+                });
+            }
+            music.push(Row {
+                key: Key::SeekbarWave,
+                title: "Seekbar moves with the music",
+                subtitle: "The played part swells with the song, while the player is open",
+                control: Control::Switch,
+            });
+            let mut notifications = vec![Row {
+                key: Key::WindowsBanners,
+                // GNOME's `gnome-banners`, in its own words.
+                title: "Leave notifications to Windows\u{2019} own banners",
+                subtitle: "No alerts in the island; its Notifications page still lists them",
+                control: Control::Switch,
+            }];
+            // Only where Windows shares none with this Isle (not signed): with its identity, Windows' own
+            // privacy settings are the switch.
+            if TURNED_AWAY.load(std::sync::atomic::Ordering::Relaxed) {
+                notifications.insert(
+                    0,
+                    Row {
+                        key: Key::NotificationsDirect,
+                        title: "Show notifications from your apps",
+                        subtitle: "Read from Windows\u{2019} own notification list on this PC; nothing leaves it",
+                        control: Control::Switch,
+                    },
+                );
+            }
+            let mut groups = vec![
+                Group {
+                    title: "Notifications",
+                    rows: notifications,
+                },
+                Group {
+                    title: "Music",
+                    rows: music,
+                },
+                // GNOME's Alerts → System, as far as Windows has them.
+                Group {
+                    title: "System",
+                    rows: vec![
+                        Row {
+                            key: Key::ReplaceOsd,
+                            title: "Volume and brightness",
+                            // Windows has no way for an app to hide its own volume and brightness flyout.
+                            subtitle: "Shown in the island as well: Windows\u{2019} own can\u{2019}t be hidden by apps",
+                            control: Control::Switch,
+                        },
+                        Row {
+                            key: Key::AlertNetwork,
+                            title: "Network",
+                            subtitle: "When the connection drops",
+                            control: Control::Switch,
+                        },
+                        Row {
+                            key: Key::AlertCapsLock,
+                            title: "Caps Lock",
+                            subtitle: "When it turns on or off",
+                            control: Control::Switch,
+                        },
+                        Row {
+                            key: Key::AlertPower,
+                            title: "Charging and battery",
+                            subtitle: "Plugged in, unplugged, full and low",
+                            control: Control::Switch,
+                        },
+                        Row {
+                            key: Key::AlertBluetooth,
+                            title: "Bluetooth",
+                            subtitle: "Devices connecting, with their battery",
+                            control: Control::Switch,
+                        },
+                        Row {
+                            key: Key::AlertBluetoothBattery,
+                            title: "Bluetooth battery",
+                            subtitle: "A device\u{2019}s battery low, at 20, 10 and 5%",
+                            control: Control::Switch,
+                        },
+                    ],
+                },
+                Group {
+                    title: "Calls",
+                    rows: calls,
+                },
+                Group {
+                    title: "Calendar and Timer",
+                    rows: vec![Row {
+                        key: Key::Chimes,
+                        title: "Sounds",
+                        subtitle: "Chime when a focus session or break ends, and for reminders",
+                        control: Control::Switch,
+                    }],
+                },
+            ];
+            if !agents.is_empty() {
+                groups.push(Group {
+                    title: "AI Agents",
+                    rows: agents,
+                });
+            }
+            groups
+        }
+        Section::Usage => usage_groups(settings, &crate::usage::found_here()),
+        Section::Assistant => assistant(settings),
+        Section::About => about(settings),
+    }
+}
+
+/// The tabs' rows in the order the tabs go (the top one leftmost), then, once the order is not Isle's own, a way
+/// back to it (prefs.js's `pagesGroup`).
+fn tab_rows(settings: &Settings, rows: Vec<Row>) -> Vec<Row> {
+    let mut ordered: Vec<Row> = crate::settings::page_order(&settings.page_order)
+        .into_iter()
+        .filter_map(|name| {
+            rows.iter()
+                .find(|row| tab_name(row.key) == Some(name))
+                .cloned()
+        })
+        .collect();
+    if !settings.page_order.is_empty() {
+        ordered.push(Row {
+            key: Key::ResetPageOrder,
+            title: "Reset order",
+            subtitle: "Put the tabs back in Isle\u{2019}s own order",
+            control: Control::Button("Reset"),
+        });
+    }
+    ordered
+}
+
+/// The page whose tab `key`'s row turns on or off, by its name in `page-order`.
+pub fn tab_name(key: Key) -> Option<&'static str> {
+    match key {
+        Key::PageTab(name) => Some(name),
+        Key::AppUsage => Some("apps"),
+        Key::DevicesPage => Some("devices"),
+        Key::UsageEnabled => Some("usage"),
+        _ => None,
+    }
+}
+
+/// `settings` with `key`'s tab moved one place left (`step` -1) or right (1).
+pub fn move_tab(settings: &Settings, key: Key, step: i32) -> Settings {
+    let mut next = settings.clone();
+    if let Some(name) = tab_name(key) {
+        next.page_order = crate::settings::move_page(&settings.page_order, name, step);
+    }
+    next
+}
+
+/// Whether `key`'s tab can move `step` (-1 left, 1 right): not past either end.
+pub fn tab_can_move(settings: &Settings, key: Key, step: i32) -> bool {
+    let order = crate::settings::page_order(&settings.page_order);
+    tab_name(key)
+        .and_then(|name| order.iter().position(|n| *n == name))
+        .is_some_and(|at| {
+            let to = at as i32 + step;
+            to >= 0 && (to as usize) < order.len()
+        })
+}
+
+/// The plans Settings lists (prefs.js's `usageProviders`): those `found` on this computer, and Antigravity while its
+/// switch is on, which only the user turns on, so a plan they chose never seems to switch itself off.
+fn usage_listed(settings: &Settings, found: &[&str]) -> Vec<&'static str> {
+    let mut listed: Vec<&'static str> = Plan::ALL
+        .iter()
+        .map(|plan| plan.id())
+        .filter(|id| found.contains(id))
+        .collect();
+    if settings.usage_agy && !listed.contains(&"agy") {
+        listed.push("agy");
+    }
+    listed
+}
+
+/// The AI Usage section (prefs.js's `_usagePage`), the plans `found` signed in on this computer listed (and one
+/// turned on but not found now, saying so): the switch, then while it is on each plan, how they show, their order
+/// (with more than one), and the warnings.
+fn usage_groups(settings: &Settings, found: &[&str]) -> Vec<Group> {
+    let listed = usage_listed(settings, found);
+    let mut show = vec![Row {
+        key: Key::UsageEnabled,
+        title: "Show AI usage",
+        subtitle: if listed.is_empty() {
+            "Sign in to Claude Code, Codex or Antigravity to see your plan"
+        } else {
+            "The Usage page and its warnings"
+        },
+        control: Control::Switch,
+    }];
+    if !settings.usage_enabled || listed.is_empty() {
+        return vec![Group {
+            title: "Show",
+            rows: show,
+        }];
+    }
+    let plans: Vec<Plan> = listed.iter().filter_map(|id| Plan::of(id)).collect();
+    show.extend(plans.iter().map(|&plan| Row {
+        key: Key::UsagePlan(plan),
+        title: plan.title(),
+        subtitle: if found.contains(&plan.id()) {
+            plan.subtitle()
+        } else {
+            "Not installed now: install Antigravity (agy) and its limits show again"
+        },
+        control: Control::Switch,
+    }));
+    let mut groups = vec![
+        Group {
+            title: "Show",
+            rows: show,
+        },
+        Group {
+            title: "Layout",
+            rows: vec![Row {
+                key: Key::UsageLayout,
+                title: "Several plans",
+                subtitle: "How the Usage page shows more than one plan",
+                control: Control::Choice(&["One at a time", "All, in rows", "All, side by side"]),
+            }],
+        },
+    ];
+    // With one plan there is nothing to put in order; the plans listed in the order the page shows them.
+    if plans.len() > 1 {
+        LISTED_PLANS.set(plans.iter().map(|plan| plan.id()).collect());
+        let order = crate::usage::provider_order(&settings.usage_order);
+        let rows = order
+            .iter()
+            .filter_map(|id| Plan::of(id).filter(|plan| plans.contains(plan)))
+            .map(|plan| Row {
+                key: Key::UsageOrder(plan),
+                title: plan.title(),
+                subtitle: "Its place on the Usage page",
+                control: Control::Choice(&PLACES[..plans.len()]),
+            })
+            .collect();
+        groups.push(Group {
+            title: "Order",
+            rows,
+        });
+    }
+    groups.push(Group {
+        title: "Warnings",
+        rows: vec![
+            Row {
+                key: Key::UsageWarn,
+                title: "Warn at",
+                subtitle: "An alert once a plan has used this much of its limit",
+                control: Control::Choice(&PERCENTS[..50]),
+            },
+            Row {
+                key: Key::UsageCritical,
+                title: "Warn again at",
+                subtitle: "A second alert, nearer the limit",
+                control: Control::Choice(&PERCENTS),
+            },
+        ],
+    });
+    groups
+}
+
+thread_local! {
+    /// The plans the Usage order's rows were last drawn with: a place picked from a row's menu is among those
+    /// (`choose`), whoever has signed in or out while it was open.
+    static LISTED_PLANS: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Where `plan` is among the plans found, in the page's order.
+fn usage_place(settings: &Settings, plan: Plan) -> usize {
+    let found = usage_listed(settings, &crate::usage::found_here());
+    crate::usage::provider_order(&settings.usage_order)
+        .into_iter()
+        .filter(|id| found.contains(id))
+        .position(|id| id == plan.id())
+        .unwrap_or(0)
+}
+
+/// `key`'s value with `settings` (and whether Isle starts with Windows, which Windows keeps).
+pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value {
+    match key {
+        Key::Look => Value::Chosen(usize::from(settings.look == Look::Glass)),
+        Key::GlassTint => Value::Level(settings.glass_tint.min(100)),
+        Key::Shape => Value::Chosen(usize::from(settings.shape == Shape::Pill)),
+        Key::ClockFormat => Value::Chosen(match settings.clock_format {
+            ClockFormat::Windows => 0,
+            ClockFormat::TwentyFour => 1,
+            ClockFormat::Twelve => 2,
+        }),
+        Key::IslandClock => Value::On(settings.island_clock),
+        Key::ReserveTop => Value::Chosen(usize::from(settings.reserve_top)),
+        Key::ShowDate => Value::On(settings.show_date),
+        Key::OpenOnHover => Value::On(settings.open_on_hover),
+        Key::SongTitle => Value::On(settings.song_title),
+        Key::HoverDelay => Value::Chosen(nearest(&HOVER_DELAYS, settings.hover_delay_ms)),
+        Key::HoverTabs => Value::On(settings.hover_tabs),
+        Key::AutoHide => Value::Chosen(match settings.auto_hide {
+            AutoHide::Off => 0,
+            AutoHide::Always => 1,
+            AutoHide::Windows => 2,
+        }),
+        Key::AutoHideDelay => Value::Chosen(nearest(&AUTO_HIDE_DELAYS, settings.auto_hide_delay_s)),
+        Key::IslandMonitor => Value::Chosen(match settings.island_monitor {
+            Monitor::Primary => 0,
+            Monitor::Active => 1,
+            Monitor::All => 2,
+        }),
+        Key::AlertsOverFullscreen => Value::On(settings.alerts_over_fullscreen),
+        Key::RevealInFullscreen => Value::On(settings.reveal_in_fullscreen),
+        Key::TrackPeek => Value::On(settings.new_song_alert),
+        Key::PageShortcut(page) => {
+            Value::Shortcut(settings.shortcuts.get(page).cloned().unwrap_or_default())
+        }
+        Key::HideInFullscreen => Value::On(settings.hide_in_fullscreen),
+        Key::StartWithWindows => Value::On(starts_with_windows),
+        Key::CheckUpdates => Value::On(settings.check_updates),
+        Key::EventAlerts => Value::On(settings.event_alerts),
+        // A number set by hand shows as the nearest choice.
+        Key::EventAlertMinutes => Value::Chosen(
+            (0..EVENT_ALERT_MINUTES.len())
+                .min_by_key(|&i| EVENT_ALERT_MINUTES[i].abs_diff(settings.event_alert_minutes))
+                .unwrap_or(2),
+        ),
+        Key::WorldClocks => Value::On(settings.world_clocks),
+        Key::PrivacyIndicators => Value::On(settings.privacy_indicators),
+        Key::AppUsage => Value::On(settings.app_usage),
+        Key::DevicesPage => Value::On(settings.devices_page),
+        // A button holds nothing, nor does a row that only says something.
+        Key::ClearAppUsage
+        | Key::ResetPageOrder
+        | Key::ResetSettings
+        | Key::ClearClipboard
+        | Key::IgnoredApp(_)
+        | Key::AddIgnoredApp
+        | Key::ClearChat
+        | Key::AboutAi(_)
+        | Key::Update
+        | Key::BugReport => Value::On(false),
+        Key::AlertPower => Value::On(settings.alert_power),
+        Key::AlertBluetooth => Value::On(settings.alert_bluetooth),
+        Key::AlertBluetoothBattery => Value::On(settings.alert_bluetooth_battery),
+        Key::ReplaceOsd => Value::On(settings.replace_osd),
+        Key::AlertNetwork => Value::On(settings.alert_network),
+        Key::AlertCapsLock => Value::On(settings.alert_caps_lock),
+        Key::SeekbarWave => Value::On(settings.seekbar_wave),
+        Key::Chimes => Value::On(settings.chimes),
+        Key::FocusDnd => Value::On(settings.focus_dnd),
+        Key::Lyrics => Value::On(settings.lyrics_online),
+        Key::LyricsNetease => Value::On(settings.lyrics_netease),
+        Key::UsageEnabled => Value::On(settings.usage_enabled),
+        Key::UsagePlan(plan) => Value::On(match plan {
+            Plan::Claude => settings.usage_claude,
+            Plan::Codex => settings.usage_codex,
+            Plan::Grok => settings.usage_grok,
+            Plan::Agy => settings.usage_agy,
+        }),
+        Key::UsageOrder(plan) => Value::Chosen(usage_place(settings, plan)),
+        Key::UsageLayout => Value::Chosen(match settings.usage_layout {
+            UsageLayout::Single => 0,
+            UsageLayout::Rows => 1,
+            UsageLayout::Columns => 2,
+        }),
+        Key::UsageWarn => Value::Chosen(usize::from(settings.usage_warn.saturating_sub(50))),
+        Key::UsageCritical => {
+            Value::Chosen(usize::from(settings.usage_critical.saturating_sub(50)))
+        }
+        Key::WindowsBanners => Value::On(settings.windows_banners),
+        Key::NotificationsDirect => Value::On(settings.notifications_direct),
+        Key::HideFromCapture => Value::On(settings.hide_from_capture),
+        Key::CallActivity => Value::On(settings.call_activity),
+        Key::CallPreview => Value::On(settings.call_preview),
+        Key::PageTab(name) => Value::On(!settings.hidden_pages.iter().any(|page| page == name)),
+        Key::ClipboardHistory => Value::On(settings.clipboard_history),
+        Key::AgentClaude => Value::On(settings.agent_alerts_claude),
+        Key::AgentCodex => Value::On(settings.agent_alerts_codex),
+        Key::VoiceAssistant => Value::On(settings.voice_assistant),
+        Key::VoiceShortcut => Value::Shortcut(settings.voice_shortcut.clone()),
+        Key::VoiceProvider => Value::Chosen(place(
+            &offered_providers(&installed_ids(), &settings.voice_provider),
+            &settings.voice_provider,
+        )),
+        Key::VoiceModel => {
+            let (provider, row) = model_row(settings);
+            Value::Chosen(row.place(provider, settings.model_for(provider.id())))
+        }
+        Key::SpeechModel => Value::Chosen(place(&SPEECH, &settings.voice_speech_model)),
+        Key::VoiceLanguage => Value::Chosen(place(&LANGUAGES, &settings.voice_language)),
+        Key::KeepChat => Value::Chosen(place(&KEEP, &settings.voice_keep_chat)),
+        Key::UseSelection => Value::On(settings.voice_use_selection),
+        Key::ReadNotifications => Value::On(settings.voice_read_notifications),
+        Key::BotShape => Value::Chosen(
+            crate::bot::shapes()
+                .iter()
+                .position(|s| s.id == settings.bot_shape)
+                .unwrap_or(0),
+        ),
+        Key::BotColor => Value::Chosen(
+            color_ids()
+                .position(|id| id == settings.bot_color)
+                .unwrap_or(if settings.bot_color.starts_with('#') {
+                    COLOR_NAMES.len()
+                } else {
+                    1
+                }),
+        ),
+        Key::BotGlow => Value::Chosen(match settings.bot_glow.as_str() {
+            "classic" => 1,
+            glow if glow.starts_with('#') => 2,
+            _ => 0,
+        }),
+    }
+}
+
+/// `settings` with `key` set to `value` (a value of the wrong kind leaves it as it is). Starting with Windows is
+/// not in `settings`: its caller asks Windows.
+pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
+    let mut next = settings.clone();
+    match (key, value) {
+        (Key::ResetPageOrder, _) => next.page_order = Vec::new(),
+        // Its Remove button: off the list (a place past its end is no row).
+        (Key::IgnoredApp(place), _) => {
+            if place < next.clipboard_ignored_apps.len() {
+                next.clipboard_ignored_apps.remove(place);
+            }
+        }
+        (Key::Look, Value::Chosen(i)) => next.look = if i == 1 { Look::Glass } else { Look::Black },
+        (Key::GlassTint, Value::Level(level)) => next.glass_tint = level.min(100),
+        (Key::Shape, Value::Chosen(i)) => {
+            next.shape = if i == 1 { Shape::Pill } else { Shape::Notch }
+        }
+        (Key::ClockFormat, Value::Chosen(i)) => {
+            next.clock_format = [
+                ClockFormat::Windows,
+                ClockFormat::TwentyFour,
+                ClockFormat::Twelve,
+            ][i.min(2)];
+        }
+        (Key::IslandClock, Value::On(on)) => next.island_clock = on,
+        (Key::ReserveTop, Value::Chosen(i)) => next.reserve_top = i == 1,
+        (Key::ShowDate, Value::On(on)) => next.show_date = on,
+        (Key::OpenOnHover, Value::On(on)) => next.open_on_hover = on,
+        (Key::SongTitle, Value::On(on)) => next.song_title = on,
+        (Key::HoverDelay, Value::Chosen(i)) => {
+            next.hover_delay_ms = HOVER_DELAYS[i.min(HOVER_DELAYS.len() - 1)]
+        }
+        (Key::HoverTabs, Value::On(on)) => next.hover_tabs = on,
+        (Key::AutoHide, Value::Chosen(i)) => {
+            next.auto_hide = [AutoHide::Off, AutoHide::Always, AutoHide::Windows][i.min(2)]
+        }
+        (Key::AutoHideDelay, Value::Chosen(i)) => {
+            next.auto_hide_delay_s = AUTO_HIDE_DELAYS[i.min(AUTO_HIDE_DELAYS.len() - 1)]
+        }
+        (Key::IslandMonitor, Value::Chosen(i)) => {
+            next.island_monitor = match i {
+                1 => Monitor::Active,
+                2 => Monitor::All,
+                _ => Monitor::Primary,
+            }
+        }
+        (Key::AlertsOverFullscreen, Value::On(on)) => next.alerts_over_fullscreen = on,
+        (Key::RevealInFullscreen, Value::On(on)) => next.reveal_in_fullscreen = on,
+        (Key::TrackPeek, Value::On(on)) => next.new_song_alert = on,
+        (Key::PageShortcut(page), Value::Shortcut(text)) => {
+            if text.is_empty() {
+                next.shortcuts.remove(page);
+            } else {
+                next.shortcuts.insert(page.to_owned(), text);
+            }
+        }
+        (Key::HideInFullscreen, Value::On(on)) => next.hide_in_fullscreen = on,
+        (Key::CheckUpdates, Value::On(on)) => next.check_updates = on,
+        (Key::EventAlerts, Value::On(on)) => next.event_alerts = on,
+        (Key::EventAlertMinutes, Value::Chosen(i)) => {
+            next.event_alert_minutes = EVENT_ALERT_MINUTES[i.min(EVENT_ALERT_MINUTES.len() - 1)];
+        }
+        (Key::WorldClocks, Value::On(on)) => next.world_clocks = on,
+        (Key::PrivacyIndicators, Value::On(on)) => next.privacy_indicators = on,
+        (Key::AppUsage, Value::On(on)) => next.app_usage = on,
+        (Key::DevicesPage, Value::On(on)) => next.devices_page = on,
+        (Key::AlertPower, Value::On(on)) => next.alert_power = on,
+        (Key::AlertBluetooth, Value::On(on)) => next.alert_bluetooth = on,
+        (Key::AlertBluetoothBattery, Value::On(on)) => next.alert_bluetooth_battery = on,
+        (Key::ReplaceOsd, Value::On(on)) => next.replace_osd = on,
+        (Key::AlertNetwork, Value::On(on)) => next.alert_network = on,
+        (Key::AlertCapsLock, Value::On(on)) => next.alert_caps_lock = on,
+        (Key::SeekbarWave, Value::On(on)) => next.seekbar_wave = on,
+        (Key::Chimes, Value::On(on)) => next.chimes = on,
+        (Key::FocusDnd, Value::On(on)) => next.focus_dnd = on,
+        (Key::Lyrics, Value::On(on)) => next.lyrics_online = on,
+        (Key::LyricsNetease, Value::On(on)) => next.lyrics_netease = on,
+        (Key::UsageEnabled, Value::On(on)) => next.usage_enabled = on,
+        (Key::UsagePlan(plan), Value::On(on)) => match plan {
+            Plan::Claude => next.usage_claude = on,
+            Plan::Codex => next.usage_codex = on,
+            Plan::Grok => next.usage_grok = on,
+            Plan::Agy => next.usage_agy = on,
+        },
+        (Key::UsageOrder(plan), Value::Chosen(i)) => {
+            next.usage_order = crate::usage::moved(
+                &settings.usage_order,
+                &usage_listed(settings, &crate::usage::found_here()),
+                plan.id(),
+                i,
+            );
+        }
+        (Key::UsageLayout, Value::Chosen(i)) => {
+            next.usage_layout =
+                [UsageLayout::Single, UsageLayout::Rows, UsageLayout::Columns][i.min(2)];
+        }
+        // The second warning never comes before the first (prefs.js keeps them so).
+        (Key::UsageWarn, Value::Chosen(i)) => {
+            next.usage_warn = (50 + i.min(49)) as u8;
+            next.usage_critical = next.usage_critical.max(next.usage_warn);
+        }
+        (Key::UsageCritical, Value::Chosen(i)) => {
+            next.usage_critical = (50 + i.min(50)) as u8;
+            next.usage_warn = next.usage_warn.min(next.usage_critical);
+        }
+        (Key::WindowsBanners, Value::On(on)) => next.windows_banners = on,
+        (Key::NotificationsDirect, Value::On(on)) => next.notifications_direct = on,
+        (Key::HideFromCapture, Value::On(on)) => next.hide_from_capture = on,
+        (Key::CallActivity, Value::On(on)) => next.call_activity = on,
+        (Key::CallPreview, Value::On(on)) => next.call_preview = on,
+        (Key::ClipboardHistory, Value::On(on)) => next.clipboard_history = on,
+        (Key::AgentClaude, Value::On(on)) => next.agent_alerts_claude = on,
+        (Key::AgentCodex, Value::On(on)) => next.agent_alerts_codex = on,
+        (Key::VoiceAssistant, Value::On(on)) => next.voice_assistant = on,
+        (Key::VoiceShortcut, Value::Shortcut(text)) => next.voice_shortcut = text,
+        (Key::VoiceProvider, Value::Chosen(i)) => {
+            let offered = offered_providers(&installed_ids(), &settings.voice_provider);
+            next.voice_provider = offered[i.min(offered.len() - 1)].0.into()
+        }
+        (Key::VoiceModel, Value::Chosen(i)) => {
+            let (provider, row) = model_row(settings);
+            if let Some(id) = row.ids.get(i).cloned() {
+                set_model(&mut next, provider, id);
+            }
+        }
+        (Key::SpeechModel, Value::Chosen(i)) => {
+            next.voice_speech_model = SPEECH[i.min(SPEECH.len() - 1)].0.into()
+        }
+        (Key::VoiceLanguage, Value::Chosen(i)) => {
+            next.voice_language = LANGUAGES[i.min(LANGUAGES.len() - 1)].0.into()
+        }
+        (Key::KeepChat, Value::Chosen(i)) => {
+            next.voice_keep_chat = KEEP[i.min(KEEP.len() - 1)].0.into()
+        }
+        (Key::UseSelection, Value::On(on)) => next.voice_use_selection = on,
+        (Key::ReadNotifications, Value::On(on)) => next.voice_read_notifications = on,
+        (Key::BotShape, Value::Chosen(i)) => {
+            if let Some(shape) = crate::bot::shapes().get(i) {
+                next.bot_shape = shape.id.clone();
+            }
+        }
+        (Key::BotColor, Value::Chosen(i)) => {
+            // "Your own colour" keeps the one already set.
+            if let Some(id) = color_ids().nth(i) {
+                next.bot_color = id.into();
+            }
+        }
+        // "Custom" keeps the colour already set.
+        (Key::BotGlow, Value::Chosen(i)) if i < 2 => next.bot_glow = ["match", "classic"][i].into(),
+        (Key::PageTab(name), Value::On(on)) => {
+            next.hidden_pages.retain(|page| page != name);
+            if !on {
+                next.hidden_pages.push(name.into());
+            }
+        }
+        _ => {}
+    }
+    next
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pick_from_a_menu_is_what_the_menu_showed() {
+        let settings = Settings::default();
+        // The AIs as the menu listed them, whatever is installed now.
+        let names: &'static [&'static str] = &["Automatic", "Claude Code", "Antigravity"];
+        let next = choose(&settings, Key::VoiceProvider, names, 2);
+        assert_eq!(next.voice_provider, "agy");
+        assert_eq!(
+            choose(&next, Key::VoiceProvider, names, 0).voice_provider,
+            "auto"
+        );
+        // A place among the plans the Usage page's rows listed, whatever is signed in now.
+        let _ = usage_groups(
+            &Settings {
+                usage_enabled: true,
+                ..settings.clone()
+            },
+            &["claude", "agy"],
+        );
+        let next = choose(&settings, Key::UsageOrder(Plan::Agy), &PLACES[..2], 0);
+        let order = crate::usage::provider_order(&next.usage_order);
+        let place = |id| order.iter().position(|o| *o == id);
+        assert!(place("agy") < place("claude"), "{order:?}");
+    }
+
+    #[test]
+    fn only_the_ais_installed_are_offered() {
+        let ids = |installed: &[&str], picked: &str| -> Vec<&'static str> {
+            offered_providers(installed, picked)
+                .iter()
+                .map(|(id, _)| *id)
+                .collect()
+        };
+        // None installed: Automatic alone, and the row says so.
+        assert_eq!(ids(&[], "auto"), ["auto"]);
+        assert_eq!(
+            provider_names(&offered_providers(&[], "auto"), None),
+            ["None installed"]
+        );
+        // Those installed, in Settings' own order whatever order they were found in; Automatic names its AI.
+        assert_eq!(ids(&["agy", "claude"], "auto"), ["auto", "claude", "agy"]);
+        assert_eq!(
+            provider_names(
+                &offered_providers(&["agy", "claude"], "auto"),
+                Some("claude")
+            ),
+            ["Automatic (Claude Code)", "Claude Code", "Antigravity"]
+        );
+        assert_eq!(
+            provider_names(&offered_providers(&["agy"], "auto"), Some("agy")),
+            ["Automatic (Antigravity)", "Antigravity"]
+        );
+        // One picked and since removed is still shown, so the row says what is set.
+        assert_eq!(ids(&["claude"], "codex"), ["auto", "claude", "codex"]);
+        // The AIs isled asks and Isle on Windows does not are never offered, installed or picked.
+        assert_eq!(
+            ids(&["grok", "pi", "opencode", "codex"], "grok"),
+            ["auto", "codex"]
+        );
+        // The same list is one list, however often it is asked for.
+        let once = provider_names(&offered_providers(&["codex"], "auto"), Some("codex"));
+        assert!(std::ptr::eq(
+            once,
+            provider_names(&offered_providers(&["codex"], "auto"), Some("codex"))
+        ));
+        // The model row is the AI's that will answer.
+        let mut settings = Settings::default();
+        assert_eq!(model_provider(&settings, None), "claude");
+        assert_eq!(model_provider(&settings, Some("codex")), "codex");
+        settings.voice_provider = "agy".into();
+        assert_eq!(model_provider(&settings, Some("codex")), "agy");
+    }
+
+    #[test]
+    fn a_model_picked_is_the_one_its_menu_showed() {
+        // A row drawn while Codex's list said this; its list has changed since (here: no list at all).
+        let names = kept_names(&[
+            "Codex\u{2019}s default".to_owned(),
+            "Gpt-6-astra \u{b7} not on your plan (drawn)".to_owned(),
+        ]);
+        DRAWN.lock().unwrap().push((
+            names,
+            Provider::Codex,
+            vec![String::new(), "gpt-6-astra".to_owned()],
+        ));
+        let settings = Settings::default();
+        let picked = choose(&settings, Key::VoiceModel, names, 1);
+        assert_eq!(picked.voice_codex_model, "gpt-6-astra");
+        assert_eq!(picked.voice_claude_model, settings.voice_claude_model);
+        // Another row's menu is as `set` has it.
+        let spoken = choose(&settings, Key::SpeechModel, &SPEECH_NAMES, 0);
+        assert_eq!(spoken.voice_speech_model, "tiny");
+    }
+
+    #[test]
+    fn every_row_reads_back_what_it_sets() {
+        let mut settings = Settings {
+            look: Look::Glass,
+            ..Settings::default()
+        };
+        for section in SECTIONS {
+            for group in groups(section, &settings) {
+                for row in group.rows {
+                    let values: Vec<Value> = match row.control {
+                        Control::Switch | Control::Ordered => {
+                            vec![Value::On(true), Value::On(false)]
+                        }
+                        Control::Choice(names) | Control::Picker(names, _) => {
+                            (0..names.len()).map(Value::Chosen).collect()
+                        }
+                        Control::Slider(..) => {
+                            vec![Value::Level(0), Value::Level(55), Value::Level(100)]
+                        }
+                        Control::Button(_) | Control::Note | Control::Asking(_) => vec![],
+                        Control::Recorder => vec![
+                            Value::Shortcut("Win+Ctrl+F7".into()),
+                            Value::Shortcut(String::new()),
+                        ],
+                    };
+                    for v in values {
+                        // Its choices follow the AI picked a row before (tested on its own).
+                        if row.key == Key::StartWithWindows || row.key == Key::VoiceModel {
+                            continue;
+                        }
+                        settings = set(&settings, row.key, v.clone());
+                        assert_eq!(value(row.key, &settings, false), v, "{:?}", row.key);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_never_keep_list_has_a_row_for_each_program_and_a_way_off_it() {
+        let settings = Settings {
+            clipboard_ignored_apps: vec!["A.exe".into(), "B.exe".into()],
+            ..Settings::default()
+        };
+        let rows = groups(Section::Pages, &settings)
+            .into_iter()
+            .find(|group| group.title == "Never keep copies from")
+            .unwrap()
+            .rows;
+        assert_eq!(
+            rows.iter().map(|row| row.title).collect::<Vec<_>>(),
+            ["A.exe", "B.exe", "Add an app"]
+        );
+        let next = set(&settings, Key::IgnoredApp(0), Value::On(true));
+        assert_eq!(next.clipboard_ignored_apps, ["B.exe"]);
+        // A place past the list's end is no row: nothing goes.
+        assert_eq!(set(&next, Key::IgnoredApp(7), Value::On(true)), next);
+        // The same name is the same words, kept once.
+        assert!(std::ptr::eq(kept("A.exe"), kept("A.exe")));
+    }
+
+    #[test]
+    fn about_and_the_assistant_say_what_isle_noted() {
+        // The only test that notes anything: the others read whatever is noted.
+        note(|notes| {
+            notes.update.updating = crate::updating::Updating::Out("9.9.9".into());
+            notes.chat = true;
+            notes.report_copied = false;
+        });
+        let settings = Settings::default();
+        let row = |section, key| {
+            groups(section, &settings)
+                .into_iter()
+                .flat_map(|group| group.rows)
+                .find(|row| row.key == key)
+                .unwrap()
+        };
+        let update = row(Section::About, Key::Update);
+        assert_eq!(update.title, "Isle 9.9.9 is out");
+        assert_eq!(update.control, Control::Button("Update"));
+        assert_eq!(
+            row(Section::About, Key::BugReport).control,
+            Control::Button("Copy")
+        );
+        assert_eq!(
+            row(Section::Assistant, Key::ClearChat).control,
+            Control::Button("Clear\u{2026}")
+        );
+        assert!(!note(|notes| notes.chat = true));
+        assert!(note(|notes| {
+            notes.chat = false;
+            notes.report_copied = true;
+            notes.update.updating = crate::updating::Updating::Downloading("9.9.9".into());
+        }));
+        // Nothing to press while it downloads, nor with no conversation; the report's button leads to GitHub.
+        assert_eq!(row(Section::About, Key::Update).control, Control::Note);
+        assert_eq!(
+            row(Section::Assistant, Key::ClearChat).control,
+            Control::Note
+        );
+        assert_eq!(
+            row(Section::About, Key::BugReport).control,
+            Control::Button("Open GitHub")
+        );
+        // The AIs found here have their rows, whatever the settings say; why a hook couldn't go in, in its own.
+        let refused =
+            "Claude Code\u{2019}s settings file has a mistake. Isle connects once it is fixed.";
+        note(|notes| {
+            notes.agents_found = [true, false];
+            notes.agents_refused = [Some(refused.into()), None];
+        });
+        assert_eq!(row(Section::Alerts, Key::AgentClaude).subtitle, refused);
+        assert!(
+            groups(Section::Alerts, &settings)
+                .into_iter()
+                .flat_map(|group| group.rows)
+                .all(|row| row.key != Key::AgentCodex)
+        );
+    }
+
+    #[test]
+    fn the_live_preview_only_with_calls() {
+        let rows = |s: &Settings| {
+            groups(Section::Alerts, s)
+                .into_iter()
+                .flat_map(|g| g.rows)
+                .map(|r| r.key)
+                .collect::<Vec<_>>()
+        };
+        let on = Settings::default();
+        assert!(rows(&on).contains(&Key::CallPreview));
+        let off = Settings {
+            call_activity: false,
+            ..on
+        };
+        assert!(!rows(&off).contains(&Key::CallPreview));
+        assert!(rows(&off).contains(&Key::CallActivity));
+    }
+
+    #[test]
+    fn the_assistant_s_rows_are_gnome_s() {
+        // Each shape's name is the label bot.js and botMascots.js give it.
+        let labels: Vec<&str> = crate::bot::shapes()
+            .iter()
+            .map(|s| s.label.as_str())
+            .collect();
+        assert_eq!(labels, SHAPE_NAMES);
+        let colors: Vec<&str> = crate::bot::COLORS.iter().map(|c| c.label).collect();
+        assert_eq!(&COLOR_NAMES[1..], colors);
+        let settings = Settings::default();
+        assert_eq!(value(Key::VoiceModel, &settings, false), Value::Chosen(1));
+        assert_eq!(
+            value(Key::VoiceShortcut, &settings, false),
+            Value::Shortcut("Win+Alt+I".into())
+        );
+        let none = set(
+            &settings,
+            Key::VoiceShortcut,
+            Value::Shortcut(String::new()),
+        );
+        assert_eq!(none.voice_shortcut, "");
+        let music = set(
+            &settings,
+            Key::PageShortcut("music"),
+            Value::Shortcut("Ctrl+Alt+F5".into()),
+        );
+        assert_eq!(
+            value(Key::PageShortcut("music"), &music, false),
+            Value::Shortcut("Ctrl+Alt+F5".into())
+        );
+        let cleared = set(
+            &music,
+            Key::PageShortcut("music"),
+            Value::Shortcut(String::new()),
+        );
+        assert!(!cleared.shortcuts.contains_key("music"));
+        let own = Settings {
+            bot_color: "#123456".into(),
+            ..Settings::default()
+        };
+        assert_eq!(value(Key::BotColor, &own, false), Value::Chosen(12));
+        assert_eq!(
+            set(&own, Key::BotColor, Value::Chosen(12)).bot_color,
+            "#123456"
+        );
+    }
+
+    #[test]
+    fn the_glass_slider_only_with_glass() {
+        let black = Settings::default();
+        let rows = |s: &Settings| {
+            groups(Section::Island, s)
+                .into_iter()
+                .flat_map(|g| g.rows)
+                .map(|r| r.key)
+                .collect::<Vec<_>>()
+        };
+        assert!(!rows(&black).contains(&Key::GlassTint));
+        assert!(
+            rows(&Settings {
+                look: Look::Glass,
+                ..black
+            })
+            .contains(&Key::GlassTint)
+        );
+    }
+
+    #[test]
+    fn ai_usage_lists_the_plans_found_while_it_is_on() {
+        let keys = |s: &Settings, found: &[&str]| {
+            usage_groups(s, found)
+                .into_iter()
+                .flat_map(|g| g.rows)
+                .map(|r| r.key)
+                .collect::<Vec<_>>()
+        };
+        // On by default, as GNOME's; turned off, the switch alone.
+        let off = Settings {
+            usage_enabled: false,
+            ..Settings::default()
+        };
+        assert_eq!(keys(&off, &["claude", "codex"]), [Key::UsageEnabled]);
+        let on = Settings {
+            usage_enabled: true,
+            usage_order: vec!["codex".into(), "claude".into()],
+            ..off.clone()
+        };
+        assert_eq!(
+            keys(&on, &["claude", "codex"]),
+            [
+                Key::UsageEnabled,
+                Key::UsagePlan(Plan::Claude),
+                Key::UsagePlan(Plan::Codex),
+                Key::UsageLayout,
+                Key::UsageOrder(Plan::Codex),
+                Key::UsageOrder(Plan::Claude),
+                Key::UsageWarn,
+                Key::UsageCritical,
+            ]
+        );
+        // One plan: nothing to order.
+        assert!(!keys(&on, &["grok"]).contains(&Key::UsageOrder(Plan::Grok)));
+        // The second warning never before the first.
+        let raised = set(&on, Key::UsageWarn, Value::Chosen(48));
+        assert_eq!((raised.usage_warn, raised.usage_critical), (98, 98));
+        let lowered = set(&on, Key::UsageCritical, Value::Chosen(10));
+        assert_eq!((lowered.usage_warn, lowered.usage_critical), (60, 60));
+        // NetEase only while lyrics are looked up at all.
+        let lyrics = |s: &Settings| {
+            groups(Section::Alerts, s)
+                .into_iter()
+                .flat_map(|g| g.rows)
+                .any(|r| r.key == Key::LyricsNetease)
+        };
+        assert!(lyrics(&off));
+        assert!(!lyrics(&Settings {
+            lyrics_online: false,
+            ..Settings::default()
+        }));
+    }
+
+    #[test]
+    fn a_plan_turned_on_stays_listed_while_it_is_not_found_and_says_why() {
+        let plan_rows = |s: &Settings, found: &[&str]| {
+            usage_groups(s, found)
+                .into_iter()
+                .flat_map(|g| g.rows)
+                .filter(|r| matches!(r.key, Key::UsagePlan(_)))
+                .map(|r| (r.key, r.subtitle))
+                .collect::<Vec<_>>()
+        };
+        let on = Settings {
+            usage_enabled: true,
+            usage_agy: true,
+            ..Settings::default()
+        };
+        let gone = "Not installed now: install Antigravity (agy) and its limits show again";
+        assert_eq!(
+            plan_rows(&on, &["claude"]),
+            [
+                (Key::UsagePlan(Plan::Claude), "Signed in with Claude Code"),
+                (Key::UsagePlan(Plan::Agy), gone),
+            ]
+        );
+        // The only plan on: still listed, with its order kept in the menu's count.
+        assert_eq!(plan_rows(&on, &[]), [(Key::UsagePlan(Plan::Agy), gone)]);
+        assert_eq!(usage_listed(&on, &["claude"]), ["claude", "agy"]);
+        // Claude's and ChatGPT's switches are on from the start, not by the user: not found, not listed (prefs.js
+        // lists only a switch the user turned on).
+        assert!(plan_rows(&on, &["agy"]).len() == 1);
+        // Antigravity off: not listed while not found.
+        let off = Settings {
+            usage_agy: false,
+            ..on.clone()
+        };
+        assert!(plan_rows(&off, &["claude"]).len() == 1);
+    }
+}

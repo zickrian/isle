@@ -8,6 +8,7 @@ mod art;
 mod gap;
 mod lyrics;
 mod mpris;
+mod netease;
 
 use log::warn;
 use serde::Serialize;
@@ -108,6 +109,8 @@ pub enum Wish {
     Player(String),
     /// Look lyrics up online, or not.
     Lyrics(bool),
+    /// Look a song LRCLIB has no lyrics for up on NetEase too, or not.
+    LyricsNetease(bool),
     /// The island shows the position: read the player again while it plays, or stop. With who asked:
     /// gone from the bus (GNOME Shell stopped or crashed), it stops too.
     Watching(bool, Option<OwnedUniqueName>),
@@ -218,6 +221,11 @@ impl MediaService {
     /// Whether lyrics are looked up online (LRCLIB); off, the lyrics say so instead.
     fn set_lyrics(&self, enabled: bool) -> fdo::Result<()> {
         self.wish(Wish::Lyrics(enabled))
+    }
+
+    /// Whether a song LRCLIB has no lyrics for is looked up on NetEase Cloud Music too; off until said.
+    fn set_lyrics_netease(&self, enabled: bool) -> fdo::Result<()> {
+        self.wish(Wish::LyricsNetease(enabled))
     }
 
     /// While on, the active player is read at once and every second it plays: players signal seeks and

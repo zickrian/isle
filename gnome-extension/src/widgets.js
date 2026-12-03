@@ -3,6 +3,7 @@
 
 // Small building blocks shared by the island's views.
 
+import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import GLib from 'gi://GLib';
@@ -13,7 +14,9 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {onUiScale, px, uiScale} from './compat.js';
+import {backgroundScale} from './pictureRules.js';
 import * as Theme from './theme.js';
+import {loudestOf, waveLevel} from './cavaCore.js';
 
 let iconDir = null;
 /** Icons by name, made once: a GIcon never changes, and looking for the file is a disk access. */
@@ -203,6 +206,26 @@ export function iconButton(iconName, styleClass, onClick, {size = 16, accessible
     });
     button.connect('clicked', () => onClick());
     return button;
+}
+
+/** The gear's icon in the open island's header, in CSS pixels (expanded.js). */
+const GEAR_ICON = 15;
+
+/** Centres `button`, the last on a page's right edge, under the header's gear, whose icon ends on that edge: a
+ * button wider than that icon hangs past the edge by half the difference, so every page's last icon and the gear
+ * share one middle, down the island. `when` (optional) says whether it is the last just now. */
+export function underGear(button, when = () => true) {
+    const hang = () => {
+        // Not measured before it is on the stage (St can't style it there): its first width, laid out, comes later.
+        if (!button.get_stage())
+            return;
+        const x = when() ? Math.max(0, (button.width - px(GEAR_ICON)) / 2) : 0;
+        if (button.translation_x !== x)
+            button.translation_x = x;
+    };
+    button.connect('notify::width', hang);
+    onUiScale(button, hang);
+    return hang;
 }
 
 /** A small × over the top-left corner of an alert's icon, shown under the pointer (see `revealClose`), taking
@@ -754,6 +777,9 @@ const isIcon = memoByFile(path => {
 const COVER_SIZE = 256;
 /** Copies kept; none on screen is that many songs old (see `memoByFile`). */
 const COVERS_KEPT = 30;
+/** A cover with more pixels than this shows none: decoding it takes four bytes a pixel at once, and a small
+ * file can say it is huge. */
+const MAX_COVER_PIXELS = 40e6;
 const coversMade = [];
 let oldCoversCleared = false;
 
@@ -797,11 +823,27 @@ export function forEachChild(path, callback, cancellable = null) {
         });
 }
 
-/** A small copy of the cover at `path`, decoded and saved off the main thread, or null: St decodes a background
- * image whole in the frame that first paints it, tens of milliseconds for a big cover. */
+/** What to show of the cover at `path`: a small copy, decoded and saved off the main thread (St decodes a background
+ * image whole in the frame that first paints it, tens of milliseconds for a big cover); `path` itself when no copy
+ * could be saved; or null for none, or one that is unreadable or too big, which is then never loaded again. */
 export const smallCover = memoByFile(async path => {
     if (!path)
         return null;
+    try {
+        const [format, width, height] = await new Promise((resolve, reject) => {
+            GdkPixbuf.Pixbuf.get_file_info_async(path, null, (_source, result) => {
+                try {
+                    resolve(GdkPixbuf.Pixbuf.get_file_info_finish(result));
+                } catch (e) {
+                    reject(e);
+                }
+            });
+        });
+        if (!format || !(width * height <= MAX_COVER_PIXELS))
+            return null;
+    } catch {
+        return null;
+    }
     let copy = null;
     try {
         const stream = await new Promise((resolve, reject) => {
@@ -859,9 +901,110 @@ export const smallCover = memoByFile(async path => {
                 coversMade.splice(made, 1);
             GLib.unlink(copy);
         }
-        return null;
+        return path;
     }
 });
+
+/** A PNG file drawn over its `frame` as St draws a `background-image` there: sized by `size` ('cover', 'contain',
+ * '<w>px' or 'auto <h>px', in CSS px), centred, filling the frame's rounded box. St keeps every picture file it
+ * loads for a background, and a GLib source watching it, until GNOME Shell ends (about 140 KB each on GNOME 50):
+ * a cover per song and a card per copied picture added up. This keeps one surface, let go with the picture. */
+export const Picture = GObject.registerClass(
+class Picture extends St.DrawingArea {
+    _init(frame) {
+        // Not expanding: the frame's layout stays as it was with a background image.
+        super._init();
+        this._frame = frame;
+        this._surface = null;
+        this._size = 'cover';
+        this._styleChanged = frame.connect('style-changed', () => this.queue_repaint());
+        this.connect('destroy', () => {
+            frame.disconnect(this._styleChanged);
+            this._drop();
+        });
+    }
+
+    /** Shows the PNG at `path`; false (showing nothing) when it can't be read as one. */
+    load(path) {
+        this._drop();
+        try {
+            this._surface = Cairo.ImageSurface.createFromPNG(path);
+        } catch {
+            return false;
+        }
+        this.queue_repaint();
+        return true;
+    }
+
+    /** How the picture is sized in the frame, as a CSS `background-size`. */
+    set size(size) {
+        if (size === this._size)
+            return;
+        this._size = size;
+        this.queue_repaint();
+    }
+
+    _drop() {
+        this._surface?.finish();
+        this._surface = null;
+    }
+
+    /** The frame's whole box, wherever its layout would put a child, as a background fills it. */
+    vfunc_allocate(_box) {
+        const frame = this._frame.get_allocation_box();
+        super.vfunc_allocate(Clutter.ActorBox.new(0, 0, frame.get_width(), frame.get_height()));
+    }
+
+    /** As St's `st_theme_node_prerender_background`: the picture as a pattern scaled and centred, filling the
+     * frame's outline with its corners' radii. */
+    vfunc_repaint() {
+        const cr = this.get_context();
+        const [width, height] = this.get_surface_size();
+        const surface = this._surface;
+        if (surface && width > 0 && height > 0) {
+            const node = this._frame.get_theme_node();
+            const [scaleX, scaleY] = backgroundScale(this._size, width, height, surface.getWidth(), surface.getHeight(), uiScale());
+            const x = (width - surface.getWidth() * scaleX) / 2;
+            const y = (height - surface.getHeight() * scaleY) / 2;
+            const radii = [St.Corner.TOPLEFT, St.Corner.TOPRIGHT, St.Corner.BOTTOMRIGHT, St.Corner.BOTTOMLEFT]
+                .map(corner => node.get_border_radius(corner));
+            roundedBox(cr, width, height, radii);
+            cr.translate(x, y);
+            cr.scale(scaleX, scaleY);
+            cr.setSourceSurface(surface, 0, 0);
+            // Square corners: St draws the picture as a texture, sampled linearly to its edges, not through cairo.
+            if (radii.every(radius => radius <= 0)) {
+                cr.getSource().setFilter(Cairo.Filter.BILINEAR);
+                cr.getSource().setExtend(Cairo.Extend.PAD);
+            }
+            cr.fill();
+        }
+        cr.$dispose();
+    }
+});
+
+/** The outline of a `width`×`height` box with the corner `radii` (top left, top right, bottom right, bottom left),
+ * as St's rounded backgrounds are drawn. */
+function roundedBox(cr, width, height, [topLeft, topRight, bottomRight, bottomLeft]) {
+    cr.newPath();
+    if (topLeft > 0)
+        cr.arc(topLeft, topLeft, topLeft, Math.PI, 3 * Math.PI / 2);
+    else
+        cr.moveTo(0, 0);
+    if (topRight > 0)
+        cr.arc(width - topRight, topRight, topRight, 3 * Math.PI / 2, 2 * Math.PI);
+    else
+        cr.lineTo(width, 0);
+    if (bottomRight > 0)
+        cr.arc(width - bottomRight, height - bottomRight, bottomRight, 0, Math.PI / 2);
+    else
+        cr.lineTo(width, height);
+    if (bottomLeft > 0)
+        cr.arc(bottomLeft, height - bottomLeft, bottomLeft, Math.PI / 2, Math.PI);
+    else
+        cr.lineTo(0, height);
+    cr.closePath();
+}
 
 /** Square cover art with rounded corners and a placeholder. */
 export const Art = GObject.registerClass({
@@ -887,11 +1030,15 @@ export const Art = GObject.registerClass({
         });
         this.setPath('');
         onUiScale(this, scale => this.set_size(this._size * scale, this._size * scale));
+        /** The cover, drawn here rather than as St's `background-image` (see `Picture`). */
+        this._picture = new Picture(this);
         this.connect('destroy', () => {
             this._destroyed = true;
-            // Not a child while a cover shows.
-            if (!this._placeholder.get_parent())
-                this._placeholder.destroy();
+            // Only one of them is a child at a time.
+            for (const part of [this._placeholder, this._picture]) {
+                if (!part.get_parent())
+                    part.destroy();
+            }
         });
     }
 
@@ -918,12 +1065,13 @@ export const Art = GObject.registerClass({
         }
         smallCover(path).then(cover => {
             if (key === this._key && !this._destroyed)
-                this._show(cover ?? path);
+                this._show(cover, {unreadable: !cover});
         });
     }
 
-    /** The image at `path` as the background, or the placeholder for none; then emits `shown`. */
-    _show(path) {
+    /** The image at `path` as the background, or the placeholder for none; an `unreadable` cover shows the bare
+     * tile, as St showed one it could not load. Then emits `shown`. */
+    _show(path, {unreadable = false} = {}) {
         const base = `border-radius: ${this._radius}px;`;
         if (path) {
             const uri = GLib.filename_to_uri(path, null).replace(/"/g, '%22');
@@ -933,12 +1081,19 @@ export const Art = GObject.registerClass({
             const fit = this._showsIcon
                 ? 'background-size: contain; background-color: transparent;'
                 : 'background-size: cover;';
-            this.style = `${base} background-image: url("${uri}"); ${fit}`;
-            this.child = null;
+            this._picture.size = this._showsIcon ? 'contain' : 'cover';
+            // The cover's small copy is a PNG; the cover itself, shown only when no copy could be made, may not be.
+            if (this._picture.load(path)) {
+                this.style = `${base} ${fit}`;
+                this.child = this._picture;
+            } else {
+                this.style = `${base} background-image: url("${uri}"); ${fit}`;
+                this.child = null;
+            }
         } else {
             this._showsIcon = false;
             this.style = base;
-            this.child = this._placeholder;
+            this.child = unreadable ? null : this._placeholder;
         }
         this.emit('shown');
     }
@@ -1251,6 +1406,15 @@ class LevelBar extends St.Widget {
 });
 
 /** A horizontal slider. Emits `value-changed` while it moves and `released` with the final value. */
+/** The seekbar's wave: the length of one swell, and how far from each end it sinks to nothing, in CSS pixels. */
+const WAVELENGTH = 96;
+const WAVE_ENDS = 28;
+/** How much of the way to cava's newest levels the wave goes each frame. */
+const WAVE_EASE = 0.25;
+/** How far the swells drift along with each frame of the music, in radians (60 a second: a swell's length in
+ * about three seconds). */
+const WAVE_STEP = 0.035;
+
 export const Slider = GObject.registerClass({
     Signals: {
         'value-changed': {param_types: [GObject.TYPE_DOUBLE]},
@@ -1269,6 +1433,10 @@ export const Slider = GObject.registerClass({
         this._scrollStep = scrollStep;
         this._track = new St.Widget({style_class: 'isle-slider-track'});
         this._fill = new St.Widget({style_class: 'isle-slider-fill'});
+        // The played part as a wave moving with the music (see `levels`), made only when first wanted.
+        this._wave = null;
+        this._levels = null;
+        this._phase = 0;
         this._knob = new St.Widget({style_class: 'isle-slider-knob', opacity: 0});
         this.add_child(this._track);
         this.add_child(this._fill);
@@ -1306,9 +1474,83 @@ export const Slider = GObject.registerClass({
             this.queue_relayout();
     }
 
+    /** The music's levels (0..1 each, from cava) to draw the played part as a wave with, or null for the plain
+     * line. Each new set moves the wave on a step. */
+    set levels(levels) {
+        if (!levels && !this._levels)
+            return;
+        // Eased towards each new frame, so the swells glide rather than jump.
+        this._levels = levels && this._levels?.length === levels.length
+            ? levels.map((level, i) => this._levels[i] + (level - this._levels[i]) * WAVE_EASE)
+            : levels;
+        if (levels && !this._wave) {
+            this._wave = new St.DrawingArea({style_class: 'isle-slider-wave'});
+            this._wave.connect('repaint', area => this._drawWave(area));
+            this.insert_child_above(this._wave, this._fill);
+            this.queue_relayout();
+        }
+        this._fill.visible = !levels;
+        if (!this._wave)
+            return;
+        this._wave.visible = Boolean(levels);
+        if (this._waving !== Boolean(levels)) {
+            this._waving = Boolean(levels);
+            this._syncKnob();
+        }
+        if (levels) {
+            this._phase = (this._phase + WAVE_STEP) % (2 * Math.PI);
+            this._wave.queue_repaint();
+        }
+    }
+
+    /** The played part, from the left to the knob: the plain line, its lower edge still, its upper edge rising in
+     * soft swells as loud as the music is, which drift along and sink to nothing at both ends, so it meets the start
+     * and the knob as the plain line does. Silent, it is the plain line. */
+    _drawWave(area) {
+        const cr = area.get_context();
+        const [width, height] = area.get_surface_size();
+        const played = Math.round(width * this._value);
+        const line = px(4);
+        if (played > 0 && this._levels) {
+            const color = area.get_theme_node().get_foreground_color();
+            cr.setSourceRGBA(color.red / 255, color.green / 255, color.blue / 255, color.alpha / 255);
+            const middle = height / 2;
+            // The line itself, as the plain fill draws it.
+            cr.setLineWidth(line);
+            cr.setLineCap(1); // round
+            cr.moveTo(Math.min(line / 2, played / 2), middle);
+            cr.lineTo(Math.max(played - line / 2, played / 2), middle);
+            cr.stroke();
+            // The swells on top of it, up to the slider's own top.
+            const top = middle - line / 2;
+            const most = Math.max(0, top - px(1));
+            const wavelength = px(WAVELENGTH);
+            const ends = px(WAVE_ENDS);
+            const step = Math.max(1, px(1));
+            // Between the line's round ends, which stay as they are.
+            const from = line / 2, span = Math.max(0, played - line);
+            const loudest = loudestOf(this._levels);
+            cr.moveTo(from, top + 1);
+            for (let x = 0; ; x = Math.min(span, x + step)) {
+                // Eased to nothing at the ends, not cut.
+                const near = Math.min(1, x / ends, (span - x) / ends);
+                const taper = near * near * near * (near * (near * 6 - 15) + 10);
+                const swell = 0.55 + 0.45 * Math.sin((2 * Math.PI * x) / wavelength - this._phase);
+                cr.lineTo(from + x, top - most * taper * swell * waveLevel(this._levels, span > 0 ? x / span : 0, loudest));
+                if (x >= span)
+                    break;
+            }
+            cr.lineTo(from + span, top + 1);
+            cr.closePath();
+            cr.fill();
+        }
+        cr.$dispose();
+    }
+
     /** The knob shows while hovered or dragged. */
     _syncKnob() {
-        this._knob.ease({opacity: this.hover || this._grab ? 255 : 0, duration: 120});
+        // Also while the wave moves: it ends at the knob.
+        this._knob.ease({opacity: this.hover || this._grab || this._waving ? 255 : 0, duration: 120});
     }
 
     /** Track, fill and knob laid out by hand, the knob centred on the value. */
@@ -1321,6 +1563,10 @@ export const Slider = GObject.registerClass({
         this._filled = Math.round(width * this._value);
         allocateAt(this._track, 0, y, width, trackHeight);
         allocateAt(this._fill, 0, y, this._filled, trackHeight);
+        if (this._wave) {
+            allocateAt(this._wave, 0, 0, width, height);
+            this._wave.queue_repaint();
+        }
         const knob = px(12);
         allocateAt(this._knob, Math.round(width * this._value - knob / 2), Math.round((height - knob) / 2), knob, knob);
     }

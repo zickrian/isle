@@ -4,8 +4,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use chrono::{DateTime, Duration, Local, NaiveDate, TimeZone, Utc};
 use isle_core::calendar::{AddError, Calendar, Event, Parsed, Send, format_time, parse};
+use jiff::civil::Date;
+use jiff::tz::{AmbiguousOffset, TimeZone};
+use jiff::{Timestamp, ToSpan};
 use log::warn;
 use tokio::sync::Notify;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
@@ -119,14 +121,14 @@ impl CalendarService {
         if calendar.len() > MAX_UID {
             return Err(fdo::Error::InvalidArgs("no such calendar".into()));
         }
-        let day = NaiveDate::parse_from_str(date, "%Y-%m-%d")
+        let day = Date::strptime("%Y-%m-%d", date)
             .map_err(|_| fdo::Error::InvalidArgs(format!("`{date}` is not a date (YYYY-MM-DD)")))?;
         let parsed =
             parse(text).ok_or_else(|| fdo::Error::InvalidArgs("an event needs a title".into()))?;
         // One iCalendar uid for every calendar tried, and every later try: it never lands twice.
-        let uid = new_uid(Utc::now());
+        let uid = new_uid(Timestamp::now());
         // None for a time that day doesn't have (a daylight saving gap): kept in Isle's own.
-        let ical = ical_event(day, &parsed, &Local, Utc::now(), &uid);
+        let ical = ical_event(day, &parsed, &crate::clock::zone(), Timestamp::now(), &uid);
         // How far it got, for when time runs out mid-way.
         let progress = Mutex::new(Progress::default());
         let progress = || progress.lock().unwrap_or_else(PoisonError::into_inner);
@@ -414,17 +416,13 @@ where
 }
 
 /// A new event's iCalendar uid.
-fn new_uid(now: DateTime<Utc>) -> String {
-    format!(
-        "isle-{}-{}",
-        now.timestamp_nanos_opt().unwrap_or_default(),
-        std::process::id()
-    )
+fn new_uid(now: Timestamp) -> String {
+    format!("isle-{}-{}", now.as_nanosecond(), std::process::id())
 }
 
 /// One of Isle's own events as iCalendar with `uid`, as `ical_event` makes it from its line of text.
 fn ical_of(event: &Event, uid: &str) -> Option<String> {
-    let day = NaiveDate::parse_from_str(&event.date, "%Y-%m-%d").ok()?;
+    let day = Date::strptime("%Y-%m-%d", &event.date).ok()?;
     let minutes = |time: &String| {
         let (hours, minutes) = time.split_once(':')?;
         Some(hours.parse::<u32>().ok()? * 60 + minutes.parse::<u32>().ok()?)
@@ -434,38 +432,43 @@ fn ical_of(event: &Event, uid: &str) -> Option<String> {
         start: event.start.as_ref().and_then(minutes),
         end: event.end.as_ref().and_then(minutes),
     };
-    ical_event(day, &parsed, &Local, Utc::now(), uid)
+    ical_event(day, &parsed, &crate::clock::zone(), Timestamp::now(), uid)
 }
 
 /// An event as iCalendar for a desktop calendar: all day, or from its start in `zone` to its end (an
 /// hour on without one), in UTC. `None` for a time that doesn't exist that day.
-fn ical_event<Tz: TimeZone>(
-    day: NaiveDate,
+fn ical_event(
+    day: Date,
     event: &Parsed,
-    zone: &Tz,
-    now: DateTime<Utc>,
+    zone: &TimeZone,
+    now: Timestamp,
     uid: &str,
 ) -> Option<String> {
-    let stamp = |at: DateTime<Utc>| at.format("%Y%m%dT%H%M%SZ").to_string();
+    let stamp = |at: Timestamp| at.strftime("%Y%m%dT%H%M%SZ").to_string();
     let at = |minutes: u32| {
-        let local = day.and_hms_opt(minutes / 60, minutes % 60, 0)?;
-        // `earliest` resolves times made ambiguous by daylight saving changes.
-        Some(
-            zone.from_local_datetime(&local)
-                .earliest()?
-                .with_timezone(&Utc),
-        )
+        let hour = i8::try_from(minutes / 60).ok()?;
+        let minute = i8::try_from(minutes % 60).ok()?;
+        let local = day.at(hour, minute, 0, 0);
+        let ambiguous = zone.to_ambiguous_timestamp(local);
+        // A time skipped by a daylight saving change doesn't exist; one made ambiguous takes the earlier.
+        if matches!(ambiguous.offset(), AmbiguousOffset::Gap { .. }) {
+            return None;
+        }
+        ambiguous.earlier().ok()
     };
     let when = match event.start {
         Some(start) => {
             let from = at(start)?;
-            let to = event.end.and_then(at).unwrap_or(from + Duration::hours(1));
+            let to = event
+                .end
+                .and_then(at)
+                .or_else(|| from.checked_add(1.hour()).ok())?;
             format!("DTSTART:{}\r\nDTEND:{}", stamp(from), stamp(to))
         }
         None => format!(
             "DTSTART;VALUE=DATE:{}\r\nDTEND;VALUE=DATE:{}",
-            day.format("%Y%m%d"),
-            day.succ_opt()?.format("%Y%m%d")
+            day.strftime("%Y%m%d"),
+            day.tomorrow().ok()?.strftime("%Y%m%d")
         ),
     };
     Some(format!(
@@ -485,7 +488,7 @@ fn escape(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use chrono::FixedOffset;
+    use jiff::tz::Offset;
 
     use super::*;
 
@@ -517,9 +520,13 @@ mod tests {
     }
 
     fn event(text: &str) -> String {
-        let jakarta = FixedOffset::east_opt(7 * 3600).unwrap();
-        let now = Utc.with_ymd_and_hms(2026, 10, 27, 2, 0, 0).unwrap();
-        let day = NaiveDate::from_ymd_opt(2026, 10, 28).unwrap();
+        let jakarta = TimeZone::fixed(Offset::constant(7));
+        let now = jiff::civil::date(2026, 10, 27)
+            .at(2, 0, 0, 0)
+            .to_zoned_datetime(TimeZone::UTC)
+            .unwrap()
+            .timestamp();
+        let day = jiff::civil::date(2026, 10, 28);
         ical_event(day, &parse(text).unwrap(), &jakarta, now, "isle-test").unwrap()
     }
 

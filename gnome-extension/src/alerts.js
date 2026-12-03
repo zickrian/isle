@@ -7,6 +7,7 @@ import GLib from 'gi://GLib';
 
 import * as Format from './format.js';
 import * as Playback from './playback.js';
+import {shownText} from './notificationRules.js';
 import {notificationIcon, plainBody} from './notifications.js';
 import * as Theme from './theme.js';
 import {LOW_BATTERY, deviceIcon} from './widgets.js';
@@ -287,10 +288,10 @@ export function notification(item, urgent, {onShown, onSeen, onWithdrawn}, share
     // The app or GNOME may withdraw the notification while it is shown;
     // clicking the alert afterwards must not touch the destroyed object.
     watchWithdrawal(item, () => onWithdrawn(key));
-    const body = shared ? '' : plainBody(item).replace(/\s+/g, ' ').trim();
+    const body = shared ? '' : shownText(plainBody(item).replace(/\s+/g, ' ').trim());
     // On one line, as the body.
-    const title = (shared ? item.source?.title || 'New notification' : item.title || item.source?.title || '')
-        .replace(/\s+/g, ' ').trim();
+    const title = shownText((shared ? item.source?.title || 'New notification' : item.title || item.source?.title || '')
+        .replace(/\s+/g, ' ').trim());
     const buttons = shared ? [] : (item.actions ?? []).slice(0, MAX_NOTIFICATION_BUTTONS);
     // The last, as GNOME's banner has it, unless it turns something down ("Decline"): then the last that doesn't.
     const turnsDown = button => DECLINING.test(button.label ?? '');
@@ -368,23 +369,32 @@ function limitName(window) {
     return model ? `${kind} ${model} limit` : `${kind} limit`;
 }
 
+/** The AI marks drawn in their own colour (Claude's orange, Antigravity's): their badge stays grey, where the colour
+ * reads; a white mark (OpenAI's, Grok's) stands on a badge of its AI's colour. */
+const COLOURED_MARKS = ['isle-claude', 'isle-agy'];
+
 /** An AI plan limit nears its end: the provider's logo in a ring of the share, "86%" beside it. */
 export function usage(provider, window, percent, resetsAt, critical) {
     const at = GLib.DateTime.new_from_unix_local(Math.floor(resetsAt / 1000));
     // Within the next 20 hours (later today or tomorrow morning), the time alone; later, with the day.
     const when = resetsAt - Date.now() < 20 * 3600e3 ? Format.timeOfDay(at) : `${at.format('%a')} ${Format.timeOfDay(at)}`;
     const name = provider.toLowerCase();
+    // Antigravity first: its "Claude and GPT" pool names other AIs.
+    const mark = name.includes('antigravity') ? 'isle-agy'
+        : name.includes('claude') ? 'isle-claude'
+        : name.includes('grok') ? 'isle-grok'
+        : name.includes('gpt') || name.includes('codex') ? 'isle-openai' : 'isle-gauge';
     return {
         key: `usage:${provider}:${window}`,
-        icon: name.includes('claude') ? 'isle-claude'
-            : name.includes('grok') ? 'isle-grok'
-            : name.includes('gpt') || name.includes('codex') ? 'isle-openai' : 'isle-gauge',
+        icon: mark,
+        plainBadge: COLOURED_MARKS.includes(mark),
         ring: Math.min(1, percent / 100),
         title: provider,
         subtitle: resetsAt > 0 ? `${limitName(window)} · resets ${when}` : limitName(window),
         value: percentText(percent),
         // In the plan's own colour, as on the Usage page; red once nearly used up.
         tone: Math.round(percent) >= critical ? 'bad'
+            : name.includes('antigravity') ? 'agy'
             : name.includes('claude') ? 'claude'
             : name.includes('grok') ? 'grok'
             : name.includes('gpt') || name.includes('codex') ? 'codex' : 'neutral',
@@ -478,6 +488,7 @@ export function agent(event, show) {
         // One per session: a newer word from the same one replaces it.
         key: `agent:${event.provider}:${event.session || event.project}`,
         icon: agentIcon(event.provider),
+        plainBadge: COLOURED_MARKS.includes(agentIcon(event.provider)),
         motion: waiting ? 'ring' : 'bounce',
         title,
         subtitle: [event.project, detail].filter(Boolean).join(' · '),
@@ -709,6 +720,7 @@ export function agentRefused(provider, reason) {
     return {
         key: `agent-refused:${provider}`,
         icon: agentIcon(provider),
+        plainBadge: COLOURED_MARKS.includes(agentIcon(provider)),
         motion: 'shake',
         title: `Couldn’t turn on ${name} alerts`,
         subtitle: reason,

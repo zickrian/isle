@@ -1,0 +1,320 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 zickrian
+
+//! AI agent alerts, the same on every system: Claude Code and Codex run Isle's hook when they need the user or
+//! finish, and the island shows it. What a hook reads and answers (`payload`), Isle's hooks in the AIs' own JSON
+//! files (`hooks`), and here what the island is sent, checked and cut to size. isled carries it on D-Bus on Linux,
+//! Isle itself on a named pipe on Windows; the rules are these, once.
+
+pub mod hooks;
+pub mod payload;
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+/// Longest texts the island gets, in characters.
+pub const MAX_MESSAGE: usize = 160;
+pub const MAX_PROJECT: usize = 60;
+pub const MAX_SESSION: usize = 100;
+pub const MAX_CWD: usize = 1024;
+/// How many of the hook's parent processes come along: enough for a terminal or editor and their shells.
+pub const MAX_PIDS: usize = 32;
+/// Events of one kind from one AI session closer together than this are dropped.
+pub const MIN_GAP: Duration = Duration::from_millis(300);
+/// A permission waits this long for an answer on the island; then the AI asks in its own terminal
+/// (its hook may wait ten minutes: this ends first).
+pub const ANSWER_WITHIN: Duration = Duration::from_secs(9 * 60 + 30);
+/// Asks waiting at once, at most; more ask in their own terminals (a flood is never shown).
+pub const MAX_WAITING: usize = 8;
+/// While a permission waits, how often the island's side checks the hook asking is still there (the user may
+/// have answered in the terminal, and the AI let its hook go).
+pub const STILL_ASKING: Duration = Duration::from_secs(2);
+pub const MAX_INPUT: usize = 300;
+pub const MAX_TOOL: usize = 60;
+
+pub const KINDS: [&str; 3] = ["permission", "waiting", "done"];
+/// The AIs whose hooks Isle puts in; Grok has none of its own: it runs Claude's, and the hook says so.
+pub const PROVIDERS: [&str; 3] = ["claude", "codex", "grok"];
+
+/// What an AI hook reports, and the island shows.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Event {
+    pub provider: String,
+    pub kind: String,
+    pub project: String,
+    pub cwd: String,
+    pub message: String,
+    pub session: String,
+    /// The hook's parent processes, nearest first: the agent's terminal or editor is among them, so the
+    /// island can tell its window from others that merely name the project.
+    pub pids: Vec<u32>,
+}
+
+impl Event {
+    /// Checked, on one line each and cut to size: the project is the folder's name unless given.
+    pub fn checked(mut self) -> Result<Self, String> {
+        // Grok has no hooks of its own: it runs Claude's, and the hook says so (see payload.rs `ai_of`).
+        if !PROVIDERS.contains(&self.provider.as_str()) {
+            return Err(format!("unknown provider `{}`", cut(&self.provider, 40)));
+        }
+        if !KINDS.contains(&self.kind.as_str()) {
+            return Err(format!("unknown kind `{}`", cut(&self.kind, 40)));
+        }
+        // A whole path on this system: "/home/a/isle" on Linux, "C:\Users\a\isle" on Windows.
+        let cwd = self.cwd.trim();
+        self.cwd = if Path::new(cwd).is_absolute()
+            && cwd.chars().count() <= MAX_CWD
+            && !cwd.contains(char::is_control)
+        {
+            cwd.to_owned()
+        } else {
+            String::new()
+        };
+        if self.project.trim().is_empty() {
+            self.project = Path::new(&self.cwd)
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+        }
+        self.project = cut(&self.project, MAX_PROJECT);
+        self.message = cut(&self.message, MAX_MESSAGE);
+        self.session = cut(&self.session, MAX_SESSION);
+        self.pids.retain(|&pid| pid > 1);
+        self.pids.truncate(MAX_PIDS);
+        Ok(self)
+    }
+}
+
+/// A permission an AI agent asks for, as its hook sends it and the island shows it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Request {
+    pub id: String,
+    pub provider: String,
+    pub project: String,
+    pub cwd: String,
+    pub session: String,
+    /// The tool (Bash, Edit…) and what it would run or touch, on one line.
+    pub tool: String,
+    pub input: String,
+    /// Whether the AI offers to keep it for next time (Claude's "always").
+    pub always: bool,
+    /// The hook's parent processes (see `Event::pids`).
+    pub pids: Vec<u32>,
+}
+
+impl Request {
+    /// Checked like an `Event`, with the tool cut to size; the input stays exactly as the AI would run it.
+    pub fn checked(mut self) -> Result<Self, String> {
+        // A hook sends only what shows whole (see payload.rs `request`): anything else asks in the terminal.
+        if !shows_whole(&self.input, usize::MAX) {
+            return Err("the input has line breaks or hidden characters".into());
+        }
+        let event = Event {
+            provider: self.provider.clone(),
+            kind: "permission".into(),
+            project: self.project.clone(),
+            cwd: self.cwd.clone(),
+            message: String::new(),
+            session: self.session.clone(),
+            pids: std::mem::take(&mut self.pids),
+        }
+        .checked()?;
+        self.project = event.project;
+        self.cwd = event.cwd;
+        self.session = event.session;
+        self.pids = event.pids;
+        self.tool = cut(&self.tool, MAX_TOOL);
+        self.input = clip(&self.input, MAX_INPUT);
+        Ok(self)
+    }
+}
+
+/// Whether `text` shows as it is, whole, on one line of at most `max` characters: no line breaks,
+/// control characters, or characters that hide or reorder text (bidi controls, zero-width ones).
+pub fn shows_whole(text: &str, max: usize) -> bool {
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}'
+                | '\u{061C}' | '\u{FEFF}' | '\u{00AD}')
+    };
+    text.chars().count() <= max && !text.chars().any(hidden)
+}
+
+/// Why `name`'s alerts ("Claude Code", "Codex") couldn't be turned on or off, in a line for the island, from the
+/// `error` logged.
+pub fn refusal(name: &str, error: &str) -> String {
+    let said = |words: &[&str]| words.iter().any(|word| error.contains(word));
+    if said(&["already sends its notifications"]) {
+        format!("{name} already sends its alerts to another app.")
+    } else if said(&[
+        "not valid JSON",
+        "not valid TOML",
+        "not a JSON object",
+        "not a list",
+    ]) {
+        format!("{name}’s settings file has a mistake. Isle connects once it is fixed.")
+    } else {
+        format!("Isle couldn’t change {name}’s settings. It tries again when they change.")
+    }
+}
+
+/// `text` on one line, its spaces collapsed, at most `max` characters (an ellipsis ends a cut one).
+pub fn cut(text: &str, max: usize) -> String {
+    let words: Vec<String> = text
+        .split_whitespace()
+        .map(|word| word.chars().filter(|c| !c.is_control()).collect())
+        .filter(|word: &String| !word.is_empty())
+        .collect();
+    clip(&words.join(" "), max)
+}
+
+/// `text` as it is, at most `max` characters (an ellipsis ends a cut one).
+pub fn clip(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let mut short: String = text.chars().take(max.saturating_sub(1)).collect();
+    short.truncate(short.trim_end().len());
+    short.push('…');
+    short
+}
+
+/// Drops an event that follows the last of its kind from the same AI session too closely.
+#[derive(Default)]
+pub struct Limiter {
+    last: HashMap<(String, String, String), Instant>,
+}
+
+impl Limiter {
+    /// False for an event too soon after the last of its kind.
+    pub fn allow(&mut self, event: &Event, now: Instant) -> bool {
+        let key = (
+            event.provider.clone(),
+            event.kind.clone(),
+            event.session.clone(),
+        );
+        if self
+            .last
+            .get(&key)
+            .is_some_and(|at| now.duration_since(*at) < MIN_GAP)
+        {
+            return false;
+        }
+        // Only the recent are kept: each AI session adds its own, which over weeks would pile up.
+        self.last.retain(|_, at| now.duration_since(*at) < MIN_GAP);
+        self.last.insert(key, now);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_asked_about_stays_as_it_runs() {
+        let request = |input: &str| {
+            Request {
+                provider: "claude".into(),
+                tool: "Bash".into(),
+                input: input.into(),
+                ..Request::default()
+            }
+            .checked()
+        };
+        assert_eq!(request("grep \"a  b\" f").unwrap().input, "grep \"a  b\" f");
+        assert!(request("ls\nrm -rf ~").is_err());
+        assert!(request("ls \u{202E}fdp.exe").is_err());
+        let long = request(&"x ".repeat(MAX_INPUT)).unwrap().input;
+        assert!(long.chars().count() <= MAX_INPUT && long.ends_with('…'));
+    }
+
+    #[test]
+    fn hidden_characters_never_show_whole() {
+        assert!(shows_whole("sudo apt install -y vlc", 400));
+        assert!(!shows_whole("echo ok\nrm -rf ~", 400));
+        assert!(!shows_whole("ls \u{202E}fdp.exe", 400));
+        assert!(!shows_whole("ls\u{200B}", 400));
+        assert!(!shows_whole("abc", 2));
+    }
+
+    fn event(json: &str) -> Result<Event, String> {
+        serde_json::from_str::<Event>(json).unwrap().checked()
+    }
+
+    #[test]
+    fn events_are_checked_and_cut_to_size() {
+        let checked = event(
+            r#"{"provider": "claude", "kind": "permission", "cwd": "/home/a/isle",
+                "message": "  Claude needs\n your permission\tto use Bash  ", "session": "abc"}"#,
+        )
+        .unwrap();
+        #[cfg(unix)]
+        assert_eq!(checked.project, "isle");
+        assert_eq!(checked.message, "Claude needs your permission to use Bash");
+        assert_eq!(checked.session, "abc");
+
+        let long = event(&format!(
+            r#"{{"provider": "codex", "kind": "done", "cwd": "relative/path",
+                 "project": "{}", "message": "{}\u0007"}}"#,
+            "p".repeat(100),
+            "word ".repeat(100)
+        ))
+        .unwrap();
+        assert_eq!(long.cwd, "");
+        assert_eq!(long.project.chars().count(), MAX_PROJECT);
+        assert!(long.project.ends_with('…'));
+        assert!(long.message.chars().count() <= MAX_MESSAGE);
+        assert!(long.message.ends_with("word…"));
+
+        assert!(event(r#"{"provider": "agy", "kind": "done"}"#).is_err());
+        assert!(event(r#"{"provider": "claude", "kind": "exploded"}"#).is_err());
+        assert!(event(r#"{"provider": "claude", "kind": "done"}"#).is_ok());
+        assert!(event(r#"{"provider": "grok", "kind": "done"}"#).is_ok());
+    }
+
+    #[test]
+    fn events_too_close_together_are_dropped() {
+        let mut limiter = Limiter::default();
+        let done = event(r#"{"provider": "claude", "kind": "done"}"#).unwrap();
+        let waiting = event(r#"{"provider": "claude", "kind": "waiting"}"#).unwrap();
+        let codex = event(r#"{"provider": "codex", "kind": "done"}"#).unwrap();
+        let start = Instant::now();
+        assert!(limiter.allow(&done, start));
+        assert!(!limiter.allow(&done, start + Duration::from_millis(100)));
+        assert!(limiter.allow(&waiting, start + Duration::from_millis(100)));
+        assert!(limiter.allow(&codex, start + Duration::from_millis(100)));
+        assert!(limiter.allow(&done, start + Duration::from_millis(400)));
+        // Sessions long over are forgotten.
+        assert_eq!(limiter.last.len(), 1);
+    }
+
+    #[test]
+    fn a_refusal_reads_plainly() {
+        let broken = "/home/u/.claude/settings.json is not valid JSON; fix it first: expected value at line 3";
+        assert_eq!(
+            refusal("Claude Code", broken),
+            "Claude Code’s settings file has a mistake. Isle connects once it is fixed."
+        );
+        assert_eq!(
+            refusal(
+                "Codex",
+                "Codex already sends its notifications to another program"
+            ),
+            "Codex already sends its alerts to another app."
+        );
+        let denied = refusal(
+            "Codex",
+            "could not write /home/u/.codex/hooks.json: Permission denied",
+        );
+        assert_eq!(
+            denied,
+            "Isle couldn’t change Codex’s settings. It tries again when they change."
+        );
+    }
+}

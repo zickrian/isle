@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 zickrian
+
+//! The top of the screen kept for the island (Settings → Island → Windows and the island → Its own space): a strip
+//! as tall as the closed island across the top of its display, which Windows leaves out of the work area, so a
+//! maximised or snapped window starts below the island rather than under it, as on a screen with a notch. It is an
+//! application desktop toolbar (SHAppBarMessage), the way the taskbar and docked toolbars keep their edge: Windows
+//! moves nothing that is there already but full-screen apps, which cover it as they cover the taskbar. Off at
+//! first; let go as Isle ends, or the setting goes off.
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Shell::{
+    ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABN_POSCHANGED, APPBARDATA,
+    SHAppBarMessage,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, LWA_ALPHA,
+    MoveWindow, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes,
+    SetWindowLongPtrW, ShowWindow, WM_APP, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+};
+use windows::core::w;
+
+/// What Windows tells the strip's window when the toolbars along an edge change (another came or went).
+const CALLBACK: u32 = WM_APP + 0x51;
+
+/// The strip, while it is kept: its window (hidden, Windows' handle on it), the display's rectangle and its height
+/// in pixels.
+pub struct Space {
+    hwnd: Option<HWND>,
+    kept: Option<(RECT, i32)>,
+}
+
+impl Space {
+    pub fn new() -> Self {
+        Self {
+            hwnd: None,
+            kept: None,
+        }
+    }
+
+    /// Kept at the top of `display`, `height` pixels tall; or let go (`None`).
+    pub fn set(&mut self, want: Option<(RECT, i32)>) {
+        if want == self.kept {
+            return;
+        }
+        match want {
+            None => self.remove(),
+            Some((display, height)) => {
+                let Some(hwnd) = self.window() else {
+                    return;
+                };
+                if self.kept.is_none() {
+                    let mut data = data(hwnd);
+                    data.uCallbackMessage = CALLBACK;
+                    if unsafe { SHAppBarMessage(ABM_NEW, &mut data) } == 0 {
+                        return;
+                    }
+                }
+                self.kept = Some((display, height));
+                place(hwnd, display, height);
+                // Shown (Windows keeps no room for a hidden toolbar), and nothing of it seen or in the way.
+                unsafe {
+                    let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                }
+            }
+        }
+    }
+
+    /// Explorer started again (its toolbars forgotten): kept again where it was.
+    pub fn again(&mut self) {
+        let kept = self.kept.take();
+        self.set(kept);
+    }
+
+    fn remove(&mut self) {
+        if let (Some(hwnd), Some(_)) = (self.hwnd, self.kept.take()) {
+            let mut data = data(hwnd);
+            unsafe {
+                SHAppBarMessage(ABM_REMOVE, &mut data);
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            }
+        }
+    }
+
+    /// Its window, made once: a tool window (out of the taskbar and Alt+Tab), wholly see-through, clicks going
+    /// through it, never taking the keyboard.
+    fn window(&mut self) -> Option<HWND> {
+        if self.hwnd.is_none() {
+            unsafe {
+                let instance = GetModuleHandleW(None).ok()?;
+                let class = w!("IsleSpace");
+                let wc = WNDCLASSEXW {
+                    cbSize: size_of::<WNDCLASSEXW>() as u32,
+                    lpfnWndProc: Some(space_proc),
+                    hInstance: instance.into(),
+                    lpszClassName: class,
+                    ..Default::default()
+                };
+                RegisterClassExW(&wc);
+                self.hwnd = CreateWindowExW(
+                    WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
+                    class,
+                    w!("Isle"),
+                    WS_POPUP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    None,
+                    None,
+                    Some(instance.into()),
+                    None,
+                )
+                .ok();
+                if let Some(hwnd) = self.hwnd {
+                    let _ = SetLayeredWindowAttributes(hwnd, Default::default(), 0, LWA_ALPHA);
+                }
+            }
+        }
+        self.hwnd
+    }
+}
+
+impl Drop for Space {
+    fn drop(&mut self) {
+        self.remove();
+        if let Some(hwnd) = self.hwnd.take() {
+            unsafe {
+                let _ = DestroyWindow(hwnd);
+            }
+        }
+    }
+}
+
+fn data(hwnd: HWND) -> APPBARDATA {
+    APPBARDATA {
+        cbSize: size_of::<APPBARDATA>() as u32,
+        hWnd: hwnd,
+        uEdge: ABE_TOP,
+        ..Default::default()
+    }
+}
+
+/// Asks Windows for the strip at the top of `display` and takes what it gives (below a toolbar there already).
+fn place(hwnd: HWND, display: RECT, height: i32) {
+    let mut data = data(hwnd);
+    data.rc = RECT {
+        bottom: display.top + height,
+        ..display
+    };
+    unsafe {
+        SHAppBarMessage(ABM_QUERYPOS, &mut data);
+        data.rc.bottom = data.rc.top + height;
+        SHAppBarMessage(ABM_SETPOS, &mut data);
+        let rc = data.rc;
+        let _ = MoveWindow(
+            hwnd,
+            rc.left,
+            rc.top,
+            rc.right - rc.left,
+            rc.bottom - rc.top,
+            false,
+        );
+        // Where it is, for Windows asking again (its edge changed).
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, pack(display, height));
+    }
+}
+
+/// The display's left and top and the strip's width and height, in one number (each fits 16 bits).
+fn pack(display: RECT, height: i32) -> isize {
+    let width = display.right - display.left;
+    let parts = [display.left, display.top, width, height].map(|v| (v as i16 as u16) as u64);
+    (parts[0] | parts[1] << 16 | parts[2] << 32 | parts[3] << 48) as isize
+}
+
+fn unpack(packed: isize) -> (RECT, i32) {
+    let packed = packed as u64;
+    let part = |i: u32| ((packed >> (16 * i)) & 0xFFFF) as u16 as i16 as i32;
+    let (left, top, width, height) = (part(0), part(1), part(2), part(3));
+    (
+        RECT {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        },
+        height,
+    )
+}
+
+unsafe extern "system" fn space_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // Another toolbar along an edge came, went or moved: the strip asked for again.
+    if message == CALLBACK && wparam.0 as u32 == ABN_POSCHANGED {
+        let packed = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
+        if packed != 0 {
+            let (display, height) = unpack(packed);
+            place(hwnd, display, height);
+        }
+        return LRESULT(0);
+    }
+    unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_display_packs_and_unpacks() {
+        for display in [
+            RECT {
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 1080,
+            },
+            RECT {
+                left: -2560,
+                top: -300,
+                right: 0,
+                bottom: 1140,
+            },
+        ] {
+            let (back, height) = unpack(pack(display, 34));
+            assert_eq!(height, 34);
+            assert_eq!(
+                (back.left, back.top, back.right),
+                (display.left, display.top, display.right)
+            );
+            assert_eq!(back.bottom, display.top + 34);
+        }
+    }
+}

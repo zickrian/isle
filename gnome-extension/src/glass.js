@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The glass theme's backdrop: copies of what lies under the island (wallpaper, windows, top bar), each redrawn
-// only there, blurred by GNOME Shell's blur and cut to the island's shape by a shader.
+// The glass theme's backdrop: copies of what lies under the island (wallpaper, windows, top bar; in the overview,
+// the overview), each redrawn only there, blurred by GNOME Shell's blur and cut to the island's shape by a shader.
 
 import Clutter from 'gi://Clutter';
-import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Graphene from 'gi://Graphene';
 import Meta from 'gi://Meta';
@@ -27,14 +26,25 @@ const TONE = ['saturation', 'lo', 'span', 'gamma', 'deep', 'sheen', 'glow'];
 // about `rimWidth` px. No lens, no rim: none of that is done.
 const LENS = ['knee', 'lens', 'band', 'spread', 'rim', 'rimWidth'];
 
-// How far `p` is inside the body's edge: its sides, bottom and corners, and its top where that is free (a pill's).
+// How far `p` is inside the outline's sides, bottom and corners. Beside a shoulder the side is its arc, so the edge
+// runs on from the screen's top into the body's side with no line between the two.
 const FUNCTIONS = `
-float isleInner(vec2 p) {
-    float d = min(min(p.x - left, right - p.x), bottom - p.y);
+float isleSides(vec2 p) {
+    float l = p.x - left, r = right - p.x;
+    if (shoulder > 0.0 && p.y < shoulder) {
+        l = length(p - vec2(left - shoulder, shoulder)) - shoulder;
+        r = length(p - vec2(right + shoulder, shoulder)) - shoulder;
+    }
+    float d = min(min(l, r), bottom - p.y);
     if (p.y > bottom - radius) {
         vec2 c = vec2(clamp(p.x, left + radius, right - radius), bottom - radius);
         d = min(d, radius - length(p - c));
     }
+    return d;
+}
+// And its top where that is free (a pill's).
+float isleInner(vec2 p) {
+    float d = isleSides(p);
     if (crown > 0.0) {
         d = min(d, p.y);
         if (p.y < crown) {
@@ -94,11 +104,7 @@ vec3 rgb = cogl_color_out.rgb / alpha;
 float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
 rgb = lo + span * pow(max(luma, 0.0), gamma) * (1.0 - deep * smoothstep(knee, 1.0, luma)) + (rgb - luma) * span * saturation;
 rgb += sheen * (1.0 - clamp(p.y / max(bottom, 1.0), 0.0, 1.0));
-float inner = min(min(p.x - left, right - p.x), bottom - p.y);
-if (p.y > bottom - radius) {
-    vec2 c = vec2(clamp(p.x, left + radius, right - radius), bottom - radius);
-    inner = min(inner, radius - length(p - c));
-}
+float inner = isleSides(p);
 if (inner >= 0.0)
     rgb += glow * exp(-inner / reach) * (0.3 + 0.7 * p.y / max(bottom, 1.0));
 if (rim > 0.0) {
@@ -118,63 +124,6 @@ cogl_color_out *= max(body, flare);
 /** Cuts what it is on to the island's shape, and tones it. */
 const ShapeMask = shaderEffect('ShapeMask', Object.fromEntries([...SHAPE, ...TONE, ...LENS].map(name => [name, 1])), CODE,
     FUNCTIONS);
-
-/** Least time between two blurs of what changed under a resting island: what is behind it (a video, a page
- * scrolling) is blurred at most this often, never the island's own motion, which is the shape (see `BackdropMask`). */
-const BACKDROP_FRAME_MS = 33;
-/** For this long after its shape last changed, the island counts as moving: everything is blurred at once. */
-const SETTLE_MS = 250;
-
-/** The island's shape mask, which also keeps the blur it drew: while the island rests, a change under it is blurred
- * again at most every `BACKDROP_FRAME_MS`, the last one always; in between, the blur it has is shown again (no copy
- * drawn, no blur). Its shape and tone, and everything while it moves, are drawn every frame as before. */
-const BackdropMask = GObject.registerClass(
-class BackdropMask extends ShapeMask {
-    _init() {
-        super._init();
-        this._shapedAt = 0;
-        this._blurredAt = 0;
-        this._catchUp = 0;
-    }
-
-    /** The shape (or tone) changed now: the island is moving, or just was. */
-    shaped() {
-        this._shapedAt = GLib.get_monotonic_time();
-    }
-
-    vfunc_paint(node, paintContext, flags) {
-        const now = GLib.get_monotonic_time();
-        const dirty = flags & Clutter.EffectPaintFlags.ACTOR_DIRTY;
-        const resting = now - this._shapedAt > SETTLE_MS * 1000;
-        const wait = BACKDROP_FRAME_MS * 1000 - (now - this._blurredAt);
-        if (dirty && resting && wait > 0 && this._blurredAt) {
-            // Shown as it was; blurred again when its time comes (the actor stays dirty until then).
-            this._queueCatchUp(Math.ceil(wait / 1000));
-            super.vfunc_paint(node, paintContext, flags & ~Clutter.EffectPaintFlags.ACTOR_DIRTY);
-            return;
-        }
-        if (dirty)
-            this._blurredAt = now;
-        super.vfunc_paint(node, paintContext, flags);
-    }
-
-    _queueCatchUp(ms) {
-        if (this._catchUp)
-            return;
-        this._catchUp = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.max(1, ms), () => {
-            this._catchUp = 0;
-            this.get_actor()?.queue_redraw();
-            return GLib.SOURCE_REMOVE;
-        });
-    }
-
-    /** Its pending catch-up stopped: the backdrop it is on goes or rests (an effect has no `destroy` of its own). */
-    stopCatchUp() {
-        if (this._catchUp)
-            GLib.source_remove(this._catchUp);
-        this._catchUp = 0;
-    }
-});
 
 /** `names` paired with `values`, as `setUniforms` takes them. */
 const zip = (names, values) => Object.fromEntries(names.map((name, i) => [name, values[i]]));
@@ -293,10 +242,14 @@ class GlassBackdrop extends St.Widget {
         this._frame.add_child(this._layers);
         this._blur = new Shell.BlurEffect({mode: Shell.BlurMode.ACTOR});
         this._frame.add_effect(this._blur);
-        this._mask = new BackdropMask();
+        // What changed under it is blurred again in the frame it changed in. Held back to 30 a second, the glass trailed
+        // what is round it by up to 40 ms, and the redraws catching up cost more frames than they saved (measured).
+        this._mask = new ShapeMask();
         this.add_effect(this._mask);
         this._wallpaper = null;
         this._bar = null;
+        /** The overview, copied while it is up (see `_syncOverview`). */
+        this._overview = null;
         this._windows = new Map();
         this._watched = new Set();
         this._places = null;
@@ -310,7 +263,6 @@ class GlassBackdrop extends St.Widget {
         // pending look is taken back, as the shell may already be gone.
         this.connect('destroy', () => {
             this._on = false;
-            this._mask.stopCatchUp();
             if (this._later)
                 global.compositor?.get_laters().remove(this._later);
             if (this._pruneLater)
@@ -329,8 +281,13 @@ class GlassBackdrop extends St.Widget {
             this._blur.radius = blur.radius;
             this._blur.brightness = blur.brightness;
             this._tone = blur;
+            const padded = blur.radius !== this._pad;
             this._pad = blur.radius;
             this._start();
+            // The frame reaches out by the blur's radius: a new radius (the tint, Glass to Clear) moves where the
+            // copies must sit in it, though the island stays where it is (`place` re-places them only as it moves).
+            if (padded)
+                this._placeCopies();
         } else {
             this._stop();
         }
@@ -355,9 +312,30 @@ class GlassBackdrop extends St.Widget {
         Main.layoutManager.panelBox.connectObject('notify::allocation', later, 'notify::mapped', later,
             'notify::translation-y', later, this);
         Main.panel.connectObject('notify::allocation', later, this);
-        // The overview hides the windows; the island shows its colour alone there.
-        Main.overview.connectObject('showing', () => this._syncVisible(), 'hidden', () => this._syncVisible(), this);
+        // The overview hides the windows and shows itself in their place (#85).
+        Main.overview.connectObject('showing', () => this._syncOverview(), 'hidden', () => this._syncOverview(), this);
+        this._syncOverview();
         this._queueSync();
+    }
+
+    /** In the overview, what is behind the island is the overview itself (its search, its workspaces), the windows
+     * hidden: copied whole in their place while it is up, also as it opens and closes. */
+    _syncOverview() {
+        const up = Main.overview.visible;
+        if (up === Boolean(this._overview))
+            return;
+        if (up) {
+            const overview = Main.layoutManager.overviewGroup;
+            this._overview = new AreaClone(overview);
+            this._layers.insert_child_above(this._overview, this._wallpaper);
+            // Its copy takes the size it has (see `_placeCopies`): as it shows, it may not be laid out yet, and a
+            // copy 0 × 0 lets the wallpaper show through the glass.
+            overview.connectObject('notify::allocation', () => this._queueSync(), this._overview);
+        } else {
+            this._overview.destroy();
+            this._overview = null;
+        }
+        this._syncWindows();
     }
 
     /** Lets go of every copy and signal: glass turned off. */
@@ -371,7 +349,6 @@ class GlassBackdrop extends St.Widget {
             global.compositor.get_laters().remove(this._pruneLater);
         this._later = this._pruneLater = 0;
         this._pruned = false;
-        this._mask.stopCatchUp();
         for (const object of [global.window_group, global.display, Main.layoutManager.panelBox, Main.panel, Main.overview])
             object.disconnectObject(this);
         this._watched.forEach(actor => actor.disconnectObject(this));
@@ -381,11 +358,12 @@ class GlassBackdrop extends St.Widget {
         this._windows.clear();
         this._wallpaper?.destroy();
         this._bar?.destroy();
-        this._wallpaper = this._bar = null;
+        this._overview?.destroy();
+        this._wallpaper = this._bar = this._overview = null;
     }
 
     _syncVisible() {
-        this.visible = this._on && !Main.overview.visible;
+        this.visible = this._on;
     }
 
     /** Looks again at the windows once before the next frame, however many changed. */
@@ -483,8 +461,6 @@ class GlassBackdrop extends St.Widget {
     /** Shows every copy hidden by `_prune` again, then looks again after the frame: something moved, and may
      * have uncovered one. */
     _unprune() {
-        // A window moved, faded, came or went: blurred every frame while that goes on (see `BackdropMask`).
-        this._mask.shaped();
         if (this._pruned) {
             this._pruned = false;
             this._windows.forEach(clone => clone.show());
@@ -498,7 +474,8 @@ class GlassBackdrop extends St.Widget {
             return;
         const places = this._windowPlaces();
         const rect = this._frameRect();
-        const under = rect ? places.filter(place => overlaps(place, rect)).map(({actor}) => actor) : [];
+        // None in the overview: it shows them itself, where it has them.
+        const under = rect && !this._overview ? places.filter(place => overlaps(place, rect)).map(({actor}) => actor) : [];
         // Whatever changed may have uncovered one: all shown, and those still covered hidden after the frame.
         this._unprune();
         for (const [actor, clone] of this._windows) {
@@ -507,7 +484,7 @@ class GlassBackdrop extends St.Widget {
                 this._windows.delete(actor);
             }
         }
-        let below = this._wallpaper;
+        let below = this._overview ?? this._wallpaper;
         for (const actor of under) {
             let clone = this._windows.get(actor);
             const source = surfaceOf(actor);
@@ -552,6 +529,12 @@ class GlassBackdrop extends St.Widget {
             clone.paintArea = {x: rect.x - x, y: rect.y - y, width: rect.width, height: rect.height};
         };
         place(this._wallpaper, 0, 0);
+        if (this._overview) {
+            // It asks for no size of its own (GNOME gives it the screen's): the copy takes the one it has.
+            const overview = Main.layoutManager.overviewGroup;
+            this._overview.set_size(overview.width, overview.height);
+            place(this._overview, overview.x, overview.y);
+        }
         const bar = Main.layoutManager.panelBox;
         this._bar.visible = bar.mapped;
         place(this._bar, bar.x + bar.translation_x + Main.panel.x, bar.y + bar.translation_y + Main.panel.y);
@@ -582,7 +565,6 @@ class GlassBackdrop extends St.Widget {
         this.set_size(width, height);
         this._frame.set_position(-pad, -pad);
         this._frame.set_size(width + 2 * pad, height + 2 * pad);
-        this._mask.shaped();
         this._mask.setUniforms(zip(SHAPE, [width, height, bottom, left, right, Math.min(radius, (right - left) / 2, bottom),
             shoulder, Math.min(crown, (right - left) / 2, bottom), reach, drop]));
         const tone = this._tone;

@@ -2,7 +2,8 @@
 // Copyright (C) 2026 zickrian
 
 // Usage: how much of each AI plan's limits is used (Claude, ChatGPT as Codex saw it, Grok), a bar per
-// limit. One provider at a time, scrolled through like a widget stack; no tab without any.
+// limit. One provider at a time, scrolled through like a widget stack, or all on the page at once (Settings), in
+// the order chosen there; no tab without any.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -12,15 +13,40 @@ import St from 'gi://St';
 
 import {VERTICAL, px} from '../compat.js';
 import * as Format from '../format.js';
+import {PROVIDER_ORDER, pageOrder} from '../pageOrder.js';
 import * as Palette from '../palette.js';
 import {icon, label, slideBy} from '../widgets.js';
 import {Page} from './page.js';
 
 /** A limit warns (an alert) and then turns red at these shares; Settings may move them (see `setMarks`). */
 const MARKS = {warn: 80, critical: 95};
-/** Each provider's colour, for its bars. */
-const ACCENTS = {claude: [0.85, 0.47, 0.34], codex: [0.06, 0.64, 0.5], grok: [0.93, 0.94, 0.96]};
+/** Each provider's colour, for its bars: its own (see palette.js). */
+const ACCENTS = Palette.AI;
+/** A provider's own id for its colour and logo: Antigravity's pools ("agy-argon") are Antigravity's. */
+const own = id => id.split('-')[0];
 const FALLBACK = Palette.BLUE;
+
+/** With every plan on the page, Antigravity's pools as one plan: a limit for each pool, the one most used of its
+ * windows, named short enough for a column ("Gemini 5h", "Claude/GPT wk"); one at a time, each pool keeps its own
+ * card with every window. */
+function grouped(providers) {
+    const pools = providers.filter(provider => own(provider.id) === 'agy' && provider.windows.length);
+    if (pools.length < 2)
+        return providers;
+    const windows = pools.map(pool => {
+        const most = pool.windows.reduce((a, b) => (b.percent > a.percent ? b : a));
+        const window = {'5 hours': '5h', 'Week': 'wk', 'Day': 'day'}[most.label] ?? most.label;
+        return {...most, label: `${pool.name.replace(' and ', '/')} ${window}`};
+    });
+    const merged = {...pools[0], name: 'Antigravity', plan: '', windows};
+    return providers.filter(provider => !pools.includes(provider) || provider === pools[0])
+        .map(provider => (provider === pools[0] ? merged : provider));
+}
+/** With every provider on the page: its width for a provider's name in a row (px), the most limits each shows, and
+ * the page height from which three providers still have room for when each limit resets. */
+const NAME_WIDTH = 104;
+const MAX_LIMITS = 3;
+const ROOMY_HEIGHT = 200;
 /** How far a scroll goes before it moves to the next provider. */
 const WHEEL_STEP = 1;
 const SWIPE_STEP = 1.5;
@@ -33,14 +59,14 @@ const FILL_MS = 500;
 const css = ([r, g, b], alpha = 1) => `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${alpha})`;
 
 /** Each provider's logo (icons/), shown by its name. */
-const LOGOS = {claude: 'isle-claude', codex: 'isle-openai', grok: 'isle-grok'};
+const LOGOS = {claude: 'isle-claude', codex: 'isle-openai', grok: 'isle-grok', agy: 'isle-agy'};
 
 /** The provider's logo, or a dot of its colour for one without. */
-function mark(id) {
-    if (LOGOS[id])
-        return new St.Icon({gicon: icon(LOGOS[id]), icon_size: 18, style_class: 'isle-usage-logo', y_align: Clutter.ActorAlign.CENTER});
+function mark(id, size = 18) {
+    if (LOGOS[own(id)])
+        return new St.Icon({gicon: icon(LOGOS[own(id)]), icon_size: size, style_class: 'isle-usage-logo', y_align: Clutter.ActorAlign.CENTER});
     const dot = new St.Widget({style_class: 'isle-usage-mark', y_align: Clutter.ActorAlign.CENTER});
-    dot.style = `background-color: ${css(ACCENTS[id] ?? FALLBACK)};`;
+    dot.style = `background-color: ${css(ACCENTS[own(id)] ?? FALLBACK)};`;
     return dot;
 }
 
@@ -100,6 +126,9 @@ class UsagePage extends Page {
         });
         this.name = 'usage';
         this._marks = {...MARKS};
+        this._order = PROVIDER_ORDER;
+        this._layout = 'single';
+        this._pageHeight = height;
         /** The provider shown, by id, so a refresh keeps it. */
         this._shown = null;
         this._bars = [];
@@ -118,9 +147,16 @@ class UsagePage extends Page {
         this._update();
     }
 
-    /** As isled last read them. */
+    /** As isled last read them, in the order Settings gives (one it does not know goes last). */
     _providers() {
-        return this.daemon.state.usage?.providers ?? [];
+        // Antigravity's pools ("agy-argon") go with it, in the order isled gives them.
+        const place = id => (this._order.indexOf(own(id)) + 1) || this._order.length + 1;
+        return [...this.daemon.state.usage?.providers ?? []].sort((a, b) => place(a.id) - place(b.id));
+    }
+
+    /** Whether every provider is on the page at once: asked for in Settings, and with more than one to show. */
+    get _together() {
+        return this._layout !== 'single' && this._providers().length > 1;
     }
 
     /** Only with a provider found (Claude Code or Codex signed in) and usage turned on. */
@@ -131,6 +167,14 @@ class UsagePage extends Page {
     /** The shares at which a bar warns, from Settings. */
     setMarks(warn, critical) {
         this._marks = {warn, critical};
+        this._update();
+    }
+
+    /** The providers' order (ids; any left out follow in Isle's own) and how they show: 'single' (one at a time),
+     * 'rows' (one a line, its limits side by side) or 'columns' (side by side, each one's limits below it). */
+    setLook(order, layout) {
+        this._order = pageOrder(order, PROVIDER_ORDER);
+        this._layout = ['rows', 'columns'].includes(layout) ? layout : 'single';
         this._update();
     }
 
@@ -165,15 +209,20 @@ class UsagePage extends Page {
         const index = this._index();
         this._shown = providers[index]?.id ?? null;
         // Built anew only when what it shows changed; else its times move on in place.
-        const key = JSON.stringify([providers.map(({updated_ms: _at, ...rest}) => rest), this._marks, index]);
+        const together = this._together;
+        const key = JSON.stringify([providers.map(({updated_ms: _at, ...rest}) => rest), this._marks,
+            together ? this._layout : index]);
         if (key !== this._key) {
             this._key = key;
             this._card.destroy_all_children();
             this._bars = [];
             this._resetLabels = [];
-            if (providers[index])
+            this._stamp = null;
+            if (together)
+                this._card.add_child(this._layout === 'rows' ? this._rows(grouped(providers)) : this._columns(grouped(providers)));
+            else if (providers[index])
                 this._card.add_child(this._content(providers[index]));
-            this._updateDots(providers.length, index);
+            this._updateDots(together ? 0 : providers.length, index);
         } else if (providers[index]) {
             this._retime(providers[index]);
         }
@@ -221,7 +270,7 @@ class UsagePage extends Page {
     // Up and down move between providers, one a swipe or a wheel click.
     _onScroll(event) {
         const count = this._providers().length;
-        if (count < 2)
+        if (count < 2 || this._together)
             return Clutter.EVENT_PROPAGATE;
         const now = GLib.get_monotonic_time() / 1000;
         const gesture = this._gesture;
@@ -279,14 +328,14 @@ class UsagePage extends Page {
     /** Brings "Updated 14:32" and "resets in 12m" up to date. */
     _retime(provider) {
         const fromCodex = provider.note?.startsWith('As of');
-        if (!provider.note || fromCodex)
+        if (this._stamp && (!provider.note || fromCodex))
             this._stamp.text = updated(provider.updated_ms, fromCodex);
-        this._resetLabels.forEach(([reset, ms]) => (reset.text = resets(ms)));
+        this._resetLabels.forEach(([reset, ms, short]) => (reset.text = resets(ms, short)));
     }
 
     /** One provider's card: logo, name, plan and freshness, then up to three limits. */
     _content(provider) {
-        const accent = ACCENTS[provider.id] ?? FALLBACK;
+        const accent = ACCENTS[own(provider.id)] ?? FALLBACK;
         const content = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-content', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
 
         // The provider, its plan, and how fresh the numbers are (or what is wrong).
@@ -313,44 +362,112 @@ class UsagePage extends Page {
         return content;
     }
 
-    // A limit: its name, then when it resets and its share; the bar below.
-    _limit({label: name, percent, resets_at_ms: resetsAt}, accent) {
+    /** Whether a limit has room for when it resets, with `count` providers on the page at once. */
+    _roomy(count) {
+        return count <= 2 || this._pageHeight >= ROOMY_HEIGHT;
+    }
+
+    /** A provider's limits to show with the others, or what it says with none. */
+    _limitsOf(provider, where, accent) {
+        const windows = provider.windows.slice(0, MAX_LIMITS);
+        if (!windows.length) {
+            const empty = label(provider.empty || 'No limits reported yet', 'isle-usage-empty', {x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER});
+            empty.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            return [empty];
+        }
+        return windows.map(window => this._limit(window, accent, where));
+    }
+
+    /** Every provider a line: its logo and name, then its limits side by side, sharing the line's width. */
+    _rows(providers) {
+        const roomy = this._roomy(providers.length);
+        const rows = new St.BoxLayout({...VERTICAL, style_class: `isle-usage-rows${roomy ? ' roomy' : ''}`, x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER});
+        for (const provider of providers) {
+            const row = new St.BoxLayout({style_class: 'isle-usage-row', x_expand: true});
+            const who = new St.BoxLayout({style_class: 'isle-usage-who', width: px(NAME_WIDTH), y_align: Clutter.ActorAlign.CENTER});
+            who.add_child(mark(provider.id, 16));
+            const names = new St.BoxLayout({...VERTICAL, y_align: Clutter.ActorAlign.CENTER});
+            names.add_child(label(provider.name, 'isle-usage-name small'));
+            if (roomy && provider.plan)
+                names.add_child(label(provider.plan, 'isle-usage-plan-plain'));
+            who.add_child(names);
+            row.add_child(who);
+            const limits = new St.BoxLayout({style_class: 'isle-usage-meters', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+            limits.layout_manager.homogeneous = true;
+            this._limitsOf(provider, roomy ? 'row-roomy' : 'row', ACCENTS[own(provider.id)] ?? FALLBACK)
+                .forEach(limit => limits.add_child(limit));
+            row.add_child(limits);
+            rows.add_child(row);
+        }
+        return rows;
+    }
+
+    /** Every provider a column, as wide as the others: its logo, name and plan, its limits below. */
+    _columns(providers) {
+        const roomy = this._roomy(providers.length);
+        const columns = new St.BoxLayout({style_class: 'isle-usage-columns', x_expand: true, y_align: Clutter.ActorAlign.START});
+        columns.layout_manager.homogeneous = true;
+        for (const provider of providers) {
+            const column = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-column', x_expand: true});
+            const head = new St.BoxLayout({style_class: 'isle-usage-head'});
+            head.add_child(mark(provider.id, 16));
+            head.add_child(label(provider.name, 'isle-usage-name small'));
+            if (provider.plan)
+                head.add_child(label(provider.plan, 'isle-usage-plan-plain', {y_align: Clutter.ActorAlign.CENTER}));
+            column.add_child(head);
+            const limits = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-limits compact'});
+            this._limitsOf(provider, roomy ? 'column-roomy' : 'column', ACCENTS[own(provider.id)] ?? FALLBACK)
+                .forEach(limit => limits.add_child(limit));
+            column.add_child(limits);
+            columns.add_child(column);
+        }
+        return columns;
+    }
+
+    // A limit: its name, then when it resets and its share; the bar below. With every provider on the page (`where`
+    // a 'row' or a 'column', '-roomy' with room to spare) it is smaller, and says when it resets only with room:
+    // in a row under its bar, in a column beside its share.
+    _limit({label: name, percent, resets_at_ms: resetsAt}, accent, where = 'single') {
         const used = Math.max(0, Math.min(100, percent));
         // Its colour from the number shown: "80%" is never left white for a 79.6.
         const shown = Math.round(used);
         const level = shown >= this._marks.critical ? 'critical' : shown >= this._marks.warn ? 'warn' : 'normal';
-        const limit = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-limit'});
+        const single = where === 'single';
+        const limit = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-limit', x_expand: true});
         const line = new St.BoxLayout({style_class: 'isle-usage-line'});
-        const title = label(name, 'isle-usage-window', {x_expand: true});
+        const title = label(name, `isle-usage-window${single ? '' : ' small'}`, {x_expand: true});
         title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         line.add_child(title);
-        if (resetsAt > 0) {
-            const reset = label(resets(resetsAt), 'isle-usage-reset');
-            this._resetLabels.push([reset, resetsAt]);
+        const reset = resetsAt > 0 && where !== 'row' && where !== 'column'
+            ? label(resets(resetsAt, !single), 'isle-usage-reset') : null;
+        if (reset)
+            this._resetLabels.push([reset, resetsAt, !single]);
+        if (reset && where !== 'row-roomy')
             line.add_child(reset);
-        }
-        line.add_child(label(`${shown}%`, `isle-usage-percent ${level}`));
+        line.add_child(label(`${shown}%`, `isle-usage-percent ${level}${single ? '' : ' small'}`));
         limit.add_child(line);
 
         const bar = new Bar(used / 100, level, accent);
         this._bars.push(bar);
         limit.add_child(bar);
+        if (reset && where === 'row-roomy')
+            limit.add_child(reset);
         return limit;
     }
 });
 
-/** "resets in 1h 20m", "resets in 2d 5h", "resets in 12m". */
-function resets(ms) {
+/** "resets in 1h 20m", "resets in 2d 5h", "resets in 12m"; `short`, the time alone ("1h 20m", "soon"). */
+function resets(ms, short = false) {
     const minutes = Math.max(0, Math.round((ms - Date.now()) / 60000));
-    if (minutes < 1)
-        return 'resets soon';
     const days = Math.floor(minutes / 1440);
     const hours = Math.floor((minutes % 1440) / 60);
-    if (days > 0)
-        return hours ? `resets in ${days}d ${hours}h` : `resets in ${days}d`;
-    if (hours > 0)
-        return minutes % 60 ? `resets in ${hours}h ${minutes % 60}m` : `resets in ${hours}h`;
-    return `resets in ${minutes}m`;
+    const left = minutes < 1 ? 'soon'
+        : days > 0 ? hours ? `${days}d ${hours}h` : `${days}d`
+            : hours > 0 ? minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`
+                : `${minutes}m`;
+    return short || minutes < 1 ? `${short ? '' : 'resets '}${left}` : `resets in ${left}`;
 }
 
 /** "Updated 14:32", or "From Codex, 14:32" for numbers as of Codex's last use; on another day, with its name. */

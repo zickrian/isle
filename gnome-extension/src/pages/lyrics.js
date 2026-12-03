@@ -32,7 +32,7 @@ const INTRO_MS = 3000;
 /** What the view says when there are no lines to show. */
 const STATES = {
     loading: {dots: true, title: 'Looking for lyrics'},
-    not_found: {icon: 'isle-lyrics', title: 'No lyrics for this song', hint: 'Lyrics come from LRCLIB'},
+    not_found: {icon: 'isle-lyrics', title: 'No lyrics for this song', hint: 'Not on LRCLIB'},
     instrumental: {icon: 'isle-music', title: 'Instrumental', hint: 'Nothing to sing along to'},
     off: {icon: 'isle-lyrics', title: 'Lyrics are off', hint: 'Turn them on in Isle’s settings'},
     error: {icon: 'isle-lyrics', title: 'Can’t reach the lyrics', hint: 'Check your connection · trying again soon'},
@@ -86,6 +86,9 @@ class PauseDots extends St.BoxLayout {
         });
     }
 });
+
+/** New lyrics fade in over this long (ms). */
+const LYRICS_IN_MS = 320;
 
 /** The lyrics page's view: the lines, or a state message when there are none. */
 export const LyricsPane = GObject.registerClass(
@@ -225,6 +228,11 @@ class LyricsPane extends St.Widget {
         // Built out of sight (the player shown), they are laid out ahead of their showing (see `Page.markCold`).
         if (!this.mapped)
             this._page.markCold({force: true});
+        // On show, new lyrics come in softly rather than at once.
+        else if (this._rows.length && St.Settings.get().enable_animations) {
+            this._column.opacity = 0;
+            this._column.ease({opacity: 255, duration: LYRICS_IN_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        }
     }
 
     /** A line's words, or pause dots for an empty synced line; synced rows seek on click. */

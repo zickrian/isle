@@ -1,13 +1,26 @@
 name: Release
 
 # Builds the ready-to-install packages for a version tag (v1.2.3): the tarball get.sh installs, a .deb
-# and an .rpm, each with a build provenance attestation, and attaches them to the tag's GitHub release,
-# creating the release if needed. Run by hand, it only builds them as a workflow artifact.
+# and an .rpm, each with a build provenance attestation, and Windows' setup; attaches them to the tag's GitHub
+# release, made as a draft, and publishes it once every platform's files are on it (`publish`), so no one sees a
+# release with some of them. A tag with a "-" (v1.9.0-beta.1) is published as a pre-release, never as the latest,
+# so no installed Isle and no get.sh without ISLE_VERSION takes it. Run by hand on a branch, it only builds them as
+# a workflow artifact.
+#
+# A fix for one system only (docs/platforms.md) is released for that system alone, so the other's Isle isn't told
+# to update for nothing: its version has a line in packaging/one-system-releases ("1.8.1 windows") before its tag
+# is pushed, and the tag then builds that system only. Run by hand, the systems are the ones asked for.
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: Which systems' packages to build and release
+        type: choice
+        options: [all, linux, windows]
+        default: all
 
 permissions:
   contents: write
@@ -16,12 +29,40 @@ permissions:
   attestations: write
 
 jobs:
+  # Which systems this release is for: every one, unless packaging/one-system-releases names the tag's version; run
+  # by hand, the ones asked for.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      platforms: ${{ steps.plan.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Which systems
+        id: plan
+        env:
+          ASKED: ${{ inputs.platforms }}
+        run: |
+          platforms="$ASKED"
+          if [ -z "$platforms" ]; then
+            platforms="$(awk -v v="${GITHUB_REF_NAME#v}" '$1 == v { print $2; exit }' packaging/one-system-releases)"
+          fi
+          platforms="${platforms:-all}"
+          case "$platforms" in
+            all | linux | windows) ;;
+            *) echo "packaging/one-system-releases: \"$platforms\" is neither linux nor windows"; exit 1 ;;
+          esac
+          echo "This release is for: $platforms"
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+
   package:
+    needs: plan
+    if: needs.plan.outputs.platforms != 'windows'
     # Built against Ubuntu 24.04's GLib and GTK, the oldest GNOME 46 system.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check the version
         if: github.ref_type == 'tag'
         run: |
@@ -58,7 +99,7 @@ jobs:
             dist/*.tar.gz
             dist/*.deb
             dist/*.rpm
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: isle-package
           path: dist/*
@@ -76,6 +117,272 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${files[@]}" --clobber
           else
-            # Made with its files in one go: get.sh never finds a release without them.
-            gh release create "$tag" "${files[@]}" --title "Isle ${tag#v}" --notes-file notes.md
+            # A draft, seen by no one (nor any Isle's updater) until `publish` below.
+            gh release create "$tag" "${files[@]}" --draft --title "Isle ${tag#v}" --notes-file notes.md
           fi
+
+  # Isle for Windows 11's setup, attached to the same release. Off until Windows ships: it runs only with the
+  # repository variable ISLE_WINDOWS set to true (Settings → Secrets and variables → Actions → Variables).
+  windows:
+    # After Linux's (which makes the release), or alone for a fix for Windows only.
+    needs: [plan, package]
+    if: >-
+      always() && vars.ISLE_WINDOWS == 'true' && needs.plan.result == 'success' &&
+      (needs.package.result == 'success' || needs.package.result == 'skipped') &&
+      needs.plan.outputs.platforms != 'linux'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # Code signing (docs/platforms.md), off until a provider's secrets are set; then isle.exe, isle-whisper.exe
+      # and the setup are signed before the setup's checksum is taken. Without them the release is unsigned, as
+      # before. Pick one:
+      # - Azure Trusted Signing (Artifact Signing), signed here: secrets AZURE_TENANT_ID, AZURE_CLIENT_ID,
+      #   AZURE_CLIENT_SECRET; variables AZURE_SIGNING_ENDPOINT (e.g. https://wus2.codesigning.azure.net/),
+      #   AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE.
+      # - SignPath (free for open source through the SignPath Foundation), signed on its service from this run's
+      #   artifacts: secret SIGNPATH_API_TOKEN; variables SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT,
+      #   SIGNPATH_POLICY, and in SignPath two artifact configurations: "programs" (the .exe files and
+      #   Isle-identity.msix in a zip) and "setup" (one .exe in a zip).
+      # With either, also the variable ISLE_PUBLISHER: the certificate's subject exactly as it reads (e.g.
+      # "CN=SignPath Foundation, O=SignPath Foundation, L=Lewes, S=Delaware, C=US"). It is the identity package's
+      # publisher and isle.exe's manifest's, so a signed release reads notifications and Windows' calendars; Windows
+      # registers no unsigned identity package (docs/platforms.md), so an unsigned release has none.
+      # The setup's uninstaller (unins000.exe, made as Isle installs) stays unsigned with both: Inno Setup signs it
+      # only with a signing command of its own (isle.iss, /DSign).
+      AZURE_SIGNING: ${{ secrets.AZURE_CLIENT_SECRET != '' }}
+      SIGNPATH_SIGNING: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.AZURE_CLIENT_SECRET == '' }}
+      # Read by the build (crates/isle-windows/src/package.rs): empty, unless the release is signed.
+      ISLE_PUBLISHER: ${{ (secrets.AZURE_CLIENT_SECRET != '' || secrets.SIGNPATH_API_TOKEN != '') && vars.ISLE_PUBLISHER || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -q "^version = \"$version\"" Cargo.toml || { echo "Cargo.toml is not at $version"; exit 1; }
+          grep -q "^## \[$version\]" CHANGELOG.md || { echo "CHANGELOG.md has no $version"; exit 1; }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check the publisher
+        if: env.AZURE_SIGNING == 'true' || env.SIGNPATH_SIGNING == 'true'
+        shell: pwsh
+        run: |
+          if (-not $env:ISLE_PUBLISHER) {
+            Write-Error 'Signing is set up but the variable ISLE_PUBLISHER (the certificate''s subject) is not'; exit 1
+          }
+          if ($env:ISLE_PUBLISHER -notmatch '^CN=' -or $env:ISLE_PUBLISHER -match 'OID\.') {
+            Write-Error "ISLE_PUBLISHER must be the certificate's subject, starting with CN="; exit 1
+          }
+      - name: Build
+        run: cargo build --release --locked -p isle-windows --target x86_64-pc-windows-msvc
+      # The assistant's speech to text (whisper.cpp, CPU), which every setup brings: a release without it would have
+      # an assistant that can't hear, so its build failing fails the release, and it must start before it is packed.
+      - name: Build speech to text
+        run: cargo build --release --locked -p isle-whisper --no-default-features --target x86_64-pc-windows-msvc
+      - name: Check speech to text
+        shell: pwsh
+        run: |
+          & target\x86_64-pc-windows-msvc\release\isle-whisper.exe --version
+          if ($LASTEXITCODE -ne 0) { Write-Error 'isle-whisper.exe does not start'; exit 1 }
+      # Isle's identity package (docs/platforms.md), for a signed release only: its manifest with the certificate's
+      # subject as publisher and this version, packed beside isle.exe to be signed with it, for the setup.
+      - name: Make the identity package
+        if: env.ISLE_PUBLISHER != ''
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches.Groups[1].Value
+          # Four numbers, as a package's version has them: 1.9.0-beta.1 is 1.9.0.0.
+          $msix = ($version -replace '[-+].*$', '') + '.0'
+          $publisher = [Security.SecurityElement]::Escape($env:ISLE_PUBLISHER)
+          New-Item -ItemType Directory -Force identity | Out-Null
+          $manifest = Get-Content packaging\windows\identity\AppxManifest.xml -Raw
+          $manifest = $manifest -replace '(<Identity\b[^>]*\bVersion=")[^"]*', "`${1}$msix"
+          $manifest = [regex]::Replace($manifest, '(<Identity\b[^>]*\bPublisher=")[^"]*', { param($m) $m.Groups[1].Value + $publisher })
+          Set-Content -NoNewline -Encoding utf8 identity\AppxManifest.xml $manifest
+          foreach ($want in " Version=`"$msix`"", " Publisher=`"$publisher`"") {
+            if (-not (Select-String -Path identity\AppxManifest.xml -SimpleMatch -Pattern $want -Quiet)) {
+              Write-Error "The identity package's manifest lacks$want"; exit 1
+            }
+          }
+          $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $makeappx) { Write-Error 'makeappx.exe not found'; exit 1 }
+          & $makeappx.FullName pack /o /nv /d identity /p target\x86_64-pc-windows-msvc\release\Isle-identity.msix
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # The programs signed before they go into the setup.
+      - name: Sign the programs (Azure)
+        if: env.AZURE_SIGNING == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          # Only the folder's own isle.exe, isle-whisper.exe and Isle-identity.msix, not the build scripts below it.
+          files-folder: target\x86_64-pc-windows-msvc\release
+          files-folder-filter: exe,msix
+          files-folder-recurse: false
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Gather the programs to sign (SignPath)
+        if: env.SIGNPATH_SIGNING == 'true'
+        id: programs
+        uses: actions/upload-artifact@v7
+        with:
+          name: isle-windows-programs-unsigned
+          path: |
+            target/x86_64-pc-windows-msvc/release/*.exe
+            target/x86_64-pc-windows-msvc/release/*.msix
+          if-no-files-found: error
+      - name: Sign the programs (SignPath)
+        if: env.SIGNPATH_SIGNING == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY }}
+          artifact-configuration-slug: programs
+          github-artifact-id: ${{ steps.programs.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: target/x86_64-pc-windows-msvc/release
+      # The identity package and isle.exe signed by the certificate it names: Windows registers it only so.
+      - name: Check the signatures
+        if: env.ISLE_PUBLISHER != ''
+        shell: pwsh
+        run: |
+          $release = 'target\x86_64-pc-windows-msvc\release'
+          $signature = Get-AuthenticodeSignature "$release\isle.exe"
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -ne $env:ISLE_PUBLISHER) {
+            Write-Error "isle.exe is signed by '$($signature.SignerCertificate.Subject)' ($($signature.Status)), not ISLE_PUBLISHER"; exit 1
+          }
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          & $signtool.FullName verify /pa "$release\Isle-identity.msix"
+          if ($LASTEXITCODE -ne 0) { Write-Error 'Isle-identity.msix is not signed'; exit 1 }
+      # Named as isle-core's Platform::Windows.package names it, which is what Isle's updater and winget download.
+      - name: Make the setup
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches.Groups[1].Value
+          # The version isle.iss is written for (6.6 or newer: Windows 11's look, light or dark), whatever the
+          # runner has.
+          choco upgrade innosetup --version 6.7.1 -y --no-progress --allow-downgrade
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { Write-Error 'ISCC.exe not found'; exit 1 }
+          $setup = @("/DVersion=$version", "/DSource=$PWD\target\x86_64-pc-windows-msvc\release")
+          # A signed release's identity package (an unsigned one Windows would not register).
+          if (Test-Path target\x86_64-pc-windows-msvc\release\Isle-identity.msix) {
+            $setup += "/DIdentity=$PWD\target\x86_64-pc-windows-msvc\release\Isle-identity.msix"
+          }
+          if (-not (Test-Path target\x86_64-pc-windows-msvc\release\isle-whisper.exe)) {
+            Write-Error 'isle-whisper.exe is missing: the setup would bring an assistant that cannot hear'; exit 1
+          }
+          $setup += "/DWhisper=$PWD\target\x86_64-pc-windows-msvc\release\isle-whisper.exe"
+          & $iscc @setup packaging\windows\isle.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Move-Item "packaging\windows\isle-$version-windows-x64-setup.exe" dist\
+      - name: Sign the setup (Azure)
+        if: env.AZURE_SIGNING == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files-folder: dist
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Gather the setup to sign (SignPath)
+        if: env.SIGNPATH_SIGNING == 'true'
+        id: setup
+        uses: actions/upload-artifact@v7
+        with:
+          name: isle-windows-setup-unsigned
+          path: dist/*.exe
+          if-no-files-found: error
+      - name: Sign the setup (SignPath)
+        if: env.SIGNPATH_SIGNING == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY }}
+          artifact-configuration-slug: setup
+          github-artifact-id: ${{ steps.setup.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist
+      # Taken last, of the setup as it is published (signed or not): Isle's updater checks the download against it.
+      - name: Checksum the setup
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\isle-*-windows-x64-setup.exe | Select-Object -First 1
+          if (-not $setup) { Write-Error 'No setup in dist'; exit 1 }
+          $signature = Get-AuthenticodeSignature $setup.FullName
+          Write-Output "$($setup.Name): $($signature.Status) $($signature.SignerCertificate.Subject)"
+          $hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($setup.Name)" | Out-File -Encoding ascii -NoNewline "$($setup.FullName).sha256"
+          Get-ChildItem dist
+      - name: Attest build provenance
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/*.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: isle-windows
+          path: dist/*
+      - name: Attach to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        # The checksum first: Isle's updater offers a setup only once both are there. A release for Windows alone
+        # is made here, a draft as Linux's makes it.
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            awk -v v="${tag#v}" 'index($0, "## [" v "]") == 1 {on = 1; next} /^## \[/ {on = 0} on' CHANGELOG.md > notes.md
+            sed -i -E "s#(src|srcset)=\"docs/images/#\1=\"https://github.com/$GITHUB_REPOSITORY/raw/$tag/docs/images/#g" notes.md
+            gh release create "$tag" --draft --title "Isle ${tag#v}" --notes-file notes.md
+          fi
+          gh release upload "$tag" dist/*.sha256 --clobber
+          gh release upload "$tag" dist/*.exe --clobber
+
+  # The release out once every system's files are on it (one that failed keeps it a draft, to be run again). A tag
+  # with a "-" is a pre-release; a release without Linux's package is never the latest (Isle 1.7.3 and older look
+  # for updates at GitHub's latest release and would find no package there).
+  publish:
+    needs: [package, windows]
+    if: >-
+      always() && github.ref_type == 'tag' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
+      contains(needs.*.result, 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LINUX: ${{ needs.package.result }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if [[ "$tag" == *-* ]]; then
+            gh release edit "$tag" --draft=false --prerelease --latest=false
+          elif [ "$LINUX" = success ]; then
+            gh release edit "$tag" --draft=false --prerelease=false --latest
+          else
+            gh release edit "$tag" --draft=false --prerelease=false --latest=false
+          fi
+          gh release view "$tag" --json isDraft,isPrerelease,assets --jq '{isDraft, isPrerelease, assets: [.assets[].name]}'

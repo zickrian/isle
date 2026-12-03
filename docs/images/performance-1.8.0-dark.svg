@@ -1,0 +1,270 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 578" width="880" height="578" role="img" aria-label="Isle 1.8.0 against 1.7.3: every benchmark run as a share of 1.7.3's median, lower is lighter">
+<style>
+svg{--bg:#0d1117;--fg:#e6edf3;--muted:#9198a1;--grid:#262c36;--old:#8b949e;--new:#4c8dff;--ok:#3fb950;--bad:#f85149}
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;fill:var(--fg)}
+.m{font-size:13px}.t{font-size:11px;fill:var(--muted)}.c{font-size:12px;font-variant-numeric:tabular-nums}
+.h{font-size:15px;font-weight:600}.g{stroke:var(--grid)}.ref{stroke:var(--muted);stroke-dasharray:3 3}
+.o{fill:none;stroke:var(--old);stroke-width:1.5}.n{fill:var(--new);fill-opacity:.85}.md{stroke:var(--new);stroke-width:2}
+.ok{fill:var(--ok)}.bad{fill:var(--bad)}.flat{fill:var(--muted)}
+</style>
+<rect width="880" height="578" rx="8" fill="var(--bg)"/>
+<text x="16" y="26" class="h">Every run, as a share of 1.7.3's median (left of 100% is lighter)</text>
+<circle cx="356" cy="562" r="4.5" class="o"/><text x="366" y="566" class="t">1.7.3 runs</text>
+<circle cx="446" cy="562" r="4.5" class="n"/><text x="456" y="566" class="t">1.8.0 runs</text>
+<line x1="536" x2="536" y1="556" y2="568" class="md"/><text x="544" y="566" class="t">1.8.0 median</text>
+<line x1="350.0" x2="350.0" y1="50" y2="538" class="g"/>
+<text x="350.0" y="44" text-anchor="middle" class="t">0%</text>
+<line x1="407.5" x2="407.5" y1="50" y2="538" class="g"/>
+<line x1="465.0" x2="465.0" y1="50" y2="538" class="g"/>
+<text x="465.0" y="44" text-anchor="middle" class="t">50%</text>
+<line x1="522.5" x2="522.5" y1="50" y2="538" class="g"/>
+<line x1="580.0" x2="580.0" y1="50" y2="538" class="g"/>
+<text x="580.0" y="44" text-anchor="middle" class="t">100%</text>
+<line x1="637.5" x2="637.5" y1="50" y2="538" class="g"/>
+<line x1="695.0" x2="695.0" y1="50" y2="538" class="g"/>
+<text x="695.0" y="44" text-anchor="middle" class="t">150%</text>
+<line x1="752.5" x2="752.5" y1="50" y2="538" class="g"/>
+<line x1="810.0" x2="810.0" y1="50" y2="538" class="g"/>
+<text x="810.0" y="44" text-anchor="middle" class="t">200%</text>
+<line x1="580.0" x2="580.0" y1="50" y2="538" class="ref"/>
+<text x="336" y="77.0" text-anchor="end" class="m">GNOME Shell CPU, closed island, per minute</text>
+<circle cx="551.6" cy="69.0" r="4.5" class="o"/>
+<circle cx="543.1" cy="69.0" r="4.5" class="o"/>
+<circle cx="619.8" cy="69.0" r="4.5" class="o"/>
+<circle cx="563.0" cy="69.0" r="4.5" class="o"/>
+<circle cx="597.0" cy="69.0" r="4.5" class="o"/>
+<circle cx="602.7" cy="69.0" r="4.5" class="o"/>
+<circle cx="574.3" cy="78.0" r="4.5" class="n"/>
+<circle cx="616.9" cy="78.0" r="4.5" class="n"/>
+<circle cx="534.6" cy="78.0" r="4.5" class="n"/>
+<circle cx="648.1" cy="78.0" r="4.5" class="n"/>
+<circle cx="594.2" cy="78.0" r="4.5" class="n"/>
+<circle cx="531.7" cy="78.0" r="4.5" class="n"/>
+<line x1="582.8" x2="582.8" y1="71.0" y2="85.0" class="md"/>
+<text x="868" y="77.0" text-anchor="end" class="c flat">+1.2%</text>
+<text x="336" y="107.0" text-anchor="end" class="m">Frames drawn per minute</text>
+<circle cx="580.0" cy="99.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="99.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="99.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="99.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="99.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="99.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="108.0" r="4.5" class="n"/>
+<circle cx="580.0" cy="108.0" r="4.5" class="n"/>
+<circle cx="580.0" cy="108.0" r="4.5" class="n"/>
+<circle cx="580.0" cy="108.0" r="4.5" class="n"/>
+<circle cx="580.0" cy="108.0" r="4.5" class="n"/>
+<circle cx="580.0" cy="108.0" r="4.5" class="n"/>
+<line x1="580.0" x2="580.0" y1="101.0" y2="115.0" class="md"/>
+<text x="868" y="107.0" text-anchor="end" class="c flat">+0.0%</text>
+<text x="336" y="137.0" text-anchor="end" class="m">isled wakeups per minute</text>
+<circle cx="656.7" cy="129.0" r="4.5" class="o"/>
+<circle cx="503.3" cy="129.0" r="4.5" class="o"/>
+<circle cx="810.0" cy="129.0" r="4.5" class="o"/>
+<circle cx="656.7" cy="129.0" r="4.5" class="o"/>
+<circle cx="503.3" cy="129.0" r="4.5" class="o"/>
+<circle cx="503.3" cy="129.0" r="4.5" class="o"/>
+<circle cx="810.0" cy="138.0" r="4.5" class="n"/>
+<circle cx="503.3" cy="138.0" r="4.5" class="n"/>
+<circle cx="810.0" cy="138.0" r="4.5" class="n"/>
+<circle cx="810.0" cy="138.0" r="4.5" class="n"/>
+<circle cx="503.3" cy="138.0" r="4.5" class="n"/>
+<circle cx="656.7" cy="138.0" r="4.5" class="n"/>
+<line x1="733.3" x2="733.3" y1="131.0" y2="145.0" class="md"/>
+<text x="868" y="137.0" text-anchor="end" class="c flat">+66.7%</text>
+<text x="336" y="167.0" text-anchor="end" class="m">isled memory</text>
+<circle cx="580.0" cy="159.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="159.0" r="4.5" class="o"/>
+<circle cx="582.0" cy="159.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="159.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="159.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="159.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="168.0" r="4.5" class="n"/>
+<circle cx="580.0" cy="168.0" r="4.5" class="n"/>
+<circle cx="582.0" cy="168.0" r="4.5" class="n"/>
+<circle cx="580.0" cy="168.0" r="4.5" class="n"/>
+<circle cx="580.0" cy="168.0" r="4.5" class="n"/>
+<circle cx="580.0" cy="168.0" r="4.5" class="n"/>
+<line x1="580.0" x2="580.0" y1="161.0" y2="175.0" class="md"/>
+<text x="868" y="167.0" text-anchor="end" class="c flat">+0.0%</text>
+<text x="336" y="197.0" text-anchor="end" class="m">Opening the island: CPU</text>
+<circle cx="580.0" cy="189.0" r="4.5" class="o"/>
+<circle cx="588.4" cy="189.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="189.0" r="4.5" class="o"/>
+<circle cx="577.2" cy="189.0" r="4.5" class="o"/>
+<circle cx="599.6" cy="189.0" r="4.5" class="o"/>
+<circle cx="566.0" cy="189.0" r="4.5" class="o"/>
+<circle cx="574.4" cy="198.0" r="4.5" class="n"/>
+<circle cx="580.0" cy="198.0" r="4.5" class="n"/>
+<circle cx="580.0" cy="198.0" r="4.5" class="n"/>
+<circle cx="577.2" cy="198.0" r="4.5" class="n"/>
+<circle cx="580.0" cy="198.0" r="4.5" class="n"/>
+<circle cx="577.2" cy="198.0" r="4.5" class="n"/>
+<line x1="580.0" x2="580.0" y1="191.0" y2="205.0" class="md"/>
+<text x="868" y="197.0" text-anchor="end" class="c flat">+0.0%</text>
+<text x="336" y="227.0" text-anchor="end" class="m">Opening the island: slowest frame</text>
+<circle cx="582.4" cy="219.0" r="4.5" class="o"/>
+<circle cx="577.6" cy="219.0" r="4.5" class="o"/>
+<circle cx="573.9" cy="219.0" r="4.5" class="o"/>
+<circle cx="587.3" cy="219.0" r="4.5" class="o"/>
+<circle cx="682.9" cy="219.0" r="4.5" class="o"/>
+<circle cx="531.6" cy="219.0" r="4.5" class="o"/>
+<circle cx="650.2" cy="228.0" r="4.5" class="n"/>
+<circle cx="596.9" cy="228.0" r="4.5" class="n"/>
+<circle cx="601.8" cy="228.0" r="4.5" class="n"/>
+<circle cx="606.6" cy="228.0" r="4.5" class="n"/>
+<circle cx="669.6" cy="228.0" r="4.5" class="n"/>
+<circle cx="571.5" cy="228.0" r="4.5" class="n"/>
+<line x1="604.2" x2="604.2" y1="221.0" y2="235.0" class="md"/>
+<text x="868" y="227.0" text-anchor="end" class="c flat">+10.5%</text>
+<text x="336" y="257.0" text-anchor="end" class="m">Closing the island: CPU</text>
+<circle cx="576.0" cy="249.0" r="4.5" class="o"/>
+<circle cx="576.0" cy="249.0" r="4.5" class="o"/>
+<circle cx="576.0" cy="249.0" r="4.5" class="o"/>
+<circle cx="595.9" cy="249.0" r="4.5" class="o"/>
+<circle cx="587.9" cy="249.0" r="4.5" class="o"/>
+<circle cx="584.0" cy="249.0" r="4.5" class="o"/>
+<circle cx="587.9" cy="258.0" r="4.5" class="n"/>
+<circle cx="591.9" cy="258.0" r="4.5" class="n"/>
+<circle cx="599.8" cy="258.0" r="4.5" class="n"/>
+<circle cx="576.0" cy="258.0" r="4.5" class="n"/>
+<circle cx="576.0" cy="258.0" r="4.5" class="n"/>
+<circle cx="591.9" cy="258.0" r="4.5" class="n"/>
+<line x1="587.9" x2="587.9" y1="251.0" y2="265.0" class="md"/>
+<text x="868" y="257.0" text-anchor="end" class="c flat">+3.4%</text>
+<text x="336" y="287.0" text-anchor="end" class="m">Closing the island: slowest frame</text>
+<circle cx="591.2" cy="279.0" r="4.5" class="o"/>
+<circle cx="578.6" cy="279.0" r="4.5" class="o"/>
+<circle cx="541.0" cy="279.0" r="4.5" class="o"/>
+<circle cx="582.8" cy="279.0" r="4.5" class="o"/>
+<circle cx="591.2" cy="279.0" r="4.5" class="o"/>
+<circle cx="570.2" cy="279.0" r="4.5" class="o"/>
+<circle cx="588.4" cy="288.0" r="4.5" class="n"/>
+<circle cx="592.5" cy="288.0" r="4.5" class="n"/>
+<circle cx="582.8" cy="288.0" r="4.5" class="n"/>
+<circle cx="592.5" cy="288.0" r="4.5" class="n"/>
+<circle cx="574.4" cy="288.0" r="4.5" class="n"/>
+<circle cx="593.9" cy="288.0" r="4.5" class="n"/>
+<line x1="591.2" x2="591.2" y1="281.0" y2="295.0" class="md"/>
+<text x="868" y="287.0" text-anchor="end" class="c flat">+4.8%</text>
+<text x="336" y="317.0" text-anchor="end" class="m">Switching pages: CPU</text>
+<circle cx="580.0" cy="309.0" r="4.5" class="o"/>
+<circle cx="585.0" cy="309.0" r="4.5" class="o"/>
+<circle cx="575.0" cy="309.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="309.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="309.0" r="4.5" class="o"/>
+<circle cx="605.0" cy="309.0" r="4.5" class="o"/>
+<circle cx="565.0" cy="318.0" r="4.5" class="n"/>
+<circle cx="575.0" cy="318.0" r="4.5" class="n"/>
+<circle cx="580.0" cy="318.0" r="4.5" class="n"/>
+<circle cx="570.0" cy="318.0" r="4.5" class="n"/>
+<circle cx="565.0" cy="318.0" r="4.5" class="n"/>
+<circle cx="565.0" cy="318.0" r="4.5" class="n"/>
+<line x1="570.0" x2="570.0" y1="311.0" y2="325.0" class="md"/>
+<text x="868" y="317.0" text-anchor="end" class="c flat">−4.3%</text>
+<text x="336" y="347.0" text-anchor="end" class="m">Switching pages: slowest frame</text>
+<circle cx="581.0" cy="339.0" r="4.5" class="o"/>
+<circle cx="579.0" cy="339.0" r="4.5" class="o"/>
+<circle cx="578.0" cy="339.0" r="4.5" class="o"/>
+<circle cx="571.1" cy="339.0" r="4.5" class="o"/>
+<circle cx="594.8" cy="339.0" r="4.5" class="o"/>
+<circle cx="590.9" cy="339.0" r="4.5" class="o"/>
+<circle cx="577.0" cy="348.0" r="4.5" class="n"/>
+<circle cx="588.9" cy="348.0" r="4.5" class="n"/>
+<circle cx="583.9" cy="348.0" r="4.5" class="n"/>
+<circle cx="578.0" cy="348.0" r="4.5" class="n"/>
+<circle cx="578.0" cy="348.0" r="4.5" class="n"/>
+<circle cx="567.2" cy="348.0" r="4.5" class="n"/>
+<line x1="578.0" x2="578.0" y1="341.0" y2="355.0" class="md"/>
+<text x="868" y="347.0" text-anchor="end" class="c flat">−0.9%</text>
+<text x="336" y="377.0" text-anchor="end" class="m">Widening to the lyrics: CPU</text>
+<circle cx="582.3" cy="369.0" r="4.5" class="o"/>
+<circle cx="575.5" cy="369.0" r="4.5" class="o"/>
+<circle cx="586.8" cy="369.0" r="4.5" class="o"/>
+<circle cx="573.2" cy="369.0" r="4.5" class="o"/>
+<circle cx="598.0" cy="369.0" r="4.5" class="o"/>
+<circle cx="577.7" cy="369.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="378.0" r="4.5" class="n"/>
+<circle cx="609.3" cy="378.0" r="4.5" class="n"/>
+<circle cx="595.8" cy="378.0" r="4.5" class="n"/>
+<circle cx="571.0" cy="378.0" r="4.5" class="n"/>
+<circle cx="575.5" cy="378.0" r="4.5" class="n"/>
+<circle cx="591.3" cy="378.0" r="4.5" class="n"/>
+<line x1="584.5" x2="584.5" y1="371.0" y2="385.0" class="md"/>
+<text x="868" y="377.0" text-anchor="end" class="c flat">+2.0%</text>
+<text x="336" y="407.0" text-anchor="end" class="m">Back from the lyrics: CPU</text>
+<circle cx="599.2" cy="399.0" r="4.5" class="o"/>
+<circle cx="582.7" cy="399.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="399.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="399.0" r="4.5" class="o"/>
+<circle cx="577.3" cy="399.0" r="4.5" class="o"/>
+<circle cx="574.5" cy="399.0" r="4.5" class="o"/>
+<circle cx="528.0" cy="408.0" r="4.5" class="n"/>
+<circle cx="547.1" cy="408.0" r="4.5" class="n"/>
+<circle cx="530.7" cy="408.0" r="4.5" class="n"/>
+<circle cx="530.7" cy="408.0" r="4.5" class="n"/>
+<circle cx="544.4" cy="408.0" r="4.5" class="n"/>
+<circle cx="530.7" cy="408.0" r="4.5" class="n"/>
+<line x1="530.7" x2="530.7" y1="401.0" y2="415.0" class="md"/>
+<text x="868" y="407.0" text-anchor="end" class="c ok">−21.4%</text>
+<text x="336" y="437.0" text-anchor="end" class="m">Lyrics playing, 10 seconds: CPU</text>
+<circle cx="584.7" cy="429.0" r="4.5" class="o"/>
+<circle cx="574.2" cy="429.0" r="4.5" class="o"/>
+<circle cx="580.7" cy="429.0" r="4.5" class="o"/>
+<circle cx="579.6" cy="429.0" r="4.5" class="o"/>
+<circle cx="569.8" cy="429.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="429.0" r="4.5" class="o"/>
+<circle cx="528.5" cy="438.0" r="4.5" class="n"/>
+<circle cx="536.2" cy="438.0" r="4.5" class="n"/>
+<circle cx="545.0" cy="438.0" r="4.5" class="n"/>
+<circle cx="535.5" cy="438.0" r="4.5" class="n"/>
+<circle cx="538.0" cy="438.0" r="4.5" class="n"/>
+<circle cx="530.3" cy="438.0" r="4.5" class="n"/>
+<line x1="535.8" x2="535.8" y1="431.0" y2="445.0" class="md"/>
+<text x="868" y="437.0" text-anchor="end" class="c ok">−19.2%</text>
+<text x="336" y="467.0" text-anchor="end" class="m">First lyrics after a new song: CPU</text>
+<circle cx="611.4" cy="459.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="459.0" r="4.5" class="o"/>
+<circle cx="580.0" cy="459.0" r="4.5" class="o"/>
+<circle cx="573.7" cy="459.0" r="4.5" class="o"/>
+<circle cx="588.4" cy="459.0" r="4.5" class="o"/>
+<circle cx="569.5" cy="459.0" r="4.5" class="o"/>
+<circle cx="565.4" cy="468.0" r="4.5" class="n"/>
+<circle cx="619.7" cy="468.0" r="4.5" class="n"/>
+<circle cx="596.7" cy="468.0" r="4.5" class="n"/>
+<circle cx="569.5" cy="468.0" r="4.5" class="n"/>
+<circle cx="609.3" cy="468.0" r="4.5" class="n"/>
+<circle cx="611.4" cy="468.0" r="4.5" class="n"/>
+<line x1="603.0" x2="603.0" y1="461.0" y2="475.0" class="md"/>
+<text x="868" y="467.0" text-anchor="end" class="c flat">+10.0%</text>
+<text x="336" y="497.0" text-anchor="end" class="m">First lyrics after a new song: slowest frame update</text>
+<circle cx="434.5" cy="489.0" r="4.5" class="o"/>
+<circle cx="575.9" cy="489.0" r="4.5" class="o"/>
+<circle cx="584.1" cy="489.0" r="4.5" class="o"/>
+<circle cx="585.7" cy="489.0" r="4.5" class="o"/>
+<circle cx="567.8" cy="489.0" r="4.5" class="o"/>
+<circle cx="590.6" cy="489.0" r="4.5" class="o"/>
+<circle cx="566.2" cy="498.0" r="4.5" class="n"/>
+<circle cx="575.9" cy="498.0" r="4.5" class="n"/>
+<circle cx="590.6" cy="498.0" r="4.5" class="n"/>
+<circle cx="574.3" cy="498.0" r="4.5" class="n"/>
+<circle cx="735.2" cy="498.0" r="4.5" class="n"/>
+<circle cx="569.4" cy="498.0" r="4.5" class="n"/>
+<line x1="575.1" x2="575.1" y1="491.0" y2="505.0" class="md"/>
+<text x="868" y="497.0" text-anchor="end" class="c flat">−2.1%</text>
+<text x="336" y="527.0" text-anchor="end" class="m">Missed frames, all 66 movements</text>
+<circle cx="618.3" cy="519.0" r="4.5" class="o"/>
+<circle cx="810.0" cy="519.0" r="4.5" class="o"/>
+<circle cx="810.0" cy="519.0" r="4.5" class="o"/>
+<circle cx="465.0" cy="519.0" r="4.5" class="o"/>
+<circle cx="541.7" cy="519.0" r="4.5" class="o"/>
+<circle cx="541.7" cy="519.0" r="4.5" class="o"/>
+<circle cx="810.0" cy="528.0" r="4.5" class="n"/>
+<circle cx="810.0" cy="528.0" r="4.5" class="n"/>
+<circle cx="618.3" cy="528.0" r="4.5" class="n"/>
+<circle cx="733.3" cy="528.0" r="4.5" class="n"/>
+<circle cx="810.0" cy="528.0" r="4.5" class="n"/>
+<circle cx="810.0" cy="528.0" r="4.5" class="n"/>
+<line x1="810.0" x2="810.0" y1="521.0" y2="535.0" class="md"/>
+<text x="868" y="527.0" text-anchor="end" class="c flat">+150.0%</text>
+</svg>

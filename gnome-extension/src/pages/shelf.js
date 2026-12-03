@@ -12,7 +12,7 @@ import {VERTICAL, onUiScale} from '../compat.js';
 import {isShelfCopy} from '../downloads.js';
 import {DropLight} from '../dropLight.js';
 import {Thumbnails} from '../thumbnails.js';
-import {icon, iconButton, label, pillButton, setEnabled} from '../widgets.js';
+import {icon, iconButton, label, pillButton, setEnabled, underGear} from '../widgets.js';
 import {ClipsView} from './clips.js';
 import {FilesView, SHELF_CAPACITY} from './files.js';
 import {Page} from './page.js';
@@ -209,6 +209,7 @@ export const ShelfPage = GObject.registerClass({
             {size: 14, accessibleName: 'Clear the clipboard history'});
         this._confirm = pillButton('Clear all', 'isle-pill-small isle-shelf-confirm', () => this._clearHistory());
         this._confirm.hide();
+        underGear(this._clear);
         this._clipboardControls.add_child(this._clear);
         this._clipboardControls.add_child(this._confirm);
         bar.add_child(this._clipboardControls);

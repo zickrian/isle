@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {ROOT_WRAPPER, RUN_WRAPPER, describeActions, failed, namesProject, outcomeOf, runnable, slotsFor, stoppable, terminalLine} from '../../gnome-extension/src/actionRules.js';
+import {ROOT_WRAPPER, RUN_WRAPPER, answerIsLong, assistantState, conversation, copiedText, cutMessage, describeActions, failed, namesProject, outcomeOf, runnable, slotsFor, stoppable, streamedTurn, terminalLine} from '../../gnome-extension/src/actionRules.js';
 
 test('an action says what it did, or why it could not', () => {
     assert.deepEqual(outcomeOf(undefined), {ok: true, detail: ''});
@@ -120,4 +120,64 @@ test('a window names the agent\'s project only as a word of its own', () => {
     assert.equal(namesProject('my-app (main) — Terminal', 'my-app'), true);
     assert.equal(namesProject('c++ notes', 'c++'), true);
     assert.equal(namesProject('anything', ''), false);
+});
+
+test('an assistant state that does not read as one is ignored', () => {
+    const good = {phase: 'reply', heard: 'q', reply: 'Done.', actions: [{type: 'open_app', app: 'Files'}], error: '', hint: '',
+        card: null, turn: 3, step: 0, draft: '', activity: ''};
+    assert.equal(assistantState(good), good);
+    assert.ok(assistantState({phase: 'thinking'}));
+    assert.ok(assistantState({phase: 'acting', actions: [{type: 'nope'}], step: 1, card: {command: 'ls', status: 'waiting'}}));
+    // The malformed ones isled must never send, as a broken one would: none of them reaches the island.
+    for (const bad of [null, 5, 'x', [], {}, {phase: 5}, {phase: 'reply', reply: {x: 1}}, {phase: 'reply', actions: 'no'},
+        {phase: 'acting', actions: [{type: 'nope'}, null, 5]}, {phase: 'reply', reply: 7, heard: []}, {phase: 'thinking', draft: {a: 1}},
+        {phase: 'error', error: {e: 1}}, {phase: 'reply', turn: 'x'}, {phase: 'reply', card: 5}, {phase: 'reply', card: {command: null}}])
+        assert.equal(assistantState(bad), null, JSON.stringify(bad));
+});
+
+test('a conversation with a message that does not read as one is ignored whole', () => {
+    const good = [{role: 'user', text: 'Hi', spoken: true, at: 1}, {role: 'assistant', text: 'Hello', at: 2},
+        {role: 'command', command: 'ls', status: 'done', at: 3}];
+    assert.equal(conversation(good), good);
+    assert.deepEqual(conversation([]), []);
+    for (const bad of [null, 5, '[]', {title: 5}, [{role: null, text: null}], [null], [5], ['x'],
+        [{role: 'user', text: 3, at: 1}], [{role: 'user', text: 'a', at: 'soon'}], [{role: 'command', command: null, status: 4}]])
+        assert.equal(conversation(bad), null, JSON.stringify(bad));
+});
+
+test('a long message shows cut at a word, and copying what shows of it copies all of it', () => {
+    assert.deepEqual(cutMessage('short'), {shown: 'short', rest: ''});
+    const long = Array.from({length: 2000}, (_, i) => `word${i}`).join(' ');
+    const {shown, rest} = cutMessage(long);
+    assert.ok(shown.endsWith('…') && shown.length <= 8001, 'cut, with an ellipsis');
+    assert.equal(shown.slice(0, -1) + rest, long, 'what shows and the rest make the whole message');
+    // All of it selected (the selection reaching the ellipsis): the whole message.
+    assert.equal(copiedText(shown, true, rest), long);
+    // Its end selected from the middle: from there to the message's real end.
+    assert.equal(copiedText(shown.slice(100), true, rest), long.slice(100));
+    // A part that stops short of the cut: just that part.
+    assert.equal(copiedText(shown.slice(0, 50), false, rest), long.slice(0, 50));
+    // A message shown whole: the selection as it is.
+    assert.equal(copiedText('short', true, ''), 'short');
+});
+
+test('an answer that streams keeps the long style from its first character to its end; one that comes whole goes by its length', () => {
+    const text = n => 'x'.repeat(n);
+    // Streamed: a draft of 10 characters, then the 40-character reply that ends the turn.
+    const draft = {phase: 'thinking', draft: text(10), turn: 5};
+    let streamed = streamedTurn(draft, null);
+    assert.equal(answerIsLong(draft, draft.draft, streamed), true, 'a 10-character draft is long-styled');
+    const ending = {phase: 'reply', reply: text(40), turn: 5};
+    streamed = streamedTurn(ending, streamed);
+    assert.equal(answerIsLong(ending, ending.reply, streamed), true, 'the short reply ending a streamed turn stays long-styled');
+    // Whole, in the next turn: by its length.
+    const whole = {phase: 'reply', reply: text(40), turn: 6};
+    streamed = streamedTurn(whole, streamed);
+    assert.equal(streamed, null, 'a new turn starts afresh');
+    assert.equal(answerIsLong(whole, whole.reply, streamed), false, 'a 40-character reply that came whole is not');
+    const wholeLong = {phase: 'reply', reply: text(200), turn: 7};
+    assert.equal(answerIsLong(wholeLong, wholeLong.reply, streamedTurn(wholeLong, null)), true, 'a 200-character one is');
+    // The rest of the line as before: an error in a streamed turn goes by its length.
+    const error = {phase: 'error', error: 'Something went wrong', turn: 5};
+    assert.equal(answerIsLong(error, error.error, streamedTurn(error, 5)), false);
 });

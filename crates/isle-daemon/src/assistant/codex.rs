@@ -10,13 +10,16 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context, bail};
-use chrono::{DateTime, Local, NaiveDate};
+use jiff::civil::Date;
+
+use crate::clock::local_date;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, ChildStdout, Command};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::answer::{Answer, SCHEMA};
+use super::brain::Installed;
 use super::child::{self, Events, Group};
 
 const STDERR_LINES: usize = 20;
@@ -292,7 +295,7 @@ impl Codex {
         let mut turn = None;
         let mut answer = None;
         let mut written = String::new();
-        let mut shown = String::new();
+        let mut shown = super::answer::Draft::default();
         while let Some(message) = self.events.next(&[""]).await? {
             // Refused (the thread busy or gone, say), it says why now rather than never start.
             if let Some(reply) = reply_to(&message, started) {
@@ -308,11 +311,8 @@ impl Codex {
                             .context("codex got stuck writing its answer")
                             .and_then(|text| parse_answer(&text));
                     }
-                    if let (Some(draft), Some(say)) = (draft, super::answer::partial_say(&written))
-                        && say != shown
-                    {
-                        draft.send(say.clone()).ok();
-                        shown = say;
+                    if let (Some(draft), Some(say)) = (draft, shown.after(&written)) {
+                        draft.send(say.to_owned()).ok();
                     }
                 }
                 Some("item/started") => {
@@ -649,7 +649,7 @@ fn delete_thread(id: &str) -> anyhow::Result<()> {
     }
     // Counted like any Codex of Isle's, so `prune` never deletes its databases as it opens them.
     let _alive = Alive::new();
-    let mut child = command
+    let mut child = child::own_group(&mut command)
         .arg("app-server")
         .env("CODEX_HOME", home())
         .stdin(Stdio::piped())
@@ -681,8 +681,7 @@ fn delete_thread(id: &str) -> anyhow::Result<()> {
         writeln!(stdin, "{message}")?;
     }
     let result = answered.recv_timeout(std::time::Duration::from_secs(8));
-    child.kill().ok();
-    child.wait().ok();
+    child::wait_or_kill(&mut child, std::time::Duration::ZERO).ok();
     match result {
         Ok(None) => Ok(()),
         Ok(Some(error)) => bail!("{error}"),
@@ -726,7 +725,7 @@ fn running() -> bool {
 
 /// Deletes Isle's Codex conversations last changed before `today`; with no Isle Codex running, its
 /// databases go too (they hold only Isle's conversations, and Codex makes them again).
-pub fn prune(today: NaiveDate) {
+pub fn prune(today: Date) {
     // Held while deleting: a Codex this isled starts meanwhile waits (see `Alive`).
     let live = LIVE.lock().unwrap_or_else(PoisonError::into_inner);
     if *live == 0 && !running() {
@@ -742,7 +741,7 @@ pub fn prune(today: NaiveDate) {
     }
     drop(live);
     /// Removes files last changed before `today`, then the folders left empty.
-    fn walk(dir: &Path, today: NaiveDate) {
+    fn walk(dir: &Path, today: Date) {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
         };
@@ -762,7 +761,7 @@ pub fn prune(today: NaiveDate) {
             } else if entry
                 .metadata()
                 .and_then(|meta| meta.modified())
-                .is_ok_and(|time| DateTime::<Local>::from(time).date_naive() < today)
+                .is_ok_and(|time| local_date(time).is_some_and(|day| day < today))
             {
                 std::fs::remove_file(&path).ok();
             }

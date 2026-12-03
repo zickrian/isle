@@ -590,18 +590,27 @@ mod tests {
 
     #[tokio::test]
     async fn a_server_is_reachable_only_while_it_listens() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let target = Target {
+        let at = |port| Target {
             uid: "cal".into(),
             name: "Calendar".into(),
             account: "me".into(),
             color: String::new(),
             server: Some(("127.0.0.1".into(), port)),
         };
-        assert!(reachable(&target).await);
-        drop(listener);
-        assert!(!reachable(&target).await);
+        // A port just let go may be taken at once by another test running beside this one: tried on another.
+        let mut target = at(0);
+        let mut refused = false;
+        for _ in 0..5 {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            target = at(listener.local_addr().unwrap().port());
+            assert!(reachable(&target).await);
+            drop(listener);
+            if !reachable(&target).await {
+                refused = true;
+                break;
+            }
+        }
+        assert!(refused, "a closed port still answered");
         assert!(
             reachable(&Target {
                 server: None,

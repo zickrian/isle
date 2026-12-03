@@ -9,7 +9,7 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 
 import {VERTICAL} from '../compat.js';
-import {iconButton, label, wrapLines} from '../widgets.js';
+import {iconButton, label, underGear, wrapLines} from '../widgets.js';
 import {Page} from './page.js';
 
 /** How long the dot takes to pop into the ring. */
@@ -21,6 +21,8 @@ const LEAVE_MS = 260;
 /** The strike drawn across the title, and a new reminder opening its row. */
 const STRIKE_MS = 180;
 const ARRIVE_MS = 220;
+/** A reminder's title holds at most this many characters: isled refuses a longer one (todo.rs `MAX_TITLE`). */
+const MAX_TITLE = 200;
 
 /** Calls `callback(hovered)` as the pointer comes onto `actor` or leaves it, as St's `hover` would, but
  * without the :hover restyle of all inside it (for rows with no :hover style). */
@@ -135,6 +137,7 @@ class TasksPage extends Page {
         const add = iconButton('isle-plus-symbolic', 'isle-button-round isle-button-small isle-reminders-add',
             () => this._focusNew(), {size: 13, accessibleName: 'New reminder'});
         add.y_align = Clutter.ActorAlign.CENTER;
+        underGear(add);
         header.add_child(add);
         return header;
     }
@@ -149,9 +152,13 @@ class TasksPage extends Page {
         const content = new St.BoxLayout({style_class: 'isle-reminder-content', y_expand: true});
         content.add_child(this._entry);
         column.add_child(content);
+        // Over the limit, the field says so under it, and Enter keeps what was typed.
+        this._limit = label('', 'isle-reminder-limit', {visible: false});
+        column.add_child(this._limit);
         row.add_child(column);
 
         const text = this._entry.clutter_text;
+        text.connect('text-changed', () => this._syncLimit());
         // Enter adds it and leaves the field ready for the next.
         text.connect('activate', () => this._add());
         // A click takes the keyboard (see the controller's `_onFieldPress`); Esc or a click outside gives it back.
@@ -182,11 +189,27 @@ class TasksPage extends Page {
     /** Sends the typed title to isled. */
     async _add() {
         const text = this._entry.text.trim();
-        if (!text)
+        if (!text || this._syncLimit())
             return;
         this._entry.text = '';
-        await this.daemon.call('todo', 'Add', text);
+        const {error} = await this.daemon.attemptQuietly('todo', 'Add', text);
+        // Refused (the list full, say): the title back in the field, and why under it.
+        if (error && !this._entry.text) {
+            this._entry.text = text;
+            this._limit.text = error[0].toUpperCase() + error.slice(1);
+            this._limit.visible = true;
+            return;
+        }
         this._revealNew();
+    }
+
+    /** Whether the typed title is past `MAX_TITLE`; says so under the field while it is. */
+    _syncLimit() {
+        const over = [...this._entry.text.trim()].length - MAX_TITLE;
+        this._limit.visible = over > 0;
+        if (over > 0)
+            this._limit.text = `At most ${MAX_TITLE} characters: ${over} too many`;
+        return over > 0;
     }
 
     /** Clears the field and gives the keyboard back if it had it. */

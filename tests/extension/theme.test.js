@@ -49,6 +49,24 @@ test('clear glass keeps Isle\'s blur while letting more of the backdrop through 
     assert.ok(Theme.fill()[3] < 0.1);
 });
 
+test('white text stays readable on glass and clear glass over a white page', () => {
+    // A backdrop as light as `l` (0..1) after the tone and the smoke, as glass.js draws it.
+    const toned = l => {
+        const b = Theme.blur(), [r, , , a] = Theme.fill();
+        const hold = Math.min(1, Math.max(0, (l - b.knee) / (1 - b.knee)));
+        const light = b.lo + b.span * l ** b.gamma * (1 - b.deep * hold * hold * (3 - 2 * hold));
+        return light * (1 - a) + r * a;
+    };
+    const luminance = v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    const contrast = l => 1.05 / (luminance(toned(l)) + 0.05);
+    for (const [name, least] of [['glass', 7], ['clear', 4.5]]) {
+        Theme.setTheme(name, 0);
+        // All the way from a black backdrop to a white one.
+        for (let l = 0; l <= 1; l += 0.05)
+            assert.ok(contrast(l) >= least, `${name} over a backdrop ${l.toFixed(2)} light: ${contrast(l).toFixed(1)}:1`);
+    }
+});
+
 test('the glass tint runs from clear glass to dark smoked glass, still blurred', () => {
     // How light a mid-grey backdrop ends up, after the tone and the smoke (as glass.js draws it).
     const tone = () => {

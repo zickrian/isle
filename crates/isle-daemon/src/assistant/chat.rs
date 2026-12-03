@@ -4,7 +4,6 @@
 //! The conversation the island shows: what the user said, the commands that ran, and the answers. Only the
 //! current one is kept (chat.json), deleted with the AI's copy at midnight or once quiet as long as Settings says.
 
-use chrono::{Local, TimeZone};
 use serde::{Deserialize, Serialize};
 
 /// The island shows this many of the newest messages; older ones are let go.
@@ -127,10 +126,9 @@ impl Chat {
             return false;
         }
         let day = |ms: i64| {
-            Local
-                .timestamp_millis_opt(ms)
-                .single()
-                .map(|time| time.date_naive())
+            jiff::Timestamp::from_millisecond(ms)
+                .ok()
+                .map(|time| time.to_zoned_datetime(crate::clock::zone()).date())
         };
         if day(self.last) != day(now) {
             return true;
@@ -149,7 +147,7 @@ impl Chat {
 
 /// Now, in milliseconds since 1970.
 pub fn now_ms() -> i64 {
-    Local::now().timestamp_millis()
+    jiff::Timestamp::now().as_millisecond()
 }
 
 /// `text` with what looks like a secret blanked out (private keys, tokens, passwords in the clear), before
@@ -232,12 +230,13 @@ fn mask_line(line: &str) -> String {
 mod tests {
     use super::*;
 
-    fn at(day: u32, hour: u32, minute: u32) -> i64 {
-        Local
-            .with_ymd_and_hms(2026, 10, day, hour, minute, 0)
-            .single()
+    fn at(day: i8, hour: i8, minute: i8) -> i64 {
+        jiff::civil::date(2026, 10, day)
+            .at(hour, minute, 0, 0)
+            .to_zoned_datetime(crate::clock::zone())
             .unwrap()
-            .timestamp_millis()
+            .timestamp()
+            .as_millisecond()
     }
 
     #[test]

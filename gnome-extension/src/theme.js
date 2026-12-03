@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The island's look: Isle's own black, or glass over what is behind it. What Cairo paints in the island's
-// colour asks here; CSS does the rest. Settings loads it too: no shell imports.
+// The island's look: Isle's own black, or glass (or clear glass) over what is behind it. What Cairo paints in the
+// island's colour asks here; CSS does the rest. Settings loads it too: no shell imports.
+
+import {AI} from './palette.js';
 
 // What is behind is blurred and toned in one pass (glass.js): its lightness mapped to lo + span × l^gamma, its
 // colour kept × saturation (`small` on a closed island or an alert, `large` open), a sheen and a glow added.
@@ -16,11 +18,13 @@ const LOOKS = {
         edge: {color: [1, 1, 1], top: 0.16, bottom: 0.1},
         blur: {radius: 14, brightness: 1, small: 0.95, large: 1.15, lo: 0.03, span: 0.64, gamma: 1, deep: 0.52,
             knee: 0.22, sheen: 0.03, glow: 0.05, lens: 26, band: 24, spread: 0.7, rim: 0.5, rimWidth: 1.1}},
-    // Near-transparent clear glass: keeps Isle's blur and edge refraction while letting bright backdrops through.
+    // Clear Glass (#81): the same blur and edge under a much thinner smoke, more of what is behind let through, its
+    // colours as they are; a light backdrop still held deeper from a quarter of the way up, less than Glass holds it
+    // (a white page ends a mid grey, white text reads at about 5:1).
     clear: {fill: [0.02, 0.025, 0.035, 0.07], solid: [0.12, 0.13, 0.15],
         edge: {color: [1, 1, 1], top: 0.16, bottom: 0.1},
-        blur: {radius: 14, brightness: 1, small: 1.0, large: 1.15, lo: 0.02, span: 0.88, gamma: 1, deep: 0.3,
-            knee: 0.5, sheen: 0.02, glow: 0.05, lens: 24, band: 26, spread: 0.8, rim: 0.55, rimWidth: 1.1}},
+        blur: {radius: 14, brightness: 1, small: 1.0, large: 1.15, lo: 0.02, span: 0.88, gamma: 1, deep: 0.58,
+            knee: 0.26, sheen: 0.02, glow: 0.05, lens: 24, band: 26, spread: 0.8, rim: 0.55, rimWidth: 1.1}},
 };
 
 // Glass at its darkest (Settings' tint at 100): dark smoked glass, as GNOME's blurred menus look: what is behind
@@ -54,7 +58,7 @@ export function setTheme(name, tint = 0) {
     };
 }
 
-/** The look in use, glass with its tint. */
+/** The look in use, glass with its tint (clear glass has none). */
 const look = () => current === 'glass' ? tinted : LOOKS[current];
 
 /** Whether the island shows what is behind it (glass or clear glass), with all on it made to match. */
@@ -81,6 +85,14 @@ export function edge() {
  * glass, whose lighter grey would dull it (an icon, a ring, a badge). */
 export function semantic(rgb) {
     return current === 'black' ? rgb : rgb.map(c => c + (1 - c) * 0.25);
+}
+
+/** An alert's colour from its tone's name in `colors`: an AI's own colour (palette.js `AI`) as it is on every look,
+ * any other through `semantic`; `colors.neutral` for a tone not known. */
+export function toneColor(tone, colors) {
+    if (Object.hasOwn(AI, tone ?? ''))
+        return AI[tone];
+    return semantic(Object.hasOwn(colors, tone ?? '') ? colors[tone] : colors.neutral);
 }
 
 /** How what is behind the island is blurred and toned (see above and glass.js), or null for not at all. */

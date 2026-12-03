@@ -10,18 +10,17 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, bail};
-use chrono::{DateTime, Local, NaiveDate};
-use serde::Deserialize;
-use serde_json::Value;
+use jiff::civil::Date;
+
+use crate::clock::local_date;
+use isle_assistant::claude::{self as shared, EVENTS};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, ChildStdout, Command};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::answer::{Answer, SCHEMA};
+use super::answer::Answer;
 use super::child::{self, Events, Group};
 
-/// The tools it may use: the web, nothing on this computer.
-const TOOLS: &str = "WebSearch,WebFetch";
 const STDERR_LINES: usize = 20;
 
 /// A running `claude`, with the last lines of its stderr kept to explain a failure.
@@ -44,24 +43,8 @@ impl Claude {
     ) -> anyhow::Result<Self> {
         std::fs::create_dir_all(workspace)?;
         let mut command = Command::new(program);
-        command
-            .args([
-                "-p",
-                "--input-format",
-                "stream-json",
-                "--output-format",
-                "stream-json",
-                "--verbose",
-                // Its words as they come, for the island to show while it writes.
-                "--include-partial-messages",
-            ])
-            .args(["--tools", TOOLS, "--allowedTools", TOOLS])
-            // None of the user's settings, hooks, CLAUDE.md or MCP servers: only its sign-in, and how they
-            // sign in (an API key helper, Bedrock or Vertex in their settings' `env`).
-            .args(["--setting-sources", "", "--strict-mcp-config"])
-            .args(["--system-prompt", instructions, "--json-schema", SCHEMA])
-            // The user's own effort setting is not read (no setting sources): Isle's, for every model.
-            .args(["--effort", super::brain::EFFORT]);
+        // Kept to the web, none of the user's own settings, Isle's job and answer (isle-assistant's `arguments`).
+        command.args(shared::arguments(instructions));
         // A file only the user can read: on the command line, any user could read an API key in it.
         let sign_in = crate::store::data_dir().join("claude-sign-in.json");
         match sign_in_settings() {
@@ -134,39 +117,29 @@ impl Claude {
         activity: Option<&UnboundedSender<String>>,
         draft: Option<&UnboundedSender<String>>,
     ) -> anyhow::Result<Answer> {
-        let message =
-            serde_json::json!({"type": "user", "message": {"role": "user", "content": prompt}});
         // Claude Code that quit at once (signed out) still left its reason on stdout: read it then.
         let sent = self
             .stdin
-            .write_all(format!("{message}\n").as_bytes())
+            .write_all(shared::message(prompt).as_bytes())
             .await;
         // Its first event and its answer carry the conversation's id; tool results, the bulk, are skipped.
-        // Its answer is written into the StructuredOutput tool: that JSON, as it comes, is the draft.
-        let words: &[&str] = &[
-            "\"init\"",
-            "\"result\"",
-            "\"tool_use\"",
-            "\"input_json_delta\"",
-        ];
+        let words: &[&str] = &EVENTS;
         let mut written = String::new();
-        let mut shown = String::new();
+        let mut shown = super::answer::Draft::default();
         while let Some(event) = self.events.next(words).await? {
             if let Some(id) = event["session_id"].as_str() {
                 self.conversation = Some(id.to_owned());
             }
             match event["type"].as_str() {
-                Some("result") => return parse_result(&event),
+                Some("result") => {
+                    return shared::parse_result(&event).map_err(anyhow::Error::msg);
+                }
                 Some("stream_event") => {
                     let delta = &event["event"]["delta"];
                     if delta["type"] == "input_json_delta" {
                         written.push_str(delta["partial_json"].as_str().unwrap_or_default());
-                        if let (Some(draft), Some(say)) =
-                            (draft, super::answer::partial_say(&written))
-                            && say != shown
-                        {
-                            draft.send(say.clone()).ok();
-                            shown = say;
+                        if let (Some(draft), Some(say)) = (draft, shown.after(&written)) {
+                            draft.send(say.to_owned()).ok();
                         }
                     } else if event["event"]["type"] == "content_block_start" {
                         written.clear();
@@ -174,7 +147,7 @@ impl Claude {
                 }
                 Some("assistant") => {
                     if let Some(activity) = activity {
-                        steps(&event).into_iter().for_each(|step| {
+                        shared::steps(&event).into_iter().for_each(|step| {
                             activity.send(step).ok();
                         });
                     }
@@ -185,50 +158,6 @@ impl Claude {
         sent.context("claude stopped")?;
         bail!("claude stopped")
     }
-}
-
-/// What Claude starts doing in a message, for the island: its web searches and the pages it reads.
-fn steps(event: &Value) -> Vec<String> {
-    let Some(content) = event["message"]["content"].as_array() else {
-        return Vec::new();
-    };
-    content
-        .iter()
-        .filter(|part| part["type"] == "tool_use")
-        .filter_map(|tool| match tool["name"].as_str()? {
-            "WebSearch" => Some(match tool["input"]["query"].as_str() {
-                Some(query) => format!("Searching the web for “{query}”…"),
-                None => "Searching the web…".into(),
-            }),
-            "WebFetch" => {
-                let url = tool["input"]["url"].as_str().unwrap_or_default();
-                let host = url
-                    .split("://")
-                    .nth(1)
-                    .and_then(|rest| rest.split('/').next());
-                Some(format!("Reading {}…", host.unwrap_or("a page")))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-/// The answer from the `result` event: its structured output, else its plain text.
-fn parse_result(event: &Value) -> anyhow::Result<Answer> {
-    if event["is_error"].as_bool() == Some(true) || event["subtype"] != "success" {
-        let reason = event["result"]
-            .as_str()
-            .or(event["error"].as_str())
-            .unwrap_or("claude failed")
-            .to_owned();
-        bail!("{reason}");
-    }
-    if let Ok(answer) = Answer::deserialize(&event["structured_output"]) {
-        return Ok(answer);
-    }
-    Ok(super::answer::from_text(
-        event["result"].as_str().unwrap_or_default(),
-    ))
 }
 
 /// `$CLAUDE_CONFIG_DIR`, else `~/.claude`: where Claude Code keeps its sign-in, settings and chats.
@@ -244,12 +173,7 @@ pub fn config_dir() -> PathBuf {
 /// The parts of the user's settings.json that say how they sign in, as `--settings` JSON, if any.
 fn sign_in_settings() -> Option<String> {
     let text = std::fs::read_to_string(config_dir().join("settings.json")).ok()?;
-    let settings: Value = serde_json::from_str(&text).ok()?;
-    let kept: serde_json::Map<String, Value> = SIGN_IN_KEYS
-        .iter()
-        .filter_map(|key| Some(((*key).to_owned(), settings.get(*key)?.clone())))
-        .collect();
-    (!kept.is_empty()).then(|| Value::Object(kept).to_string())
+    shared::sign_in_settings(&text)
 }
 
 /// Writes `json` to `path` made anew, so it is the user's alone whatever an older file was.
@@ -264,14 +188,6 @@ fn write_sign_in(path: &Path, json: &str) -> std::io::Result<()> {
     crate::store::write_private(path, json.as_bytes())
 }
 
-const SIGN_IN_KEYS: &[&str] = &[
-    "env",
-    "apiKeyHelper",
-    "awsAuthRefresh",
-    "awsCredentialExport",
-    "forceLoginMethod",
-];
-
 /// Whether Claude Code has a way to sign in: its own sign-in, an API key, or a cloud it is set to use.
 pub fn signed_in() -> bool {
     config_dir().join(".credentials.json").exists() || uses_api_key()
@@ -280,24 +196,10 @@ pub fn signed_in() -> bool {
 /// Whether it signs in with an API key or a cloud (Bedrock, Vertex), from isled's environment or the
 /// user's settings, rather than with a Claude plan.
 pub fn uses_api_key() -> bool {
-    let env_says = [
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_AUTH_TOKEN",
-        "CLAUDE_CODE_USE_BEDROCK",
-        "CLAUDE_CODE_USE_VERTEX",
-    ]
-    .iter()
-    .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()));
-    let settings_say = sign_in_settings().is_some_and(|json| {
-        [
-            "apiKeyHelper",
-            "ANTHROPIC_API_KEY",
-            "ANTHROPIC_AUTH_TOKEN",
-            "CLAUDE_CODE_USE_",
-        ]
+    let env_says = shared::API_KEY_VARIABLES
         .iter()
-        .any(|key| json.contains(key))
-    });
+        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()));
+    let settings_say = sign_in_settings().is_some_and(|json| shared::settings_use_api_key(&json));
     env_says || settings_say
 }
 
@@ -332,7 +234,7 @@ pub fn forget(id: &str) {
 }
 
 /// Deletes Isle's Claude conversations last changed before `today`.
-pub fn prune(today: NaiveDate) {
+pub fn prune(today: Date) {
     let Some(entries) = store().and_then(|dir| std::fs::read_dir(dir).ok()) else {
         return;
     };
@@ -340,7 +242,7 @@ pub fn prune(today: NaiveDate) {
         let old = entry
             .metadata()
             .and_then(|meta| meta.modified())
-            .is_ok_and(|time| DateTime::<Local>::from(time).date_naive() < today);
+            .is_ok_and(|time| local_date(time).is_some_and(|day| day < today));
         let Ok(kind) = entry.file_type() else {
             continue;
         };
@@ -358,8 +260,6 @@ pub fn prune(today: NaiveDate) {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     #[test]
@@ -379,27 +279,6 @@ mod tests {
                 .contains("ANTHROPIC_API_KEY")
         );
         std::fs::remove_dir_all(dir).ok();
-    }
-
-    #[test]
-    fn reads_claudes_answer_and_steps() {
-        let done = json!({"type": "result", "subtype": "success", "is_error": false, "result": "{}",
-            "structured_output": {"say": "Oke, aku bukain YouTube.", "actions": [{"type": "open_url", "url": "https://youtube.com"}]}});
-        let answer = parse_result(&done).unwrap();
-        assert_eq!(
-            (answer.say.as_str(), answer.actions.len()),
-            ("Oke, aku bukain YouTube.", 1)
-        );
-        let signed_out = json!({"type": "result", "subtype": "success", "is_error": true, "result": "Invalid API key · Please run /login"});
-        assert!(
-            parse_result(&signed_out)
-                .unwrap_err()
-                .to_string()
-                .contains("/login")
-        );
-        let search = json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "x"},
-            {"type": "tool_use", "name": "WebSearch", "input": {"query": "cuaca jakarta"}}]}});
-        assert_eq!(steps(&search), ["Searching the web for “cuaca jakarta”…"]);
     }
 
     #[test]

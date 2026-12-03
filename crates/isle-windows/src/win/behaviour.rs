@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 zickrian
+
+//! How the island behaves beyond opening and closing, as GNOME's Settings sets it: turning to a tab the pointer rests
+//! on (`hover-tabs`), tucking the closed island away (`auto-hide`), showing alerts over a full-screen app
+//! (`alerts-over-fullscreen`), and following the display in use (`island-monitor`).
+
+use std::time::{Duration, Instant};
+
+use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromWindow};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, KillTimer, SW_SHOWNOACTIVATE, SetTimer, ShowWindow,
+};
+
+use super::App;
+use crate::layout::State;
+use crate::settings::{AutoHide, Monitor};
+
+/// The pointer resting on a tab; the closed island off the pointer a while (auto-hide).
+pub const HOVER_TAB_TIMER: usize = 7;
+pub const TUCK_TIMER: usize = 8;
+/// The pointer resting on the strip a hidden island leaves at the top of the screen (`reveal-in-fullscreen`): the
+/// island comes out after this long, so a pointer only passing along the screen's edge brings nothing over a video.
+pub const REVEAL_TIMER: usize = 68;
+const REVEAL_MS: u32 = 120;
+/// Brought out over a full-screen app, the island goes back once the pointer has been off it this long while it is
+/// closed (a pill hangs clear of the screen's edge: the pointer needs the time to reach it); looked at again each
+/// time while it is in use.
+pub const UNREVEAL_TIMER: usize = 69;
+const UNREVEAL_MS: u32 = 900;
+/// A tab turns after the pointer rests on it this long, and not this soon after the island opens (HOVER_TAB_MS,
+/// HOVER_TAB_AFTER_OPEN_MS in expanded.js).
+const HOVER_TAB_MS: u32 = 150;
+const HOVER_TAB_AFTER_OPEN: Duration = Duration::from_millis(400);
+
+impl App {
+    /// The pointer moved over the island: with `hover-tabs`, a tab it rests on turns to its page.
+    pub(super) fn hover_tab(&mut self, x: i32, y: i32) {
+        if !self.settings.hover_tabs || self.island.state != State::Open {
+            return;
+        }
+        let tab = self
+            .island
+            .tab_under(x, y)
+            .filter(|&kind| kind != self.island.page());
+        if tab == self.hover_tab {
+            return;
+        }
+        self.hover_tab = tab;
+        unsafe {
+            match tab {
+                Some(_) => {
+                    SetTimer(Some(self.island.hwnd), HOVER_TAB_TIMER, HOVER_TAB_MS, None);
+                }
+                None => {
+                    let _ = KillTimer(Some(self.island.hwnd), HOVER_TAB_TIMER);
+                }
+            }
+        }
+    }
+
+    /// The pointer rested on a tab: its page, unless the island has only just opened (the tabs were still coming).
+    pub(super) fn hover_tab_timer(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.island.hwnd), HOVER_TAB_TIMER);
+        }
+        let Some(kind) = self.hover_tab.take() else {
+            return;
+        };
+        let settled = self
+            .opened_at
+            .is_some_and(|at| at.elapsed() >= HOVER_TAB_AFTER_OPEN);
+        if self.island.state == State::Open && settled {
+            self.island.show_page(kind);
+            self.follow_ticks();
+        }
+    }
+
+    /// The island opened: when, for the tabs' hover.
+    pub(super) fn opened(&mut self) {
+        self.opened_at = Some(Instant::now());
+        self.hover_tab = None;
+    }
+
+    /// The pointer came onto the island (or the strip left of it at the screen's top): tucked away, it comes back
+    /// down, and stays while the pointer is on it.
+    pub(super) fn pointer_came(&mut self) {
+        if self.lurking {
+            // Hidden by a full-screen app: out once the pointer has rested at the screen's edge a moment.
+            unsafe {
+                SetTimer(Some(self.island.hwnd), REVEAL_TIMER, REVEAL_MS, None);
+            }
+            return;
+        }
+        if std::mem::take(&mut self.tuck_waiting) {
+            unsafe {
+                let _ = KillTimer(Some(self.island.hwnd), TUCK_TIMER);
+            }
+        }
+        self.untuck();
+    }
+
+    /// The pointer is off the island (it left, or the island closed): auto-hide may tuck it away again, and one
+    /// brought out over a full-screen app goes back into hiding.
+    pub(super) fn pointer_gone(&mut self) {
+        if self.lurking {
+            unsafe {
+                let _ = KillTimer(Some(self.island.hwnd), REVEAL_TIMER);
+            }
+            return;
+        }
+        if self.revealed {
+            unsafe {
+                SetTimer(Some(self.island.hwnd), UNREVEAL_TIMER, UNREVEAL_MS, None);
+            }
+        }
+        self.sync_tuck();
+    }
+
+    /// The island brought out over a full-screen app has been left a while: back into hiding once it is closed
+    /// with the pointer off it; while it is still in use, looked at again later.
+    pub(super) fn unreveal_timer(&mut self) {
+        if !self.revealed {
+            unsafe {
+                let _ = KillTimer(Some(self.island.hwnd), UNREVEAL_TIMER);
+            }
+            return;
+        }
+        if self.island.state == State::Closed && !self.pointer_on_island() {
+            unsafe {
+                let _ = KillTimer(Some(self.island.hwnd), UNREVEAL_TIMER);
+            }
+            self.revealed = false;
+            self.follow_fullscreen();
+        }
+    }
+
+    /// The pointer rested at the top of the screen over the hidden island (`reveal-in-fullscreen`): it comes out
+    /// over the full-screen app, as it is at rest, until the pointer leaves it (controller.js's
+    /// `_revealsOverFullscreen`).
+    pub(super) fn reveal_timer(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.island.hwnd), REVEAL_TIMER);
+        }
+        if self.pointer_on_island() {
+            self.reveal();
+        }
+    }
+
+    /// Out over the full-screen app while waiting at the screen's edge (the pointer rested there, or clicked):
+    /// until the pointer leaves it.
+    pub(super) fn reveal(&mut self) {
+        if !self.lurking {
+            return;
+        }
+        self.revealed = true;
+        self.follow_fullscreen();
+        // Its shape changed under a pointer that may not move again: its leaving is looked for from now, and its
+        // opening on hover waited for afresh (the wait begun on the strip found it still hidden).
+        unsafe {
+            SetTimer(Some(self.island.hwnd), UNREVEAL_TIMER, UNREVEAL_MS, None);
+            if self.settings.open_on_hover {
+                SetTimer(
+                    Some(self.island.hwnd),
+                    super::OPEN_TIMER,
+                    self.settings.hover_delay_ms.max(1),
+                    None,
+                );
+            }
+        }
+    }
+
+    /// Settings' wait over with the pointer still off the closed island: up out of sight, if auto-hide still wants
+    /// it so.
+    pub(super) fn tuck_timer(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.island.hwnd), TUCK_TIMER);
+        }
+        self.tuck_waiting = false;
+        if self.lurking {
+            return;
+        }
+        if self.tuck_wanted() && self.island.state == State::Closed && !self.pointer_on_island() {
+            self.island.tucked = true;
+            self.island
+                .go(&self.graphics, State::Closed, &self.settings);
+        }
+    }
+
+    /// Auto-hide changed, or the window in front moved: "windows" follows the window in front's moves, as the
+    /// island does while a full-screen app hides it (leaving full screen is the same window changing size).
+    pub(super) fn follow_top(&mut self) {
+        let windows = self.settings.auto_hide == AutoHide::Windows;
+        self.fullscreen.follow_moves(windows || self.island.hidden);
+        self.sync_tuck();
+    }
+
+    /// Whether auto-hide wants the closed island away (visibilityRules.js's `autoHide`): always, or while a window
+    /// reaches the top of the screen beside it.
+    fn tuck_wanted(&self) -> bool {
+        match self.settings.auto_hide {
+            AutoHide::Off => false,
+            AutoHide::Always => true,
+            AutoHide::Windows => {
+                let (left, right) = self.island.span();
+                self.fullscreen.reaches_top(left, right)
+            }
+        }
+    }
+
+    /// Auto-hide as it should be now (controller.js's `_syncAutoHideOf`): back at once when it isn't wanted or the
+    /// pointer is on the island; when it is, away after Settings' wait (once: a window dragged along the top doesn't
+    /// put it off each time it moves).
+    pub(super) fn sync_tuck(&mut self) {
+        // Hidden by a full-screen app, the strip at the screen's top stays whatever auto-hide wants.
+        if self.lurking {
+            return;
+        }
+        if !self.tuck_wanted() || self.pointer_on_island() {
+            if std::mem::take(&mut self.tuck_waiting) {
+                unsafe {
+                    let _ = KillTimer(Some(self.island.hwnd), TUCK_TIMER);
+                }
+            }
+            self.untuck();
+            return;
+        }
+        if self.island.tucked || self.tuck_waiting {
+            return;
+        }
+        self.tuck_waiting = true;
+        unsafe {
+            SetTimer(
+                Some(self.island.hwnd),
+                TUCK_TIMER,
+                self.settings.auto_hide_delay_s.clamp(1, 60) * 1000,
+                None,
+            );
+        }
+    }
+
+    /// Back down from tucked away.
+    fn untuck(&mut self) {
+        if self.island.tucked {
+            self.island.tucked = false;
+            self.island
+                .go(&self.graphics, self.island.state, &self.settings);
+        }
+    }
+
+    /// An alert while a full-screen app hides the island: with `alerts-over-fullscreen`, the island comes out for
+    /// it (and hides again once alerts are done). Whether it is out.
+    pub(super) fn surface(&mut self) -> bool {
+        if !self.island.hidden {
+            return !self.alerts_held();
+        }
+        if !self.settings.alerts_over_fullscreen {
+            return false;
+        }
+        self.island.hidden = false;
+        self.surfaced = true;
+        // Waiting at the screen's edge for the pointer: out whole for the alert.
+        self.lurking = false;
+        self.island.edge = false;
+        unsafe {
+            let _ = ShowWindow(self.island.hwnd, SW_SHOWNOACTIVATE);
+        }
+        true
+    }
+
+    /// Whether alerts wait now rather than show: hidden by a full-screen app, or out over one for the pointer alone
+    /// (`reveal-in-fullscreen`) without Settings asking for alerts there (controller.js's `_syncHeldAlerts`).
+    pub(super) fn alerts_held(&self) -> bool {
+        self.island.hidden || (self.revealed && !self.settings.alerts_over_fullscreen)
+    }
+
+    /// The alerts over a full-screen app are done: the island hides again if the app still is.
+    pub(super) fn resurface(&mut self) {
+        if self.surfaced && self.island.state == State::Closed {
+            self.surfaced = false;
+            self.follow_fullscreen();
+        }
+    }
+
+    /// The window in front changed: with `island-monitor` on "active", the island moves to its display (closed
+    /// only: an open one or an alert stays where it is).
+    pub(super) fn follow_monitor(&mut self) {
+        // Brought to a copy's display (All displays): it stays while it is used, then goes back.
+        if self.pointed {
+            if self.island.state != State::Closed || self.pointer_on_island() {
+                return;
+            }
+            self.pointed = false;
+        }
+        let wanted = match self.settings.island_monitor {
+            Monitor::Primary => None,
+            // On every display, the island itself where the window in use is (mirror.js's `_wantedMonitor`).
+            Monitor::Active | Monitor::All => {
+                let front = unsafe { GetForegroundWindow() };
+                if front.0.is_null() {
+                    return;
+                }
+                let monitor = unsafe { MonitorFromWindow(front, MONITOR_DEFAULTTONULL) };
+                if monitor.is_invalid() {
+                    return;
+                }
+                Some(monitor)
+            }
+        };
+        if wanted == self.island.monitor || self.island.state != State::Closed {
+            return;
+        }
+        self.island.monitor = wanted;
+        self.replace();
+    }
+}

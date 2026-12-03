@@ -178,15 +178,9 @@ fn logs() -> PathBuf {
 pub const MAX_COMMAND: usize = 400;
 
 /// Whether `text` shows as it is, whole, on one line of at most `max` characters: no line breaks,
-/// control characters, or characters that hide or reorder text (bidi controls, zero-width ones).
-pub fn shows_whole(text: &str, max: usize) -> bool {
-    let hidden = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}'
-                | '\u{061C}' | '\u{FEFF}' | '\u{00AD}')
-    };
-    text.chars().count() <= max && !text.chars().any(hidden)
-}
+/// control characters, or characters that hide or reorder text (bidi controls, zero-width ones). The agents'
+/// asks follow the same rule, on every system (isle-core).
+pub use isle_core::agents::shows_whole;
 
 /// A new task for `command`, its log made ready (private to the user, who alone writes to it).
 pub fn prepare(command: &str, why: &str, scope: Scope) -> std::io::Result<Task> {

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 zickrian
+#
+# Isle's manifest for winget (Windows' package manager), a template: __VERSION__, __SHA256__ and __DATE__ are each
+# release's, and the three files go to github.com/microsoft/winget-pkgs under manifests/z/zickrian/Isle/<version>/
+# (docs/platforms.md has the steps). Nothing here is sent anywhere by itself.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.10.0.schema.json
+PackageIdentifier: zickrian.Isle
+PackageVersion: __VERSION__
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.10.0

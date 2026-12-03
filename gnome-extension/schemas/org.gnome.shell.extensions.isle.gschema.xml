@@ -18,7 +18,7 @@
       </choices>
       <default>'black'</default>
       <summary>The island's look</summary>
-      <description>black: Isle's own black island. glass: glass over what is behind it, blurred, its edge catching the light, with a tint slider. clear: clear glass letting most of what is behind show through while keeping the blur and light edge.</description>
+      <description>black: Isle's own black island. glass: glass over what is behind it, blurred, its edge catching the light, as dark as glass-tint says. clear: the same glass, clearer: more of what is behind shows through, still blurred, with no tint.</description>
     </key>
     <key name="open-size" type="s">
       <choices>
@@ -26,8 +26,8 @@
         <choice value="large"/>
       </choices>
       <default>'standard'</default>
-      <summary>How large the open island is</summary>
-      <description>"standard": 600 px wide, its pages 150 px tall. "large": 720 px wide and every page 210 px tall, each laid out for the room (a larger cover, timer ring and month, more rows and cards); the type keeps its size.</description>
+      <summary>How large the island is, closed and open</summary>
+      <description>"standard": 600 px wide, its pages 150 px tall. "large": 720 px wide and every page 210 px tall, each laid out for the room (a larger cover, timer ring and month, more rows and cards), its type 12% larger; alerts' type too; and the closed island a step larger, in a top bar 36 px tall rather than 34.</description>
     </key>
     <key name="clock-date" type="b">
       <default>false</default>
@@ -54,10 +54,11 @@
         <choice value="time"/>
         <choice value="day"/>
         <choice value="date"/>
+        <choice value="date-only"/>
       </choices>
       <default>'time'</default>
       <summary>What Isle's clock in the top bar shows</summary>
-      <description>"time": 20:40. "day": Wed 20:40. "date": Wed 18 Nov 20:40. The time 12- or 24-hour as clock-format says.</description>
+      <description>"time": 20:40. "day": Wed 20:40. "date": Wed 18 Nov 20:40. "date-only": Wed 18 Nov, with no time (the island has it). The time 12- or 24-hour as clock-format says.</description>
     </key>
     <key name="clock-format" type="s">
       <choices>
@@ -90,11 +91,6 @@
       <default>false</default>
       <summary>Black top bar beside windows</summary>
       <description>With a see-through or grey top bar: while an app's window reaches the bar (maximized, tiled to the top or moved up there), the bar turns black, so the wallpaper doesn't show above it. The island stays where it is.</description>
-    </key>
-    <key name="compact-top-bar" type="b">
-      <default>true</default>
-      <summary>Compact top bar</summary>
-      <description>Smaller text and spacing in the top bar; with the island below the bar, a slimmer bar too.</description>
     </key>
     <key name="island-shape" type="s">
       <choices>
@@ -212,9 +208,9 @@
       <summary>Show Bluetooth alerts</summary>
     </key>
     <key name="alert-bluetooth-battery" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>Alert when a Bluetooth device's battery is low</summary>
-      <description>At 20, 10 and 5 percent, once per level on the way down, for each connected device that reports its battery; again once it has charged more than 5 points above that level. Like the laptop's low battery, it shows during Do Not Disturb. Off until you turn it on.</description>
+      <description>At 20, 10 and 5 percent, once per level on the way down, for each connected device that reports its battery; again once it has charged more than 5 points above that level. Like the laptop's low battery, it shows during Do Not Disturb.</description>
     </key>
     <key name="alert-caps-lock" type="b">
       <default>true</default>
@@ -297,7 +293,7 @@
       <description>"isle": the island's clipboard history. "calendar": the island's Calendar page. "none": nothing. "gnome" is from before and reads as "calendar". With that page left out of the island, it opens the other one. It is GNOME's own shortcut (Super+V and Super+M), so Isle adds none.</description>
     </key>
     <key name="track-peek" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>Briefly show the new song when the track changes</summary>
     </key>
     <key name="privacy-indicators" type="b">
@@ -448,14 +444,32 @@
         <choice value="hexagon"/>
         <choice value="drop"/>
         <choice value="ghost"/>
+        <choice value="cat"/>
+        <choice value="bunny"/>
+        <choice value="bull"/>
+        <choice value="star"/>
+        <choice value="shield"/>
+        <choice value="rocket"/>
+        <choice value="chat"/>
+        <choice value="lightbulb"/>
+        <choice value="brain"/>
+        <choice value="book"/>
+        <choice value="mug"/>
+        <choice value="magnifier"/>
+        <choice value="controller"/>
+        <choice value="witch-hat"/>
+        <choice value="paint-brush"/>
+        <choice value="sprout"/>
+        <choice value="watering-can"/>
       </choices>
       <default>'circle'</default>
       <summary>The assistant's shape</summary>
+      <description>One of its round shapes, or an object (a cat, a rocket, a mug…) drawn the same way.</description>
     </key>
     <key name="bot-color" type="s">
       <default>'cloud'</default>
       <summary>The assistant's colour</summary>
-      <description>One of Isle's colours (cloud, ink, peach, coral, amber, mint, teal, sky, lavender, rose, graphite) or a colour as #rrggbb.</description>
+      <description>One of Isle's colours (cloud, ink, peach, coral, amber, mint, teal, sky, lavender, rose, graphite) or a colour as #rrggbb, or "natural": each object shape in its own colours (a round shape as cloud).</description>
     </key>
     <key name="bot-glow" type="s">
       <default>'match'</default>
@@ -495,9 +509,49 @@
       <default>true</default>
       <summary>Show ChatGPT's usage</summary>
     </key>
+    <key name="usage-agy" type="b">
+      <default>false</default>
+      <summary>Show Antigravity's usage</summary>
+      <description>Its limits, read with the official agy (agy --print /usage, which spends no quota) only when the Usage page opens, at most every 30 minutes. Needs agy 1.1.11 or newer and the AI assistant on.</description>
+    </key>
     <key name="usage-grok" type="b">
       <default>true</default>
       <summary>Show Grok's usage</summary>
+    </key>
+    <key name="hover-tabs" type="b">
+      <default>false</default>
+      <summary>Switch tabs on hover</summary>
+      <description>In the open island, resting the pointer on a tab turns to its page, without a click.</description>
+    </key>
+    <key name="compact-song-title" type="b">
+      <default>false</default>
+      <summary>Song title in the closed island</summary>
+      <description>While music plays, the song’s title and artist take the clock’s place in the closed island, cut short past 200 px.</description>
+    </key>
+    <key name="seekbar-wave" type="b">
+      <default>false</default>
+      <summary>The seekbar waves with the music</summary>
+      <description>While a song plays on the open player or lyrics, the played part of the seekbar waves as loud as the music, from cava (which must be installed). Cava runs only then; it listens on this computer and sends nothing anywhere.</description>
+    </key>
+    <key name="lyrics-netease" type="b">
+      <default>false</default>
+      <summary>Look up lyrics on NetEase too</summary>
+      <description>When LRCLIB has no lyrics for a song, ask NetEase Cloud Music (music.163.com), sending the song’s title and artist. Needs lyrics-online.</description>
+    </key>
+    <key name="usage-order" type="as">
+      <default>[]</default>
+      <summary>The order of the AI plans on the Usage page</summary>
+      <description>Provider names, first to last: claude, codex, grok, agy. Empty for Isle’s own order (as listed); one left out goes after the one it follows there.</description>
+    </key>
+    <key name="usage-layout" type="s">
+      <choices>
+        <choice value="single"/>
+        <choice value="rows"/>
+        <choice value="columns"/>
+      </choices>
+      <default>'single'</default>
+      <summary>How the AI plans show on the Usage page</summary>
+      <description>single: one plan at a time, scrolled through. rows: every plan on the page, a line each, its limits side by side. columns: every plan on the page side by side, each one’s limits below it.</description>
     </key>
     <key name="usage-warn" type="i">
       <range min="50" max="99"/>

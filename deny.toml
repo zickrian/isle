@@ -2,16 +2,14 @@
 # that can be shipped inside a GPL-3.0-or-later program.
 
 [graph]
-targets = ["x86_64-unknown-linux-gnu"]
+# Linux for isled and the shelf; Windows for Isle on Windows 11 (its windows-rs crates and the rest of its graph).
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 all-features = true
 
 [advisories]
 # Unmaintained crates are reported for those Isle uses directly, not for everything below them.
 unmaintained = "workspace"
-ignore = [
-    # chrono: unmaintained, no vulnerability; isled's dates move to jiff in the next release.
-    { id = "RUSTSEC-2026-0543", reason = "unmaintained only; isled moves to jiff in the next release" },
-]
+ignore = []
 
 [licenses]
 # All compatible with the GPL version 3 (Apache-2.0 is not with version 2, which Isle does not use).

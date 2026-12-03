@@ -1,0 +1,835 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 zickrian
+
+//! Drawing helpers on Direct2D: the island's outline as a geometry, text with the GNOME island's
+//! letter-spacing, and Isle's own SVG icons (the files the GNOME extension ships), drawn as they are.
+
+use windows::Win32::Graphics::Direct2D::Common::{
+    D2D_RECT_F, D2D_SIZE_F, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
+    D2D1_GRADIENT_STOP,
+};
+use windows::Win32::Graphics::Direct2D::{
+    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL,
+    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2, D2D1_LAYER_OPTIONS1_NONE,
+    D2D1_LAYER_PARAMETERS1, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_SWEEP_DIRECTION_CLOCKWISE,
+    D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, ID2D1DeviceContext5, ID2D1Geometry, ID2D1PathGeometry,
+    ID2D1RenderTarget, ID2D1SvgDocument, ID2D1SvgGlyphStyle,
+};
+use windows::Win32::Graphics::DirectWrite::{
+    DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, IDWriteTextFormat3, IDWriteTextLayout1,
+};
+use windows::Win32::UI::Shell::SHCreateMemStream;
+use windows::core::{Interface, Result};
+use windows_numerics::{Matrix3x2, Vector2};
+
+use super::graphics::Graphics;
+use crate::shape::{Outline, Step};
+
+thread_local! {
+    /// Whether what is drawn now is the island's (`as_island`).
+    static ISLAND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While held, what is drawn is the island's: its colours as a contrast theme shows them (`look::themed`), while
+/// one is on. Only the island's: Settings has the theme's colours of its own.
+pub struct Island(bool);
+
+impl Island {
+    pub fn begin() -> Self {
+        Self(ISLAND.replace(true))
+    }
+}
+
+impl Drop for Island {
+    fn drop(&mut self) {
+        ISLAND.set(self.0);
+    }
+}
+
+/// Draws with `draw` in its colours as they are, on the island too: what must stay as it is (a code to scan).
+pub fn as_is<R>(draw: impl FnOnce() -> R) -> R {
+    let was = ISLAND.replace(false);
+    let drawn = draw();
+    ISLAND.set(was);
+    drawn
+}
+
+/// `color` as it is drawn now: on the island under a contrast theme, the theme's (`look::themed`).
+pub fn shown(color: D2D1_COLOR_F) -> D2D1_COLOR_F {
+    if !ISLAND.get() {
+        return color;
+    }
+    let [r, g, b] = crate::look::themed([color.r, color.g, color.b].map(f64::from));
+    D2D1_COLOR_F {
+        r: r as f32,
+        g: g as f32,
+        b: b as f32,
+        a: color.a,
+    }
+}
+
+/// A brush of `color` as it is drawn now (`shown`).
+pub fn solid(
+    context: &ID2D1DeviceContext5,
+    color: D2D1_COLOR_F,
+) -> Result<windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush> {
+    unsafe { context.CreateSolidColorBrush(&shown(color), None) }
+}
+
+pub fn color(r: f64, g: f64, b: f64, a: f64) -> D2D1_COLOR_F {
+    D2D1_COLOR_F {
+        r: r as f32,
+        g: g as f32,
+        b: b as f32,
+        a: a as f32,
+    }
+}
+
+pub const WHITE: D2D1_COLOR_F = D2D1_COLOR_F {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 1.0,
+};
+
+/// The outline as a Direct2D geometry.
+pub fn geometry(context: &ID2D1DeviceContext5, outline: &Outline) -> Result<ID2D1PathGeometry> {
+    let point = |x: f64, y: f64| Vector2 {
+        X: x as f32,
+        Y: y as f32,
+    };
+    unsafe {
+        let factory = context.GetFactory()?;
+        let path = factory.CreatePathGeometry()?;
+        let sink = path.Open()?;
+        let mut open = false;
+        for step in outline.steps() {
+            match step {
+                Step::Move(x, y) => {
+                    sink.BeginFigure(point(x, y), D2D1_FIGURE_BEGIN_FILLED);
+                    open = true;
+                }
+                Step::Line(x, y) => sink.AddLine(point(x, y)),
+                Step::Arc {
+                    to,
+                    radius,
+                    clockwise,
+                } => {
+                    if radius > 0.01 {
+                        sink.AddArc(&D2D1_ARC_SEGMENT {
+                            point: point(to.0, to.1),
+                            size: D2D_SIZE_F {
+                                width: radius as f32,
+                                height: radius as f32,
+                            },
+                            rotationAngle: 0.0,
+                            sweepDirection: if clockwise {
+                                D2D1_SWEEP_DIRECTION_CLOCKWISE
+                            } else {
+                                D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE
+                            },
+                            arcSize: D2D1_ARC_SIZE_SMALL,
+                        });
+                    } else {
+                        sink.AddLine(point(to.0, to.1));
+                    }
+                }
+                Step::Close => {
+                    if open {
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        open = false;
+                    }
+                }
+            }
+        }
+        sink.Close()?;
+        Ok(path)
+    }
+}
+
+/// Everything `draw` draws, kept within `mask` and at `opacity`.
+pub fn within(
+    context: &ID2D1DeviceContext5,
+    mask: &ID2D1Geometry,
+    opacity: f64,
+    draw: impl FnOnce(),
+) {
+    // The layer only as big as the mask (Direct2D's layer is the size of its bounds: the whole surface, else).
+    let bounds = unsafe { mask.GetBounds(None) }.unwrap_or(D2D_RECT_F {
+        left: -1e6,
+        top: -1e6,
+        right: 1e6,
+        bottom: 1e6,
+    });
+    // The parameters hold a reference to the mask that nothing else releases: it is let go once the layer is
+    // popped, or every frame would keep one more geometry alive.
+    let parameters = D2D1_LAYER_PARAMETERS1 {
+        contentBounds: bounds,
+        geometricMask: std::mem::ManuallyDrop::new(Some(mask.clone())),
+        maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+        maskTransform: Matrix3x2::identity(),
+        opacity: opacity.clamp(0.0, 1.0) as f32,
+        opacityBrush: std::mem::ManuallyDrop::new(None),
+        layerOptions: D2D1_LAYER_OPTIONS1_NONE,
+    };
+    unsafe { context.PushLayer(&parameters, None) };
+    draw();
+    unsafe { context.PopLayer() };
+    drop(std::mem::ManuallyDrop::into_inner(parameters.geometricMask));
+}
+
+/// Fills `shape` with `fill`.
+pub fn fill(
+    context: &ID2D1DeviceContext5,
+    shape: &ID2D1Geometry,
+    fill: D2D1_COLOR_F,
+) -> Result<()> {
+    unsafe {
+        let brush = solid(context, fill)?;
+        context.FillGeometry(shape, &brush, None);
+    }
+    Ok(())
+}
+
+/// A rim of light: its colour, its alpha at the `top` and the `bottom` of the gradient running from `from` to `to`
+/// (y, pixels), and no rim above `skip` (the screen's top edge, which a notch runs along).
+pub struct Rim {
+    pub rgb: [f64; 3],
+    pub top: f64,
+    pub bottom: f64,
+    pub from: f64,
+    pub to: f64,
+    pub skip: f64,
+}
+
+/// A hairline just inside `shape`'s edge, as `rim` says.
+pub fn rim(
+    context: &ID2D1DeviceContext5,
+    shape: &ID2D1Geometry,
+    rim: &Rim,
+    scale: f64,
+) -> Result<()> {
+    let Rim {
+        rgb,
+        top,
+        bottom,
+        from,
+        to,
+        skip,
+    } = *rim;
+    unsafe {
+        let stops = [
+            D2D1_GRADIENT_STOP {
+                position: 0.0,
+                color: shown(color(rgb[0], rgb[1], rgb[2], top)),
+            },
+            D2D1_GRADIENT_STOP {
+                position: 1.0,
+                color: shown(color(rgb[0], rgb[1], rgb[2], bottom)),
+            },
+        ];
+        let target: ID2D1RenderTarget = context.cast()?;
+        let collection =
+            target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+        let brush = context.CreateLinearGradientBrush(
+            &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: Vector2 {
+                    X: 0.0,
+                    Y: from as f32,
+                },
+                endPoint: Vector2 {
+                    X: 0.0,
+                    Y: to as f32,
+                },
+            },
+            None,
+            &collection,
+        )?;
+        // Twice as wide, kept within the shape: one pixel inside its edge, as GNOME's.
+        context.PushAxisAlignedClip(
+            &D2D_RECT_F {
+                left: -1e6,
+                top: skip as f32,
+                right: 1e6,
+                bottom: 1e6,
+            },
+            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+        );
+        within(context, shape, 1.0, || {
+            context.DrawGeometry(shape, &brush, (2.0 * scale) as f32, None)
+        });
+        context.PopAxisAlignedClip();
+    }
+    Ok(())
+}
+
+/// A line of text laid out in `format`, `spacing` pixels between letters (CSS letter-spacing).
+#[derive(Clone)]
+pub struct Text {
+    pub layout: IDWriteTextLayout1,
+    pub width: f64,
+    pub height: f64,
+    /// From the top of the line to its baseline.
+    pub baseline: f64,
+}
+
+impl Text {
+    pub fn new(
+        graphics: &Graphics,
+        words: &str,
+        format: &IDWriteTextFormat3,
+        spacing: f64,
+    ) -> Result<Self> {
+        let wide: Vec<u16> = words.encode_utf16().collect();
+        unsafe {
+            let layout: IDWriteTextLayout1 = graphics
+                .write
+                .CreateTextLayout(&wide, format, 1e5, 1e5)?
+                .cast()?;
+            if spacing != 0.0 {
+                // Split between both sides of each letter, as the browser and St do.
+                let half = (spacing / 2.0) as f32;
+                layout.SetCharacterSpacing(
+                    half,
+                    half,
+                    0.0,
+                    DWRITE_TEXT_RANGE {
+                        startPosition: 0,
+                        length: wide.len() as u32,
+                    },
+                )?;
+            }
+            let mut metrics = DWRITE_TEXT_METRICS::default();
+            layout.GetMetrics(&mut metrics)?;
+            let mut lines = [Default::default(); 1];
+            let mut count = 0;
+            let _ = layout.GetLineMetrics(Some(&mut lines), &mut count);
+            Ok(Self {
+                layout,
+                width: f64::from(metrics.widthIncludingTrailingWhitespace),
+                height: f64::from(metrics.height),
+                baseline: f64::from(lines[0].baseline),
+            })
+        }
+    }
+
+    /// As `new`, cut short with "…" past `width` pixels, on one line.
+    pub fn fitted(
+        graphics: &Graphics,
+        words: &str,
+        format: &IDWriteTextFormat3,
+        spacing: f64,
+        width: f64,
+    ) -> Result<Self> {
+        use windows::Win32::Graphics::DirectWrite::{
+            DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
+        };
+        let text = Self::new(graphics, words, format, spacing)?;
+        if text.width <= width {
+            return Ok(text);
+        }
+        unsafe {
+            text.layout.SetMaxWidth(width as f32)?;
+            text.layout.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+            let sign = graphics.write.CreateEllipsisTrimmingSign(&text.layout)?;
+            text.layout.SetTrimming(
+                &DWRITE_TRIMMING {
+                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                    ..Default::default()
+                },
+                &sign,
+            )?;
+        }
+        Ok(Self { width, ..text })
+    }
+
+    /// As `new`, wrapped by word at `width` pixels, breaking a word too long for a line (Pango's WORD_CHAR).
+    pub fn wrapped(
+        graphics: &Graphics,
+        words: &str,
+        format: &IDWriteTextFormat3,
+        spacing: f64,
+        width: f64,
+    ) -> Result<Self> {
+        use windows::Win32::Graphics::DirectWrite::DWRITE_WORD_WRAPPING_EMERGENCY_BREAK;
+        let text = Self::new(graphics, words, format, spacing)?;
+        unsafe {
+            text.layout.SetMaxWidth(width as f32)?;
+            text.layout
+                .SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK)?;
+            let mut metrics = DWRITE_TEXT_METRICS::default();
+            text.layout.GetMetrics(&mut metrics)?;
+            Ok(Self {
+                width: f64::from(metrics.widthIncludingTrailingWhitespace),
+                height: f64::from(metrics.height),
+                ..text
+            })
+        }
+    }
+
+    /// Draws it with its top left at (`x`, `y`), in `ink`.
+    pub fn draw(
+        &self,
+        context: &ID2D1DeviceContext5,
+        x: f64,
+        y: f64,
+        ink: D2D1_COLOR_F,
+    ) -> Result<()> {
+        unsafe {
+            let brush = solid(context, ink)?;
+            context.DrawTextLayout(
+                Vector2 {
+                    X: x as f32,
+                    Y: y as f32,
+                },
+                &self.layout,
+                &brush,
+                None::<&ID2D1SvgGlyphStyle>,
+                0,
+                D2D1_DRAW_TEXT_OPTIONS_NONE,
+            );
+        }
+        Ok(())
+    }
+}
+
+/// One of Isle's icons (its SVG file, white), `size` pixels square.
+pub fn icon(context: &ID2D1DeviceContext5, svg: &str, size: f64) -> Result<ID2D1SvgDocument> {
+    unsafe {
+        let stream = SHCreateMemStream(Some(svg.as_bytes()))
+            .ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_OUTOFMEMORY))?;
+        let document = context.CreateSvgDocument(
+            &stream,
+            D2D_SIZE_F {
+                width: 16.0,
+                height: 16.0,
+            },
+        )?;
+        let _ = size;
+        Ok(document)
+    }
+}
+
+/// Draws `icon` (16 units square) `size` pixels square with its top left at (`x`, `y`), at `opacity`.
+pub fn draw_icon(
+    context: &ID2D1DeviceContext5,
+    icon: &ID2D1SvgDocument,
+    x: f64,
+    y: f64,
+    size: f64,
+    opacity: f64,
+) {
+    unsafe {
+        let mut before = Matrix3x2::default();
+        context.GetTransform(&mut before);
+        let k = (size / 16.0) as f32;
+        context.SetTransform(
+            &(Matrix3x2 {
+                M11: k,
+                M12: 0.0,
+                M21: 0.0,
+                M22: k,
+                M31: x as f32,
+                M32: y as f32,
+            } * before),
+        );
+        // Wholly opaque, no layer at all; else one only as big as the icon (its 16 units, and one round them).
+        if opacity >= 0.999 {
+            context.DrawSvgDocument(icon);
+            context.SetTransform(&before);
+            return;
+        }
+        let around = D2D_RECT_F {
+            left: -1.0,
+            top: -1.0,
+            right: 17.0,
+            bottom: 17.0,
+        };
+        context.PushLayer(
+            &D2D1_LAYER_PARAMETERS1 {
+                contentBounds: around,
+                geometricMask: std::mem::ManuallyDrop::new(None),
+                maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                maskTransform: Matrix3x2::identity(),
+                opacity: opacity.clamp(0.0, 1.0) as f32,
+                opacityBrush: std::mem::ManuallyDrop::new(None),
+                layerOptions: D2D1_LAYER_OPTIONS1_NONE,
+            },
+            None,
+        );
+        context.DrawSvgDocument(icon);
+        context.PopLayer();
+        context.SetTransform(&before);
+    }
+}
+
+/// A rounded rectangle filled with `fill`.
+pub fn pill(
+    context: &ID2D1DeviceContext5,
+    left: f64,
+    top: f64,
+    width: f64,
+    height: f64,
+    radius: f64,
+    fill: D2D1_COLOR_F,
+) -> Result<()> {
+    use windows::Win32::Graphics::Direct2D::D2D1_ROUNDED_RECT;
+    unsafe {
+        let brush = solid(context, fill)?;
+        context.FillRoundedRectangle(
+            &D2D1_ROUNDED_RECT {
+                rect: D2D_RECT_F {
+                    left: left as f32,
+                    top: top as f32,
+                    right: (left + width) as f32,
+                    bottom: (top + height) as f32,
+                },
+                radiusX: radius as f32,
+                radiusY: radius as f32,
+            },
+            &brush,
+        );
+    }
+    Ok(())
+}
+
+/// A cover (PNG or JPEG bytes) as a Direct2D bitmap on `context`'s device, decoded by Windows' imaging.
+pub fn cover(
+    context: &ID2D1DeviceContext5,
+    bytes: &[u8],
+) -> Result<windows::Win32::Graphics::Direct2D::ID2D1Bitmap1> {
+    use windows::Win32::Graphics::Imaging::{
+        CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
+        WICBitmapDitherTypeNone, WICBitmapPaletteTypeMedianCut, WICDecodeMetadataCacheOnDemand,
+    };
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    unsafe {
+        let factory: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let stream = factory.CreateStream()?;
+        stream.InitializeFromMemory(bytes)?;
+        let decoder = factory.CreateDecoderFromStream(
+            &stream,
+            std::ptr::null(),
+            WICDecodeMetadataCacheOnDemand,
+        )?;
+        let frame = decoder.GetFrame(0)?;
+        let converter = factory.CreateFormatConverter()?;
+        converter.Initialize(
+            &frame,
+            &GUID_WICPixelFormat32bppPBGRA,
+            WICBitmapDitherTypeNone,
+            None,
+            0.0,
+            WICBitmapPaletteTypeMedianCut,
+        )?;
+        context.CreateBitmapFromWicBitmap(&converter, None)
+    }
+}
+
+/// `bitmap` filling a rounded square `size` pixels at (`x`, `y`), cropped to its middle as a cover is.
+pub fn draw_cover(
+    context: &ID2D1DeviceContext5,
+    bitmap: &windows::Win32::Graphics::Direct2D::ID2D1Bitmap1,
+    x: f64,
+    y: f64,
+    size: f64,
+    radius: f64,
+    opacity: f64,
+) -> Result<()> {
+    use windows::Win32::Graphics::Direct2D::{
+        D2D1_BITMAP_BRUSH_PROPERTIES1, D2D1_BRUSH_PROPERTIES, D2D1_EXTEND_MODE_CLAMP as CLAMP,
+        D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_ROUNDED_RECT,
+    };
+    unsafe {
+        let pixels = bitmap.GetPixelSize();
+        let (w, h) = (
+            f64::from(pixels.width.max(1)),
+            f64::from(pixels.height.max(1)),
+        );
+        let k = size / w.min(h);
+        let (dx, dy) = (x - (w * k - size) / 2.0, y - (h * k - size) / 2.0);
+        let brush = context.CreateBitmapBrush(
+            bitmap,
+            Some(&D2D1_BITMAP_BRUSH_PROPERTIES1 {
+                extendModeX: CLAMP,
+                extendModeY: CLAMP,
+                interpolationMode: D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+            }),
+            Some(&D2D1_BRUSH_PROPERTIES {
+                opacity: opacity as f32,
+                transform: Matrix3x2 {
+                    M11: k as f32,
+                    M12: 0.0,
+                    M21: 0.0,
+                    M22: k as f32,
+                    M31: dx as f32,
+                    M32: dy as f32,
+                },
+            }),
+        )?;
+        context.FillRoundedRectangle(
+            &D2D1_ROUNDED_RECT {
+                rect: D2D_RECT_F {
+                    left: x as f32,
+                    top: y as f32,
+                    right: (x + size) as f32,
+                    bottom: (y + size) as f32,
+                },
+                radiusX: radius as f32,
+                radiusY: radius as f32,
+            },
+            &brush,
+        );
+    }
+    Ok(())
+}
+
+/// An icon's SVG drawn white, whatever colour its file paints it (the symbolic ones are grey, for GTK to recolour).
+pub fn white_svg(svg: &str) -> String {
+    svg.replace("#2e3436", "#ffffff")
+        .replace("#000000", "#ffffff")
+}
+
+/// A text format.
+pub type Format = IDWriteTextFormat3;
+
+/// A rounded rectangle's edge, a pixel wide, in `ink`.
+pub fn outline_pill(
+    context: &ID2D1DeviceContext5,
+    [left, top, width, height]: [f64; 4],
+    radius: f64,
+    ink: D2D1_COLOR_F,
+    scale: f64,
+) -> Result<()> {
+    use windows::Win32::Graphics::Direct2D::D2D1_ROUNDED_RECT;
+    let half = scale / 2.0;
+    unsafe {
+        let brush = solid(context, ink)?;
+        context.DrawRoundedRectangle(
+            &D2D1_ROUNDED_RECT {
+                rect: D2D_RECT_F {
+                    left: (left + half) as f32,
+                    top: (top + half) as f32,
+                    right: (left + width - half) as f32,
+                    bottom: (top + height - half) as f32,
+                },
+                radiusX: radius as f32,
+                radiusY: radius as f32,
+            },
+            &brush,
+            scale as f32,
+            None,
+        );
+    }
+    Ok(())
+}
+
+/// A small chevron pointing down, `size` its half-width, centred on (`x`, `y`): a choice's sign.
+pub fn chevron(
+    context: &ID2D1DeviceContext5,
+    x: f64,
+    y: f64,
+    size: f64,
+    ink: D2D1_COLOR_F,
+    scale: f64,
+) -> Result<()> {
+    unsafe {
+        let brush = solid(context, ink)?;
+        let a = Vector2 {
+            X: (x - size) as f32,
+            Y: (y - size / 2.0) as f32,
+        };
+        let b = Vector2 {
+            X: x as f32,
+            Y: (y + size / 2.0) as f32,
+        };
+        let c = Vector2 {
+            X: (x + size) as f32,
+            Y: (y - size / 2.0) as f32,
+        };
+        context.DrawLine(a, b, &brush, scale as f32, None);
+        context.DrawLine(b, c, &brush, scale as f32, None);
+    }
+    Ok(())
+}
+
+/// A ring `radius` pixels round its line's middle at (`cx`, `cy`), `line` wide: its track all round in `track`,
+/// and `fraction` of it from the top, clockwise, in `ink`, its ends round (widgets.js's Ring).
+#[allow(clippy::too_many_arguments)]
+pub fn ring(
+    context: &ID2D1DeviceContext5,
+    cx: f64,
+    cy: f64,
+    radius: f64,
+    line: f64,
+    fraction: f64,
+    ink: D2D1_COLOR_F,
+    track: D2D1_COLOR_F,
+) -> Result<()> {
+    use windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_OPEN;
+    use windows::Win32::Graphics::Direct2D::{
+        D2D1_ARC_SIZE_LARGE, D2D1_CAP_STYLE_ROUND, D2D1_ELLIPSE, D2D1_STROKE_STYLE_PROPERTIES1,
+    };
+    unsafe {
+        if track.a > 0.0 {
+            let brush = solid(context, track)?;
+            context.DrawEllipse(
+                &D2D1_ELLIPSE {
+                    point: Vector2 {
+                        X: cx as f32,
+                        Y: cy as f32,
+                    },
+                    radiusX: radius as f32,
+                    radiusY: radius as f32,
+                },
+                &brush,
+                line as f32,
+                None,
+            );
+        }
+        let fraction = fraction.clamp(0.0, 1.0);
+        if fraction <= 0.0005 {
+            return Ok(());
+        }
+        let brush = solid(context, ink)?;
+        let factory = context.GetFactory()?;
+        let factory1: windows::Win32::Graphics::Direct2D::ID2D1Factory1 = factory.cast()?;
+        let style = factory1.CreateStrokeStyle(
+            &D2D1_STROKE_STYLE_PROPERTIES1 {
+                startCap: D2D1_CAP_STYLE_ROUND,
+                endCap: D2D1_CAP_STYLE_ROUND,
+                ..Default::default()
+            },
+            None,
+        )?;
+        if fraction >= 0.9995 {
+            context.DrawEllipse(
+                &D2D1_ELLIPSE {
+                    point: Vector2 {
+                        X: cx as f32,
+                        Y: cy as f32,
+                    },
+                    radiusX: radius as f32,
+                    radiusY: radius as f32,
+                },
+                &brush,
+                line as f32,
+                &style,
+            );
+            return Ok(());
+        }
+        let angle = fraction * std::f64::consts::TAU;
+        let path = factory.CreatePathGeometry()?;
+        let sink = path.Open()?;
+        sink.BeginFigure(
+            Vector2 {
+                X: cx as f32,
+                Y: (cy - radius) as f32,
+            },
+            D2D1_FIGURE_BEGIN_FILLED,
+        );
+        sink.AddArc(&D2D1_ARC_SEGMENT {
+            point: Vector2 {
+                X: (cx + radius * angle.sin()) as f32,
+                Y: (cy - radius * angle.cos()) as f32,
+            },
+            size: D2D_SIZE_F {
+                width: radius as f32,
+                height: radius as f32,
+            },
+            rotationAngle: 0.0,
+            sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+            arcSize: if fraction > 0.5 {
+                D2D1_ARC_SIZE_LARGE
+            } else {
+                D2D1_ARC_SIZE_SMALL
+            },
+        });
+        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+        sink.Close()?;
+        context.DrawGeometry(&path, &brush, line as f32, &style);
+    }
+    Ok(())
+}
+
+/// A filled circle `radius` pixels round (`cx`, `cy`).
+pub fn circle(
+    context: &ID2D1DeviceContext5,
+    cx: f64,
+    cy: f64,
+    radius: f64,
+    fill: D2D1_COLOR_F,
+) -> Result<()> {
+    use windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE;
+    unsafe {
+        let brush = solid(context, fill)?;
+        context.FillEllipse(
+            &D2D1_ELLIPSE {
+                point: Vector2 {
+                    X: cx as f32,
+                    Y: cy as f32,
+                },
+                radiusX: radius as f32,
+                radiusY: radius as f32,
+            },
+            &brush,
+        );
+    }
+    Ok(())
+}
+
+/// A rounded rectangle filled top to bottom from `top` to `bottom` (an alert's badge, lit from the top).
+#[allow(clippy::too_many_arguments)]
+pub fn gradient_pill(
+    context: &ID2D1DeviceContext5,
+    [left, y, width, height]: [f64; 4],
+    radius: f64,
+    top: D2D1_COLOR_F,
+    bottom: D2D1_COLOR_F,
+) -> Result<()> {
+    use windows::Win32::Graphics::Direct2D::D2D1_ROUNDED_RECT;
+    unsafe {
+        let stops = [
+            D2D1_GRADIENT_STOP {
+                position: 0.0,
+                color: shown(top),
+            },
+            D2D1_GRADIENT_STOP {
+                position: 1.0,
+                color: shown(bottom),
+            },
+        ];
+        let target: ID2D1RenderTarget = context.cast()?;
+        let collection =
+            target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+        let brush = context.CreateLinearGradientBrush(
+            &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: Vector2 {
+                    X: left as f32,
+                    Y: y as f32,
+                },
+                endPoint: Vector2 {
+                    X: left as f32,
+                    Y: (y + height) as f32,
+                },
+            },
+            None,
+            &collection,
+        )?;
+        context.FillRoundedRectangle(
+            &D2D1_ROUNDED_RECT {
+                rect: D2D_RECT_F {
+                    left: left as f32,
+                    top: y as f32,
+                    right: (left + width) as f32,
+                    bottom: (y + height) as f32,
+                },
+                radiusX: radius as f32,
+                radiusY: radius as f32,
+            },
+            &brush,
+        );
+    }
+    Ok(())
+}

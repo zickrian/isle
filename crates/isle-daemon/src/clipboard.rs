@@ -24,6 +24,12 @@ use crate::store::{Store, create_private_dir, data_dir, write_private};
 
 /// Largest image accepted, in bytes of PNG.
 const MAX_IMAGE_BYTES: usize = 16 * 1024 * 1024;
+/// Largest image accepted, in pixels: decoding is what costs, and a small PNG can say it is huge.
+const MAX_IMAGE_PIXELS: u64 = 40_000_000;
+/// Most files one copy may hold.
+const MAX_FILES: usize = 1000;
+/// File names a files item's preview lists at most: the card shows a few; Search still looks through them all.
+const PREVIEW_NAMES: usize = 50;
 
 /// Thumbnails are the card's picture (136 CSS px wide, about 105 tall) at twice its pixels,
 /// sharp at 1× and 2×; CARD_PICTURE in clipRules.js says how the card shows them.
@@ -118,7 +124,7 @@ impl ClipboardService {
                 ItemView {
                     id: item.id,
                     kind: item.clip.kind(),
-                    preview: item.clip.preview(),
+                    preview: preview_of(&item.clip),
                     uris: item.clip.uris(),
                     image: image.map(|(hash, ..)| path_string(&self.clips.image(hash))),
                     thumb: image.and_then(|(hash, ..)| self.thumb_path(hash)),
@@ -208,6 +214,19 @@ struct ItemView<'a> {
 }
 
 /// The error for an id that is not in the history.
+/// What a card shows of `clip`: its preview, a files item's names cut to `PREVIEW_NAMES`.
+fn preview_of(clip: &Clip) -> String {
+    let preview = clip.preview();
+    if !matches!(clip, Clip::Files { .. }) {
+        return preview;
+    }
+    preview
+        .lines()
+        .take(PREVIEW_NAMES)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn not_found(id: u64) -> fdo::Error {
     fdo::Error::InvalidArgs(format!("no clipboard item with id {id}"))
 }
@@ -282,6 +301,11 @@ impl ClipboardService {
         app_id: &str,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> fdo::Result<u64> {
+        if uris.len() > MAX_FILES {
+            return Err(fdo::Error::LimitsExceeded(format!(
+                "the clipboard history keeps a copy of at most {MAX_FILES} files"
+            )));
+        }
         let clip = Clip::from_uris(uris).map_err(invalid)?;
         let added = self.history.add(clip, app_id, now_ms());
         self.added(added, &emitter).await
@@ -440,8 +464,18 @@ impl ClipFiles {
     /// Stores a PNG and its thumbnail, returning the image's size. Blocks; the decoder's
     /// default limits cap how much memory a hostile image can claim.
     fn store(&self, hash: &str, png: &[u8]) -> fdo::Result<(u32, u32)> {
-        let image = image::load_from_memory_with_format(png, ImageFormat::Png)
-            .map_err(|err| fdo::Error::InvalidArgs(format!("not a readable PNG image: {err}")))?;
+        let unreadable = |err| fdo::Error::InvalidArgs(format!("not a readable PNG image: {err}"));
+        let (width, height) =
+            image::ImageReader::with_format(std::io::Cursor::new(png), ImageFormat::Png)
+                .into_dimensions()
+                .map_err(unreadable)?;
+        if u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
+            return Err(fdo::Error::InvalidArgs(format!(
+                "a {width}×{height} image is too large for the clipboard history"
+            )));
+        }
+        let image =
+            image::load_from_memory_with_format(png, ImageFormat::Png).map_err(unreadable)?;
         create_private_dir(&self.dir).map_err(store_error)?;
         write_replacing(&self.image(hash), png).map_err(store_error)?;
         self.write_thumb(hash, &image, png)?;
@@ -666,6 +700,42 @@ mod tests {
         let mut bytes = Cursor::new(Vec::new());
         image.write_to(&mut bytes, ImageFormat::Png).unwrap();
         bytes.into_inner()
+    }
+
+    /// A small PNG whose header says it is `width`×`height`, as a decompression bomb's would.
+    fn png_claiming(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = png(4, 4);
+        bytes[16..20].copy_from_slice(&width.to_be_bytes());
+        bytes[20..24].copy_from_slice(&height.to_be_bytes());
+        let crc = bytes[12..29].iter().fold(!0u32, |crc, &byte| {
+            (0..8).fold(crc ^ u32::from(byte), |crc, _| {
+                if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                }
+            })
+        });
+        bytes[29..33].copy_from_slice(&(!crc).to_be_bytes());
+        bytes
+    }
+
+    #[test]
+    fn a_huge_image_is_refused_before_it_is_decoded() {
+        let clips = scratch("huge");
+        let err = clips.store("bomb", &png_claiming(8000, 6000)).unwrap_err();
+        assert!(err.to_string().contains("8000×6000"), "{err}");
+        assert!(!clips.has("bomb"));
+    }
+
+    #[test]
+    fn a_files_preview_lists_a_bounded_number_of_names() {
+        let uris: Vec<String> = (0..PREVIEW_NAMES + 30)
+            .map(|n| format!("file:///tmp/f{n}"))
+            .collect();
+        let clip = Clip::from_uris(uris).unwrap();
+        assert_eq!(preview_of(&clip).lines().count(), PREVIEW_NAMES);
+        assert_eq!(preview_of(&Clip::from_text("hello").unwrap()), "hello");
     }
 
     fn size_of(path: &Path) -> (u32, u32) {

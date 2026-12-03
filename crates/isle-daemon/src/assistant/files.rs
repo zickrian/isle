@@ -287,10 +287,11 @@ pub fn recent_files(home: &Path) -> String {
     recent.sort_by(|a, b| b.0.cmp(&a.0));
     let mut text = format!("recent_files: {} still there, newest first:", recent.len());
     for (modified, path) in recent.iter().take(MAX_LISTED) {
-        let when = chrono::DateTime::parse_from_rfc3339(modified)
+        let when = modified
+            .parse::<jiff::Timestamp>()
             .map(|t| {
-                t.with_timezone(&chrono::Local)
-                    .format("%Y-%m-%d %H:%M")
+                t.to_zoned_datetime(crate::clock::zone())
+                    .strftime("%Y-%m-%d %H:%M")
                     .to_string()
             })
             .unwrap_or_default();
@@ -336,7 +337,9 @@ pub fn read_text(path: &Path, home: &Path) -> String {
 
 /// One result line: path, kind, size and date modified.
 fn line(found: &Found, home: &Path) -> String {
-    let modified = chrono::DateTime::<chrono::Local>::from(found.modified).format("%Y-%m-%d");
+    let modified = crate::clock::local_date(found.modified)
+        .map(|day| day.to_string())
+        .unwrap_or_default();
     let size = if found.kind == Kind::Folder {
         String::new()
     } else {

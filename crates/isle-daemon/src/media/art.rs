@@ -41,6 +41,9 @@ pub fn download(art_url: &str) -> anyhow::Result<String> {
         let temp = path.with_extension("tmp");
         fs::write(&temp, bytes)?;
         fs::rename(temp, &path)?;
+        if let Some(dir) = path.parent() {
+            crate::store::prune_newest(dir, crate::store::CACHED_SONGS);
+        }
     }
     Ok(path.to_string_lossy().into_owned())
 }

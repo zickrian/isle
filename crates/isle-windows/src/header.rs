@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 zickrian
+
+//! The open island's header in numbers: a tab per page at the left (the open one saying its name), and at the right
+//! the status (privacy dots, the music's bars, the assistant), the timer's ring, the day, the time and the gear. The
+//! two never meet: the island widens for them as GNOME's does (expanded.js's `_headerWidth`, as wide as with the
+//! longest tab name open, so turning pages never resizes it), and where the window has no more room, what matters
+//! least gives way first. All in CSS pixels; drawn by `win/island.rs`.
+
+/// A tab's icon, the room at its sides, between the icon and the name, and between tabs (TAB_ICON in expanded.js,
+/// `.isle-tab`, `.isle-tabs`).
+pub const TAB_ICON: f64 = 16.0;
+pub const TAB_PADDING: f64 = 10.0;
+pub const TAB_LABEL_GAP: f64 = 6.0;
+pub const TAB_SPACING: f64 = 2.0;
+/// The gear's icon (GEAR_ICON in widgets.js), 4 px round it its button; the assistant's the same.
+pub const GEAR_ICON: f64 = 15.0;
+/// Between the clock's parts (`.isle-header-clock`), and between the status items (`.isle-header-status`).
+pub const SPACING: f64 = 8.0;
+pub const STATUS_SPACING: f64 = 10.0;
+/// The timer's ring; the music's four bars in a row (3 px each, 2 px apart).
+pub const RING: f64 = 15.0;
+pub const BARS: f64 = 18.0;
+/// The page's edges, where the first tab starts and the gear's icon ends.
+const INSET: f64 = crate::layout::PAGE_INSET;
+/// The least room between the tabs and the status (HEADER_GAP in expanded.js).
+const GAP: f64 = 16.0;
+
+/// Whether a tick of the Music page's song times needs only the seekbar's strip drawn again: not while the header
+/// counts the seconds too, its timer ring filling while a session runs (then the whole island is drawn, as before).
+pub fn tick_draws_strip_only(ring_running: bool) -> bool {
+    !ring_running
+}
+
+/// How the day is written: "Thu 26 Nov", "Thu 26", or not at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Day {
+    Long,
+    Short,
+    Gone,
+}
+
+/// What the header has to show, each as wide as it is drawn (0 or false: not there).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Parts {
+    pub tabs: usize,
+    /// The widest tab's name, its words alone.
+    pub longest_name: f64,
+    /// The time with its AM or PM.
+    pub time: f64,
+    pub day_long: f64,
+    pub day_short: f64,
+    pub ring: bool,
+    pub assistant: bool,
+    pub bars: bool,
+    /// The privacy dots in a row.
+    pub dots: f64,
+}
+
+/// What of it is shown, and how wide the island is for it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fit {
+    pub width: f64,
+    pub day: Day,
+    pub bars: bool,
+    pub ring: bool,
+    /// The open tab says its name.
+    pub name: bool,
+}
+
+/// The header's width with `day`, and the bars, the ring and the open tab's name or not.
+fn width(parts: &Parts, day: Day, bars: bool, ring: bool, name: bool) -> f64 {
+    let tabs = parts.tabs as f64;
+    let mut left = tabs * (2.0 * TAB_PADDING + TAB_ICON) + (tabs - 1.0).max(0.0) * TAB_SPACING;
+    if name && parts.longest_name > 0.0 {
+        left += TAB_LABEL_GAP + parts.longest_name;
+    }
+    // From the right: the gear, the time, the day, the ring, then the status items (as `draw_header` places them).
+    let mut right = GEAR_ICON + SPACING + 4.0 + parts.time;
+    right += match day {
+        Day::Long if parts.day_long > 0.0 => SPACING + parts.day_long,
+        Day::Short if parts.day_short > 0.0 => SPACING + parts.day_short,
+        _ => 0.0,
+    };
+    if ring && parts.ring {
+        right += SPACING + RING;
+    }
+    let mut gap = SPACING;
+    if parts.assistant {
+        right += SPACING + GEAR_ICON + 8.0;
+        gap = STATUS_SPACING;
+    }
+    if bars && parts.bars {
+        right += gap + BARS;
+        gap = STATUS_SPACING;
+    }
+    if parts.dots > 0.0 {
+        right += gap + parts.dots;
+    }
+    2.0 * INSET + left + GAP + right
+}
+
+/// How the header fits an island at least `least` wide (its page's own width) and at most `most` (the widest its
+/// window lets it be). The island widens first. Past `most`, in this order: the day is written short, then not at
+/// all; the music's bars go (the page and the closed island still show the song); then the timer's ring (its tab
+/// is there); last the open tab's name. The time, the assistant, the gear and the privacy dots always show.
+pub fn fit(parts: &Parts, least: f64, most: f64) -> Fit {
+    let most = most.max(least);
+    let tries = [
+        (Day::Long, true, true, true),
+        (Day::Short, true, true, true),
+        (Day::Gone, true, true, true),
+        (Day::Gone, false, true, true),
+        (Day::Gone, false, false, true),
+        (Day::Gone, false, false, false),
+    ];
+    let mut fitted = None;
+    for (day, bars, ring, name) in tries {
+        let needs = width(parts, day, bars, ring, name);
+        fitted = Some(Fit {
+            width: needs.ceil().clamp(least, most),
+            day,
+            bars,
+            ring,
+            name,
+        });
+        if needs <= most {
+            break;
+        }
+    }
+    fitted.unwrap_or(Fit {
+        width: least,
+        day: Day::Gone,
+        bars: false,
+        ring: false,
+        name: false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_running_timer_ring_is_drawn_with_each_tick() {
+        // The Music page's tick drew only the seekbar's strip, and the header's timer ring stood still until
+        // something else drew the island: with a session running, the whole island is drawn again.
+        assert!(!tick_draws_strip_only(true));
+        assert!(tick_draws_strip_only(false));
+    }
+
+    /// About as Segoe UI Variable measures them at 13 px: "Notifications", "10:25 PM", "Wed 30 Sep", "Wed 30".
+    fn parts(tabs: usize) -> Parts {
+        Parts {
+            tabs,
+            longest_name: 82.0,
+            time: 58.0,
+            day_long: 70.0,
+            day_short: 44.0,
+            ring: false,
+            assistant: true,
+            bars: false,
+            dots: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_few_tabs_fit_the_island_as_it_is() {
+        let fit = fit(&parts(5), 600.0, 720.0);
+        assert_eq!(
+            fit,
+            Fit {
+                width: 600.0,
+                day: Day::Long,
+                bars: true,
+                ring: true,
+                name: true
+            }
+        );
+    }
+
+    #[test]
+    fn the_island_widens_before_anything_goes() {
+        // Eight tabs with the day written out: wider than 600, within the window.
+        let fit = fit(&parts(8), 600.0, 720.0);
+        assert!(fit.width > 600.0 && fit.width <= 720.0, "{fit:?}");
+        assert_eq!((fit.day, fit.name), (Day::Long, true));
+    }
+
+    #[test]
+    fn what_matters_least_gives_way_first() {
+        // Every tab there is, a session on, a song, the camera and the microphone in use.
+        let crowded = Parts {
+            ring: true,
+            bars: true,
+            dots: 22.0,
+            ..parts(10)
+        };
+        let all = fit(&crowded, 600.0, 2000.0);
+        assert_eq!(
+            (all.day, all.bars, all.ring, all.name),
+            (Day::Long, true, true, true)
+        );
+        let mut last = all.width;
+        let mut seen = Vec::new();
+        // Less and less room: each step takes away one more thing, never puts one back, and always fits.
+        for most in (600..=all.width as usize).rev().step_by(10) {
+            let fit = fit(&crowded, 600.0, most as f64);
+            assert!(fit.width <= most as f64, "{most}: {fit:?}");
+            assert!(
+                width(&crowded, fit.day, fit.bars, fit.ring, fit.name) <= most as f64,
+                "{most}: {fit:?} overlaps"
+            );
+            assert!(fit.width <= last);
+            last = fit.width;
+            let state = (fit.day, fit.bars, fit.ring, fit.name);
+            if seen.last() != Some(&state) {
+                seen.push(state);
+            }
+        }
+        assert_eq!(
+            seen,
+            [
+                (Day::Long, true, true, true),
+                (Day::Short, true, true, true),
+                (Day::Gone, true, true, true),
+                (Day::Gone, false, true, true),
+                (Day::Gone, false, false, true),
+                (Day::Gone, false, false, false),
+            ][..seen.len()]
+        );
+        // At the island's own 600, ten tabs still show the time, the assistant, the gear and the dots.
+        let least = fit(&crowded, 600.0, 600.0);
+        assert!(width(&crowded, least.day, least.bars, least.ring, least.name) <= 600.0);
+    }
+}

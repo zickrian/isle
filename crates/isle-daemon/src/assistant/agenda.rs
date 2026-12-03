@@ -6,10 +6,11 @@
 
 use std::fmt::Write;
 
-use chrono::{DateTime, Days, NaiveDate, TimeZone};
 use isle_core::calendar::Event;
 use isle_core::reminders::Reminder;
 use isle_core::todo::TodoItem;
+use jiff::civil::Date;
+use jiff::{Timestamp, ToSpan, ZonedDateTime};
 use zbus::object_server::InterfaceRef;
 
 use crate::calendar::CalendarService;
@@ -21,7 +22,7 @@ const MAX_ITEMS: usize = 15;
 /// A longer title is cut to this many characters.
 const MAX_TITLE_CHARS: usize = 100;
 /// Events are listed for today and this many days after.
-const DAYS_AHEAD: u64 = 6;
+const DAYS_AHEAD: i64 = 6;
 
 /// The services that keep the user's data.
 pub struct Sources {
@@ -40,17 +41,17 @@ impl Sources {
             todo.list().items(),
             calendar.calendar().events(),
             reminders.reminders().items(),
-            &chrono::Local::now(),
+            &crate::clock::local_now(),
         )
     }
 }
 
 /// Open to-dos, events from today to six days on, and pending reminders, in plain text.
-pub fn summary<Tz: TimeZone>(
+pub fn summary(
     todos: &[TodoItem],
     events: &[Event],
     reminders: &[Reminder],
-    now: &DateTime<Tz>,
+    now: &ZonedDateTime,
 ) -> String {
     let mut text = String::new();
 
@@ -61,14 +62,12 @@ pub fn summary<Tz: TimeZone>(
         open.map(|todo| format!("[#{}] {}", todo.id, title(&todo.title))),
     );
 
-    let today = now.date_naive();
-    let last = today
-        .checked_add_days(Days::new(DAYS_AHEAD))
-        .unwrap_or(today);
-    let mut coming: Vec<(NaiveDate, &Event)> = events
+    let today = now.date();
+    let last = today.checked_add(DAYS_AHEAD.days()).unwrap_or(today);
+    let mut coming: Vec<(Date, &Event)> = events
         .iter()
         .filter_map(|event| {
-            let day = NaiveDate::parse_from_str(&event.date, "%Y-%m-%d").ok()?;
+            let day = Date::strptime("%Y-%m-%d", &event.date).ok()?;
             (today..=last).contains(&day).then_some((day, event))
         })
         .collect();
@@ -87,19 +86,21 @@ pub fn summary<Tz: TimeZone>(
             format!(
                 "[#{}] {}, {time}: {}",
                 event.id,
-                day.format("%a %Y-%m-%d"),
+                day.strftime("%a %Y-%m-%d"),
                 title(&event.title)
             )
         }),
     );
 
-    let timezone = now.timezone();
+    let timezone = now.time_zone();
     list(
         &mut text,
         "Reminders",
         reminders.iter().filter_map(|reminder| {
-            let due = DateTime::from_timestamp_millis(reminder.due_ms)?.with_timezone(&timezone);
-            let due = due.naive_local().format("%a %Y-%m-%d %H:%M");
+            let due = Timestamp::from_millisecond(reminder.due_ms)
+                .ok()?
+                .to_zoned_datetime(timezone.clone());
+            let due = due.strftime("%a %Y-%m-%d %H:%M");
             Some(format!(
                 "[#{}] {due}: {}",
                 reminder.id,
@@ -138,7 +139,7 @@ fn title(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use chrono::FixedOffset;
+    use jiff::tz::{Offset, TimeZone};
 
     use super::*;
 
@@ -163,9 +164,12 @@ mod tests {
     }
 
     /// Wednesday 2026-10-21 10:00 in UTC+7.
-    fn now() -> DateTime<FixedOffset> {
-        let zone = FixedOffset::east_opt(7 * 3600).unwrap();
-        zone.with_ymd_and_hms(2026, 10, 21, 10, 0, 0).unwrap()
+    fn now() -> ZonedDateTime {
+        let zone = TimeZone::fixed(Offset::constant(7));
+        jiff::civil::date(2026, 10, 21)
+            .at(10, 0, 0, 0)
+            .to_zoned_datetime(zone)
+            .unwrap()
     }
 
     #[test]
@@ -187,7 +191,7 @@ mod tests {
             event(5, "2026-10-28", None, None, "Too far"),
         ];
         // 2026-10-21 07:30 UTC is 14:30 in UTC+7.
-        let due = now().timestamp_millis() + 4 * 3600 * 1000 + 30 * 60 * 1000;
+        let due = now().timestamp().as_millisecond() + 4 * 3600 * 1000 + 30 * 60 * 1000;
         let reminders = [Reminder {
             id: 1,
             text: "Tea\nnow".into(),

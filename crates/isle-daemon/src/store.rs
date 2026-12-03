@@ -71,7 +71,7 @@ impl<T: Serialize + DeserializeOwned + Default> Store<T> {
             }
         };
         serde_json::from_slice(&bytes).unwrap_or_else(|err| {
-            let backup = self.path.with_extension("json.corrupt");
+            let backup = corrupt_backup(&self.path);
             self.fell_back = true;
             match fs::rename(&self.path, &backup) {
                 Ok(()) => warn!(
@@ -231,6 +231,19 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// Where a corrupt `<name>.json` is moved aside: `<name>.json.corrupt`, or with a number when that is taken, so a
+/// file kept aside earlier is never overwritten (the last of `MAX_CORRUPT` is, once all are taken).
+fn corrupt_backup(path: &Path) -> PathBuf {
+    const MAX_CORRUPT: usize = 10;
+    (1..=MAX_CORRUPT)
+        .map(|n| match n {
+            1 => path.with_extension("json.corrupt"),
+            n => path.with_extension(format!("json.corrupt.{n}")),
+        })
+        .find(|backup| !backup.exists())
+        .unwrap_or_else(|| path.with_extension(format!("json.corrupt.{MAX_CORRUPT}")))
+}
+
 /// Isle's data folder, `~/.local/share/isle` by default.
 pub fn data_dir() -> PathBuf {
     dirs::data_dir()
@@ -244,6 +257,9 @@ pub fn cache_dir() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
         .join("isle")
 }
+
+/// Songs whose cover and lyrics stay cached.
+pub const CACHED_SONGS: usize = 500;
 
 /// Keeps the `keep` newest files in `dir` and deletes the rest (cover art and lyrics, one per song, would
 /// otherwise pile up). Never follows links, and leaves folders alone.
@@ -319,6 +335,25 @@ mod tests {
         );
         store.save(&vec![1]);
         assert_eq!(store.load(), [1]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_second_corrupt_file_keeps_the_first_aside() {
+        let dir = scratch("corrupt-again");
+        let path = dir.join("list.json");
+        fs::write(dir.join("list.json.corrupt"), "{ the first").unwrap();
+        fs::write(&path, "{ the second").unwrap();
+
+        assert_eq!(Store::<Vec<u32>>::at(path).load(), Vec::<u32>::new());
+        assert_eq!(
+            fs::read_to_string(dir.join("list.json.corrupt")).unwrap(),
+            "{ the first"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("list.json.corrupt.2")).unwrap(),
+            "{ the second"
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 

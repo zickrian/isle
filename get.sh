@@ -51,7 +51,7 @@ web_package() {
         tag="$(curl -fsLI "${CURL_RETRY[@]}" -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest")" || return 1
         tag="${tag##*/}"
     fi
-    [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+    [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || return 1
     url="https://github.com/$REPO/releases/download/$tag/isle-${tag#v}-$ARCH-linux.tar.gz"
     curl -fsLI "${CURL_RETRY[@]}" -o /dev/null "$url" || return 1
     printf '%s\n' "$url"
@@ -63,7 +63,10 @@ find_package() {
     if [ -n "${ISLE_VERSION:-}" ]; then
         api="https://api.github.com/repos/$REPO/releases/tags/v$ISLE_VERSION"
     else
-        api="https://api.github.com/repos/$REPO/releases/latest"
+        # The newest releases, newest first: the newest with this computer's package is taken, so a release for
+        # Windows only (or a pre-release) is passed over whatever GitHub marks as latest. A version asked for by
+        # name is taken as it is, a pre-release too.
+        api="https://api.github.com/repos/$REPO/releases?per_page=30"
     fi
     for attempt in $(seq "$RETRIES"); do
         if ! reply="$(curl -sSL "${API_RETRY[@]}" -w '\n%{http_code}' "$api" 2>&1)"; then
@@ -79,8 +82,9 @@ find_package() {
             *) fail "GitHub answered ${reply##*$'\n'}; try again later." ;;
         esac
         url="$(printf '%s' "$reply" |
-            grep -oE "\"browser_download_url\": *\"[^\"]*-$ARCH-linux\\.tar\\.gz\"" |
-            cut -d'"' -f4 | head -n1 || true)"
+            grep -oE "\"prerelease\": *(true|false)|\"browser_download_url\": *\"[^\"]*-$ARCH-linux\\.tar\\.gz\"" |
+            awk -v asked="${ISLE_VERSION:+1}" '/"prerelease"/ { pre = ($0 ~ /true/); next }
+                asked || !pre { split($0, part, "\""); print part[4]; exit }' || true)"
         if [ -n "$url" ]; then
             printf '%s\n' "$url"
             return

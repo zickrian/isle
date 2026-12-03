@@ -1,0 +1,749 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 zickrian
+
+//! Isle's settings on Windows, kept as JSON in the user's own folder (%APPDATA%\Isle\settings.json). The same
+//! choices as GNOME's Settings, less what only GNOME has (its top bar). A file from an older Isle reads with what it
+//! lacks at its defaults; one from a newer Isle, or edited by hand, with each value this Isle can't read at its
+//! default and every other kept (a list's good items, a number brought within its range), its settings this Isle
+//! doesn't know kept as they are for the newer one. A file not read whole is kept aside first
+//! (`settings.json.unreadable`, numbered after the first), and one that can't be read at all is never saved over.
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+/// How the closed island hides itself (GNOME's `auto-hide`; its "top-bar" is GNOME's alone): never; once the
+/// pointer has been off it a while; or while an app's window reaches the top of the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum AutoHide {
+    #[default]
+    Off,
+    Always,
+    Windows,
+}
+
+/// The display the island is on (GNOME's `island-monitor`): the main one, the one with the window in use, or all
+/// of them (a copy of the closed island and its alerts on each display; the island itself where the window in use
+/// is, or where a copy was pointed at).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Monitor {
+    #[default]
+    Primary,
+    Active,
+    All,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Shape {
+    /// Hanging from the screen's top edge.
+    #[default]
+    Notch,
+    /// Floating below it, round all over.
+    Pill,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    #[default]
+    Black,
+    /// The desktop showing through, blurred, `glass_tint` from clear (0) to dark (100). GNOME's Clear Glass
+    /// ("clear", which a settings file may still say) is Glass here.
+    #[serde(alias = "clear")]
+    Glass,
+}
+
+impl Look {
+    /// Whether the island shows what is behind it (glass), with all on it made to match.
+    pub fn translucent(self) -> bool {
+        self != Look::Black
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ClockFormat {
+    /// As Windows has it (Settings → Time & language).
+    #[default]
+    Windows,
+    #[serde(rename = "24h")]
+    TwentyFour,
+    #[serde(rename = "12h")]
+    Twelve,
+}
+
+/// How the AI plans show on the Usage page with more than one (GNOME's usage-layout).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UsageLayout {
+    /// One plan at a time, scrolled through.
+    #[default]
+    Single,
+    /// Every plan on the page, a line each, its limits side by side.
+    Rows,
+    /// Every plan on the page side by side, each one's limits below it.
+    Columns,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub look: Look,
+    pub glass_tint: u8,
+    pub shape: Shape,
+    pub clock_format: ClockFormat,
+    /// The clock in the closed island (`island-clock`): off, the island keeps its size with nothing in it but what
+    /// comes and goes (the taskbar has the time).
+    pub island_clock: bool,
+    /// The day before the time on the closed island ("Thu 26").
+    pub show_date: bool,
+    /// Isle's own Do Not Disturb, the Notifications page's bell (Windows lets no app switch its own): new
+    /// notifications wait in the list rather than show on the island.
+    pub notifications_muted: bool,
+    /// The top of the island's display kept for it (Windows' own way, as the taskbar keeps its edge): windows,
+    /// maximised or snapped, start below the closed island rather than under it. Off at first.
+    pub reserve_top: bool,
+    /// Opening when the pointer rests on it, after `hover_delay_ms`.
+    pub open_on_hover: bool,
+    pub hover_delay_ms: u32,
+    /// Hidden while an app or a game is full screen; its alerts wait until it is not.
+    pub hide_in_fullscreen: bool,
+    /// The song's title in the closed island, instead of the clock.
+    pub song_title: bool,
+    /// A new song shows for a moment as it starts (`track-peek`).
+    pub new_song_alert: bool,
+    /// Resting the pointer on a tab turns to its page (`hover-tabs`).
+    pub hover_tabs: bool,
+    /// Alerts over a full-screen app, the island hidden again between them (`alerts-over-fullscreen`).
+    pub alerts_over_fullscreen: bool,
+    /// Hidden by a full-screen app, the island comes out while the pointer is pushed against the top of the screen
+    /// where it is (`reveal-in-fullscreen`).
+    pub reveal_in_fullscreen: bool,
+    /// The closed island hiding itself, and after how long (1 to 60 s) off it (`auto-hide`, `auto-hide-delay`).
+    pub auto_hide: AutoHide,
+    pub auto_hide_delay_s: u32,
+    /// The display it is on (`island-monitor`).
+    pub island_monitor: Monitor,
+    /// Each page's shortcut, by the page's name ("music": "Ctrl+Alt+M"); none at first (`shortcut-music`…).
+    pub shortcuts: std::collections::BTreeMap<String, String>,
+    /// Looking for a new version of Isle once a day.
+    pub check_updates: bool,
+    /// An alert before each calendar event with a time, `event_alert_minutes` (1 to 60) before it.
+    pub event_alerts: bool,
+    pub event_alert_minutes: u32,
+    /// The world clocks (Windows' additional clocks) on the Calendar page.
+    pub world_clocks: bool,
+    /// The Apps page, timing the application in front (GNOME's `app-usage`); off, nothing is timed.
+    pub app_usage: bool,
+    /// The Devices page, while a Bluetooth device is connected (`devices-page`).
+    pub devices_page: bool,
+    /// The dots on the closed island while the camera or the microphone is in use (`privacy-indicators`).
+    pub privacy_indicators: bool,
+    /// Alerts: the charger and the battery (`alert-power`), Bluetooth devices connecting (`alert-bluetooth`), and
+    /// a device's battery low (`alert-bluetooth-battery`).
+    pub alert_power: bool,
+    pub alert_bluetooth: bool,
+    pub alert_bluetooth_battery: bool,
+    /// The playing song's lyrics looked up on LRCLIB (lyrics-online), and on NetEase too when LRCLIB has none
+    /// (lyrics-netease).
+    pub lyrics_online: bool,
+    pub lyrics_netease: bool,
+    /// The Usage page and its warnings (usage-enabled), which plans it shows (usage-claude, usage-codex,
+    /// usage-grok, usage-agy), how (usage-layout), in what order (usage-order: claude, codex, grok, agy; empty for
+    /// Isle's own), and the shares of a limit that warn (usage-warn, usage-critical).
+    pub usage_enabled: bool,
+    pub usage_claude: bool,
+    pub usage_codex: bool,
+    pub usage_grok: bool,
+    pub usage_agy: bool,
+    pub usage_layout: UsageLayout,
+    pub usage_order: Vec<String>,
+    pub usage_warn: u8,
+    pub usage_critical: u8,
+    /// The volume and the brightness show in the island as they change (`replace-osd`); Windows' own still shows.
+    pub replace_osd: bool,
+    /// An alert when the network drops (`alert-network`), and as Caps Lock turns on or off (`alert-caps-lock`).
+    pub alert_network: bool,
+    pub alert_caps_lock: bool,
+    /// The seekbar's played part waves with the music while the player is open (`seekbar-wave`).
+    pub seekbar_wave: bool,
+    /// A sound as a focus session or a break ends, and for reminders (`chimes`).
+    pub chimes: bool,
+    /// Isle's alerts that aren't urgent wait during a focus session (`focus-dnd`; see focus.rs).
+    pub focus_dnd: bool,
+    /// Notifications left to Windows' own banners: no alert in the island (GNOME's `gnome-banners`).
+    pub windows_banners: bool,
+    /// Other apps' notifications read from Windows' own list where Windows keeps it, for an Isle Windows shares
+    /// none with (not signed): the user's own yes, off until given (the Notifications page offers it).
+    pub notifications_direct: bool,
+    /// The island left out of screenshots, recordings and shared screens (Windows' own display affinity), so a
+    /// notification's words or the clipboard are never shown to others.
+    pub hide_from_capture: bool,
+    /// Calls in the island (`call-activity`): an app holding the microphone for a call, its length, mute and a way
+    /// back to it; and the call's window live on its page (`call-preview`).
+    pub call_activity: bool,
+    pub call_preview: bool,
+    /// Pages left out of the island, by GNOME's names (`hidden-pages`): "shelf" and the others that have no tab.
+    pub hidden_pages: Vec<String>,
+    /// The open island's tabs in the order wanted (`page-order`), by the same names; none for Isle's own order.
+    pub page_order: Vec<String>,
+    /// Keeping a history of what is copied (`clipboard-history`), and the programs whose copies are never kept, by
+    /// their file's name (`clipboard-ignored-apps`).
+    pub clipboard_history: bool,
+    pub clipboard_ignored_apps: Vec<String>,
+    /// Answering Claude Code and Codex from the island: Isle's hook in their settings while on
+    /// (`agent-alerts-claude`, `agent-alerts-codex`).
+    pub agent_alerts_claude: bool,
+    pub agent_alerts_codex: bool,
+    /// The AIs already told they are connected, so it is said once (`agents-announced`).
+    pub agents_announced: Vec<String>,
+    /// The assistant (GNOME's `voice-*` and `bot-*` keys): on, its shortcut, the AI it asks and the model each
+    /// answers with ("" its own default), speech recognition's model and language, how long a conversation is kept,
+    /// whether the selection and the notifications go with a request, and the bot's shape, colour and glow.
+    pub voice_assistant: bool,
+    pub voice_shortcut: String,
+    pub voice_provider: String,
+    pub voice_claude_model: String,
+    pub voice_codex_model: String,
+    pub voice_grok_model: String,
+    pub voice_opencode_model: String,
+    pub voice_pi_model: String,
+    pub voice_agy_model: String,
+    pub voice_speech_model: String,
+    pub voice_language: String,
+    pub voice_keep_chat: String,
+    pub voice_use_selection: bool,
+    pub voice_read_notifications: bool,
+    pub bot_shape: String,
+    pub bot_color: String,
+    pub bot_glow: String,
+    /// What a newer Isle saved that this one doesn't know: kept, and written back as it was.
+    #[serde(flatten)]
+    pub newer: serde_json::Map<String, serde_json::Value>,
+}
+
+/// The assistant's shortcut at first: GNOME's Super+I, with Alt, as Windows keeps Win+I for its own Settings.
+pub const VOICE_SHORTCUT: &str = "Win+Alt+I";
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            look: Look::Black,
+            glass_tint: 0,
+            shape: Shape::Notch,
+            clock_format: ClockFormat::Windows,
+            island_clock: true,
+            reserve_top: false,
+            notifications_muted: false,
+            show_date: false,
+            open_on_hover: true,
+            hover_delay_ms: 120,
+            hide_in_fullscreen: true,
+            song_title: false,
+            new_song_alert: true,
+            hover_tabs: false,
+            alerts_over_fullscreen: false,
+            reveal_in_fullscreen: false,
+            auto_hide: AutoHide::Off,
+            auto_hide_delay_s: 3,
+            island_monitor: Monitor::Primary,
+            shortcuts: Default::default(),
+            check_updates: true,
+            event_alerts: true,
+            event_alert_minutes: 5,
+            world_clocks: true,
+            app_usage: false,
+            devices_page: false,
+            privacy_indicators: true,
+            alert_power: true,
+            alert_bluetooth: true,
+            alert_bluetooth_battery: true,
+            lyrics_online: true,
+            lyrics_netease: false,
+            usage_enabled: true,
+            usage_claude: true,
+            usage_codex: true,
+            usage_grok: true,
+            usage_agy: false,
+            usage_layout: UsageLayout::Single,
+            usage_order: Vec::new(),
+            usage_warn: 80,
+            usage_critical: 95,
+            replace_osd: true,
+            alert_network: true,
+            alert_caps_lock: true,
+            seekbar_wave: false,
+            chimes: true,
+            focus_dnd: true,
+            windows_banners: false,
+            notifications_direct: false,
+            hide_from_capture: false,
+            call_activity: true,
+            call_preview: true,
+            hidden_pages: Vec::new(),
+            page_order: Vec::new(),
+            clipboard_history: true,
+            clipboard_ignored_apps: crate::clips::default_ignored_apps(),
+            agent_alerts_claude: true,
+            agent_alerts_codex: true,
+            agents_announced: Vec::new(),
+            voice_assistant: true,
+            voice_shortcut: VOICE_SHORTCUT.into(),
+            voice_provider: "auto".into(),
+            voice_claude_model: "sonnet".into(),
+            voice_codex_model: String::new(),
+            voice_grok_model: String::new(),
+            voice_opencode_model: String::new(),
+            voice_pi_model: String::new(),
+            voice_agy_model: "gemini-3.8-flash-low".into(),
+            voice_speech_model: "small".into(),
+            voice_language: String::new(),
+            voice_keep_chat: "day".into(),
+            voice_use_selection: false,
+            voice_read_notifications: false,
+            bot_shape: "circle".into(),
+            bot_color: "cloud".into(),
+            bot_glow: "match".into(),
+            newer: serde_json::Map::new(),
+        }
+    }
+}
+
+impl Settings {
+    /// The model picked for `provider` ("claude"…), "" for its own default.
+    pub fn model_for(&self, provider: &str) -> &str {
+        match provider {
+            "claude" => &self.voice_claude_model,
+            "codex" => &self.voice_codex_model,
+            "grok" => &self.voice_grok_model,
+            "opencode" => &self.voice_opencode_model,
+            "pi" => &self.voice_pi_model,
+            "agy" => &self.voice_agy_model,
+            _ => "",
+        }
+    }
+
+    /// From `text`: what it has, the rest at its defaults; anything that isn't settings, all at their defaults.
+    pub fn parse(text: &str) -> Self {
+        let mut settings = Self::read(without_bom(text));
+        settings.glass_tint = settings.glass_tint.min(100);
+        // The schema's ranges.
+        settings.hover_delay_ms = settings.hover_delay_ms.clamp(60, 1000);
+        settings.auto_hide_delay_s = settings.auto_hide_delay_s.clamp(1, 60);
+        settings.event_alert_minutes = settings.event_alert_minutes.clamp(1, 60);
+        // 50 to 99 and 50 to 100, the second never before the first (the schema's ranges, prefs.js).
+        settings.usage_warn = settings.usage_warn.clamp(50, 99);
+        settings.usage_critical = settings.usage_critical.clamp(settings.usage_warn, 100);
+        settings
+    }
+
+    /// The file's values: all of it at once, as nearly always; else each value on its own, so one this Isle can't
+    /// read (a newer Isle's choice, a slip by hand) costs nothing else: what of it can be read is kept (a list's or a
+    /// map's good items, a number at the nearest its type holds), the rest takes its default.
+    fn read(text: &str) -> Self {
+        use serde_json::Value;
+        if let Ok(settings) = serde_json::from_str(text) {
+            return settings;
+        }
+        let Ok(Value::Object(file)) = serde_json::from_str::<Value>(text) else {
+            return Self::default();
+        };
+        let Ok(Value::Object(mut merged)) = serde_json::to_value(Self::default()) else {
+            return Self::default();
+        };
+        // A value is tried alone, the rest at their defaults, and a list's or a map's items each alone: tried within
+        // all that was read, a long file would be read again whole for each of them.
+        let fits = |key: &str, value: &Value| {
+            let tried = serde_json::Map::from_iter([(key.to_owned(), value.clone())]);
+            serde_json::from_value::<Self>(Value::Object(tried)).is_ok()
+        };
+        for (key, value) in file {
+            let readable = match value {
+                value if fits(&key, &value) => Some(value),
+                Value::Array(items) => Some(Value::Array(
+                    items
+                        .into_iter()
+                        .filter(|item| fits(&key, &Value::Array(vec![item.clone()])))
+                        .collect(),
+                )),
+                Value::Object(entries) => Some(Value::Object(
+                    entries
+                        .into_iter()
+                        .filter(|(name, entry)| {
+                            let one = serde_json::Map::from_iter([(name.clone(), entry.clone())]);
+                            fits(&key, &Value::Object(one))
+                        })
+                        .collect(),
+                )),
+                // Every number in the settings is a u32 or a u8.
+                Value::Number(number) => number.as_f64().and_then(|number| {
+                    [u32::MAX, u32::from(u8::MAX)]
+                        .map(|most| Value::from(number.round().clamp(0.0, f64::from(most)) as u32))
+                        .into_iter()
+                        .find(|value| fits(&key, value))
+                }),
+                _ => None,
+            };
+            if let Some(value) = readable.filter(|value| fits(&key, value)) {
+                merged.insert(key, value);
+            }
+        }
+        serde_json::from_value(Value::Object(merged)).unwrap_or_default()
+    }
+
+    /// From the file at `path`, or the defaults with none; and whether it may be saved there. A file not read whole
+    /// is kept beside it first (the first one kept stays: a later one is numbered), and read as far as it can be; one
+    /// that can't be read at all (held by another program, not allowed) gives the defaults for now, and is never
+    /// saved over.
+    pub fn load(path: &Path) -> (Self, bool) {
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return (Self::default(), true);
+            }
+            Err(_) => return (Self::default(), false),
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let whole = matches!(text, std::borrow::Cow::Borrowed(_))
+            && (text.trim().is_empty() || serde_json::from_str::<Self>(without_bom(&text)).is_ok());
+        let may_save = whole || keep_aside(path, &bytes);
+        if !whole {
+            crate::report::trouble(
+                "The settings couldn\u{2019}t all be read; the rest are as Isle came, the file kept beside them",
+            );
+        }
+        (Self::parse(&text), may_save)
+    }
+
+    /// To `path`, whole or not at all: written beside it and onto the disk, then moved over it (a crash or a power
+    /// cut leaves the old file or the new, never half of one).
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        use std::io::Write;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let temporary = path.with_extension("json.new");
+        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let mut file = std::fs::File::create(&temporary)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temporary, path)
+    }
+}
+
+/// `bytes` kept beside `path` as `settings.json.unreadable`, or the next `.unreadable.2`, `.3`… not yet there, unless
+/// one of those already holds them (the same file read again); whether they are kept.
+fn keep_aside(path: &Path, bytes: &[u8]) -> bool {
+    use std::io::Write;
+    for n in 1..1000 {
+        let aside = match n {
+            1 => path.with_extension("json.unreadable"),
+            n => path.with_extension(format!("json.unreadable.{n}")),
+        };
+        match std::fs::File::create_new(&aside) {
+            Ok(mut file) => return file.write_all(bytes).and_then(|()| file.sync_all()).is_ok(),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                if std::fs::read(&aside).is_ok_and(|kept| kept == bytes) {
+                    return true;
+                }
+            }
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+/// The pages that can be moved, in Isle's own order (pageOrder.js's DEFAULT_ORDER); the Call's tab is not among
+/// them: it comes first, and only during a call.
+pub const PAGE_ORDER: [&str; 9] = [
+    "music",
+    "notifications",
+    "focus",
+    "reminders",
+    "shelf",
+    "calendar",
+    "apps",
+    "devices",
+    "usage",
+];
+
+/// `wanted` (`page-order`) made whole (pageOrder.js's `pageOrder`): names Isle doesn't know and repeats dropped, and
+/// a page it leaves out (one new in this version) after the page it follows in Isle's own order, or first.
+pub fn page_order(wanted: &[String]) -> Vec<&'static str> {
+    let mut order: Vec<&'static str> = Vec::new();
+    for name in wanted {
+        if let Some(known) = PAGE_ORDER.iter().find(|k| **k == name.as_str())
+            && !order.contains(known)
+        {
+            order.push(known);
+        }
+    }
+    for (index, name) in PAGE_ORDER.iter().enumerate() {
+        if order.contains(name) {
+            continue;
+        }
+        let before = PAGE_ORDER[..index]
+            .iter()
+            .rev()
+            .find(|other| order.contains(other));
+        let at = before.map_or(0, |b| order.iter().position(|o| o == b).unwrap_or(0) + 1);
+        order.insert(at, name);
+    }
+    order
+}
+
+/// `wanted` with `name` swapped with its neighbour `step` (-1, 1) away (`movePage`), as it is to be stored: none
+/// when that is Isle's own order (`storedOrder`).
+pub fn move_page(wanted: &[String], name: &str, step: i32) -> Vec<String> {
+    let mut order = page_order(wanted);
+    if let Some(from) = order.iter().position(|n| *n == name) {
+        let to = from as i32 + step;
+        if to >= 0 && (to as usize) < order.len() {
+            order.swap(from, to as usize);
+        }
+    }
+    if order == PAGE_ORDER {
+        Vec::new()
+    } else {
+        order.into_iter().map(str::to_owned).collect()
+    }
+}
+
+/// `text` without the byte-order mark an editor may write first (Notepad of old, PowerShell 5's `-Encoding utf8`),
+/// which JSON doesn't allow: a file edited so is still read, not taken as no settings at all.
+fn without_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(order: &[&str]) -> Vec<String> {
+        order.iter().map(|n| (*n).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_file_with_a_byte_order_mark_is_still_read() {
+        let settings = Settings::parse("\u{feff}{\"reserve_top\": true, \"shape\": \"pill\"}");
+        assert!(settings.reserve_top);
+        assert_eq!(settings.shape, Shape::Pill);
+    }
+
+    #[test]
+    fn the_tabs_go_in_the_order_wanted_and_pages_new_find_their_place() {
+        assert_eq!(page_order(&[]), PAGE_ORDER);
+        // As pageOrder.js: unknown and repeated names dropped, those left out after the one they follow in Isle's own
+        // order (Apps after Calendar, and so on).
+        assert_eq!(
+            page_order(&names(&["calendar", "music", "nope", "music"])),
+            [
+                "calendar",
+                "apps",
+                "devices",
+                "usage",
+                "music",
+                "notifications",
+                "focus",
+                "reminders",
+                "shelf"
+            ]
+        );
+        // Moved up, it swaps with the one before; at an end it stays; back in Isle's order, nothing is stored.
+        let moved = move_page(&[], "focus", -1);
+        assert_eq!(&moved[..3], ["music", "focus", "notifications"]);
+        assert_eq!(move_page(&[], "music", -1), Vec::<String>::new());
+        assert_eq!(move_page(&moved, "focus", 1), Vec::<String>::new());
+    }
+
+    #[test]
+    fn missing_and_unknown_values_take_their_defaults() {
+        // A look this Isle doesn't know (a newer one's, or a slip by hand) takes its default; the rest is kept, and
+        // what it doesn't know at all (GNOME's size, which Windows hasn't) is kept for the Isle that does.
+        let settings = Settings::parse(
+            r#"{"shape": "pill", "glass_tint": 250, "colour": "teal", "look": "neon", "size": "large", "show_date": 3}"#,
+        );
+        assert_eq!(settings.look, Look::Black);
+        assert_eq!(settings.shape, Shape::Pill);
+        assert_eq!(settings.glass_tint, 100);
+        assert!(!settings.show_date);
+        assert_eq!(settings.newer.get("colour"), Some(&"teal".into()));
+        let text = serde_json::to_string(&settings).unwrap();
+        assert!(text.contains(r#""colour":"teal""#));
+        assert_eq!(Settings::parse(&text), settings);
+        assert_eq!(Settings::parse("not json"), Settings::default());
+        assert_eq!(Settings::parse("[1, 2]"), Settings::default());
+        let marks = Settings::parse(r#"{"usage_warn": 120, "usage_critical": 60}"#);
+        assert_eq!((marks.usage_warn, marks.usage_critical), (99, 99));
+        // From before the agents' switches: on, as GNOME's are by default.
+        let settings = Settings::parse(r#"{"shape": "pill"}"#);
+        assert!(settings.agent_alerts_claude && settings.agent_alerts_codex);
+    }
+
+    #[test]
+    fn a_list_keeps_its_good_items_and_a_number_comes_within_range() {
+        let settings = Settings::parse(
+            r#"{"clipboard_ignored_apps": ["Mine.exe", 5, "Other.exe"], "shortcuts": {"music": "Ctrl+Alt+M", "focus": 1},
+                "glass_tint": 300, "usage_warn": 300, "hover_delay_ms": -5, "auto_hide_delay_s": 7.6, "shape": "pill"}"#,
+        );
+        assert_eq!(settings.clipboard_ignored_apps, ["Mine.exe", "Other.exe"]);
+        assert_eq!(
+            settings.shortcuts,
+            [("music".to_owned(), "Ctrl+Alt+M".to_owned())].into()
+        );
+        assert_eq!(
+            (
+                settings.glass_tint,
+                settings.usage_warn,
+                settings.hover_delay_ms,
+                settings.auto_hide_delay_s
+            ),
+            (100, 99, 60, 8)
+        );
+        assert_eq!(settings.shape, Shape::Pill);
+    }
+
+    #[test]
+    fn a_long_file_not_read_whole_is_read_as_fast_as_its_length() {
+        // Read again whole for every item and every key, 4,000 unknown keys took 43 s in a test build.
+        let apps: Vec<String> = (0..5000).map(|n| format!("\"App{n}.exe\"")).collect();
+        let keys: Vec<String> = (0..5000).map(|n| format!("\"newer{n}\": {n}")).collect();
+        let text = format!(
+            r#"{{"clipboard_ignored_apps": [{}, 5], {}, "shape": "pill", "show_date": 3}}"#,
+            apps.join(","),
+            keys.join(",")
+        );
+        let started = std::time::Instant::now();
+        let settings = Settings::parse(&text);
+        let took = started.elapsed();
+        assert_eq!(settings.clipboard_ignored_apps.len(), 5000);
+        assert_eq!(settings.clipboard_ignored_apps[4999], "App4999.exe");
+        assert_eq!(settings.newer.len(), 5000);
+        assert_eq!(settings.newer.get("newer4999"), Some(&4999.into()));
+        assert_eq!(settings.shape, Shape::Pill);
+        assert!(took < std::time::Duration::from_secs(2), "took {took:?}");
+    }
+
+    #[test]
+    fn gnome_s_clear_look_is_read_as_glass_and_never_written() {
+        let settings = Settings::parse(r#"{"look": "clear", "glass_tint": 30}"#);
+        assert_eq!((settings.look, settings.glass_tint), (Look::Glass, 30));
+        let text = serde_json::to_string(&settings).unwrap();
+        assert!(text.contains(r#""look":"glass""#), "{text}");
+        for look in [Look::Black, Look::Glass] {
+            let text = serde_json::to_string(&Settings {
+                look,
+                ..settings.clone()
+            })
+            .unwrap();
+            assert!(!text.contains(r#""clear""#), "{text}");
+        }
+    }
+
+    #[test]
+    fn saved_settings_read_back_the_same() {
+        let dir =
+            std::env::temp_dir().join(format!("isle-windows-settings-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let settings = Settings {
+            look: Look::Glass,
+            glass_tint: 40,
+            clock_format: ClockFormat::Twelve,
+            ..Settings::default()
+        };
+        settings.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), (settings, true));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_not_read_whole_is_kept_aside_first_and_read_as_far_as_it_can_be() {
+        let dir = std::env::temp_dir().join(format!("isle-windows-aside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        assert_eq!(Settings::load(&path), (Settings::default(), true));
+        // Saved by an editor in an older code page ("café.exe" in Latin-1): not UTF-8.
+        let mut first =
+            br#"{"shape": "pill", "usage_agy": true, "clipboard_ignored_apps": ["caf"#.to_vec();
+        first.push(0xE9);
+        first.extend_from_slice(br#".exe"]}"#);
+        std::fs::write(&path, &first).unwrap();
+        let (settings, may_save) = Settings::load(&path);
+        assert!(may_save);
+        assert_eq!(settings.shape, Shape::Pill);
+        assert!(settings.usage_agy);
+        assert_eq!(
+            std::fs::read(path.with_extension("json.unreadable")).unwrap(),
+            first
+        );
+        // The bug report says so.
+        assert!(crate::report::troubles().iter().any(|line| line.ends_with(
+            "The settings couldn\u{2019}t all be read; the rest are as Isle came, the file kept beside them"
+        )));
+        // A later file cut short is kept beside the first, never over it.
+        std::fs::write(&path, r#"{"shape": "pill","#).unwrap();
+        assert_eq!(Settings::load(&path), (Settings::default(), true));
+        assert_eq!(
+            std::fs::read(path.with_extension("json.unreadable")).unwrap(),
+            first
+        );
+        assert_eq!(
+            std::fs::read_to_string(path.with_extension("json.unreadable.2")).unwrap(),
+            r#"{"shape": "pill","#
+        );
+        // One value this Isle can't read: kept aside too, the rest read.
+        std::fs::write(
+            &path,
+            r#"{"shape": "pill", "island_monitor": "everywhere"}"#,
+        )
+        .unwrap();
+        assert_eq!(Settings::load(&path).0.shape, Shape::Pill);
+        assert!(path.with_extension("json.unreadable.3").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_same_bad_file_is_kept_aside_once() {
+        let dir = std::env::temp_dir().join(format!("isle-windows-once-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        // A newer Isle's choice: not read whole at each start until a setting is saved.
+        std::fs::write(&path, r#"{"island_monitor": "everywhere"}"#).unwrap();
+        for _ in 0..3 {
+            assert!(Settings::load(&path).1);
+        }
+        let kept = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter(|entry| {
+                let name = entry.as_ref().unwrap().file_name();
+                name.to_string_lossy().contains("unreadable")
+            })
+            .count();
+        assert_eq!(kept, 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_is_never_saved_over() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("isle-windows-locked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        std::fs::write(&path, r#"{"shape": "pill"}"#).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads it anyway: nothing to see then.
+        if std::fs::read(&path).is_err() {
+            assert_eq!(Settings::load(&path), (Settings::default(), false));
+            assert!(!path.with_extension("json.unreadable").exists());
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

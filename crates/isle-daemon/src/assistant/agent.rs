@@ -307,11 +307,13 @@ pub struct Out<'a> {
     pub cards: &'a UnboundedSender<Value>,
 }
 
-/// Asks once within `ASK_TIMEOUT`, and strips any `spawn` or `stop` the AI wrote itself.
+/// Asks once within `ASK_TIMEOUT`, keeps at most `MAX_ACTIONS` of its actions, and strips any `spawn` or `stop` the AI
+/// wrote itself.
 async fn ask_in_time(brain: &mut impl Ask, prompt: &str, out: &Out<'_>) -> anyhow::Result<Answer> {
     let mut answer = tokio::time::timeout(ASK_TIMEOUT, brain.ask(prompt, out.activity, out.draft))
         .await
         .map_err(|_| anyhow::Error::new(TooLong))??;
+    answer.at_most();
     // What starts or stops a command is isled's to say (see `run_command`), never the AI's.
     for action in &mut answer.actions {
         super::answer::line_in_text(action);
@@ -775,6 +777,39 @@ mod tests {
             brain.prompts[1].contains("- open_app done: opened"),
             "{}",
             brain.prompts[1]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_answer_does_at_most_twenty_things_and_says_so() {
+        // One answer led astray (by a page it read, say) could add hundreds of to-dos: as on Windows, 20 at most.
+        let tasks: Vec<Value> = (0..35)
+            .map(|n| json!({"type": "add_task", "text": format!("task {n}")}))
+            .collect();
+        let mut brain = Scripted::new([json!({"say": "Added them.", "actions": tasks})]);
+        let (activity, _steps) = tokio::sync::mpsc::unbounded_channel();
+        let (desk, mut acts) = tokio::sync::mpsc::unbounded_channel::<Act>();
+        let done = tokio::spawn(async move {
+            let mut done = 0;
+            while let Some(act) = acts.recv().await {
+                done += act.actions.len();
+                let results = act
+                    .actions
+                    .iter()
+                    .map(|a| json!({"type": a["type"], "ok": true}))
+                    .collect();
+                act.results.send(results).ok();
+            }
+            done
+        });
+        let answer = think(&mut brain, "add 35 tasks", &out!(activity), &desk)
+            .await
+            .unwrap();
+        drop(desk);
+        assert_eq!(done.await.unwrap(), 20);
+        assert_eq!(
+            answer.say,
+            "Added them. (Only the first 20 of the 35 things asked at once were done.)"
         );
     }
 

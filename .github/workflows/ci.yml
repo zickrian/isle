@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # GTK 4 for isle-shelf; cmake, libclang, the Vulkan headers and glslc for isle-whisper (whisper.cpp).
       - name: Install build dependencies
         run: |
@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install build dependencies
         run: |
           # man-db's index rebuild can stall apt for many minutes on the runners; nothing here needs it.
@@ -87,7 +87,7 @@ jobs:
     # A new advisory should not block unrelated changes; it still shows as a failed check.
     continue-on-error: ${{ matrix.checks == 'advisories' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check ${{ matrix.checks }}
@@ -98,7 +98,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: ShellCheck
         run: |
           shellcheck --version
@@ -108,8 +108,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -134,13 +134,14 @@ jobs:
           glib-compile-schemas --strict --dry-run gnome-extension/schemas
           gjs -m tests/extension/format.gjs.js
           gjs -m tests/extension/downloads.gjs.js
+          gjs -m tests/extension/bot.gjs.js
 
   package:
     name: Release packages
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # As the release builds them: isle-whisper needs cmake, libclang, the Vulkan headers and glslc.
       - name: Install build dependencies
         run: |
@@ -157,7 +158,7 @@ jobs:
         run: |
           tarball="$(scripts/package.sh | tail -n1)"
           scripts/package-system.sh "$tarball"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: isle-packages
           path: dist/*
@@ -177,8 +178,8 @@ jobs:
           - {image: 'fedora:42', package: tarball}
           - {image: 'fedora:42', package: rpm}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: isle-packages
           path: dist
@@ -193,3 +194,30 @@ jobs:
             rpm) package="$(ls dist/isle-*.rpm)" ;;
           esac
           docker run --rm -v "$PWD:/src:ro" "$IMAGE" /src/scripts/ci/smoke-test.sh "/src/$package"
+
+  # Isle for Windows 11, built and linted on Windows itself. Off until Windows ships: it runs only with the
+  # repository variable ISLE_WINDOWS set to true. Its platform-free parts are tested on Linux with the rest.
+  windows:
+    if: vars.ISLE_WINDOWS == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --locked -p isle-windows --target x86_64-pc-windows-msvc -- -D warnings
+      - run: cargo build --locked -p isle-windows --target x86_64-pc-windows-msvc
+      # The assistant's speech to text as the release builds it (CPU), started once: a break shows here, not at a
+      # release.
+      - run: cargo build --locked -p isle-whisper --no-default-features --target x86_64-pc-windows-msvc
+      - run: target\x86_64-pc-windows-msvc\debug\isle-whisper.exe --version
+      # The setup's script compiled with the build just made (no identity package, no speech), so a mistake in it
+      # shows here rather than at a release. Inno Setup at the release workflow's version.
+      - name: Check the setup
+        shell: pwsh
+        run: |
+          choco upgrade innosetup --version 6.7.1 -y --no-progress --allow-downgrade
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q /DVersion=0.0.0-ci "/DSource=$PWD\target\x86_64-pc-windows-msvc\debug" /O"$env:RUNNER_TEMP" packaging\windows\isle.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

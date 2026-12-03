@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 zickrian
+#
+# What winget says of Isle (a template: see zickrian.Isle.yaml).
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+PackageIdentifier: zickrian.Isle
+PackageVersion: __VERSION__
+PackageLocale: en-US
+Publisher: zickrian
+PublisherUrl: https://github.com/zickrian
+PublisherSupportUrl: https://github.com/zickrian/isle/issues
+Author: zickrian
+PackageName: Isle
+PackageUrl: https://github.com/zickrian/isle
+License: GPL-3.0-or-later
+LicenseUrl: https://github.com/zickrian/isle/blob/main/LICENSE
+Copyright: Copyright (C) 2026 zickrian
+ShortDescription: A dynamic island at the top of the screen, for Windows 11.
+Description: |-
+  Music with synced lyrics, calls, notifications, a focus timer, reminders, a calendar that tells you when to join
+  a meeting, a clipboard shelf, app usage, Claude Code and Codex asking you right there, and an assistant, in an
+  island at the top of your screen. Free software.
+Tags:
+  - dynamic-island
+  - notch
+  - music
+  - lyrics
+  - notifications
+  - timer
+  - calendar
+  - clipboard
+ReleaseNotesUrl: https://github.com/zickrian/isle/releases/tag/v__VERSION__
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

@@ -10,6 +10,5 @@ publish.workspace = true
 
 [dependencies]
 serde.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true
+# Isle's hooks in the AIs' JSON settings (agents/hooks.rs), the user's keys kept in their order.
+serde_json = { workspace = true, features = ["preserve_order"] }

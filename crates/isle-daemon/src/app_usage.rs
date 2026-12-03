@@ -4,7 +4,6 @@
 //! App usage: the extension times the app in front and reports its stretches here. Kept day by day
 //! for a month, in `~/.local/share/isle/app-usage.json`, and shown on the Apps page.
 
-use chrono::{Local, TimeZone};
 use isle_core::app_usage::{AppTotal, AppUsage, KEEP_DAYS, MAX_REPORT_MS};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
@@ -12,7 +11,7 @@ use zbus::object_server::InterfaceRef;
 use zbus::zvariant::Type;
 use zbus::{fdo, interface};
 
-use crate::clock::{days_back, local_midnight, next_midnight, wait_until};
+use crate::clock::{days_back, local_midnight, next_midnight, wait_until, zone};
 use crate::store::Store;
 
 /// One timed stretch: an app, when it began (milliseconds since the epoch), and how long it lasted.
@@ -132,14 +131,14 @@ fn record_span(usage: &mut AppUsage, stretch: &Stretch) -> bool {
     if start_ms <= 0 || !(1..=MAX_REPORT_MS).contains(&ms) {
         return false;
     }
-    let Some(start) = Local.timestamp_millis_opt(start_ms).single() else {
+    let Ok(start) = jiff::Timestamp::from_millisecond(start_ms) else {
         return false;
     };
     let end_ms = start_ms.saturating_add(ms);
-    let mut day = start.date_naive();
+    let mut day = start.to_zoned_datetime(zone()).date();
     let mut cursor = start_ms;
     loop {
-        let Some(next_day) = day.succ_opt() else {
+        let Ok(next_day) = day.tomorrow() else {
             return false;
         };
         let Some(midnight) = local_midnight(next_day) else {
@@ -189,13 +188,19 @@ mod tests {
         }
     }
 
+    /// Milliseconds since the epoch of a local date and time.
+    fn local_ms(year: i16, month: i8, day: i8, hour: i8, minute: i8) -> i64 {
+        jiff::civil::date(year, month, day)
+            .at(hour, minute, 0, 0)
+            .to_zoned_datetime(zone())
+            .unwrap()
+            .timestamp()
+            .as_millisecond()
+    }
+
     #[test]
     fn a_stretch_across_midnight_is_split_between_the_days() {
-        let start = Local
-            .with_ymd_and_hms(2026, 10, 20, 23, 50, 0)
-            .single()
-            .unwrap()
-            .timestamp_millis();
+        let start = local_ms(2026, 10, 20, 23, 50);
         let mut usage = AppUsage::default();
         assert!(record_span(&mut usage, &stretch(start, 20 * 60 * 1000)));
         assert_eq!(usage.totals(["2026-10-20"])[0].ms, 10 * 60 * 1000);
@@ -204,11 +209,7 @@ mod tests {
 
     #[test]
     fn a_stretch_inside_one_day_stays_on_it() {
-        let start = Local
-            .with_ymd_and_hms(2026, 10, 20, 12, 0, 0)
-            .single()
-            .unwrap()
-            .timestamp_millis();
+        let start = local_ms(2026, 10, 20, 12, 0);
         let mut usage = AppUsage::default();
         assert!(record_span(&mut usage, &stretch(start, 90 * 60 * 1000)));
         assert_eq!(usage.totals(["2026-10-20"])[0].ms, 90 * 60 * 1000);
@@ -217,11 +218,7 @@ mod tests {
 
     #[test]
     fn impossible_stretches_are_refused() {
-        let start = Local
-            .with_ymd_and_hms(2026, 10, 20, 12, 0, 0)
-            .single()
-            .unwrap()
-            .timestamp_millis();
+        let start = local_ms(2026, 10, 20, 12, 0);
         let mut usage = AppUsage::default();
         assert!(!record_span(&mut usage, &stretch(0, 1_000)));
         assert!(!record_span(&mut usage, &stretch(start, 0)));

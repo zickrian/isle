@@ -9,6 +9,8 @@ import GLib from 'gi://GLib';
 
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 
+import {assistantState, conversation} from './actionRules.js';
+
 const BUS_NAME = 'io.github.zickrian.isle.Daemon';
 const OBJECT_PATH = '/io/github/zickrian/isle/Daemon';
 
@@ -28,6 +30,7 @@ const INTERFACES = {
             <method name="Choose"><arg name="name" type="s" direction="in"/></method>
             <method name="Dismiss"/>
             <method name="SetLyrics"><arg name="enabled" type="b" direction="in"/></method>
+            <method name="SetLyricsNetease"><arg name="enabled" type="b" direction="in"/></method>
             <method name="SetWatching"><arg name="watching" type="b" direction="in"/></method>
             <property name="NowPlaying" type="s" access="read"/>
             <property name="Lyrics" type="s" access="read"/>
@@ -172,6 +175,8 @@ const INTERFACES = {
 };
 /** State keys whose property is plain text rather than JSON. */
 const PLAIN = new Set(['updates']);
+/** The states whose shape is checked before they are taken (see `_update`). */
+const CHECKED = {assistant: assistantState, chat: conversation};
 
 // Signals: `changed` (key) when `state[key]` is new; `appeared` (interface), `running-changed` and `assistant-lost`
 // (a request in flight dies) as isled comes and goes; isled's own signals, renamed in `_onSignal`.
@@ -309,6 +314,13 @@ export class Daemon extends Signals.EventEmitter {
             value = !json ? null : PLAIN.has(key) ? json : JSON.parse(json);
         } catch (e) {
             console.warn(`Isle: invalid ${key} from isled: ${e.message}`);
+            if (key in CHECKED)
+                return;
+        }
+        // The assistant and its conversation as they were when one comes that does not read as one: what shows stays.
+        if (key in CHECKED && json && !CHECKED[key](value)) {
+            console.warn(`Isle: ${key} from isled not as expected, ignored`);
+            return;
         }
         this.state[key] = value;
         this.emit('changed', key);
@@ -396,9 +408,11 @@ export class Daemon extends Signals.EventEmitter {
                     }
                     if (error && !quiet)
                         console.warn(`Isle: ${method} failed: ${error.message}`);
-                    // isled's own words: why it would not (Failed), or what was wrong with what it was asked (InvalidArgs).
+                    // isled's own words: why it would not (Failed), what was wrong with what it was asked (InvalidArgs), or the limit
+                    // it reached (LimitsExceeded).
                     const name = error ? Gio.DBusError.get_remote_error(error) : null;
-                    const refused = ['org.freedesktop.DBus.Error.Failed', 'org.freedesktop.DBus.Error.InvalidArgs'].includes(name);
+                    const refused = ['org.freedesktop.DBus.Error.Failed', 'org.freedesktop.DBus.Error.InvalidArgs',
+                        'org.freedesktop.DBus.Error.LimitsExceeded'].includes(name);
                     // "GDBus.Error:org.freedesktop.DBus.Error.Failed: <isled's words>"
                     resolve({result: error ? null : result, error: refused ? error.message.replace(/^GDBus\.Error:[\w.]+:\s*/, '') : null,
                         unknownMethod: name === 'org.freedesktop.DBus.Error.UnknownMethod'});

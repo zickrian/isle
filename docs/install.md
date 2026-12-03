@@ -243,7 +243,7 @@ Everything goes in your home folder:
 Once running, Isle adds its hooks to Claude Code's `~/.claude/settings.json`
 and Codex's `~/.codex/hooks.json` when it finds them, so they ask you on
 the island (Codex asks once, at its next start, to trust them); turning
-them off in Settings → AI Usage → AI Agents, or uninstalling, takes them
+them off in Settings → Alerts → AI Agents, or uninstalling, takes them
 out. Commands you run from the assistant keep their logs in
 `~/.cache/isle/runs` until they end.
 

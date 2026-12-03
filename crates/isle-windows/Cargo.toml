@@ -1,0 +1,139 @@
+[package]
+name = "isle-windows"
+description = "Isle for Windows 11: the island, drawn by Windows' own compositor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "isle"
+path = "src/main.rs"
+
+[dependencies]
+isle-assistant.workspace = true
+isle-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Phone sharing is isled's server (src/share): the same request parser, constant-time comparison, ids and QR code.
+httparse.workspace = true
+md5.workspace = true
+qrcode.workspace = true
+subtle.workspace = true
+
+# Everything that draws or talks to Windows; on Linux only the parts that are sums are built (and tested).
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.62"
+windows-numerics = "0.3"
+windows-future = "0.3"
+# Already built for the `windows` crate: the lists WinRT takes (the properties asked of each device).
+windows-collections = "0.3"
+windows = { version = "0.62", features = [
+    "ApplicationModel",
+    "ApplicationModel_Appointments",
+    "Devices_Bluetooth",
+    "Devices_Enumeration",
+    "Devices_Power",
+    # The assistant's Wi-Fi and Bluetooth switches.
+    "Devices_Radios",
+    "Foundation",
+    "Foundation_Collections",
+    "Foundation_Numerics",
+    "Graphics",
+    "Graphics_DirectX",
+    "Graphics_Effects",
+    "Management_Deployment",
+    "Media_Control",
+    # This PC's addresses, for the assistant's look at the network.
+    "Networking",
+    "Networking_Connectivity",
+    "Security_Cryptography",
+    "Security_Cryptography_Core",
+    "Storage",
+    "Storage_Streams",
+    "System",
+    "System_Power",
+    "UI",
+    "UI_Composition",
+    "UI_Composition_Desktop",
+    "UI_Notifications",
+    "UI_Notifications_Management",
+    "UI_ViewManagement",
+    "Web_Http",
+    "Web_Http_Filters",
+    "Web_Http_Headers",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Properties",
+    # How a second display is used (the assistant's "extend", "duplicate").
+    "Win32_Devices_Display",
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    # Joining a Wi-Fi network this PC knows (the assistant).
+    "Win32_NetworkManagement_WiFi",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    # The update's setup checked as Windows checks a program's signature (WinVerifyTrust, and who signed it).
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Cryptography_Sip",
+    "Win32_Security_WinTrust",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_Storage_Packaging_Appx",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Performance",
+    "Win32_System_Pipes",
+    "Win32_System_Power",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_Rpc",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemServices",
+    "Win32_System_Shutdown",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_System_Variant",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Composition",
+    "Win32_System_WinRT_Graphics_Direct2D",
+    "Win32_System_WindowsProgramming",
+    "Win32_System_Wmi",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_Ime",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[features]
+# A test build's own door to the assistant's desktop actions (`isle.exe --desk file.json`): never in a release.
+probe = []

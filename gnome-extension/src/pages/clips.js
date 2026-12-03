@@ -15,7 +15,7 @@ import St from 'gi://St';
 import {thumbSize} from '../clipRules.js';
 import {VERTICAL, onUiScale, uiScale} from '../compat.js';
 import * as Format from '../format.js';
-import {icon, iconButton, label, scrollSideways, wrapLines} from '../widgets.js';
+import {Picture, icon, iconButton, label, scrollSideways, wrapLines} from '../widgets.js';
 import {SHELF_CAPACITY} from './files.js';
 
 /** isled keeps 20 recent items and up to 10 pinned ones. */
@@ -460,10 +460,21 @@ export const ClipsView = GObject.registerClass({
             const body = new St.Widget({style_class: 'isle-clip-thumb', x_expand: true, y_expand: true});
             if (item.thumb) {
                 const uri = GLib.filename_to_uri(item.thumb, null).replace(/"/g, '%22');
+                // Drawn by a Picture, not as St's background-image, which keeps every picture it loaded (see
+                // `Picture`); as a background only if it can't read the file.
+                const picture = new Picture(body);
+                const drawn = picture.load(item.thumb);
+                if (drawn)
+                    body.add_child(picture);
+                else
+                    picture.destroy();
                 // Sized for the screen's pixels: 2 per CSS px on a 200% display, by St's scale or the monitor's.
                 const fit = () => {
                     const density = uiScale() * Math.max(body.get_resource_scale() || 1, 1);
-                    body.style = `background-image: url("${uri}"); background-size: ${thumbSize(item.thumb_width, item.thumb_height, density)};`;
+                    const size = thumbSize(item.thumb_width, item.thumb_height, density);
+                    if (drawn)
+                        picture.size = size;
+                    body.style = `${drawn ? '' : `background-image: url("${uri}"); `}background-size: ${size};`;
                 };
                 onUiScale(body, fit);
                 body.connect('resource-scale-changed', fit);

@@ -18,38 +18,21 @@ use anyhow::Context;
 use futures_util::StreamExt;
 use inotify::{EventMask, Inotify, WatchMask};
 use log::{debug, warn};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tokio::sync::oneshot;
 use tokio::time::{Instant, sleep_until};
 use zbus::names::UniqueName;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::{fdo, interface};
 
-use crate::assistant::Provider;
+use crate::assistant::{Installed, Provider};
 
-/// Longest texts the island gets, in characters.
-const MAX_MESSAGE: usize = 160;
-const MAX_PROJECT: usize = 60;
-const MAX_SESSION: usize = 100;
-const MAX_CWD: usize = 1024;
-/// How many of the hook's parent processes come along: enough for a terminal or editor and their shells.
-const MAX_PIDS: usize = 32;
-/// Events of one kind from one AI session closer together than this are dropped.
-const MIN_GAP: Duration = Duration::from_millis(300);
-/// A permission waits this long for an answer on the island; then the AI asks in its own terminal
-/// (its hook may wait ten minutes: this ends first).
-const ANSWER_WITHIN: Duration = Duration::from_secs(9 * 60 + 30);
-/// Asks waiting at once, at most; more ask in their own terminals (a flood is never shown).
-const MAX_WAITING: usize = 8;
-/// While a permission waits, how often isled checks the hook asking is still there (the user may have
-/// answered in the terminal, and the AI let its hook go).
-const STILL_ASKING: Duration = Duration::from_secs(2);
-const MAX_INPUT: usize = 300;
-const MAX_TOOL: usize = 60;
 /// A config file is looked at again once it has been quiet this long.
 const SETTLE: Duration = Duration::from_millis(250);
 
-const KINDS: [&str; 3] = ["permission", "waiting", "done"];
+// What a hook sends and how it is checked are every system's: isle-core's agents.
+use isle_core::agents::{ANSWER_WITHIN, Limiter, MAX_WAITING, STILL_ASKING, cut};
+pub use isle_core::agents::{Event, Request};
 
 /// The AIs whose alerts Isle can show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +83,25 @@ impl Ai {
         }
     }
 
+    /// When its config files (Codex's hooks.json and config.toml) last changed, in ms since the epoch; 0 for none.
+    fn edited_ms(self) -> u64 {
+        let files = match self {
+            Ai::Claude => vec![self.config()],
+            Ai::Codex => vec![self.config(), codex::hooks_path()],
+        };
+        files
+            .iter()
+            .filter_map(|file| {
+                std::fs::metadata(file)
+                    .and_then(|meta| meta.modified())
+                    .ok()
+            })
+            .filter_map(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|since| since.as_millis() as u64)
+            .max()
+            .unwrap_or(0)
+    }
+
     /// Whether its program is installed.
     fn found(self) -> bool {
         match self {
@@ -147,11 +149,14 @@ fn isled_path() -> anyhow::Result<PathBuf> {
     Ok(std::fs::canonicalize(&exe).unwrap_or(exe))
 }
 
-/// One AI as Settings shows it: installed, and hooked.
+/// One AI as Settings shows it: installed, and hooked; and when its config files last changed (ms since the
+/// epoch, 0 for none), so an edit is published too and the island tries a hook refused before (a file that was
+/// not JSON, fixed) without the user touching its switch.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 struct Status {
     found: bool,
     hooked: bool,
+    edited_ms: u64,
 }
 
 /// Both AIs' status, for the `Agents` property.
@@ -167,6 +172,7 @@ impl Agents {
         let status = |ai: Ai| Status {
             found: ai.found(),
             hooked: ai.hooked(),
+            edited_ms: ai.edited_ms(),
         };
         Self {
             claude: status(Ai::Claude),
@@ -175,165 +181,9 @@ impl Agents {
     }
 }
 
-/// What an AI hook reports, and the island shows.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Event {
-    pub provider: String,
-    pub kind: String,
-    pub project: String,
-    pub cwd: String,
-    pub message: String,
-    pub session: String,
-    /// The hook's parent processes, nearest first: the agent's terminal or editor is among them, so the
-    /// island can tell its window from others that merely name the project.
-    pub pids: Vec<u32>,
-}
-
-impl Event {
-    /// Checked, on one line each and cut to size: the project is the folder's name unless given.
-    pub fn checked(mut self) -> Result<Self, String> {
-        // Grok has no hooks of its own: it runs Claude's, and the hook says so (see hook.rs `ai_of`).
-        if Ai::from_id(&self.provider).is_none() && self.provider != "grok" {
-            return Err(format!("unknown provider `{}`", cut(&self.provider, 40)));
-        }
-        if !KINDS.contains(&self.kind.as_str()) {
-            return Err(format!("unknown kind `{}`", cut(&self.kind, 40)));
-        }
-        let cwd = self.cwd.trim();
-        self.cwd = if cwd.starts_with('/')
-            && cwd.chars().count() <= MAX_CWD
-            && !cwd.contains(char::is_control)
-        {
-            cwd.to_owned()
-        } else {
-            String::new()
-        };
-        if self.project.trim().is_empty() {
-            self.project = Path::new(&self.cwd)
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
-        }
-        self.project = cut(&self.project, MAX_PROJECT);
-        self.message = cut(&self.message, MAX_MESSAGE);
-        self.session = cut(&self.session, MAX_SESSION);
-        self.pids.retain(|&pid| pid > 1);
-        self.pids.truncate(MAX_PIDS);
-        Ok(self)
-    }
-}
-
 /// Why `ai`'s alerts couldn't be turned on or off, in a line for the island, from the `error` logged.
 fn refusal(ai: Ai, error: &str) -> String {
-    let name = ai.name();
-    let said = |words: &[&str]| words.iter().any(|word| error.contains(word));
-    if said(&["already sends its notifications"]) {
-        format!("{name} already sends its alerts to another app.")
-    } else if said(&[
-        "not valid JSON",
-        "not valid TOML",
-        "not a JSON object",
-        "not a list",
-    ]) {
-        format!("{name}’s settings file has a mistake. Fix it, then turn this on again.")
-    } else {
-        format!("Isle couldn’t change {name}’s settings. Try again.")
-    }
-}
-
-/// `text` on one line, its spaces collapsed, at most `max` characters (an ellipsis ends a cut one).
-fn cut(text: &str, max: usize) -> String {
-    let words: Vec<String> = text
-        .split_whitespace()
-        .map(|word| word.chars().filter(|c| !c.is_control()).collect())
-        .filter(|word: &String| !word.is_empty())
-        .collect();
-    clip(&words.join(" "), max)
-}
-
-/// `text` as it is, at most `max` characters (an ellipsis ends a cut one).
-fn clip(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.to_owned();
-    }
-    let mut short: String = text.chars().take(max.saturating_sub(1)).collect();
-    short.truncate(short.trim_end().len());
-    short.push('…');
-    short
-}
-
-/// A permission an AI agent asks for, as its hook sends it and the island shows it.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Request {
-    pub id: String,
-    pub provider: String,
-    pub project: String,
-    pub cwd: String,
-    pub session: String,
-    /// The tool (Bash, Edit…) and what it would run or touch, on one line.
-    pub tool: String,
-    pub input: String,
-    /// Whether the AI offers to keep it for next time (Claude's "always").
-    pub always: bool,
-    /// The hook's parent processes (see `Event::pids`).
-    pub pids: Vec<u32>,
-}
-
-impl Request {
-    /// Checked like an `Event`, with the tool cut to size; the input stays exactly as the AI would run it.
-    fn checked(mut self) -> Result<Self, String> {
-        // A hook sends only what shows whole (see hook.rs `request`): anything else asks in the terminal.
-        if !crate::assistant::shows_whole(&self.input, usize::MAX) {
-            return Err("the input has line breaks or hidden characters".into());
-        }
-        let event = Event {
-            provider: self.provider.clone(),
-            kind: "permission".into(),
-            project: self.project.clone(),
-            cwd: self.cwd.clone(),
-            message: String::new(),
-            session: self.session.clone(),
-            pids: std::mem::take(&mut self.pids),
-        }
-        .checked()?;
-        self.project = event.project;
-        self.cwd = event.cwd;
-        self.session = event.session;
-        self.pids = event.pids;
-        self.tool = cut(&self.tool, MAX_TOOL);
-        self.input = clip(&self.input, MAX_INPUT);
-        Ok(self)
-    }
-}
-
-/// Drops an event that follows the last of its kind from the same AI session too closely.
-#[derive(Default)]
-struct Limiter {
-    last: HashMap<(String, String, String), Instant>,
-}
-
-impl Limiter {
-    /// False for an event too soon after the last of its kind.
-    fn allow(&mut self, event: &Event, now: Instant) -> bool {
-        let key = (
-            event.provider.clone(),
-            event.kind.clone(),
-            event.session.clone(),
-        );
-        if self
-            .last
-            .get(&key)
-            .is_some_and(|at| now.duration_since(*at) < MIN_GAP)
-        {
-            return false;
-        }
-        // Only the recent are kept: each AI session adds its own, which over weeks would pile up.
-        self.last.retain(|_, at| now.duration_since(*at) < MIN_GAP);
-        self.last.insert(key, now);
-        true
-    }
+    isle_core::agents::refusal(ai.name(), error)
 }
 
 /// Whether GNOME's screen is locked (its ScreenSaver says so within a second); unknown counts as not.
@@ -469,7 +319,7 @@ impl AgentsService {
             .limiter
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .allow(&event, Instant::now());
+            .allow(&event, std::time::Instant::now());
         if !allowed {
             debug!(
                 "dropped a {} {} event: too soon",
@@ -802,7 +652,7 @@ mod tests {
         let said = refusal(Ai::Claude, broken);
         assert_eq!(
             said,
-            "Claude Code’s settings file has a mistake. Fix it, then turn this on again."
+            "Claude Code’s settings file has a mistake. Isle connects once it is fixed."
         );
         let taken = refusal(
             Ai::Codex,
@@ -826,24 +676,6 @@ mod tests {
             let said = refusal(Ai::Codex, &format!("{err:#}"));
             assert!(said.contains("settings file has a mistake"), "{said}");
         }
-    }
-
-    #[test]
-    fn a_command_asked_about_stays_as_it_runs() {
-        let request = |input: &str| {
-            Request {
-                provider: "claude".into(),
-                tool: "Bash".into(),
-                input: input.into(),
-                ..Request::default()
-            }
-            .checked()
-        };
-        assert_eq!(request("grep \"a  b\" f").unwrap().input, "grep \"a  b\" f");
-        assert!(request("ls\nrm -rf ~").is_err());
-        assert!(request("ls \u{202E}fdp.exe").is_err());
-        let long = request(&"x ".repeat(MAX_INPUT)).unwrap().input;
-        assert!(long.chars().count() <= MAX_INPUT && long.ends_with('…'));
     }
 
     #[test]
@@ -880,67 +712,19 @@ mod tests {
         assert!(!asks.wait("claude-x".into(), oneshot::channel().0));
     }
 
-    fn event(json: &str) -> Result<Event, String> {
-        serde_json::from_str::<Event>(json).unwrap().checked()
-    }
-
-    #[test]
-    fn events_are_checked_and_cut_to_size() {
-        let checked = event(
-            r#"{"provider": "claude", "kind": "permission", "cwd": "/home/a/isle",
-                "message": "  Claude needs\n your permission\tto use Bash  ", "session": "abc"}"#,
-        )
-        .unwrap();
-        assert_eq!(checked.project, "isle");
-        assert_eq!(checked.message, "Claude needs your permission to use Bash");
-        assert_eq!(checked.session, "abc");
-
-        let long = event(&format!(
-            r#"{{"provider": "codex", "kind": "done", "cwd": "relative/path",
-                 "project": "{}", "message": "{}\u0007"}}"#,
-            "p".repeat(100),
-            "word ".repeat(100)
-        ))
-        .unwrap();
-        assert_eq!(long.cwd, "");
-        assert_eq!(long.project.chars().count(), MAX_PROJECT);
-        assert!(long.project.ends_with('…'));
-        assert!(long.message.chars().count() <= MAX_MESSAGE);
-        assert!(long.message.ends_with("word…"));
-
-        assert!(event(r#"{"provider": "agy", "kind": "done"}"#).is_err());
-        assert!(event(r#"{"provider": "claude", "kind": "exploded"}"#).is_err());
-        assert!(event(r#"{"provider": "claude", "kind": "done"}"#).is_ok());
-    }
-
-    #[test]
-    fn events_too_close_together_are_dropped() {
-        let mut limiter = Limiter::default();
-        let done = event(r#"{"provider": "claude", "kind": "done"}"#).unwrap();
-        let waiting = event(r#"{"provider": "claude", "kind": "waiting"}"#).unwrap();
-        let codex = event(r#"{"provider": "codex", "kind": "done"}"#).unwrap();
-        let start = Instant::now();
-        assert!(limiter.allow(&done, start));
-        assert!(!limiter.allow(&done, start + Duration::from_millis(100)));
-        assert!(limiter.allow(&waiting, start + Duration::from_millis(100)));
-        assert!(limiter.allow(&codex, start + Duration::from_millis(100)));
-        assert!(limiter.allow(&done, start + Duration::from_millis(400)));
-        // Sessions long over are forgotten.
-        assert_eq!(limiter.last.len(), 1);
-    }
-
     #[test]
     fn agents_are_published_as_json() {
         let agents = Agents {
             claude: Status {
                 found: true,
                 hooked: false,
+                edited_ms: 42,
             },
             codex: Status::default(),
         };
         assert_eq!(
             serde_json::to_string(&agents).unwrap(),
-            r#"{"claude":{"found":true,"hooked":false},"codex":{"found":false,"hooked":false}}"#
+            r#"{"claude":{"found":true,"hooked":false,"edited_ms":42},"codex":{"found":false,"hooked":false,"edited_ms":0}}"#
         );
     }
 }

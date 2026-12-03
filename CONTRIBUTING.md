@@ -49,6 +49,7 @@ npm ci && npx eslint                                  # the extension (eslint.co
 node --experimental-default-type=module --test tests/extension/*.test.js   # its parts that need no GNOME Shell
 gjs -m tests/extension/format.gjs.js                  # and those that need GLib
 gjs -m tests/extension/downloads.gjs.js
+gjs -m tests/extension/bot.gjs.js
 glib-compile-schemas --strict --dry-run gnome-extension/schemas
 shellcheck get.sh install.sh uninstall.sh scripts/*.sh scripts/isle-charge-limit scripts/ci/*.sh packaging/aur/update.sh
 cargo deny check                                      # advisories and licences (deny.toml)

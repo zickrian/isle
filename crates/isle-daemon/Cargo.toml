@@ -13,14 +13,15 @@ name = "isled"
 path = "src/main.rs"
 
 [dependencies]
+isle-assistant.workspace = true
 isle-core.workspace = true
 
 anyhow.workspace = true
-chrono.workspace = true
 dirs.workspace = true
 env_logger.workspace = true
 futures-util.workspace = true
 httparse.workspace = true
+jiff.workspace = true
 image.workspace = true
 inotify.workspace = true
 libc.workspace = true

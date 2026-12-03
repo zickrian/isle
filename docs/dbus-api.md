@@ -34,6 +34,7 @@ the pick. A player put away with `Dismiss` is left out until it plays again.
 | `Choose(s name)` | | Show and control the player `name` (from `Players`). |
 | `Dismiss()` | | Put the active player away until it plays again (the Music page's ×); another shows, or none. |
 | `SetLyrics(b enabled)` | | Look lyrics up online (LRCLIB), or not; off, `Lyrics` says `off`. The extension sends its setting whenever isled appears. |
+| `SetLyricsNetease(b enabled)` | | Also look a song LRCLIB has no lyrics for up on NetEase Cloud Music (`music.163.com`), or not; off until said. Its answers are cached apart, so LRCLIB's stand with it off again. |
 | `SetWatching(b watching)` | | While on, read the active player at once and then every second it plays (every 0.35 s to confirm a read that fell behind or while it buffers, every 0.5 s after a read that was off or while a new speed is measured, every 10 s after a read failed). The extension turns it on only while the open island shows the position (the player or lyrics), and sends it again whenever isled appears; off, isled sets no timer at all. |
 | `NowPlaying` | `s` | `{available, identity, desktop_entry, status, title, artist, album, art_path, length_us, position_us, sampled_at_ms, rate, can_go_next, can_go_previous, can_play_pause, can_seek, resting}`; `resting`: a browser's media that is over (paused at its end, or paused for a minute), which the closed island leaves out |
 | `Lyrics` | `s` | `{track, status, lines: [{time_ms, text}]}`; `status` is `none`, `loading`, `synced`, `plain` (lines have `time_ms` -1), `instrumental`, `not_found`, `error` (LRCLIB could not be reached), `unavailable` (LRCLIB answered but is busy or failing) or `off` (turned off with `SetLyrics`); isled retries `error` and `unavailable` on its own. |
@@ -62,6 +63,10 @@ The control methods only fail when no player is running. They return
 without waiting for the player, so a slow player cannot hold the daemon up;
 if the player then rejects the command, isled only logs it.
 
+Downloaded covers and the lyrics found (or not) are cached in `~/.cache/isle`
+(`art`, `lyrics`, `lyrics-netease`), the newest 500 songs' of each, trimmed as
+each is written.
+
 ## io.github.zickrian.isle.Pomodoro1
 
 | Member | Signature | |
@@ -78,9 +83,9 @@ if the player then rejects the command, isled only logs it.
 
 | Member | Signature | |
 |---|---|---|
-| `Add(s text) → t id` | | Adds a task; a blank title is refused. |
-| `SetDone(t id, b done)`, `Rename(t id, s title)`, `Remove(t id)`, `ClearDone()` | | Finished tasks are cleared at midnight. |
-| `Items` | `s` | `[{id, title, done, done_at_ms}]`; `done_at_ms` is when the task was ticked off, or null. |
+| `Add(s text) → t id` | | Adds a task; a blank title is refused, and one over 200 characters, or a 501st task, with `LimitsExceeded`. |
+| `SetDone(t id, b done)`, `Rename(t id, s title)`, `Remove(t id)`, `ClearDone()` | | Finished tasks are cleared at midnight. `Rename` refuses a title over 200 characters as `Add` does. |
+| `Items` | `s` | `[{id, title, done, done_at_ms}]`; `done_at_ms` is when the task was ticked off, or null. A longer title an older isled kept is shown cut to 200 characters, and kept whole. |
 
 ## io.github.zickrian.isle.Calendar1
 
@@ -195,15 +200,15 @@ or `""`.
 | Member | Signature | |
 |---|---|---|
 | `AddText(s text, s app_id) → t id` | | Copied text, at most 512 KiB and not blank. A lone `http://` or `https://` address is a `link`. |
-| `AddImage(ay png, s app_id) → t id` | | A copied PNG image, at most 16 MiB. |
-| `AddFiles(as uris, s app_id) → t id` | | Copied files; only `file://` URIs. |
+| `AddImage(ay png, s app_id) → t id` | | A copied PNG image, at most 16 MiB and 40 million pixels (read from its header, before it is decoded). |
+| `AddFiles(as uris, s app_id) → t id` | | Copied files; only `file://` URIs, at most 1,000 (more is `LimitsExceeded`). |
 | `GetText(t id) → s` | | The full content to copy back: the text, the URIs one per line, or the path of an image's PNG. GNOME Shell only. |
 | `Search(s query) → at ids` | | The items whose whole text (or files' names) holds `query`, ignoring case, in the list's order; images match nothing. Only ids, never the text. GNOME Shell only. |
 | `Touch(t id)` | | Move to the top, as copied again (e.g. from the history). |
 | `SetPinned(t id, b pinned)` | | At most 10 items are pinned; pinning an eleventh fails with `LimitsExceeded`. |
 | `Remove(t id)` | | |
 | `Clear()` | | Remove every item that is not pinned. |
-| `Items` | `s` | `[{id, kind, preview, uris, image, thumb, thumb_width, thumb_height, width, height, app_id, at_ms, pinned}]`, newest first. `kind` is `text`, `link`, `image` or `files`; `preview` is the first 160 characters of a text, or the file names one per line; `uris` is empty except for files; `image` and `thumb` (paths), `width` and `height` are null except for images; `thumb` is null, and `thumb_width` and `thumb_height` too, while the thumbnail is being made again, and the two sizes are null while an older one stands in; `at_ms` is when it was last copied. |
+| `Items` | `s` | `[{id, kind, preview, uris, image, thumb, thumb_width, thumb_height, width, height, app_id, at_ms, pinned}]`, newest first. `kind` is `text`, `link`, `image` or `files`; `preview` is the first 160 characters of a text, or the file names one per line (the first 50); `uris` is empty except for files; `image` and `thumb` (paths), `width` and `height` are null except for images; `thumb` is null, and `thumb_width` and `thumb_height` too, while the thumbnail is being made again, and the two sizes are null while an older one stands in; `at_ms` is when it was last copied. |
 
 Adding something already in the history (the same text, image or list of
 files) moves that item to the top and returns its id; it stays pinned if
@@ -219,9 +224,9 @@ when it is due, then dismisses it.
 
 | Member | Signature | |
 |---|---|---|
-| `Add(t delay_ms, s text) → t id` | | A reminder due `delay_ms` from now. |
+| `Add(t delay_ms, s text) → t id` | | A reminder due `delay_ms` from now, at most a week; at most 50 wait at once. A text over 200 characters is refused with `LimitsExceeded`. |
 | `Dismiss(t id)` | | Forgets one, once shown (or cancelled). |
-| `Items` | `s` | `[{id, text, due_ms}]`, soonest first. |
+| `Items` | `s` | `[{id, text, due_ms}]`, soonest first; a longer text an older isled kept is shown cut to 200 characters. |
 
 ## io.github.zickrian.isle.AppUsage1
 
@@ -278,7 +283,7 @@ starts it; isled follows the log to the end (its last line is
 | `NewChat()` | | Starts a new conversation. The old one comes back with `UndoNewChat()` within 5 seconds; after that it is deleted, with the AI's copy. |
 | `UndoNewChat()` | | Brings back the conversation `NewChat` put away. |
 | `ClearChat()` | | Deletes the conversation now, with the AI's copy. Any caller (Settings asks it). |
-| `State` | `s` | `{phase, heard, reply, actions, error, hint, sign_in, provider, set_up, model, listen, heard_nothing, activity, turn, step}`. With `sign_in`, signing in to `provider` fixes the error; with `set_up`, running `isle-setup-voice model` does. `phase` is `idle`, `listening`, `transcribing`, `thinking`, `acting`, `reply` or `error`. In `acting`, `actions` are to run now, once per `step`, and reported with `Results`; in `reply`, they are what the answer asks, run once per `turn`. `activity` says what the AI is doing while it thinks ("Searching ~/Downloads for “ttd”…"); `draft`, its answer so far as it writes it. `card` is the command it asked to run, or null: `{id, command, why, detail, risks, status, output, seconds, exit, stop}`, `risks` some of `root`, `internet`, `removes`, `status` `waiting`, `running`, `done`, `failed`, `denied` or `stopped`, `output` its last lines (secrets blanked), and `stop` the argv that stops it. |
+| `State` | `s` | `{phase, heard, reply, actions, error, hint, sign_in, provider, set_up, model, listen, heard_nothing, activity, turn, step}`. With `sign_in`, signing in to `provider` fixes the error; with `set_up`, running `isle-setup-voice model` does. `phase` is `idle`, `listening`, `transcribing`, `thinking`, `acting`, `reply` or `error`. In `acting`, `actions` are to run now, once per `step`, and reported with `Results`; in `reply`, they are what the answer asks, run once per `turn`. `activity` says what the AI is doing while it thinks ("Searching ~/Downloads for “ttd”…"); `draft`, its answer so far as it writes it, sent until it is longer than the island shows (360 characters). `actions` are at most 20 an answer: asked for more, the first 20 are done and `reply` says so. `card` is the command it asked to run, or null: `{id, command, why, detail, risks, status, output, seconds, exit, stop}`, `risks` some of `root`, `internet`, `removes`, `status` `waiting`, `running`, `done`, `failed`, `denied` or `stopped`, `output` its last lines (secrets blanked), and `stop` the argv that stops it. |
 | `History` | `s` | The conversation: `[{role, text, spoken, command, status, at}]`, `role` `user`, `assistant` or `command` (with `command` and its `status`), the newest 50. |
 | `Models` | `s` | Each AI installed and signed in, its plan and the models the plan allows: `{claude, codex, grok, opencode, pi, agy}`, each `{plan, default, default_name, models: [{id, name}], checked_ms}`. `plan` is as the account has it (`Team`, `Pro`, `Free`; empty for agy, whose plan cannot be read); `default` is what an empty model in the context answers with (empty: the CLI's own choice). Claude's models are its aliases (`opus`, `sonnet`, `haiku`, never Fable), named as the model each means now, from Claude Code's own cached catalog; Codex's from its app server's `model/list`; Grok's from `grok models`; opencode's from `opencode models` (no plan; its default is the model the user's own opencode uses); agy's from `agy models`, each model once at medium (agy lists every effort as a model of its own), the first its default. Every AI thinks at medium where its model can; that is not a setting. Kept in `models.json`. Any caller (Settings reads it). |
 | `RefreshModels()` | | Looks at `Models` again in the background and returns at once; each AI but Claude at most once a minute. Also looked at: Codex's and Claude's when the usage shows another plan, agy's, Grok's, opencode's and Pi's every 6 hours as the assistant opens (and Codex's when it has none), and an AI's after it refused a model. Any caller. |
@@ -293,14 +298,18 @@ How much of the user's AI plans is used. Claude's numbers come from
 ten minutes, at most every two when refreshed; offline, again within a
 minute; backing off after the server fails; never refreshing the sign-in);
 ChatGPT's from `chatgpt.com/backend-api/wham/usage` with Codex's sign-in (as
-often as Claude's; when that fails, from Codex's own logs). Turned off,
-nothing runs.
+often as Claude's; when that fails, from Codex's own logs); Antigravity's
+from the official `agy --print /usage` (agy 1.1.11 and newer, which spends no
+quota), only on `Refresh` and then at most every 30 minutes (5 after a failed
+read, which is first tried again by itself 20 seconds, a minute and three
+minutes on); its last numbers are kept in `usage-agy.json` and shown until
+read again. Turned off, nothing runs.
 
 | Member | Signature | |
 |---|---|---|
-| `SetConfig(s config)` | | `{enabled, claude, codex, grok, assistant, warn, critical}`, from Settings; off until set. `assistant` false: a plan seen here starts no AI to list its models. |
-| `Refresh()` | | Reads again now (Claude at most every two minutes). |
-| `Usage` | `s` | `{providers: [{id, name, plan, windows: [{label, percent, resets_at_ms}], updated_ms, note}]}`; a provider not signed in is left out. |
+| `SetConfig(s config)` | | `{enabled, claude, codex, grok, agy, assistant, warn, critical}`, from Settings; off until set. `agy` is off unless sent. `assistant` false: a plan seen here starts no AI to list its models, and Antigravity is not asked. |
+| `Refresh()` | | The page opened: reads again now (Claude at most every two minutes, Antigravity every 30). |
+| `Usage` | `s` | `{providers: [{id, name, plan, windows: [{label, percent, resets_at_ms}], updated_ms, note}]}`; a provider not signed in is left out. Antigravity is a card per pool agy lists: `agy` (Gemini), `agy-claude-gpt`, `agy-argon`, each with plan `Antigravity`. |
 | `Alert` (signal) | `ssdx` | `(provider, window, percent, resets_at_ms)`: a limit passed the warning or the critical share, once per window. |
 
 ## io.github.zickrian.isle.Agents1
@@ -320,7 +329,7 @@ which puts hooks in that AI's own config, running isled as a client
 | `Asking` (signal) | `s` | The `Decide` JSON with its `id`. |
 | `Withdrawn` (signal) | `s` | `id` needs no answer any more. |
 | `Report(s json)` | | From the hook: `{provider, kind, project, cwd, message, session, pids}`. Unknown providers or kinds are `InvalidArgs`. Texts are put on one line and cut (`message` to 160 characters, `project` to 60, `session` to 100); a `cwd` that is not absolute is dropped, and `project` defaults to its last folder. An event follows another of the same `provider` and `kind` by at least 300 ms, or is dropped. |
-| `Agents` | `s` | `{claude: {found, hooked}, codex: {found, hooked}}`: `found`, the CLI is installed; `hooked`, Isle's hook is in its config. Read afresh on each `Get`, and published again after `SetHooked` and whenever either config file changes. |
+| `Agents` | `s` | `{claude: {found, hooked, edited_ms}, codex: {found, hooked, edited_ms}}`: `found`, the CLI is installed; `hooked`, Isle's hook is in its config; `edited_ms`, when its config files last changed, so every edit is published (a hook refused over a mistake in the file is tried again then). Read afresh on each `Get`, and published again after `SetHooked` and whenever either config file changes. |
 | `Event(s json)` | signal | `{provider, kind, project, cwd, message, session, pids}`; `provider` is `claude` or `codex`, `kind` is `permission`, `waiting` or `done`, `project` the name of the folder it works in, `session` its session (Codex: thread) id or `""`. |
 
 The hooks, put in idempotently; taking them out removes only Isle's, and a

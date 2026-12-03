@@ -6,6 +6,387 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-03
+
+Isle now runs on Windows 11 too. On GNOME: your AI plans in your order and all on one page, Antigravity among
+them; a seekbar that moves with the music; the song's title in the closed island; tabs that switch on hover;
+lyrics from NetEase too; Clear Glass, a third look for the island; the island back at the top edge of a
+full-screen app, if you like; Settings in clearer groups; and a top bar that keeps GNOME's type and spacing.
+Glass stays glass in the overview, the volume pop-up no longer flickers with more than one display, and the
+assistant opens more smoothly.
+
+To update on GNOME: click Update on the new-version alert (or Settings → About → Update), then log out and back
+in. On Windows, see Installing and updating below. Windows 11 has its own section; everything after it is about
+GNOME unless it says Windows.
+
+### Windows 11
+
+- **Isle on Windows 11.** The same island, pages, alerts and settings as on GNOME, drawn to GNOME's sizes by
+  Windows' own compositor: Music (with synced lyrics, the pin and the seekbar's wave), Notifications, Timer,
+  Reminders, Shelf (files, clipboard history, sharing with a phone), Calendar, Apps, Devices, Usage, the Call
+  tab, the assistant (the bot, chat, voice), answering Claude Code and Codex, and the alerts for the volume and
+  brightness, the battery, Bluetooth, the network and Caps Lock. Settings is a window of its own, light or dark
+  as Windows is. Windows 11 only, x64 (Windows 11 on Arm runs it as x64).
+- **Moves as it does on GNOME.** The same springs, fades and slides: what the island shows fades and slides as it
+  opens and closes, the closed island's signs and songs fade in and out, buttons and tabs light softly under the
+  pointer, an alert's icon makes its little motion and a ring alert sweeps in, and auto-hide lifts the island into
+  the screen's edge. The small ones too: the bars beside the lyrics dance, a removed clipboard card shrinks away,
+  privacy dots pop in, the calendar glides to a new event, a phone's row folds away, and the assistant hops or
+  shakes as an ask is answered. With Windows' Animation effects off, it moves at once.
+- **Settings with pictures.** The island's look and shape, its display, auto-hide, and the assistant's shape and
+  colour are chosen from pictures of each; the tabs can be put in any order (Settings → Pages); a shortcut is set
+  by pressing it (Esc keeps the old one, Backspace clears it, one Isle or another app has already is refused),
+  and the island it opens has the keyboard: Esc closes it, Ctrl+Tab turns its tabs;
+  Clock in the island off leaves the closed island dark and empty, the taskbar having the time; and About has
+  Reset all settings. Windows has one size, the Standard one: Settings there has no Size.
+- **Music as on GNOME, and Volume and output.** With more than one player, the next one's icon switches to it; a
+  paused player's × puts it away until it plays again; the cover carries its app's icon and brings the app to the
+  front when clicked; and "Volume and output" sets the volume, mutes, and makes another speaker or headset the
+  default, as Windows' own Sound settings do.
+- **At home on Windows.** The island is set in Windows 11's own type (Segoe UI Variable, as the taskbar's clock
+  and Settings are) and follows Windows' scale for its display: its words are as large as Windows' own, and
+  they change the moment you change the scale. Open, it takes two fifths of the screen's width at most: on a
+  small laptop at a high scale (1920 × 1080 at 150%) it and its words are a little smaller, so it keeps its
+  proportion to the screen. One size and one height, Isle's own: Settings has no Size and no Island height
+  there. An alert hangs from the top with the notch's own corners, and Isle's icon by the clock is its logo:
+  a new one, the notch in black glass set in a polished bezel, on a deep blue lit from its edges (also the setup's
+  and the site's).
+- **Opens as the pointer arrives.** Pointing at the island opens it after Settings' hover delay from when the
+  pointer reached it, as on GNOME, also while the hand still moves: it doesn't wait for the pointer to stand
+  still.
+- **The clipboard history is searched.** The Shelf's search finds a copy by its whole text, its files' names or its
+  app; Enter copies the first.
+- **The assistant answers with Claude Code, Codex or Antigravity.** The three are found where each one's own
+  installer puts it and on the PATH as it is now, looked for anew at every request, so one installed or signed
+  in to after Isle started answers at once. With none installed the assistant's ✦ and shortcut stay away, and
+  come by themselves once one is. While it works with the island closed, the assistant shows at the island's
+  right; a click there opens it.
+  Settings → Assistant offers only those installed, and Automatic names the one it will use: the first signed
+  in, of Claude Code, Codex and Antigravity (Antigravity once it has answered you). Each answers in a
+  home of Isle's own that shares only your sign-in; Antigravity may only search and read the web while it answers
+  for Isle. The Model setting offers your own plan's models by name: one your plan lacks, or that the AI refuses,
+  gives way to the plan's default at once, and the island says so.
+- **The assistant works step by step, as on GNOME.** It knows this PC and your day (Windows' version, battery,
+  disk, memory, what is playing, the timer, the windows open, your to-dos, events and reminders), looks before it
+  answers (your files by name, a folder, recent files, a small text file; installed apps; what loads the PC; disk,
+  battery, startup apps, the network, recent errors) and checks that what it did worked. It keeps your to-dos,
+  calendar and reminders ("remind me in 10 minutes to stretch" rings on time), sets the volume, the sound output
+  and the microphone, opens files, folders and apps, closes, moves and arranges windows (halves, thirds, quarters),
+  and switches dark mode, Wi-Fi, Bluetooth, the brightness and the power plan. Windows lets no app switch Do not
+  disturb or Night light: Isle opens their page and says so. Text it writes for you goes to the clipboard, to
+  paste with Ctrl+V; it types into no other app. An answer that comes while the island is closed shows as an alert.
+- **Commands only after you press Run.** Installing, updating or removing an app with winget, restarting, shutting
+  down and sleep are shown whole on a card with Run and Deny, and the conversation keeps how each went. Nothing
+  else is ever offered, and nothing runs through a shell. A terminal can be opened with a command typed in for
+  you: you press Enter. Where an installer needs an administrator, Windows asks as it always does, and the
+  island says so for as long as Windows' question waits on the taskbar; an app that can only be removed by an
+  administrator is removed as Settings removes one, its own uninstaller showing.
+- **Esc and a click elsewhere close the assistant.** Taking up another window closes it, as a click outside
+  does on GNOME; what it was working on carries on, and its answer comes as an alert that opens the assistant
+  again when clicked.
+- **Calls from Windows' own apps too.** Phone Link, Messenger, LINE, RingCentral and GoTo Meeting join Teams, Zoom,
+  Discord, WhatsApp, Telegram, Slack, Webex and the calls in a browser's tab (Meet, Teams, Zoom).
+- **The island on every display.** Settings → Island → Display → All displays, as on GNOME: each display shows
+  the closed island and its alerts; pointing at one brings the island there, and a full-screen app on a display
+  hides only that display's.
+- **The top of the screen for the island, if you like.** Settings → Island → Windows and the island → Its own
+  space keeps a strip as tall as the closed island along the top of its display, as the taskbar keeps its edge,
+  so maximised and snapped windows start below the island rather than under it. Off by default. Full-screen apps
+  still cover it, and it goes with Isle.
+- **The Notifications bell mutes.** Windows lets no app switch its own Do Not Disturb, so the bell is Isle's:
+  while it is on, new notifications, the network, Caps Lock and new songs wait rather than show on the island.
+  While Windows' own is on, Isle keeps quiet too, and the line under the bell says so and opens its settings.
+- **Installing and updating.** Open `isle-1.8.0-windows-x64-setup.exe` from this release: it installs for you
+  alone, with no administrator and nothing to accept, and starts Isle. Isle then looks for new versions once a day
+  and updates itself in a click, checking each download against its published SHA-256 first. Uninstalling takes
+  away everything it added, and asks before removing your settings. docs/platforms.md has the details.
+- **Notifications from every app.** Turn it on once on the Notifications page (Settings → Alerts turns it off
+  again): Isle then reads Windows' own notification list on this PC, read-only, and a new notification shows on
+  the island with its app's logo within a second. Nothing leaves the PC, and Windows' own banners stay as they
+  are. A notification's own links and Dismiss show as buttons on its card and alert; alarms, reminders, calls and
+  urgent ones stay longer and come through Do not disturb; clearing in Windows clears in Isle. A phone asking to
+  connect gets Deny and Allow on its alert, the wheel over an alert puts it away or opens it, and the closed island
+  shows a moon under Do not disturb. Windows' calendars still need a signed Isle (Windows shares them only with
+  an app that has a package identity); Isle's own events and reminders work. Until Isle's releases are signed,
+  SmartScreen may warn as you open the setup: More info, then Run anyway (docs/platforms.md says how to check the
+  setup is Isle's).
+- **The Timer is set on its page.** Type the minutes or use − and +; More sets the long break, the sessions before
+  it and what starts on its own.
+- **More in Settings.** Pages → Clipboard has Clear history and a list of apps whose copies are never kept; About
+  shows where updating stands (a new version with Update, up to date with Check now, or why it failed) and copies a
+  bug report with nothing personal in it; Assistant has Clear the conversation now; and Settings asks in the row
+  itself before clearing or resetting, Cancel being the default. Its window opens whole within the screen, also
+  when it was last left larger than the display. A clipboard card can be added to Reminders, and in the
+  clipboard's search the arrow keys choose a card.
+- **Windows' own colours and settings.** The island takes your Windows accent colour and follows it as it
+  changes; the tray menu is dark when Windows' apps are; Windows' Text size and contrast themes are followed;
+  the island has two looks, Black and Glass, and Glass stays readable where Windows does not blur (no graphics
+  card, transparency effects off, energy saver, Remote Desktop).
+- **Reveal in full screen.** Settings → Island, off by default: over a full-screen app, pushing the pointer
+  against the top of the screen brings the island out, and it goes again as the pointer leaves.
+- **Hide Isle from screen captures.** Settings → Island, off by default: the island is left out of screenshots,
+  recordings and shared screens.
+- **AI Usage for the three.** Claude Code, ChatGPT (Codex) and Antigravity, each only when installed. Its tab
+  comes by itself once a plan is signed in to. A signed-out Antigravity is no longer started (it would open a
+  sign-in page): its card says how to sign in. Turned on but not installed now, it stays listed in Settings →
+  AI Usage and on the page, saying how to bring it back, and its numbers return by themselves.
+- **Your choices stay yours.** Isle never changes a choice on its own. A settings file it can't read is kept
+  aside and never saved over, and a value it can't read costs only itself: a list keeps its good items, a number
+  comes within its range. An AI's switch stays on when its hook can't go in: its row in Settings and the island
+  say why, and Isle connects by itself once that AI's settings file is fixed. A Shelf, clipboard or timer file
+  that can't be read no longer costs the files, pictures or lengths it held, and the bug report says so. Moving
+  a plan in AI Usage keeps the place of one not signed in now, and a menu saves what was clicked even if the
+  list changed while it was open.
+- **Holds up under a pile.** A long answer streamed by an AI, a long or damaged settings file, very long
+  notification text, song titles or copied links, and a copy of thousands of files no longer slow Isle down or
+  hang it at start. A player that reports an odd playback speed no longer keeps the island redrawing. Answers
+  from the internet are read up to 8 MB and no further. A part of Isle that stops on an error can start again
+  (the clipboard's reader, the Shelf's previews, the assistant, six more) and is noted in the bug report,
+  which now names where it stopped. To-dos and reminders hold 200 characters and the list 500 to-dos (full, it
+  says so under the field), and one answer of the assistant does at most 20 things, saying so when it was
+  asked for more.
+- **The assistant's light fades smoothly from the island's edge,** as on GNOME, where it came in three or six
+  bands; and the island grows evenly as an answer arrives on 120 and 144 Hz displays too.
+- **Nothing in the way.** At rest Isle draws nothing and wakes only to look at Caps Lock while its alert is on
+  (not on the lock screen, and a quarter as often while nothing is typed or moved): about 0.1% of one CPU core
+  and 15 MB of its own memory, measured in a virtual machine with notifications on. Its program is 4.3 MB.
+  Ten seconds after it comes to rest it gives back what drawing kept for itself. With the player open, each tick
+  of a song's time draws only the seekbar and its times again, and a long conversation in the assistant draws
+  only the messages in sight; at a song's end the player stops drawing. It hides under a full-screen game or video and comes back after; it
+  holds no keyboard hook, puts nothing into other programs, and Microsoft Defender finds nothing in it.
+
+### Added
+
+- **Your AI plans in your order, and all at once.** Settings → AI Usage → Order has arrows to say which plan
+  comes first on the Usage page. Layout shows them one at a time as before, or all on the page: a line each
+  with its limits side by side, or side by side with each one's limits below. Each lays itself out for the
+  limits a plan has, one or three.
+- **The song's title in the closed island.** Settings → Island → Song title in the island, off by default:
+  while a song plays, its title and artist take the clock's place, cut short past 200 px, never moving.
+  Paused, the clock is back. From an idea of @ProMaster420's (#69).
+- **Switch tabs on hover.** Settings → Island → Switch tabs on hover, off by default: resting the pointer on
+  a tab opens its page. (#73) Thanks to @umbrellapeace.
+- **Lyrics from NetEase too.** Settings → Alerts → Lyrics from NetEase too, off by default: a song LRCLIB has
+  no lyrics for is looked up on NetEase Cloud Music as well, by isled, once per song. Listed in SECURITY.md.
+  From an idea of @ProMaster420's (#68).
+- **A seekbar that moves with the music.** Settings → Alerts → Seekbar moves with the music, off by default:
+  the upper edge of the seekbar's played part rises and falls with the song, its lower edge still, in the player
+  and beside the lyrics. It needs [cava](https://github.com/karlstav/cava) installed (the switch says so until
+  it is), and runs it only while the open island shows the music and a song plays. (#78) Thanks to
+  @umbrellapeace for the idea, and to @ProMaster420, whose cava code (#70) it is built on. With it on, the
+  seekbar is white on every look.
+- **Seventeen more shapes for the assistant.** Settings → Assistant → Look → Shape: a cat, a bunny, a bull, a
+  star, a shield, a rocket, a speech bubble, a light bulb, a brain, a book, a mug, a magnifier, a controller,
+  a witch hat, a paint brush, a sprout and a watering can, drawn, lit and animated as the round ones. Colour
+  → Natural gives each its own colours (a clay pot with green leaves, a white rocket with red fins, a cat with
+  pink ears); any other colour paints it whole, as before. Their outlines are open-bot-avatar's (MIT), by
+  Dominik Scholz.
+- **Antigravity on the Usage page.** Settings → AI Usage → Antigravity, off by default: a card for each of
+  its limits (Gemini, Claude and GPT, Argon), read with the official agy (`agy --print /usage`, agy 1.1.11 or
+  newer, which spends none of your quota) only when you open the Usage page, at most every 30 minutes. Listed in
+  SECURITY.md. With every plan on the page it is one plan, a limit for each of the three. (#32) Thanks to
+  @naufalgholib.
+- **The top bar's clock can show the date alone.** Settings → Island → Top bar clock shows → Date only: "Sun 22
+  Nov" with no time after it, for when the island's own clock already has the time.
+- **Clear Glass.** Settings → Island → Island has a third look: the same glass as Glass, clearer. More of what is
+  behind the island shows through, its colours brighter, still blurred; a white page behind it is held dark enough
+  for white text to read. (#81) Thanks to @AlphaBeast97, who made it (#82).
+- **The island over a full-screen app, at the top edge.** Settings → Island → Reveal in full screen, off by
+  default: over a full-screen video or game, the pointer at the top edge of the screen brings the island back,
+  and it goes again once the pointer leaves it. Alerts still wait until the app leaves full screen (Settings →
+  Alerts → Over full-screen apps shows them over it). (#80, #83) Thanks to @Hazem-Samir and @nitro122 for asking,
+  and to @AlphaBeast97, who made it (#84).
+
+### Changed
+
+- **The Timer page sets the whole timer.** More, under Work and Break, turns the page: Work, Break, Long break
+  and Sessions, each with − and + or a typed number, and switches for starting breaks and focus sessions on
+  their own; ✓ turns it back. − and + dim at their limits, and the sessions before a long break can change
+  during a session. Settings keeps only Do Not Disturb while focusing. The same page on Windows.
+- **An answer keeps its type as it comes.** An answer written out as you watch is set in the answer's paragraph
+  style from its first word: its words no longer shrink, nor the island step, as it grows past a line and a
+  half. A short result that comes whole ("Done") keeps the larger type. On GNOME and Windows.
+- **A running timer is a ring beside the clock.** The closed island shows the timer as its ring, filling as the
+  phase runs (white while focusing, green on a break, dimmed while paused), and no longer counts the time down
+  beside the clock: the island is narrower, and is redrawn every few seconds, not every second. On GNOME and
+  Windows.
+- **More alerts on from the start.** A new song (Settings → Alerts → Music) and a Bluetooth device's battery
+  running low are on by default, on GNOME and Windows; turn either off as before. Settings you changed stay.
+- **Updates for the right system, in the right order.** Isle's update check and the installer take the newest
+  release that has Isle's package for this system, so a fix for Windows alone never asks GNOME to update, nor one
+  for GNOME Windows. A release is published only once every system's files are on it; a test version
+  (1.9.0-beta.1) is a pre-release, never offered as an update, and one running it is offered the release it led
+  to. Settings → About → Download opens the new version's own release.
+- **A pill that sits lighter in the bar.** The top bar is 34 px round a pill, as round the notch (it was 36
+  px); the pill is 28 px tall in it, its outline fainter.
+  Open, it sits 8 px from the screen's top rather than 3, and goes back up as it closes.
+- **Large is all of Isle.** Settings → Island → Size → Large made only the open island's frame larger. Now the
+  closed island's clock, signs and sides are larger too, in a top bar 36 px tall round it; every page's type is
+  12% larger, each page laid out for it; and alerts' type with them.
+- **The top bar keeps GNOME's type and spacing.** Isle no longer sets the bar's type or spacing, so other
+  extensions' items in it keep their own look. If you had Compact top bar on (the default), the bar's text goes
+  back to your theme's, and a bar with the island hanging below it is GNOME's 32 px rather than 26.
+- **A closed island that reads at a glance.** With the island inside it the top bar is 34 px rather than 32
+  (windows start 2 px lower), the notch 30 px tall in it and a pill 28: the clock is 16 px rather than 15, and
+  the cover and signs a step larger, as clear of the island's edge as before.
+- **A slimmer island at rest.** The clock alone takes 140 px rather than 144 (152 hanging below the bar, 116
+  in a pill), and the cover, the bars, the timer and the assistant sit 24 px from the clock rather than 28. Do
+  Not Disturb's moon no longer widens it while there is room. Alerts are 50 px tall rather than 56, their large
+  figures a size smaller.
+- **Page titles in one size.** Notifications' and Reminders' titles are as large as the Calendar's, and
+  Notifications' title and its buttons sit on the page's edges, the last button under the gear.
+- **Glass with one edge.** The light along the glass's edge follows the shoulders up to the screen's top; it
+  used to run straight up the body's side, a line between the body and each shoulder.
+- **A new song comes in softly.** In the closed island the cover and title fade out, the island takes its
+  new width, and they fade in; new lyrics on show fade in too. From an idea of @ProMaster420's (#69).
+- **Isle's logo in Settings → About**, with its name and version beside it: the new logo, the notch in black glass
+  set in a polished bezel, on a deep blue lit from its edges.
+- **Settings in clearer groups.** Still six tabs: Island (Look, Clock, Top Bar, Behaviour), Pages (the tabs
+  and shortcuts, then the Timer's, Clipboard's, Apps' and World Clocks' own), Alerts (Notifications, System,
+  Music, Calendar and Timer, Calls, AI Agents), Assistant, AI Usage and About. Every setting is where it
+  was in name and keeps what you chose.
+
+### Removed
+
+- **Compact top bar** (Settings → Island). Isle no longer sets the top bar's type or spacing (see Changed), so
+  the switch had nothing left to turn on or off.
+
+### Fixed
+
+- **Glass keeps up with what is behind it.** With Glass and Clear Glass, the glass changed once more a moment
+  after the island had opened or closed, as if still matching its background: it is now blurred at the size the
+  island opens or closes to, so nothing is made again as the island comes to rest. And what moves behind it (a
+  video, a page scrolling) shows through in the same frame, where it came up to 40 ms later at 30 frames a
+  second; under the closed island this takes no more work than before.
+- **The Notifications page no longer freezes the desktop.** With the page open, a hundred notifications
+  arriving held GNOME Shell for 9 seconds and five hundred for four minutes, its memory growing past 2 GB: every
+  card was made again for each one. Now a card is added or removed on its own, the newest 50 are built first
+  (the next as the list nears its end), and a very long text is cut before it is laid out: a hundred take a
+  third of a second. Jumping to the end of a long list goes all the way to the last one.
+- **Covers no longer pile up in GNOME Shell's memory.** Every song's cover stayed there until you logged out,
+  about half a megabyte each (400 songs: 210 MB), and so did the clipboard's pictures and the Shelf's previews;
+  turning Isle off did not give them back. They are drawn by Isle itself now and let go as they change. A cover
+  of more than 40 million pixels is not decoded (a small file can claim to be huge), and a broken one is not
+  loaded again each time it shows.
+- **A switch you turned on stays on.** An AI's alerts were switched off by Isle when its settings file could
+  not be read at login; the switch now stays, its row in Settings says why, and Isle connects by itself once
+  the file is fixed. Antigravity's card on the Usage page says why it can't be read (signed out, agy not
+  installed, the assistant off) where it vanished, and a plan you turned on stays listed in Settings → AI Usage
+  while signed out. Moving a plan keeps the place of one not signed in now. Opening Settings never changes a
+  setting, and reinstalling after an uninstall keeps your top bar's look.
+- **Glass shows the top bar under a pill, not the wallpaper.** With Glass or Clear Glass, the island now and
+  then showed the wallpaper's colours where the bar should be: after a change of the glass's tint or between
+  Glass and Clear, what it showed sat a few pixels off, and when the overview's layout came late its copy stayed
+  empty. Both are placed again as they change.
+- **A click beside the closed island reaches the window under it.** Below its shoulders and past its rounded
+  corners, about 10 px each side, a click went to Isle. And the island no longer stays open after a press on
+  it is dragged off and let go over a window.
+- **A long conversation opens at once.** Fifty long messages held GNOME Shell for 2 to 3 seconds as the
+  assistant opened and kept about 180 MB after it closed: only the messages in sight are laid out now, an
+  answer joining them adds one row, and closing the assistant lets the rest go (under a tenth of a second,
+  under 10 MB). A message of more than 8,000 characters shows cut, and copies whole.
+- **isled keeps to limits, and cleans up after the AIs.** A to-do's title and a reminder's text hold 200
+  characters, the list 500 to-dos and a copy 1,000 files (longer ones kept from before show cut; the Reminders
+  field keeps what you typed and says why under it); a clipboard
+  picture of more than 40 million pixels is refused before it is decoded. opencode's, Grok's and Codex's helper
+  commands that hang are stopped with everything they started when their time runs out, and isled stopping
+  ends every AI program it started. Downloaded covers and lyrics are trimmed to the newest 500 songs as they
+  are saved, not only when isled starts. One answer does at most 20 things, saying so when asked for more.
+- **An answer's lines.** An AI now and then escaped its line breaks twice, and the assistant showed `\n` in the
+  middle of its answer; they are line breaks again, on GNOME and Windows, and a path such as `C:\new` is left
+  alone.
+- The open island no longer logs warnings at startup for the buttons under the gear, nor one about laying out an
+  alert's view; a malformed state from isled no longer breaks the conversation.
+- **Each AI in its own colour.** On Glass an AI's usage ring and alerts were lifted towards white, so Claude's
+  orange showed as a pale salmon; and a logo in its own colour sat on a badge of that same colour. Claude is
+  #D97757, ChatGPT #10A37F and Antigravity #3186FF on every look now, and such a logo stands on a grey badge.
+- **Glass stays glass in the overview.** With the Glass look, the island lost its blur while the overview was
+  up: the search field, the workspaces and their windows showed sharp through it, under what the open island
+  said. The overview is blurred behind the island now, as windows are. (#85) Thanks to @nitro122.
+- **The volume pop-up no longer flickers with more than one display.** With the pointer on another display,
+  Isle left the volume to GNOME, whose pop-up on the island's display went and came back each time another
+  pop-up (an external monitor's brightness, say) came between the volume's changes. The volume now shows in
+  the island wherever the pointer is, like the brightness since #51, and GNOME's pop-up shows on the other
+  displays only, where you may be looking. (#66) Thanks to @Hazem-Samir.
+- **The assistant's "Default" model is the one each AI really uses.** Settings → Assistant → Model named the
+  model each AI's own list puts first, though Isle answers with the one you picked in that AI itself: your
+  `model` in Codex's config.toml, Grok's `[models] default`, and now Antigravity's own pick in its settings
+  (before, Antigravity always started on its first model). A model your account can't use is still left out,
+  as before: Pi and opencode list some ChatGPT models that Codex no longer offers your account.
+- **Every page's last button sits under the gear.** The Calendar's globe, Reminders' +, the Shelf's bin, the
+  bell on an empty Notifications page and the output button beside the volume share the gear's middle, down the
+  island; they stood a few pixels left of it.
+- **The assistant opens more smoothly.** Opening it from the ✦ on a conversation laid the island out three
+  times and built every message again before its first frame; now once, the conversation kept as it is.
+- **Usage numbers come back sooner after a hiccup.** One failed answer from Claude's or Grok's server left its
+  card stale for 20 minutes; it is asked again after a minute, then five, and only then ever later. A plan turned
+  off and on in Settings is read at once.
+- **A newer Grok's model list is read too**, whichever bullet it puts before each model.
+- **The assistant's eyes stay on its body.** As a drop, a ghost, a cloud, a pebble or a capsule, its eyes
+  could run past its edge when it looked far to a side or up while hearing a loud voice. They sit a little
+  lower or smaller on those shapes now, and stay on it wherever it looks. And as it hops (an answer done, a
+  request allowed), the top of its head is no longer cut off.
+- **Pinned lyrics stay pinned into the next song.** With "A new song peeks in" on, the next song's alert
+  closed the lyrics you had pinned open, and so did the moment between two songs. The alert is left out over
+  pinned lyrics (they show the song already), and the pin waits 5 s for the next song.
+- **The phone's page no longer says "Can't reach your computer" after one hiccup.** One answer lost on the
+  Wi-Fi (as while a large file comes down) was followed by a try that could not succeed in its time, so the
+  page gave up with sharing still on. The second try is now answered at once.
+
+### Security
+
+- isled reads dates and times with [jiff](https://github.com/BurntSushi/jiff) instead of chrono, which is no
+  longer maintained (RUSTSEC-2026-0543): the clock, the calendar, app usage and the assistant's day all keep
+  to your time zone as before, daylight saving changes included.
+- Rust crates updated to their latest compatible versions (77 of them: glib and gio 0.22.11, icu 2.4, image
+  0.25.10, zbus 5.19 and more), and the build's GitHub Actions to their latest major versions.
+
+### Performance
+
+New features at 1.7.3's weight, and lighter wherever lyrics show. Measured against 1.7.3 in the same GNOME 50
+session, the two run in turn, six runs each (each dot below is one run; left of 100% is lighter).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/performance-1.8.0-dark.svg">
+  <img alt="Every benchmark run of 1.8.0 as a share of 1.7.3's median, one row per measure" src="docs/images/performance-1.8.0-light.svg">
+</picture>
+
+| | 1.7.3 | 1.8.0 |
+|---|---|---|
+| At rest: GNOME Shell CPU a minute, isled wakeups a minute | 81 ms, 2 | 82 ms, 3 |
+| Opening the island: CPU, slowest frame | 82 ms, 1.90 ms | 82 ms, 2.10 ms |
+| Closing the island: CPU, slowest frame | 58 ms, 1.65 ms | 60 ms, 1.73 ms |
+| Switching pages: CPU | 46 ms | 44 ms |
+| Widening to the lyrics and back: CPU | 102 ms, 84 ms | 104 ms, 66 ms |
+| Lyrics playing, 10 seconds: CPU | 630 ms | 509 ms |
+| Frames lost to a slow frame, in 66 openings, closings and page switches | 0 | 0 |
+| 50 openings and closings: actors left behind | 0 | 0 |
+| isled memory | 11.3 MB | 11.3 MB |
+
+- The seekbar's wave runs cava only while the open island shows the player and a song plays; its frames, about
+  60 a second, are drawn only then, its loudest band worked out once a frame. With the wave off (the default),
+  nothing of it runs.
+- The open island's bars rest while you're away, as the closed island's do.
+- Glass is blurred once as the island opens, where it was blurred again for each pixel of its bounce (8 to 11
+  sizes an opening, now 2): opening on Glass takes about 18% less CPU.
+- The assistant's answer grows the island without bouncing past each line, and streaming one takes about 30%
+  less GNOME Shell CPU on Glass; frames late because of a slow one, over three answers: 6 before, none now.
+- isled reads a streamed answer only as far as the island shows it: a 40,000-letter answer costs it 0.3 s of
+  CPU where it cost 3.7 s, and it tells the island of a 1,500-character answer 93 times, not 378.
+- Every animation still runs at 60 fps, with no frame lost to Isle.
+- Windows, its first release, so with no version before it to measure against. In a virtual machine with no
+  graphics card (so Windows draws on the processor, which a real PC's graphics card does instead): at rest under
+  0.2% of one core and 15 MB of Isle's own memory (13 MB until it is first opened); a song playing, the island
+  closed, 0.05%; a drawing takes 1.6 ms (3.8 ms for one in 20), well inside a 144 Hz display's 6.9 ms.
+- Windows, in the same virtual machine: with the Music page open and a song playing, 4% of a core where it
+  took 11%, and 23.5 MB where it took 36 (each tick drew the whole island four times a second; it draws the
+  seekbar's strip now). With a long conversation open, a frame of the assistant takes 3 ms to draw where it took
+  10 to 25. A hundred openings and closings leave memory where it was (17.2 MB), and no handle or thread more.
+- Windows: while the island opens, closes or grows, each frame hands the compositor only the part of the island
+  that changed, and the window's shape is set once per motion rather than each frame (each set makes Windows take
+  the window anew). In the virtual machine the compositor still dropped 21–27% of the frames while the island
+  moved, drawing on the processor as it does there.
+
 ## [1.7.3] - 2026-11-18
 
 Put the tabs in your own order, Pi in the voice assistant, the clock where you want it, lyrics you can pin
@@ -1882,7 +2263,8 @@ The first release.
   dark, vivid ones bright.
 - Text is at least 12 px throughout.
 
-[Unreleased]: https://github.com/zickrian/isle/compare/v1.7.3...HEAD
+[Unreleased]: https://github.com/zickrian/isle/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/zickrian/isle/compare/v1.7.3...v1.8.0
 [1.7.3]: https://github.com/zickrian/isle/compare/v1.7.2...v1.7.3
 [1.7.2]: https://github.com/zickrian/isle/compare/v1.7.1...v1.7.2
 [1.7.1]: https://github.com/zickrian/isle/compare/v1.7.0...v1.7.1

@@ -4,9 +4,13 @@
 //! The helpers isled starts for the assistant (AI CLIs, speech recognition): each leads its own process
 //! group at a lower priority, so the desktop stays smooth and nothing they start outlives them.
 
+use std::collections::HashSet;
 use std::ops::{Deref, DerefMut};
+use std::os::unix::process::CommandExt as _;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 use tokio::process::{Child, Command};
 
 /// How much they give way to the desktop (see nice(1)).
@@ -14,8 +18,11 @@ const NICENESS: libc::c_int = 10;
 /// A line of an AI CLI's output longer than this (a whole file it read, say) is skipped, never kept.
 const MAX_LINE: usize = 8 * 1024 * 1024;
 
-/// A started helper; dropped, its whole process group is killed.
-pub struct Group(Child);
+/// The process groups of the helpers running now, for `kill_all` as isled exits without dropping them.
+static GROUPS: Mutex<Option<HashSet<libc::pid_t>>> = Mutex::new(None);
+
+/// A started helper and its process group; dropped, the whole group is killed.
+pub struct Group(Child, Option<libc::pid_t>);
 
 /// Starts `command` in a process group of its own, at a lower priority. Its own folder leads its PATH, so
 /// a CLI that starts with `#!/usr/bin/env node` finds the Node installed beside it (nvm, volta…).
@@ -44,7 +51,75 @@ pub fn spawn(command: &mut Command) -> std::io::Result<Group> {
         // SAFETY: setpriority only reads its plain integer arguments.
         unsafe { libc::setpriority(libc::PRIO_PGRP, pid, NICENESS) };
     }
-    Ok(Group(child))
+    let group = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok());
+    if let Some(group) = group {
+        groups().get_or_insert_default().insert(group);
+    }
+    Ok(Group(child, group))
+}
+
+fn groups() -> std::sync::MutexGuard<'static, Option<HashSet<libc::pid_t>>> {
+    GROUPS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Kills every helper's group still running: isled is exiting (SIGTERM) without running their drops.
+pub fn kill_all() {
+    for group in groups().take().unwrap_or_default() {
+        // SAFETY: killpg only reads its plain integer arguments.
+        unsafe { libc::killpg(group, libc::SIGKILL) };
+    }
+}
+
+/// Runs `command` (in a group of its own, as `spawn`) to its end and returns its output, or `None` when it did
+/// not end within `limit`: then its whole group is killed.
+pub async fn output(
+    command: &mut Command,
+    limit: Duration,
+) -> std::io::Result<Option<std::process::Output>> {
+    command.stdout(std::process::Stdio::piped());
+    let mut group = spawn(command)?;
+    let Some(mut stdout) = group.stdout.take() else {
+        return Ok(None);
+    };
+    let run = async {
+        let mut bytes = Vec::new();
+        stdout.read_to_end(&mut bytes).await.ok()?;
+        let status = group.wait().await.ok()?;
+        Some(std::process::Output {
+            status,
+            stdout: bytes,
+            stderr: Vec::new(),
+        })
+    };
+    Ok(tokio::time::timeout(limit, run).await.ok().flatten())
+}
+
+/// For a blocking `std` command: puts it in a process group of its own, so `wait_or_kill` can end what it starts.
+pub fn own_group(command: &mut std::process::Command) -> &mut std::process::Command {
+    command.process_group(0)
+}
+
+/// Waits for `child` (started with `own_group`) up to `limit`; past it, kills its whole group and returns `None`.
+/// Blocking.
+pub fn wait_or_kill(
+    child: &mut std::process::Child,
+    limit: Duration,
+) -> std::io::Result<Option<std::process::ExitStatus>> {
+    let start = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        if start.elapsed() >= limit {
+            if let Ok(group) = libc::pid_t::try_from(child.id()) {
+                // SAFETY: killpg only reads its plain integer arguments.
+                unsafe { libc::killpg(group, libc::SIGKILL) };
+            }
+            child.wait()?;
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// Whether `program`, or the Node it would run on, is a snap's.
@@ -80,6 +155,9 @@ impl Drop for Group {
         if let Some(pid) = self.0.id().and_then(|pid| libc::pid_t::try_from(pid).ok()) {
             // SAFETY: killpg only reads its plain integer arguments.
             unsafe { libc::killpg(pid, libc::SIGKILL) };
+        }
+        if let (Some(group), Some(groups)) = (self.1, groups().as_mut()) {
+            groups.remove(&group);
         }
     }
 }

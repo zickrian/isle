@@ -15,8 +15,9 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {TILES, describeActions, failed, namesProject, outcomeOf, runnable, slotsFor, stoppable, terminalLine} from './actionRules.js';
+import {TILES, answerIsLong, describeActions, failed, namesProject, outcomeOf, runnable, slotsFor, stoppable, streamedTurn, terminalLine} from './actionRules.js';
 import {Bot} from './bot.js';
+import {ROOM, withRoom} from './botIcon.js';
 import {ChatView, CommandCard, answerMarkup, elapsed} from './chat.js';
 import {isTerminal} from './clipboard.js';
 import {answerPlain} from './format.js';
@@ -64,8 +65,6 @@ const IDEAS = [
 export const UNDO_MS = 5000;
 /** Answers past this many characters are cut, the panel being small. */
 const MAX_REPLY = 360;
-/** Answers longer than this read as a paragraph: set smaller and lighter. */
-const LONG_REPLY = 90;
 /** Selected text past this many characters is cut before it goes to the AI. */
 const MAX_SELECTION = 4000;
 const SELECTION_TIMEOUT_MS = 500;
@@ -134,9 +133,17 @@ class Face extends St.DrawingArea {
         this._look = {x: 0, y: 0};
         this.connect('repaint', area => {
             const cr = area.get_context();
+            // Its room round its box first (see `vfunc_allocate`): a hop never cuts off its top.
+            const room = Math.ceil(ROOM * px(FACE_SIZE));
+            cr.translate(room, room);
             this.bot.paint(cr, px(FACE_SIZE));
             cr.$dispose();
         });
+    }
+
+    /** Laid out at its size; drawn with room round it for its gestures (see ROOM in botIcon.js). */
+    vfunc_allocate(box) {
+        super.vfunc_allocate(withRoom(box, ROOM * px(FACE_SIZE)));
     }
 
     /** The character's animation clock (s). */
@@ -182,10 +189,12 @@ class Face extends St.DrawingArea {
 
     /** Looking towards the point `x`, `y` on screen. */
     _towards(x, y) {
+        // From its middle: its box's, the same with the room drawn round it.
         const [fx, fy] = this.get_transformed_position();
+        const [width, height] = this.get_transformed_size();
         const scale = uiScale();
-        this._look.x = Math.max(-1, Math.min(1, (x - fx - FACE_SIZE * scale / 2) / (260 * scale)));
-        this._look.y = Math.max(-1, Math.min(1, (y - fy - FACE_SIZE * scale / 2) / (180 * scale)));
+        this._look.x = Math.max(-1, Math.min(1, (x - fx - width / 2) / (260 * scale)));
+        this._look.y = Math.max(-1, Math.min(1, (y - fy - height / 2) / (180 * scale)));
         return this._look;
     }
 });
@@ -385,6 +394,13 @@ export const VoiceView = GObject.registerClass({
         this._workingAt = 0;
         this._stepAt = 0;
         this._stillShown = '';
+        /** The turn whose answer streamed in sight (see `answerIsLong`); put away, forgotten, so an answer reopened
+         * once done goes by its length. */
+        this._streamed = null;
+        this.connect('notify::mapped', () => {
+            if (!this.mapped)
+                this._streamed = null;
+        });
 
         this._timeline = new Clutter.Timeline({actor: this, duration: 1000, repeat_count: -1});
         this._timeline.connect('new-frame', () => this._tick());
@@ -407,9 +423,10 @@ export const VoiceView = GObject.registerClass({
             this._boost = Math.max(this._boost ?? 0, REPLY_BOOST);
         this._phase = state.phase;
         this._syncClose();
-        this._exchange = {heard: state.heard ?? '', reply: clip(state.reply ?? '')};
+        const reply = typeof state.reply === 'string' ? state.reply : '';
+        this._exchange = {heard: state.heard ?? '', reply: clip(reply)};
         /** Whether the answer was cut: the chevron then opens it whole in the conversation. */
-        this._replyCut = state.phase === 'reply' && this._exchange.reply !== (state.reply ?? '').trim();
+        this._replyCut = state.phase === 'reply' && this._exchange.reply !== reply.trim();
         const heard = state.heard ? `“${state.heard}”` : '';
         const step = state.phase === 'acting' ? describeActions(state.actions) : state.activity || '';
         this._noteStep(state.phase, step);
@@ -421,7 +438,7 @@ export const VoiceView = GObject.registerClass({
             // “ttd”…"), else thinking.
             thinking: [heard, clip(state.draft ?? '') || step || 'Thinking…', !state.draft, Boolean(state.draft)],
             acting: [heard, step, true],
-            reply: [heard, clip(state.reply ?? ''), false, true],
+            reply: [heard, clip(reply), false, true],
             error: [heard, state.error || 'Something went wrong', false],
         }[state.phase] ?? ['', '', true];
         this._heard.text = top;
@@ -446,7 +463,8 @@ export const VoiceView = GObject.registerClass({
             this._text.add_style_class_name('isle-voice-text-dim');
         else
             this._text.remove_style_class_name('isle-voice-text-dim');
-        if (!dim && main.length > LONG_REPLY)
+        this._streamed = this.mapped ? streamedTurn(state, this._streamed) : null;
+        if (!dim && answerIsLong(state, main, this._streamed))
             this._text.add_style_class_name('isle-voice-text-long');
         else
             this._text.remove_style_class_name('isle-voice-text-long');
@@ -558,6 +576,21 @@ export const VoiceView = GObject.registerClass({
         this._syncEarlier();
         if (this.chatOpen)
             this.emit('size-changed');
+    }
+
+    /** The conversation as last set. */
+    get history() {
+        return this._history;
+    }
+
+    /** Shows the conversation with nothing else of opening it (or hides it again), while the view is laid out ahead,
+     * out of sight (the controller's `_warmUp`): its rows' text is then made and placed before the assistant is
+     * opened on it, not in the frames it opens in. */
+    warmChat(shown) {
+        // Measured while still shown and styled, for `fit` to find when it opens.
+        if (!shown && this._chat.visible)
+            this._chat.naturalHeight(this.preferredWidth, Infinity);
+        this._chat.visible = shown && this._history.length > 0;
     }
 
     /** The chevron by what was heard, when the conversation holds more than the pill shows. */
@@ -912,6 +945,8 @@ export const VoiceView = GObject.registerClass({
             }
         } else if (!active) {
             this._timeline.stop();
+            // Put away: the conversation's rows scrolled up to go (isled keeps the conversation).
+            this._chat.release();
         }
     }
 
@@ -986,7 +1021,7 @@ const MAX_DONE_STEPS = 3;
 
 /** An answer cut to MAX_REPLY characters at a word's end, its Markdown kept whole. */
 function clip(text) {
-    const trimmed = text.trim();
+    const trimmed = typeof text === 'string' ? text.trim() : '';
     if (trimmed.length <= MAX_REPLY)
         return trimmed;
     // At a word's end, so no word or emoji is split (half an emoji is not even text).

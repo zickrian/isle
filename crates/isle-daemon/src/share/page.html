@@ -736,8 +736,11 @@ async function poll() {
     while (!finished && !document.hidden) {
       let state;
       try {
-        // The computer answers within 25 s; after a failure, a quicker try.
-        const answer = await fetchWithin(api(`api/state${version === null ? '' : `?v=${version}`}`), failures ? 8000 : 32000);
+        // The computer answers within 25 s, when something changed or that long passed. After a failure, a
+        // quicker try, asked without the version so the answer comes at once: one that waited for a change
+        // would outlast the shorter time and count as a second failure with the computer right there.
+        const since = version === null || failures ? '' : `?v=${version}`;
+        const answer = await fetchWithin(api(`api/state${since}`), failures ? 8000 : 32000);
         if (answer.status === 429)
           throw new Error('slow down');
         state = await answer.json();

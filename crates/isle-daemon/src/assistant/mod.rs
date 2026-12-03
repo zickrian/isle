@@ -7,7 +7,6 @@
 mod agenda;
 mod agent;
 mod agy;
-mod answer;
 mod apps;
 mod brain;
 mod chat;
@@ -32,7 +31,7 @@ mod whisper;
 use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use isle_core::voice::{Endpointer, Verdict, meter, rms};
 use log::{info, warn};
@@ -44,9 +43,15 @@ use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::{Connection, fdo, interface};
 
 pub use self::agenda::Sources;
+pub use self::agy::{UsageError as AgyUsageError, signed_in as agy_signed_in, usage as agy_usage};
+// What every AI answers with is shared with every system (isle-assistant).
+use isle_assistant::answer;
+use isle_assistant::request::{one_line, said, soften};
+
 use self::brain::{Brain, Failure};
-pub use self::brain::{Provider, install_dirs};
+pub use self::brain::{Installed, Provider, install_dirs};
 use self::chat::{Chat, Item, Keep};
+pub use self::child::kill_all;
 pub use self::claude::config_dir as claude_config_dir;
 pub use self::codex::user_home as codex_home;
 pub use self::grok::{
@@ -56,7 +61,6 @@ pub use self::grok::{
 use self::mic::Mic;
 use self::models::{Catalogs, Why};
 pub use self::models::{claude_plan, codex_plan, plan_seen, set_assistant_on};
-pub use self::tasks::shows_whole;
 use self::whisper::Whisper;
 use crate::store::{Store, data_dir};
 
@@ -220,89 +224,6 @@ impl Notification {
             text.join(" — ")
         )
     }
-}
-
-/// Words that mark a request as English, and ones that mark it as Indonesian.
-const ENGLISH: &[&str] = &[
-    "the", "my", "me", "is", "are", "what", "why", "how", "please", "open", "close", "to", "in",
-    "of", "and", "for", "it", "this", "that", "can", "you", "your", "i", "play", "turn", "set",
-    "find", "show", "remind", "not", "with", "on", "off", "make", "file",
-];
-const INDONESIAN: &[&str] = &[
-    "aku",
-    "kamu",
-    "gw",
-    "gue",
-    "lu",
-    "yang",
-    "dan",
-    "di",
-    "ke",
-    "ini",
-    "itu",
-    "apa",
-    "kenapa",
-    "gimana",
-    "bagaimana",
-    "tolong",
-    "buka",
-    "tutup",
-    "bisa",
-    "mau",
-    "ya",
-    "dong",
-    "sama",
-    "buat",
-    "jadi",
-    "lagi",
-    "udah",
-    "sudah",
-    "belum",
-    "nggak",
-    "gak",
-    "ga",
-    "tidak",
-    "isinya",
-    "dari",
-    "untuk",
-    "pake",
-    "pakai",
-    "cari",
-];
-
-/// The request in the prompt; one plainly in English says so, as the instructions' Indonesian examples
-/// pull some AIs (Codex) into answering English in Indonesian.
-fn said(text: &str) -> String {
-    let words: Vec<String> = text
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_lowercase)
-        .collect();
-    let indonesian = words
-        .iter()
-        .any(|word| INDONESIAN.contains(&word.as_str()) || word.ends_with("nya"));
-    let english = words.iter().any(|word| ENGLISH.contains(&word.as_str()));
-    if english && !indonesian {
-        format!("The user said, in English (so reply in English): \"{text}\"")
-    } else {
-        format!("The user said: \"{text}\"")
-    }
-}
-
-/// `text` on one line with its quotes softened, so it cannot pose as the prompt's own structure.
-fn one_line(text: &str) -> String {
-    soften(&text.split_whitespace().collect::<Vec<_>>().join(" "))
-}
-
-/// `text` with every run of quotes cut to one, so no number of them adds up to a closing \"\"\".
-fn soften(text: &str) -> String {
-    let mut softened = String::with_capacity(text.len());
-    for c in text.chars() {
-        if c != '"' || !softened.ends_with('"') {
-            softened.push(c);
-        }
-    }
-    softened
 }
 
 /// What the D-Bus methods hand the assistant's loop.
@@ -547,7 +468,7 @@ struct Session {
     /// The user's data as last sent in this conversation.
     sent_data: Option<String>,
     /// The day the conversation began, and its answered turns.
-    day: Option<NaiveDate>,
+    day: Option<Date>,
     turns: u32,
     /// Whether the island shows the assistant; closed, a request is answered in the background.
     open: bool,
@@ -667,7 +588,7 @@ impl Session {
     }
 
     /// Starts a new conversation on a new day, or after `MAX_TURNS`.
-    fn resume(&mut self, today: NaiveDate) {
+    fn resume(&mut self, today: Date) {
         if self.day.is_some_and(|day| day != today) || self.turns >= MAX_TURNS {
             self.drop_conversation();
         }
@@ -686,7 +607,7 @@ impl Session {
     }
 
     /// An answer came: the conversation counts it, and belongs to the day it began.
-    fn answered(&mut self, data: String, today: NaiveDate) {
+    fn answered(&mut self, data: String, today: Date) {
         self.sent_data = Some(data);
         self.day.get_or_insert(today);
         self.turns += 1;
@@ -695,7 +616,7 @@ impl Session {
     /// The request as sent to the AI: the first one of a conversation explains the job.
     /// `data` sums up the user's own data; it is sent again only when it changed.
     fn prompt(&self, text: &str, data: &str) -> String {
-        let now = chrono::Local::now().format("%A %Y-%m-%d %H:%M");
+        let now = crate::clock::local_now().strftime("%A %Y-%m-%d %H:%M");
         let extra = self.extra();
         // Introduced once a turn got an answer: a first turn that failed is explained again.
         if self.sent_data.is_some() {
@@ -1068,8 +989,8 @@ impl Talk {
 }
 
 /// The local date, by which the chat starts afresh each day.
-fn today() -> NaiveDate {
-    chrono::Local::now().date_naive()
+fn today() -> Date {
+    crate::clock::local_today()
 }
 
 /// When the conversation is next looked at for being over (wall-clock ms): as its quiet time ends, or just
@@ -1085,7 +1006,7 @@ fn chat_check_at(chat: &Chat, keep: Keep) -> Option<i64> {
 
 /// At a new day (between turns): the conversation starts over and older ones are deleted, once a day
 /// (`pruned` is the day they last were) and off the runtime's thread.
-fn new_day(session: &mut Session, pruned: &mut Option<NaiveDate>) {
+fn new_day(session: &mut Session, pruned: &mut Option<Date>) {
     let today = today();
     session.resume(today);
     if pruned.replace(today) != Some(today) {
@@ -2083,18 +2004,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn says_when_a_request_is_english() {
-        let english = "The user said, in English (so reply in English): ";
-        assert!(said("remind me to call mom in 2 hours").starts_with(english));
-        assert!(said("find my CV and open it").starts_with(english));
-        assert!(said("close spotify").starts_with(english));
-        assert!(said("spotify").starts_with("The user said: "));
-        assert!(said("buka spotify dong").starts_with("The user said: "));
-        assert!(said("tolong open file nya").starts_with("The user said: "));
-        assert!(said("kenapa laptop aku lemot").starts_with("The user said: "));
-    }
-
-    #[test]
     fn a_refused_model_gives_way_to_the_default() {
         let mut session = Session::default();
         session.context.codex_model = "gpt-9".into();
@@ -2390,7 +2299,7 @@ mod tests {
 
     #[test]
     fn a_conversation_carries_on_until_the_day_ends() {
-        let day = NaiveDate::from_ymd_opt(2026, 10, 21).unwrap();
+        let day = jiff::civil::date(2026, 10, 21);
         let mut session = Session {
             conversation: Some("abc".into()),
             ..Session::default()
@@ -2404,13 +2313,13 @@ mod tests {
                 .prompt("lanjut", "Reminders: none")
                 .contains("open_url")
         );
-        session.resume(day.succ_opt().unwrap());
+        session.resume(day.tomorrow().unwrap());
         assert_eq!((session.conversation, session.sent_data), (None, None));
     }
 
     #[test]
     fn a_long_conversation_starts_over() {
-        let day = NaiveDate::from_ymd_opt(2026, 10, 21).unwrap();
+        let day = jiff::civil::date(2026, 10, 21);
         let mut session = Session {
             conversation: Some("abc".into()),
             ..Session::default()

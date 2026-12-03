@@ -12,7 +12,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context, bail};
-use chrono::{DateTime, Local, NaiveDate};
+use jiff::civil::Date;
+
+use crate::clock::local_date;
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -20,11 +22,14 @@ use tokio::process::Command;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::answer::{Answer, SCHEMA};
+use super::brain::Installed;
 use super::child::{self, Events};
 
 const STDERR_LINES: usize = 20;
 /// Longest a first request waits for `grok models` to name the plan's default.
 const DEFAULT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+/// Deleting a conversation takes longer than this only when Grok is stuck.
+const FORGET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// The file in each workspace's sessions folder where Grok keeps every prompt it was given.
 const HISTORY: &str = "prompt_history.jsonl";
 /// A turn that searches and then answers fits in this many model rounds.
@@ -337,7 +342,7 @@ async fn read_turn(
         "\"type\": \"error\"",
     ];
     let mut written = String::new();
-    let mut shown = String::new();
+    let mut shown = super::answer::Draft::default();
     while let Some(event) = events.next(words).await? {
         if let Some(id) = event["session_id"].as_str().filter(|id| !id.is_empty()) {
             *conversation = Some(id.to_owned());
@@ -363,7 +368,7 @@ async fn read_turn(
 fn note_delta(
     event: &Value,
     written: &mut String,
-    shown: &mut String,
+    shown: &mut super::answer::Draft,
     draft: Option<&UnboundedSender<String>>,
 ) {
     let delta = &event["delta"];
@@ -379,11 +384,8 @@ fn note_delta(
             return;
         }
     }
-    if let (Some(draft), Some(say)) = (draft, super::answer::partial_say(written))
-        && say != *shown
-    {
-        draft.send(say.clone()).ok();
-        *shown = say;
+    if let (Some(draft), Some(say)) = (draft, shown.after(written)) {
+        draft.send(say.to_owned()).ok();
     }
 }
 
@@ -528,7 +530,7 @@ fn trust_workspace(workspace: &Path) {
         .to_string_lossy()
         .replace('\\', "\\\\")
         .replace('"', "\\\"");
-    let now = chrono::Utc::now().timestamp();
+    let now = jiff::Timestamp::now().as_second();
     let text = format!("[folders.\"{path}\"]\ntrusted = true\ndecided_at = {now}\n");
     std::fs::write(home().join("trusted_folders.toml"), text).ok();
 }
@@ -641,7 +643,8 @@ fn proxy_from_config() -> Option<String> {
 
 /// Unix milliseconds, 0 when unreadable.
 fn rfc3339_ms(text: &str) -> i64 {
-    chrono::DateTime::parse_from_rfc3339(text).map_or(0, |time| time.timestamp_millis())
+    text.parse::<jiff::Timestamp>()
+        .map_or(0, jiff::Timestamp::as_millisecond)
 }
 
 /// Deletes Isle's Grok conversation `id` now (an id as Grok makes them, never a path).
@@ -663,8 +666,8 @@ pub fn forget(id: &str) {
         for var in UNSET {
             command.env_remove(var);
         }
-        if let Ok(mut child) = command.spawn() {
-            let _ = child.wait();
+        if let Ok(mut child) = child::own_group(&mut command).spawn() {
+            let _ = child::wait_or_kill(&mut child, FORGET_TIMEOUT);
         }
     }
     forget_files(id);
@@ -767,9 +770,9 @@ fn delete_index() {
 }
 
 /// Deletes Isle's Grok conversations last changed before `today`.
-pub fn prune(today: NaiveDate) {
+pub fn prune(today: Date) {
     /// Removes session folders last changed before `today`, prompt histories, and folders left empty.
-    fn walk(dir: &Path, today: NaiveDate) {
+    fn walk(dir: &Path, today: Date) {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
         };
@@ -793,7 +796,7 @@ pub fn prune(today: NaiveDate) {
                 let old = entry
                     .metadata()
                     .and_then(|meta| meta.modified())
-                    .is_ok_and(|time| DateTime::<Local>::from(time).date_naive() < today);
+                    .is_ok_and(|time| local_date(time).is_some_and(|day| day < today));
                 if old {
                     std::fs::remove_dir_all(&path).ok();
                 }

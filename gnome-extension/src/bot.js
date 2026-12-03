@@ -2,12 +2,16 @@
 // Copyright (C) 2026 zickrian
 
 // The assistant's character, drawn with Cairo alone so Settings can draw it too: its body, its eyes, its glow.
-// Shapes and expressions after bloub (MIT, © 2026 Jérémy Perret, github.com/jeremy-prt/bloub).
+// Shapes and expressions after bloub (MIT, © 2026 Jérémy Perret, github.com/jeremy-prt/bloub); the object shapes
+// (botMascots.js) after open-bot-avatar (MIT, © 2026 Dominik Scholz, github.com/DominikScholz/open-bot-avatar).
 
 import Cairo from 'cairo';
 
-/** Each shape is its radius at this many angles round the centre, so any two morph by blending radii. */
-const SAMPLES = 64;
+import {MASCOTS} from './botMascots.js';
+
+/** Each shape is this many points round its outline, from its right, clockwise, so any two morph by blending
+ * them point by point. The round shapes are given as their radius at as many angles round the centre. */
+const SAMPLES = 128;
 const ANGLES = Array.from({length: SAMPLES}, (_, i) => i / SAMPLES * 2 * Math.PI);
 const COS = ANGLES.map(Math.cos);
 const SIN = ANGLES.map(Math.sin);
@@ -95,20 +99,29 @@ function ghost() {
     return points;
 }
 
-/** The shapes to pick from, in order; a squircle or a capsule weighs as much as the circle at a larger peak. */
-export const SHAPES = {
+/** A shape's outline from its radius at each angle: x, y for each of SAMPLES points, in body radii. */
+const outlineOf = radii => Float64Array.from({length: 2 * SAMPLES}, (_, i) => radii[i >> 1] * (i % 2 ? SIN : COS)[i >> 1]);
+
+/** The round shapes; a squircle or a capsule weighs as much as the circle at a larger peak. `eyes` is where the
+ * eyes sit on a shape (across and down, in body radii) and how big, so they stay well inside it. */
+const ROUND = {
     circle: {label: 'Circle', radii: new Float64Array(SAMPLES).fill(1)},
-    pebble: {label: 'Pebble', radii: normalize(ANGLES.map(a => 1 + 0.075 * Math.cos(2 * a + 0.5) + 0.035 * Math.cos(3 * a + 2.1)), 1.02)},
+    pebble: {label: 'Pebble', eyes: {y: -0.03, size: 0.94}, radii: normalize(ANGLES.map(a => 1 + 0.075 * Math.cos(2 * a + 0.5) + 0.035 * Math.cos(3 * a + 2.1)), 1.02)},
     squircle: {label: 'Squircle', radii: normalize(ANGLES.map((_, i) => (Math.abs(COS[i]) ** 4.2 + Math.abs(SIN[i]) ** 4.2) ** (-1 / 4.2)), 1.1)},
-    capsule: {label: 'Capsule', radii: normalize(fromPolygon(hullOfCircles(-0.42, 0, 0.62, 0.42, 0, 0.62)), 1.08)},
-    cloud: {label: 'Cloud', radii: normalize(unionOfCircles([{x: -0.44, y: 0.2, r: 0.54}, {x: 0.46, y: 0.2, r: 0.5},
+    capsule: {label: 'Capsule', eyes: {size: 0.95}, radii: normalize(fromPolygon(hullOfCircles(-0.42, 0, 0.62, 0.42, 0, 0.62)), 1.08)},
+    cloud: {label: 'Cloud', eyes: {y: 0.15, size: 0.9}, radii: normalize(unionOfCircles([{x: -0.44, y: 0.2, r: 0.54}, {x: 0.46, y: 0.2, r: 0.5},
         {x: 0.02, y: 0.3, r: 0.6}, {x: -0.24, y: -0.3, r: 0.48}, {x: 0.3, y: -0.24, r: 0.44}]), 1.06)},
-    hexagon: {label: 'Hexagon', radii: normalize(fromPolygon(roundedPolygon(6, 1.04, 0.26)), 1.04)},
-    drop: {label: 'Drop', radii: normalize(fromPolygon(hullOfCircles(0, 0.28, 0.66, 0, -0.96, 0.05)), 1.06)},
-    ghost: {label: 'Ghost', radii: normalize(fromPolygon(ghost()), 1.04)},
+    hexagon: {label: 'Hexagon', eyes: {size: 0.95}, radii: normalize(fromPolygon(roundedPolygon(6, 1.04, 0.26)), 1.04)},
+    drop: {label: 'Drop', eyes: {y: 0.28, size: 0.68}, radii: normalize(fromPolygon(hullOfCircles(0, 0.28, 0.66, 0, -0.96, 0.05)), 1.06)},
+    ghost: {label: 'Ghost', eyes: {y: 0.02, size: 0.9}, radii: normalize(fromPolygon(ghost()), 1.04)},
 };
-/** Where the eyes sit on each shape (down, in body radii) and how big, so they stay well inside it. */
-const EYE_FIT = {cloud: {y: 0.1, size: 1}, drop: {y: 0.2, size: 0.9}, hexagon: {y: 0, size: 0.95}, ghost: {y: -0.06, size: 1}};
+/** The shapes to pick from, in order: the round ones, then the objects. Each has its `label`, its `outline` and
+ * its `eyes` ({x, y, size}); an object also its own colours, `natural` (see botMascots.js). */
+export const SHAPES = Object.fromEntries([
+    ...Object.entries(ROUND).map(([name, {label, radii, eyes}]) => [name, {label, outline: outlineOf(radii), eyes}]),
+    ...Object.entries(MASCOTS).map(([name, {label, outline, eyes, natural}]) =>
+        [name, {label, outline: Float64Array.from(outline), eyes, natural}]),
+].map(([name, {eyes, ...shape}]) => [name, {...shape, eyes: {x: 0, y: 0, size: 1, ...eyes}}]));
 
 /** '#rrggbb' to RGB in 0..1. */
 const hex = value => [1, 3, 5].map(i => parseInt(value.slice(i, i + 2), 16) / 255);
@@ -152,12 +165,29 @@ function glowAround(base) {
     return [turn(-28), turn(0), turn(30)];
 }
 
-/** How the bot looks from Settings' `bot-color` and `bot-glow`: its body's shades, its eyes, its glow. */
-export function paletteFor(color = 'cloud', glow = 'match') {
-    const preset = COLORS[color];
-    const base = preset ? hex(preset.body) : /^#[0-9a-f]{6}$/i.test(color) ? hex(color) : hex(COLORS.cloud.body);
+/** `bot-color` for a shape's own colours: an object's as it is in life (a clay pot, green leaves); a round shape
+ * has none, and is Cloud. */
+export const NATURAL = 'natural';
+
+/** A body colour's lit and shaded sides: light from the top left, a shade that keeps the colour (cool grey for
+ * white). */
+function shades(base) {
     const dark = luminance(base) < 0.42;
-    const light = base.every(v => v > 0.9);
+    return {
+        base,
+        light: mix(base, [1, 1, 1], dark ? 0.22 : 0.55),
+        shade: base.every(v => v > 0.9) ? [0.74, 0.76, 0.84] : mix(base, [0, 0, 0.04], dark ? 0.35 : 0.3),
+    };
+}
+
+/** How the bot looks from Settings' `bot-color` and `bot-glow`: its body's shades, its eyes, its glow. With
+ * `bot-color` on Natural, `shape`'s own colours: its face's as the body's, and `parts` to paint over it. */
+export function paletteFor(color = 'cloud', glow = 'match', shape = 'circle') {
+    const natural = color === NATURAL ? SHAPES[shape]?.natural : null;
+    const preset = COLORS[color];
+    const base = natural ? hex(natural.face)
+        : preset ? hex(preset.body) : /^#[0-9a-f]{6}$/i.test(color) ? hex(color) : hex(COLORS.cloud.body);
+    const dark = luminance(base) < 0.42;
     let glowColors;
     if (glow === 'classic')
         glowColors = CLASSIC_GLOW;
@@ -166,13 +196,13 @@ export function paletteFor(color = 'cloud', glow = 'match') {
     else
         glowColors = preset ? preset.glow.map(rgb) : glowAround(base);
     return {
-        base,
-        // Lit from the top left: a lighter side, and a shade that keeps the colour (cool grey for white).
-        light: mix(base, [1, 1, 1], dark ? 0.22 : 0.55),
-        shade: light ? [0.74, 0.76, 0.84] : mix(base, [0, 0, 0.04], dark ? 0.35 : 0.3),
+        ...shades(base),
         eyes: dark ? [0.96, 0.96, 0.98] : [0.07, 0.07, 0.09],
         glow: glowColors,
         dark,
+        // Each other part's shades and closed paths (x, y in body radii), for the shape they were made for.
+        parts: natural ? natural.parts.map(({color: part, paths}) => ({...shades(hex(part)), paths})) : null,
+        partsOf: natural ? shape : null,
     };
 }
 
@@ -219,6 +249,12 @@ const FORESHORTEN = 0.3;
 const EYE_ROLL = 0.4;
 /** How fast (per second) a new expression and a new shape take over: about a third of a second. */
 const MORPH_RATE = 10;
+/** How fast (per second) a shape's own colours fade in once it has taken its shape (a quarter of a second), and
+ * out as another colour or shape is picked (an eighth). */
+const PARTS_IN_RATE = 4;
+const PARTS_OUT_RATE = 8;
+/** The colours that move to a new palette's, as drawn (see `_shown`). */
+const SHOWN_KEYS = ['light', 'base', 'shade', 'eyes'];
 /** A blink: the eye squashes shut in the first part of it and opens in the rest (s). */
 const BLINK_S = 0.18;
 const BLINK_CLOSING = 0.45;
@@ -254,12 +290,23 @@ function rotate(u, v, angle) {
 export class Bot {
     /** Starts in `shape`, in a `paletteFor` palette. */
     constructor({shape = 'circle', palette = paletteFor()} = {}) {
-        this.palette = palette;
-        this._radii = Float64Array.from(SHAPES[shape]?.radii ?? SHAPES.circle.radii);
-        this._goalRadii = SHAPES[shape]?.radii ?? SHAPES.circle.radii;
-        this._fit = {y: 0, size: 1, ...EYE_FIT[shape]};
-        this._goalFit = this._fit;
+        /** The body's and eyes' colours as drawn: they move to a new palette's as a new shape does. */
+        this._shown = {light: new Float64Array(3), base: new Float64Array(3), shade: new Float64Array(3), eyes: new Float64Array(3)};
+        /** A shape's own colours' parts going (another colour picked): drawn fading out, `_partsOut` to 0. */
+        this._leaving = null;
+        this._partsOut = 0;
+        this._palette = palette;
+        for (const key of SHOWN_KEYS)
+            this._shown[key].set(palette[key]);
+        const {outline, eyes} = SHAPES[shape] ?? SHAPES.circle;
+        this._outline = Float64Array.from(outline);
+        this._goalOutline = outline;
+        this._fit = eyes;
+        this._goalFit = eyes;
         this._points = new Float64Array(2 * SAMPLES);
+        /** The shape it is turning to, and how far its own colours' parts have faded in on it (0..1). */
+        this._shape = SHAPES[shape] ? shape : 'circle';
+        this._partsIn = 1;
         this._head = {forward: new Float64Array(3), across: new Float64Array(3), up: new Float64Array(3)};
         this._places = [0, 1].map(() => ({x: 0, y: 0, at: new Float64Array(3), across: new Float64Array(3)}));
         this._turn = {yaw: 0, pitch: 0, roll: 0, split: 0, lift: 0, squash: 0};
@@ -290,6 +337,26 @@ export class Bot {
         this._expression = copyExpression(EXPRESSIONS.attentive);
     }
 
+    /** Its colours (a `paletteFor` palette); the body's and the eyes' move to a new one's, and its own colours'
+     * parts fade out and in. */
+    get palette() {
+        return this._palette;
+    }
+
+    set palette(palette) {
+        const before = this._palette;
+        this._palette = palette;
+        // The same shape's own colours again (another glow, say): they stay as they are.
+        if (Boolean(before.parts) === Boolean(palette.parts) && before.partsOf === palette.partsOf)
+            return;
+        // Parts shown now go out as the new ones come in (on the shape, once it has its shape).
+        if (before.parts && before.partsOf === this._shape && this._partsIn > 0) {
+            this._leaving = before;
+            this._partsOut = this._partsIn;
+        }
+        this._partsIn = 0;
+    }
+
     /** What it is doing now (see `setForm`). */
     get form() {
         return this._form;
@@ -308,11 +375,13 @@ export class Bot {
 
     /** A new shape, morphed to; a blink hides the change. */
     setShape(shape) {
-        const goal = SHAPES[shape]?.radii ?? SHAPES.circle.radii;
-        if (goal === this._goalRadii)
+        const {outline, eyes} = SHAPES[shape] ?? SHAPES.circle;
+        if (outline === this._goalOutline)
             return;
-        this._goalRadii = goal;
-        this._goalFit = {y: 0, size: 1, ...EYE_FIT[shape]};
+        this._goalOutline = outline;
+        this._goalFit = eyes;
+        this._shape = SHAPES[shape] ? shape : 'circle';
+        this._partsIn = 0;
         this.blink();
     }
 
@@ -383,13 +452,30 @@ export class Bot {
             for (const key of EYE_KEYS)
                 shape.eyes[index][key] += (goal.eyes[index][key] - shape.eyes[index][key]) * morph;
         }
-        for (let i = 0; i < SAMPLES; i++)
-            this._radii[i] += (this._goalRadii[i] - this._radii[i]) * morph;
         if (this._fit !== this._goalFit) {
-            this._fit = {y: this._fit.y + (this._goalFit.y - this._fit.y) * morph,
-                size: this._fit.size + (this._goalFit.size - this._fit.size) * morph};
-            if (Math.abs(this._fit.y - this._goalFit.y) < 1e-3)
-                this._fit = this._goalFit;
+            for (let i = 0; i < 2 * SAMPLES; i++)
+                this._outline[i] += (this._goalOutline[i] - this._outline[i]) * morph;
+            const {x, y, size} = this._fit, goalFit = this._goalFit;
+            this._fit = {x: x + (goalFit.x - x) * morph, y: y + (goalFit.y - y) * morph, size: size + (goalFit.size - size) * morph};
+            // There, to a thousandth of the body: the shape and its eyes are the new one's.
+            if (Math.abs(this._fit.x - goalFit.x) + Math.abs(this._fit.y - goalFit.y) + Math.abs(this._fit.size - goalFit.size) < 1e-3 &&
+                this._outline.every((value, i) => Math.abs(value - this._goalOutline[i]) < 1e-3)) {
+                this._outline.set(this._goalOutline);
+                this._fit = goalFit;
+            }
+        } else if (this._partsIn < 1) {
+            // In its new shape: the parts of its own colours come in on it, never over a shape still turning.
+            this._partsIn = Math.min(1, this._partsIn + dt * PARTS_IN_RATE);
+        }
+        if (this._leaving) {
+            this._partsOut = Math.max(0, this._partsOut - dt * PARTS_OUT_RATE);
+            if (this._partsOut === 0)
+                this._leaving = null;
+        }
+        for (const key of SHOWN_KEYS) {
+            const shown = this._shown[key], goal = this._palette[key];
+            for (let i = 0; i < 3; i++)
+                shown[i] += (goal[i] - shown[i]) * morph;
         }
 
         if (time >= this._nextBlink) {
@@ -536,7 +622,7 @@ export class Bot {
         const radius = size * HEAD;
         let left = 0, right = 0, top = 0, bottom = 0;
         for (let i = 0; i < SAMPLES; i++) {
-            const x = radius * this._goalRadii[i] * COS[i], y = radius * this._goalRadii[i] * SIN[i];
+            const x = radius * this._goalOutline[2 * i], y = radius * this._goalOutline[2 * i + 1];
             left = Math.min(left, x);
             right = Math.max(right, x);
             top = Math.min(top, y);
@@ -545,13 +631,11 @@ export class Bot {
         return {x: size / 2 + left, y: size / 2 + top, width: right - left, height: bottom - top};
     }
 
-    /** Traces the body's outline, `radius` big, round the origin: a smooth curve through its radii. */
+    /** Traces the body's outline, `radius` big, round the origin: a smooth curve through its points. */
     _trace(cr, radius) {
         const p = this._points;
-        for (let i = 0; i < SAMPLES; i++) {
-            p[2 * i] = radius * this._radii[i] * COS[i];
-            p[2 * i + 1] = radius * this._radii[i] * SIN[i];
-        }
+        for (let i = 0; i < 2 * SAMPLES; i++)
+            p[i] = radius * this._outline[i];
         cr.moveTo(p[0], p[1]);
         for (let i = 0; i < SAMPLES; i++) {
             const a = 2 * ((i + SAMPLES - 1) % SAMPLES), b = 2 * i, c = 2 * ((i + 1) % SAMPLES), d = 2 * ((i + 2) % SAMPLES);
@@ -564,7 +648,8 @@ export class Bot {
     // A soft, lit body: light from the top left, a shade round the far side, a glint, and the island's
     // glow caught along its bottom edge.
     _paintBody(cr, radius) {
-        const {light, base, shade, glow, dark} = this.palette;
+        const {glow, dark} = this._palette;
+        const {light, base, shade} = this._shown;
         this._trace(cr, radius);
         const body = new Cairo.RadialGradient(-0.38 * radius, -0.42 * radius, 0, -0.1 * radius, -0.1 * radius, 1.35 * radius);
         body.addColorStopRGBA(0, ...light, 1);
@@ -574,6 +659,7 @@ export class Bot {
         cr.fillPreserve();
         cr.save();
         cr.clip();
+        this._paintParts(cr, radius);
         // The glow's light on its lower edge, and a rim of light round a dark body so it reads on black.
         const caught = new Cairo.LinearGradient(0, 0.35 * radius, 0, 1.15 * radius);
         caught.addColorStopRGBA(0, ...glow[1], 0);
@@ -596,6 +682,35 @@ export class Bot {
         cr.stroke();
     }
 
+    /** Its own colours' other parts (Settings → Colour → Natural), over the body and within it, lit as it is. */
+    _paintParts(cr, radius) {
+        if (this._leaving)
+            this._paintPartsOf(cr, radius, this._leaving.parts, this._partsOut);
+        const {parts, partsOf} = this._palette;
+        if (parts && partsOf === this._shape)
+            this._paintPartsOf(cr, radius, parts, this._partsIn);
+    }
+
+    /** `parts` painted `alpha` opaque. */
+    _paintPartsOf(cr, radius, parts, alpha) {
+        if (alpha <= 0)
+            return;
+        for (const {light, base, shade, paths} of parts) {
+            for (const path of paths) {
+                cr.moveTo(radius * path[0], radius * path[1]);
+                for (let i = 2; i < path.length; i += 2)
+                    cr.lineTo(radius * path[i], radius * path[i + 1]);
+                cr.closePath();
+            }
+            const lit = new Cairo.RadialGradient(-0.38 * radius, -0.42 * radius, 0, -0.1 * radius, -0.1 * radius, 1.35 * radius);
+            lit.addColorStopRGBA(0, ...light, alpha);
+            lit.addColorStopRGBA(0.45, ...base, alpha);
+            lit.addColorStopRGBA(1, ...shade, alpha);
+            cr.setSource(lit);
+            cr.fill();
+        }
+    }
+
     /** The eyes, placed on a ball turned with the head, narrowing as they turn away. */
     _paintEyes(cr, radius, turn) {
         const {forward, across, up} = this._head;
@@ -607,15 +722,15 @@ export class Bot {
         rotate(up, forward, turn.pitch * RAD);
         rotate(across, up, turn.roll * RAD);
         const ball = radius * EYE_BALL * this._fit.size;
-        const shift = radius * this._fit.y;
-        const [r, g, b] = this.palette.eyes;
+        const across0 = radius * this._fit.x, shift = radius * this._fit.y;
+        const [r, g, b] = this._shown.eyes;
         for (let index = 0; index < 2; index++) {
             const place = this._places[index];
             place.at.set(forward);
             place.across.set(across);
             rotate(place.at, place.across, turn.split * (index ? 1 : -1) * RAD);
             cr.setSourceRGBA(r, g, b, 1);
-            this._eye(cr, radius, place.at[0] * ball, place.at[1] * ball + shift, place.across, up, this._expression.eyes[index]);
+            this._eye(cr, radius, place.at[0] * ball + across0, place.at[1] * ball + shift, place.across, up, this._expression.eyes[index]);
         }
     }
 
@@ -669,7 +784,7 @@ export class Bot {
         if (eye.curve > 0.02) {
             // ^ : a thick arc, its ends rounded, rising from where the eye's bottom was.
             const arc = w / 2;
-            cr.setSourceRGBA(...this.palette.eyes, 1);
+            cr.setSourceRGBA(...this._shown.eyes, 1);
             cr.setLineWidth(Math.max(1, w * 0.42));
             cr.setLineCap(Cairo.LineCap.ROUND);
             cr.newSubPath();

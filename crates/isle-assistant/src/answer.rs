@@ -21,9 +21,14 @@ pub const SCHEMA: &str = r#"{"type":"object","required":["say","actions"],"prope
 "apps":{"type":"array","items":{"type":"string"}},
 "why":{"type":"string"},"detail":{"type":"string"},"root":{"type":"boolean"},"mode":{"type":"string"}}}}}}"#;
 
+/// An answer does at most this many things (to-dos added, windows moved, files looked for): the rest are left, and
+/// its words say so (`at_most`). An answer led astray (by a web page it read, say) could ask for thousands.
+pub const MAX_ACTIONS: usize = 20;
+
 /// One parsed answer, plus what isled noted while getting it.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Answer {
+    #[serde(deserialize_with = "said")]
     pub say: String,
     #[serde(default)]
     pub actions: Vec<Value>,
@@ -49,6 +54,21 @@ pub struct Answer {
 }
 
 impl Answer {
+    /// Keeps at most MAX_ACTIONS of its actions, the first; with more asked, its words say how many were done.
+    pub fn at_most(&mut self) {
+        let asked = self.actions.len();
+        if asked <= MAX_ACTIONS {
+            return;
+        }
+        self.actions.truncate(MAX_ACTIONS);
+        self.say = format!(
+            "{} (Only the first {MAX_ACTIONS} of the {asked} things asked at once were done.)",
+            self.say.trim()
+        )
+        .trim_start()
+        .to_owned();
+    }
+
     /// Just words: what an AI said without the JSON asked for, or an error.
     pub fn plain(say: impl Into<String>) -> Self {
         Self {
@@ -67,6 +87,41 @@ impl Answer {
 /// Serde default for `done`: an answer that leaves it out is finished.
 fn yes() -> bool {
     true
+}
+
+/// `say` as an answer holds it, its line breaks line breaks (`newlines`).
+fn said<'de, D: serde::Deserializer<'de>>(from: D) -> Result<String, D::Error> {
+    String::deserialize(from).map(newlines)
+}
+
+/// `say` with the line breaks an AI escaped twice made line breaks again. An AI now and then writes `\\n` in its
+/// JSON, so what it says holds a backslash and an n where a line should end, and the island would show them.
+/// Only where that is plainly what they are: the text has no line break of its own, and has one of these before
+/// another or before a list's mark. A backslash and an n that begin a name in a path (`C:\new`, `\notes`) stay:
+/// a small letter follows them, or another backslash stands before.
+pub fn newlines(say: String) -> String {
+    const PLAIN: [&str; 4] = ["\\n\\n", "\\n- ", "\\n* ", "\\n1. "];
+    if say.contains('\n') || !PLAIN.iter().any(|mark| say.contains(mark)) {
+        return say;
+    }
+    let mut out = String::with_capacity(say.len());
+    let mut before = None;
+    let mut chars = say.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' && before != Some('\\') && chars.peek() == Some(&'n') {
+            let mut ahead = chars.clone();
+            ahead.next();
+            if !ahead.peek().is_some_and(char::is_ascii_lowercase) {
+                chars.next();
+                out.push('\n');
+                before = Some('\n');
+                continue;
+            }
+        }
+        out.push(c);
+        before = Some(c);
+    }
+    out
 }
 
 /// The answer in `text`: its JSON, also inside a ```json fence, else the text as said, without actions.
@@ -117,6 +172,42 @@ pub fn line_in_text(action: &mut Value) {
     action["text"] = line.into();
 }
 
+/// How many characters of an answer the island shows in its pill (`MAX_REPLY`: `clip` in the GNOME extension's
+/// voice.js, Windows' voice.rs): a draft longer than that shows no more of itself.
+pub const SHOWN: usize = 360;
+/// How much of an answer still being written its draft is read from: `{"say":"` and more than SHOWN characters
+/// however they are escaped (`\uXXXX`).
+const DRAFT_BYTES: usize = 8 * 1024;
+
+/// The draft of an answer still being written, as the island shows it. It is read again with every piece the AI
+/// sends: only from the answer's start, and no more once it is longer than the island shows (SHOWN), so an answer
+/// sent a letter at a time costs as much as its length, not its square.
+#[derive(Default)]
+pub struct Draft {
+    shown: String,
+    whole: bool,
+}
+
+impl Draft {
+    /// What `say` holds now that the answer is `written` (`partial_say`), when that shows something new.
+    pub fn after(&mut self, written: &str) -> Option<&str> {
+        if self.whole {
+            return None;
+        }
+        let mut end = written.len().min(DRAFT_BYTES);
+        while !written.is_char_boundary(end) {
+            end -= 1;
+        }
+        let say = partial_say(&written[..end])?;
+        if say == self.shown {
+            return None;
+        }
+        self.whole = say.trim().chars().nth(SHOWN).is_some();
+        self.shown = say;
+        Some(&self.shown)
+    }
+}
+
 /// What `say` holds so far in an answer still being written (`{"say": "Hel`), for the island to show as it
 /// comes; `None` until its value has begun.
 pub fn partial_say(json: &str) -> Option<String> {
@@ -144,12 +235,31 @@ pub fn partial_say(json: &str) -> Option<String> {
             c => say.push(c),
         }
     }
-    Some(say)
+    Some(newlines(say))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_draft_shows_what_the_island_shows_and_then_stops_reading() {
+        let say = "word ".repeat(200);
+        let text = format!(r#"{{"say":"{say}","actions":[]}}"#);
+        let mut draft = Draft::default();
+        let mut shown = Vec::new();
+        for end in 1..=text.len() {
+            if let Some(now) = draft.after(&text[..end]) {
+                shown.push(now.to_owned());
+            }
+        }
+        // Each one new, a letter at a time, until it is longer than the island shows; then none.
+        let last = shown.last().unwrap();
+        assert_eq!(last.trim().chars().count(), SHOWN + 1);
+        assert!(say.starts_with(last.as_str()));
+        assert_eq!(shown.len(), SHOWN + 1);
+        assert_eq!(draft.after(&text), None);
+    }
 
     #[test]
     fn reads_say_as_it_is_written() {
@@ -164,6 +274,45 @@ mod tests {
             Some("café ")
         );
         assert_eq!(partial_say(r#"{"say":"end\"#).as_deref(), Some("end"));
+    }
+
+    #[test]
+    fn line_breaks_escaped_twice_are_line_breaks_again() {
+        // As an AI wrote it: "\\n" in its JSON, a backslash and an n in what it says.
+        let twice =
+            r#"{"say": "It works like this.\\n\\nThe steps:\\n- Pick a task.\\n- Set a timer."}"#;
+        assert_eq!(
+            from_text(twice).say,
+            "It works like this.\n\nThe steps:\n- Pick a task.\n- Set a timer."
+        );
+        let numbered = r#"{"say": "Do this:\\n1. Open it.\\n2. Close it."}"#;
+        assert_eq!(
+            from_text(numbered).say,
+            "Do this:\n1. Open it.\n2. Close it."
+        );
+        // Its own line breaks are left alone, with whatever else it says.
+        let once = r#"{"say": "One.\n\nTwo, in C:\\new\\notes."}"#;
+        assert_eq!(from_text(once).say, "One.\n\nTwo, in C:\\new\\notes.");
+        // A path alone is no line break, nor is one beside line breaks escaped twice.
+        let path = r#"{"say": "It is in C:\\Users\\tester\\notes\\new.txt"}"#;
+        assert_eq!(
+            from_text(path).say,
+            "It is in C:\\Users\\tester\\notes\\new.txt"
+        );
+        let both = r#"{"say": "Found it.\\n\\nIt is in C:\\Users\\tester\\notes."}"#;
+        assert_eq!(
+            from_text(both).say,
+            "Found it.\n\nIt is in C:\\Users\\tester\\notes."
+        );
+        // As it is written, too.
+        assert_eq!(
+            partial_say(r#"{"say": "One.\\n\\nTwo"#).as_deref(),
+            Some("One.\n\nTwo")
+        );
+        // And in an answer taken whole from its structure.
+        let whole: Answer =
+            serde_json::from_value(serde_json::json!({"say": "A.\\n\\nB."})).unwrap();
+        assert_eq!(whole.say, "A.\n\nB.");
     }
 
     #[test]

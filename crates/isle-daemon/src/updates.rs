@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! A newer Isle: GitHub's latest release, looked up at most once a day while the extension wants it
-//! (Settings), so the island can say an update is out. Nothing is sent but the request itself.
+//! A newer Isle: GitHub's newest release for Linux, looked up at most once a day while the extension wants it
+//! (Settings), so the island can say an update is out. Nothing is sent but the request itself. A release with
+//! no Linux package (one for Windows only) or a pre-release is passed over, whatever GitHub marks as latest.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,20 +14,26 @@ use tokio::sync::Notify;
 use zbus::object_server::InterfaceRef;
 use zbus::{fdo, interface};
 
+use isle_core::release::{self, Platform, Release, is_newer};
+
 use crate::clock::{now_ms, wait_until};
 use crate::store::Store;
 
-const LATEST: &str = "https://api.github.com/repos/zickrian/isle/releases/latest";
+/// The newest releases, newest first: enough to find the newest for Linux past any for another system.
+const RELEASES: &str = "https://api.github.com/repos/zickrian/isle/releases?per_page=30";
 const EVERY_MS: i64 = 24 * 3600 * 1000;
 /// After a failed look (offline), the next is this much sooner.
 const RETRY_MS: i64 = 3600 * 1000;
 const TIMEOUT: Duration = Duration::from_secs(15);
 
-/// When it last looked, kept across restarts so a login is no reason to ask again.
+/// When it last looked, kept across restarts so a login is no reason to ask again; and which isled looked (an
+/// answer an older Isle found, by its own rules, is looked for again).
 #[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Checked {
     at_ms: i64,
     latest: String,
+    by: String,
 }
 
 /// The Updates1 D-Bus object: the switch from Settings and the newer version found.
@@ -69,6 +76,9 @@ impl UpdatesService {
 pub async fn run(iface: InterfaceRef<UpdatesService>, wake: Arc<Notify>) {
     let mut store: Store<Checked> = Store::new("updates");
     let mut checked = store.load();
+    if checked.by != env!("CARGO_PKG_VERSION") {
+        checked.at_ms = 0;
+    }
     loop {
         let enabled = iface.get().await.enabled;
         if !enabled {
@@ -84,6 +94,7 @@ pub async fn run(iface: InterfaceRef<UpdatesService>, wake: Arc<Notify>) {
             checked.at_ms = match looked {
                 Some(version) => {
                     checked.latest = version;
+                    checked.by = env!("CARGO_PKG_VERSION").to_owned();
                     now_ms()
                 }
                 None => now_ms() - EVERY_MS + RETRY_MS,
@@ -123,33 +134,30 @@ async fn publish(iface: &InterfaceRef<UpdatesService>, latest: String) {
 
 /// The latest release's version, without the "v"; `None` if GitHub could not say.
 fn latest_release() -> Option<String> {
-    let release: serde_json::Value = crate::http::get(LATEST, TIMEOUT)
+    let releases: Vec<Release> = crate::http::get(RELEASES, TIMEOUT)
         .header("User-Agent", concat!("Isle/", env!("CARGO_PKG_VERSION")))
         .header("Accept", "application/vnd.github+json")
         .call()
         .and_then(|mut reply| reply.body_mut().read_json())
         .map_err(|err| warn!("could not look for a newer Isle: {err}"))
         .ok()?;
-    let tag = release["tag_name"].as_str()?;
-    Some(tag.trim_start_matches('v').to_owned())
+    release::newest(&releases, THIS_SYSTEM)
 }
 
-/// Whether version `a` ("0.8.0") is newer than `b`, by each number.
-fn is_newer(a: &str, b: &str) -> bool {
-    let parts = |v: &str| -> Vec<u64> { v.split('.').map(|p| p.parse().unwrap_or(0)).collect() };
-    !a.is_empty() && parts(a) > parts(b)
-}
+/// The package this computer's updates come as (the one get.sh installs).
+const THIS_SYSTEM: Platform = Platform::Linux {
+    arch: std::env::consts::ARCH,
+};
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn compares_versions_by_number() {
-        assert!(is_newer("0.10.0", "0.9.3"));
-        assert!(is_newer("1.0.0", "0.99.0"));
-        assert!(!is_newer("0.7.0", "0.7.0"));
-        assert!(!is_newer("0.6.9", "0.7.0"));
-        assert!(!is_newer("", "0.7.0"));
+    fn this_computer_takes_the_linux_package() {
+        assert_eq!(
+            THIS_SYSTEM.package("1.8.0"),
+            format!("isle-1.8.0-{}-linux.tar.gz", std::env::consts::ARCH)
+        );
     }
 }

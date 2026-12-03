@@ -11,13 +11,11 @@ use toml_edit::{Array, DocumentMut, Item, value};
 
 use super::file;
 use super::json_hooks::{self, Spec};
+use crate::assistant::Installed;
 
-/// The hook events Isle listens to; an approval waits for the user's answer up to ten minutes.
-pub const SPEC: Spec = Spec {
-    events: &[("PermissionRequest", Some(600)), ("Stop", None)],
-    mark: "--agent-hook codex",
-    retired: &[],
-};
+/// The hook events Isle listens to (isle-core's, the same on Windows); an approval waits for the user's answer
+/// up to ten minutes.
+pub const SPEC: Spec = isle_core::agents::hooks::CODEX;
 /// The first Codex with hooks.
 const HOOKS_SINCE: (u32, u32) = (0, 124);
 

@@ -12,6 +12,7 @@ import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
+import {copiedText, cutMessage} from './actionRules.js';
 import {BotIcon} from './botIcon.js';
 import {VERTICAL, onUiScale, px} from './compat.js';
 import * as Format from './format.js';
@@ -39,6 +40,18 @@ const STATUS = {
 // A label in one call.
 const label = (text, styleClass, params = {}) => new St.Label({text, style_class: styleClass, ...params});
 
+/** Only the newest messages are made: about this much of them (CSS px, twice the most the conversation shows), and
+ * as much again each time it is scrolled to within EARLIER_WITHIN of the top. Measured at the conversation's width,
+ * or DEFAULT_WIDTH before it was first. */
+const MADE_HEIGHT = 900;
+const EARLIER_WITHIN = 300;
+const DEFAULT_WIDTH = 600;
+/** Whether two messages read the same: the conversation sent again by isled, its rows still right. */
+function sameMessage(a, b) {
+    return a.role === b.role && a.text === b.text && a.at === b.at && a.status === b.status && a.command === b.command &&
+        a.spoken === b.spoken;
+}
+
 /** How long (ms) "Copied" shows in place of the conversation's title. */
 const COPIED_MS = 1200;
 /** Run and Deny take no press this soon after the card shows. */
@@ -61,8 +74,9 @@ function copy(text) {
 }
 
 // Selectable text that copies a settled selection, as a terminal does; `settled` follows every press so the keys
-// go back to the field. Watched through the selection, as GNOME 49+ gives text no button events of its own.
-function copyable(actor, copied, settled) {
+// go back to the field. Watched through the selection, as GNOME 49+ gives text no button events of its own. `rest`:
+// what a cut message leaves out, copied with a selection that reaches its "…" (see `copiedText`).
+function copyable(actor, copied, settled, rest = '') {
     const text = actor.clutter_text;
     text.set({selectable: true, reactive: true});
     text.set_selection_color(SELECTION);
@@ -78,7 +92,10 @@ function copyable(actor, copied, settled) {
         }
         const selected = text.get_selection();
         if (selected && selected !== last) {
-            copy(selected);
+            // In characters, -1 for the end.
+            const length = [...text.text].length;
+            const toEnd = [text.cursor_position, text.selection_bound].some(at => at < 0 || at >= length);
+            copy(copiedText(selected, toEnd, rest));
             copied();
         }
         last = selected ?? '';
@@ -472,7 +489,8 @@ export const CommandCard = GObject.registerClass({
 });
 
 // The conversation so far: your words right, in bubbles (a mic for spoken ones), its answers left, the
-// commands it ran as short lines; + starts a new one. It scrolls, newest at the bottom.
+// commands it ran as short lines; + starts a new one. It scrolls, newest at the bottom. Only the newest messages are
+// made and laid out, about twice what shows; older ones are made as it is scrolled up to them.
 export const ChatView = GObject.registerClass({
     // `settled`: a press on its text is over (a selection copied, or a plain click), so the keys go back.
     Signals: {'new-chat': {}, 'close': {}, 'settled': {}},
@@ -505,15 +523,26 @@ export const ChatView = GObject.registerClass({
         }
         this.add_child(this._scroll);
         this._items = [];
+        /** The rows made, for `_items` from `_first` on: {time, row} each (`time` the time above it, or null). */
+        this._rows = [];
+        this._first = 0;
+        /** The width the rows were last measured at (see `naturalHeight`). */
+        this._width = 0;
         this.connect('destroy', () => this._copiedTimer && GLib.source_remove(this._copiedTimer));
         // New messages come in at the bottom, and it keeps there. The panel also shrinks as the command
-        // card below it grows: read to its end then, the end stays in sight.
+        // card below it grows: read to its end then, the end stays in sight. Older messages made above, as it is
+        // scrolled up to them, leave what shows where it was.
         const adjustment = this._scroll.vadjustment;
         let last = {value: 0, upper: 0, page: 0};
         const remember = () => (last = {value: adjustment.value, upper: adjustment.upper, page: adjustment.page_size});
         const toEnd = () => (adjustment.value = adjustment.upper - adjustment.page_size);
+        this._prepended = false;
         adjustment.connect('notify::upper', () => {
-            toEnd();
+            if (this._prepended)
+                adjustment.value = last.value + adjustment.upper - last.upper;
+            else
+                toEnd();
+            this._prepended = false;
             remember();
         });
         adjustment.connect('notify::page-size', () => {
@@ -522,41 +551,116 @@ export const ChatView = GObject.registerClass({
             remember();
         });
         // A value clamped as the page changes is not the reader's: it waits for the page's own notice.
-        adjustment.connect('notify::value', () => adjustment.page_size === last.page && remember());
+        adjustment.connect('notify::value', () => {
+            if (adjustment.page_size === last.page)
+                remember();
+            if (this._first > 0 && !this._prepended && adjustment.value < px(EARLIER_WITHIN) && this.mapped)
+                this._makeEarlier({keepPlace: true});
+        });
         // Another scale: the rows are made again at its size.
-        onUiScale(this, () => this.setItems(this._items), {now: false});
+        onUiScale(this, () => this.setItems(this._items, {again: true}), {now: false});
     }
 
     /** {shape, palette} for the little face beside its answers (see bot.js). */
     set look(look) {
         this._look = look;
-        this.setItems(this._items);
+        this.setItems(this._items, {again: true});
     }
 
     /** The messages: [{role: user | assistant | command, text, spoken, command, status, at (ms)}]. A gap of a
      * while gets the time above it; its answers after yours get its face. */
-    setItems(items) {
-        // Those after the ones shown before are new: they rise into place.
-        const known = this._items.length && items.length >= this._items.length && items[0] === this._items[0]
-            ? this._items.length : items.length;
+    setItems(items, {again = false} = {}) {
+        // The rows of the messages the same as before stand as they are: building them anew took a frame or more of
+        // the island's opening, the longer the conversation the more, and an answer added redid them all. `again`
+        // for rows that must be made anew all the same: at another scale, or with another face.
+        const old = this._items;
+        let same = 0;
+        const common = again ? 0 : Math.min(items.length, old.length);
+        while (same < common && sameMessage(items[same], old[same]))
+            same++;
         this._items = items;
-        this._list.destroy_all_children();
-        let last = null;
-        items.forEach((item, index) => {
-            if (item.at && (!last?.at || item.at - last.at > TIME_GAP_MS))
-                this._list.add_child(label(Format.timeOfDay(GLib.DateTime.new_from_unix_local(Math.floor(item.at / 1000))),
-                    'isle-chat-time', {x_align: Clutter.ActorAlign.CENTER}));
-            const row = this._row(item, last?.role !== 'assistant');
-            this._list.add_child(row);
+        if (same === items.length && same === old.length)
+            return;
+        this._measuredFor = null;
+        // Those after the ones shown before are new: they rise into place.
+        const known = old.length && items.length >= old.length && items[0] === old[0] ? old.length : items.length;
+        // A row reads the message before it (the time above, the face beside): one changed, those after it too.
+        const kept = Math.max(0, same - this._first);
+        this._rows.splice(kept).forEach(({time, row}) => {
+            time?.destroy();
+            row.destroy();
+        });
+        if (same < this._first || !this._rows.length) {
+            this._list.destroy_all_children();
+            this._rows = [];
+            this._first = items.length;
+            this._makeEarlier();
+            return;
+        }
+        for (let index = this._first + this._rows.length; index < items.length; index++) {
+            const made = this._make(index);
+            if (made.time)
+                this._list.add_child(made.time);
+            this._list.add_child(made.row);
+            this._rows.push(made);
             if (index >= known && St.Settings.get().enable_animations) {
                 const delay = 60 * (index - known);
-                row.opacity = 0;
-                slideBy(row, 'y', px(10), 0, {delay, duration: 260});
-                row.ease({opacity: 255, duration: 260, delay, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+                made.row.opacity = 0;
+                slideBy(made.row, 'y', px(10), 0, {delay, duration: 260});
+                made.row.ease({opacity: 255, duration: 260, delay, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
             }
-            last = item;
-        });
+        }
         this._title.text = 'Conversation';
+    }
+
+    /** Makes the rows of the messages before those made, up to about twice what the conversation shows, above them;
+     * with `keepPlace`, what shows stays where it is (scrolled up to them), else it keeps to the end. */
+    _makeEarlier({keepPlace = false} = {}) {
+        const width = this._width || px(DEFAULT_WIDTH);
+        let height = 0;
+        while (this._first > 0 && height < px(MADE_HEIGHT)) {
+            const made = this._make(this._first - 1);
+            this._list.insert_child_at_index(made.row, 0);
+            if (made.time)
+                this._list.insert_child_at_index(made.time, 0);
+            this._rows.unshift(made);
+            this._first--;
+            height += made.row.get_preferred_height(width)[1] + (made.time?.get_preferred_height(width)[1] ?? 0);
+        }
+        this._title.text = 'Conversation';
+        this._measuredFor = null;
+        // Made above what shows: it stays where it is (see the adjustment's `upper`).
+        this._prepended = keepPlace && height > 0;
+    }
+
+    /** Lets go of the rows made beyond the newest (scrolled up to): the conversation is put away. */
+    release() {
+        const width = this._width || px(DEFAULT_WIDTH);
+        let height = 0;
+        let keep = this._rows.length;
+        while (keep > 0 && height < px(MADE_HEIGHT)) {
+            keep--;
+            height += this._rows[keep].row.get_preferred_height(width)[1];
+        }
+        if (keep <= 0)
+            return;
+        this._rows.splice(0, keep).forEach(({time, row}) => {
+            time?.destroy();
+            row.destroy();
+        });
+        this._first += keep;
+        this._measuredFor = null;
+    }
+
+    /** Message `index`'s row, and the time above it when it comes a while after the one before. */
+    _make(index) {
+        const item = this._items[index];
+        const before = this._items[index - 1];
+        const time = item.at && (!before?.at || item.at - before.at > TIME_GAP_MS)
+            ? label(Format.timeOfDay(GLib.DateTime.new_from_unix_local(Math.floor(item.at / 1000))), 'isle-chat-time',
+                {x_align: Clutter.ActorAlign.CENTER})
+            : null;
+        return {time, row: this._row(item, before?.role !== 'assistant')};
     }
 
     /** Messages shown. */
@@ -568,8 +672,9 @@ export const ChatView = GObject.registerClass({
     _row(item, withFace) {
         if (item.role === 'user') {
             const bubble = new Bubble({style_class: 'isle-chat-user', x_align: Clutter.ActorAlign.END}, BUBBLE_MAX);
-            const text = label(item.text ?? '', 'isle-chat-user-text', {x_expand: true});
-            copyable(text, () => this._copied(), () => this.emit('settled'));
+            const {shown, rest} = cutMessage(item.text ?? '');
+            const text = label(shown, 'isle-chat-user-text', {x_expand: true});
+            copyable(text, () => this._copied(), () => this.emit('settled'), rest);
             wrapLines(text);
             bubble.add_child(text);
             return bubble;
@@ -595,10 +700,11 @@ export const ChatView = GObject.registerClass({
         const face = withFace && this._look ? new BotIcon(FACE_SIZE, this._look) : new St.Widget({width: px(FACE_SIZE)});
         face.y_align = Clutter.ActorAlign.START;
         row.add_child(face);
+        const {shown, rest} = cutMessage(item.text ?? '');
         const text = label('', 'isle-chat-reply', {x_expand: true});
-        copyable(text, () => this._copied(), () => this.emit('settled'));
+        copyable(text, () => this._copied(), () => this.emit('settled'), rest);
         text.clutter_text.set({line_wrap: true, line_wrap_mode: Pango.WrapMode.WORD_CHAR, ellipsize: Pango.EllipsizeMode.NONE});
-        text.clutter_text.set_markup(answerMarkup(item.text ?? ''));
+        text.clutter_text.set_markup(answerMarkup(shown));
         row.add_child(text);
         return row;
     }
@@ -619,8 +725,15 @@ export const ChatView = GObject.registerClass({
 
     /** The height it would like at `width`, header and all, for the island to fit (never more than `max`). */
     naturalHeight(width, max) {
-        const parts = [this.get_first_child(), this._list].map(part => part.get_preferred_height(width)[1]);
-        const node = this.get_theme_node();
-        return Math.min(max, Math.ceil(parts[0] + parts[1] + node.get_length('spacing') + node.get_vertical_padding()));
+        // Measured once for a conversation at a width, on the stage (off it there is no style to measure with):
+        // wrapping its every message again each time the assistant opened on it held the opening back.
+        this._width = width;
+        if (width !== this._measuredFor) {
+            const parts = [this.get_first_child(), this._list].map(part => part.get_preferred_height(width)[1]);
+            const node = this.get_theme_node();
+            this._measured = Math.ceil(parts[0] + parts[1] + node.get_length('spacing') + node.get_vertical_padding());
+            this._measuredFor = this.mapped ? width : null;
+        }
+        return Math.min(max, this._measured);
     }
 });

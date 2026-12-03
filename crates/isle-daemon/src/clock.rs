@@ -5,7 +5,9 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use chrono::{Local, NaiveDate, TimeZone};
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ToSpan, ZonedDateTime};
 
 use tokio::sync::Notify;
 
@@ -48,41 +50,67 @@ pub async fn wait_until(deadline: Option<i64>, wake: &Notify) -> bool {
     }
 }
 
+/// The computer's own time zone, as the system has it set.
+pub(crate) fn zone() -> TimeZone {
+    TimeZone::system()
+}
+
+/// The time now in the local time zone.
+pub(crate) fn local_now() -> ZonedDateTime {
+    ZonedDateTime::now()
+}
+
+/// Today's date in local time.
+pub(crate) fn local_today() -> Date {
+    local_now().date()
+}
+
+/// The local date a file time (or any `SystemTime`) falls on.
+pub(crate) fn local_date(time: SystemTime) -> Option<Date> {
+    Some(
+        Timestamp::try_from(time)
+            .ok()?
+            .to_zoned_datetime(zone())
+            .date(),
+    )
+}
+
 /// Today's date in local time, e.g. "2026-10-20".
 pub fn today() -> String {
-    Local::now().date_naive().to_string()
+    local_today().to_string()
 }
 
 /// The last `count` days in local time, oldest first and today last.
 pub fn days_back(count: u32) -> Vec<String> {
-    let today = Local::now().date_naive();
+    let today = local_today();
     (0..count)
         .rev()
-        .map(|back| (today - chrono::Duration::days(i64::from(back))).to_string())
+        .map(|back| today.saturating_sub(i64::from(back).days()).to_string())
         .collect()
 }
 
 /// Start of today in local time, in milliseconds since the Unix epoch.
 pub fn start_of_today() -> i64 {
-    local_midnight(Local::now().date_naive()).unwrap_or(0)
+    local_midnight(local_today()).unwrap_or(0)
 }
 
 /// The coming midnight in local time, for refreshing "today" figures.
 pub fn next_midnight() -> Option<i64> {
-    local_midnight(Local::now().date_naive().succ_opt()?)
+    local_midnight(local_today().tomorrow().ok()?)
 }
 
 /// Local midnight starting `date`, in milliseconds since the Unix epoch.
-pub(crate) fn local_midnight(date: NaiveDate) -> Option<i64> {
-    // `earliest` resolves times made ambiguous by daylight saving changes; where the clock skips midnight
+pub(crate) fn local_midnight(date: Date) -> Option<i64> {
+    // Times made ambiguous by daylight saving changes take the earlier; where the clock skips midnight
     // (Chile, Cuba, Lebanon), the day starts at its first time that exists.
-    let start = date.and_hms_opt(0, 0, 0)?;
-    (0..=8).find_map(|quarter| {
-        Local
-            .from_local_datetime(&(start + chrono::Duration::minutes(15 * quarter)))
-            .earliest()
-            .map(|time| time.timestamp_millis())
-    })
+    Some(
+        date.to_zoned_datetime(zone())
+            .ok()?
+            .start_of_day()
+            .ok()?
+            .timestamp()
+            .as_millisecond(),
+    )
 }
 
 #[cfg(test)]
@@ -92,9 +120,26 @@ mod tests {
     #[test]
     fn a_day_whose_midnight_is_skipped_still_starts() {
         // Chile skips 00:00-01:00 on 6 September 2026; run with TZ=America/Santiago to see the gap.
-        let day = NaiveDate::from_ymd_opt(2026, 9, 6).unwrap();
+        let day = jiff::civil::date(2026, 9, 6);
         let start = local_midnight(day).unwrap();
-        let before = local_midnight(day.pred_opt().unwrap()).unwrap();
+        let before = local_midnight(day.yesterday().unwrap()).unwrap();
         assert!(start > before);
+    }
+
+    #[test]
+    fn midnight_where_the_clock_skips_it_is_the_first_time_that_exists() {
+        let santiago = TimeZone::get("America/Santiago").unwrap();
+        let start = jiff::civil::date(2026, 9, 6)
+            .to_zoned_datetime(santiago.clone())
+            .unwrap()
+            .start_of_day()
+            .unwrap();
+        assert_eq!((start.hour(), start.minute()), (1, 0));
+        let before = jiff::civil::date(2026, 9, 5)
+            .to_zoned_datetime(santiago)
+            .unwrap()
+            .start_of_day()
+            .unwrap();
+        assert_eq!((before.hour(), before.minute()), (0, 0));
     }
 }

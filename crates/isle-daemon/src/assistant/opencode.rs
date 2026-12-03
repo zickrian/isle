@@ -11,13 +11,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context, bail};
-use chrono::{DateTime, Local, NaiveDate};
+use jiff::civil::Date;
+
+use crate::clock::local_date;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc::{self, UnboundedSender};
 
 use super::answer::{Answer, SCHEMA};
+use super::brain::Installed;
 use super::child::{self, Events};
 
 const STDERR_LINES: usize = 20;
@@ -306,26 +309,16 @@ fn auth_command(program: &Path, data_home: &Path, sandbox: bool) -> std::process
         std::process::Command::new(program)
     };
     command.env("XDG_DATA_HOME", data_home);
+    child::own_group(&mut command);
     command
 }
 
-/// Waits for an auth command, killing it after `timeout`.
+/// Waits for an auth command, killing it and what it started after `timeout`.
 fn wait_auth(
     child: &mut std::process::Child,
     timeout: std::time::Duration,
 ) -> anyhow::Result<std::process::ExitStatus> {
-    let start = std::time::Instant::now();
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(status);
-        }
-        if start.elapsed() >= timeout {
-            child.kill().ok();
-            let _ = child.wait();
-            bail!("opencode auth took too long");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
+    child::wait_or_kill(child, timeout)?.context("opencode auth took too long")
 }
 
 /// opencode 2's sign-ins as `opencode auth export` gives them, keys and OAuth only.
@@ -690,10 +683,9 @@ async fn model_api(program: &Path) -> Option<Value> {
         .current_dir(isle_home())
         .stdin(Stdio::null())
         .stderr(Stdio::null());
-    let output = tokio::time::timeout(BOOTSTRAP_TIMEOUT, command.output())
+    let output = child::output(&mut command, BOOTSTRAP_TIMEOUT)
         .await
-        .ok()?
-        .ok()?;
+        .ok()??;
     if !output.status.success() {
         return None;
     }
@@ -805,9 +797,8 @@ async fn refresh_catalog(program: &Path) {
         .args(["models", "--refresh"])
         .current_dir(isle_home())
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let _ = tokio::time::timeout(BOOTSTRAP_TIMEOUT, command.status()).await;
+    let _ = child::output(&mut command, BOOTSTRAP_TIMEOUT).await;
 }
 
 /// Copies the catalog `from` over `to` all at once, so opencode never reads half of it.
@@ -1122,10 +1113,10 @@ async fn check_version(program: &Path) -> anyhow::Result<[u32; 3]> {
         .stdin(Stdio::null())
         .stderr(Stdio::null());
     std::fs::create_dir_all(isle_home())?;
-    let output = tokio::time::timeout(VERSION_TIMEOUT, command.output())
+    let output = child::output(&mut command, VERSION_TIMEOUT)
         .await
-        .map_err(|_| anyhow::anyhow!("opencode did not say its version in time"))?
-        .context("could not start opencode")?;
+        .context("could not start opencode")?
+        .ok_or_else(|| anyhow::anyhow!("opencode did not say its version in time"))?;
     let text = String::from_utf8_lossy(&output.stdout);
     match version(&text) {
         Some(found) if found >= MIN_VERSION => {
@@ -1562,7 +1553,7 @@ static RUNNING: Mutex<Turns> = Mutex::new(Turns {
 /// Turns under way, and the day a prune waits to run for once none is.
 struct Turns {
     running: usize,
-    prune: Option<NaiveDate>,
+    prune: Option<Date>,
 }
 
 /// One turn counted in `RUNNING`, from before it starts until it ends.
@@ -1593,7 +1584,7 @@ impl Drop for Running {
 }
 
 /// Deletes Isle's opencode conversations last used before `today`.
-pub fn prune(today: NaiveDate) {
+pub fn prune(today: Date) {
     let mut turns = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
     if turns.running > 0 {
         turns.prune = Some(today);
@@ -1604,7 +1595,7 @@ pub fn prune(today: NaiveDate) {
 
 /// `prune` on a given folder; the caller holds `RUNNING`. Every conversation is in one database, written on
 /// each turn: last written before today, all of them are old, and its data and state folders go whole.
-fn prune_in(home: &Path, user_auth: &Path, today: NaiveDate) {
+fn prune_in(home: &Path, user_auth: &Path, today: Date) {
     // The database this cached may be the one about to go.
     forget_sandbox_rows();
     // A renewed sign-in an isled stopped mid-turn left behind.
@@ -1612,7 +1603,7 @@ fn prune_in(home: &Path, user_auth: &Path, today: NaiveDate) {
     let old = |path: &Path| {
         std::fs::metadata(path)
             .and_then(|meta| meta.modified())
-            .is_ok_and(|time| DateTime::<Local>::from(time).date_naive() < today)
+            .is_ok_and(|time| local_date(time).is_some_and(|day| day < today))
     };
     let data = home.join("data/opencode");
     let database = ["opencode.db", "opencode.db-wal"]
@@ -2222,7 +2213,7 @@ mod tests {
                 .set_modified(when)
                 .unwrap();
         };
-        let today = Local::now().date_naive();
+        let today = crate::clock::local_today();
         let user_auth = home.join("user-auth.json");
         let live = home.join(format!("turn-{}-0.json", std::process::id()));
         age(&data.join("opencode.db"), 0);
