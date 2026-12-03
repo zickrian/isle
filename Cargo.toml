@@ -30,7 +30,7 @@ isle-assistant = { path = "crates/isle-assistant" }
 isle-core = { path = "crates/isle-core" }
 
 anyhow = "1"
-dirs = "6"
+dirs = "7"
 # Plain log lines: the journal adds the time, and filters are simple module names.
 env_logger = { version = "0.11", default-features = false }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
