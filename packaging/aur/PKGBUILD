@@ -3,7 +3,7 @@
 # `./update.sh <version>` sets the version and checksum here and in .SRCINFO.
 
 pkgname=isle-bin
-pkgver=1.7.3
+pkgver=1.8.0
 pkgrel=1
 pkgdesc='A notch-style island for the GNOME Shell top bar: music with synced lyrics, calls, a focus timer, a calendar, a file shelf, app usage and a voice assistant'
 arch=('x86_64')
@@ -16,7 +16,7 @@ conflicts=('isle')
 options=('!strip' '!debug')
 install=isle-bin.install
 source_x86_64=("https://github.com/zickrian/isle/releases/download/v$pkgver/isle-$pkgver-$CARCH-linux.tar.gz")
-sha256sums_x86_64=('0a9cf4d631f70656ebb9f65e3452aa25ae024e4beb209794a2a5c077b273754b')
+sha256sums_x86_64=('0286d7f737f5be5b53ed81ad3bf94124cd94fbc5169dabb16bbb67a834d76c86')
 
 package() {
   cd "isle-$pkgver-$CARCH-linux"

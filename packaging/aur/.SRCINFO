@@ -1,6 +1,6 @@
 pkgbase = isle-bin
 	pkgdesc = A notch-style island for the GNOME Shell top bar: music with synced lyrics, calls, a focus timer, a calendar, a file shelf, app usage and a voice assistant
-	pkgver = 1.7.3
+	pkgver = 1.8.0
 	pkgrel = 1
 	url = https://github.com/zickrian/isle
 	install = isle-bin.install
@@ -21,7 +21,7 @@ pkgbase = isle-bin
 	conflicts = isle
 	options = !strip
 	options = !debug
-	source_x86_64 = https://github.com/zickrian/isle/releases/download/v1.7.3/isle-1.7.3-x86_64-linux.tar.gz
-	sha256sums_x86_64 = 0a9cf4d631f70656ebb9f65e3452aa25ae024e4beb209794a2a5c077b273754b
+	source_x86_64 = https://github.com/zickrian/isle/releases/download/v1.8.0/isle-1.8.0-x86_64-linux.tar.gz
+	sha256sums_x86_64 = 0286d7f737f5be5b53ed81ad3bf94124cd94fbc5169dabb16bbb67a834d76c86
 
 pkgname = isle-bin
