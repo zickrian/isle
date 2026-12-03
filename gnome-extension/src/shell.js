@@ -148,10 +148,14 @@ export class TopBar extends Signals.EventEmitter {
         const manager = Main.panel.menuManager;
         const shown = this._dateMenuShown;
         this._dateMenu.can_focus = shown ? this._clockFocus : false;
-        if (shown)
+        if (shown) {
             manager.addMenu(this._dateMenu.menu);
-        else
+        } else {
+            // Closed while still the bar's: GNOME's removeMenu lets an open menu's grab go but keeps it as the bar's
+            // open menu, and the next removeMenu then threw, Isle failing to start (the clock opened just after unlocking).
+            this._dateMenu.menu.close();
             manager.removeMenu(this._dateMenu.menu);
+        }
     }
 
     /** Whether the bar runs along the top of `monitor`: the main display's, unless another extension moved it. */
@@ -354,8 +358,6 @@ export class TopBar extends Signals.EventEmitter {
         this._dateMenu.opacity = shown ? 255 : 0;
         this._dateMenu.reactive = shown;
         this._syncClockMenu();
-        if (!shown)
-            this._dateMenu.menu.close();
         if (this._movedAway && !this._spacer) {
             this._spacer = new St.Widget({name: 'isleCentreSpacer', reactive: false});
             Main.panel._centerBox.insert_child_at_index(this._spacer, 0);

@@ -719,6 +719,11 @@ pub const SPEECH_FAILED: (&str, &str) = (
     "Speech recognition failed",
     "Try again. If it keeps failing, Set up puts it right.",
 );
+/// Speech recognition gave up on a request that took too long (Windows only: isled waits for it).
+pub const TOO_SLOW: (&str, &str) = (
+    "Speech recognition took too long",
+    "Choose a smaller model under Speech recognition in Settings, or type instead.",
+);
 
 /// It listens by itself at most this many times in a row, a question back shown this long first
 /// (VOICE_MAX_AUTO_LISTENS, VOICE_LISTEN_AGAIN_MS); listening shown this long without recording yet says

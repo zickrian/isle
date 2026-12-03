@@ -3,10 +3,12 @@
 
 //! What Settings' buttons do beyond changing a setting, once Isle is free (a menu runs its own loop of messages;
 //! what can't be undone was asked in its row first): the clipboard's history cleared and a program put on its list of those never kept, the
-//! conversation cleared, a look for a new version or its update, and the bug report copied. And what Settings says
+//! conversation cleared, a look for a new version or its update, the bug report copied, and the assistant's colour
+//! or glow of one's own picked in Windows' colour dialog. And what Settings says
 //! that is no setting (`panel::Notes`), noted before each time it is drawn.
 
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{COLORREF, HWND};
+use windows::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, MF_GRAYED, MF_SEPARATOR, MF_STRING, SW_SHOWNORMAL,
@@ -33,6 +35,7 @@ pub(super) fn press(key: Key) {
             });
         }
         Key::AddIgnoredApp => add_ignored(owner),
+        Key::BotColor | Key::BotGlow => own_colour(owner, key),
         Key::Update => {
             with_app(App::settings_update);
         }
@@ -54,6 +57,41 @@ pub(super) fn press(key: Key) {
             }
         }
         _ => {}
+    }
+}
+
+thread_local! {
+    /// The colour dialog's sixteen colours of one's own, kept for as long as Isle runs.
+    static CUSTOM: std::cell::Cell<[COLORREF; 16]> = const { std::cell::Cell::new([COLORREF(0xff_ff_ff); 16]) };
+}
+
+/// A colour of one's own for `key`'s row (the assistant's or its glow's), picked in Windows' own colour dialog,
+/// which starts at the one set now; Cancel leaves it as it was.
+fn own_colour(owner: Option<HWND>, key: Key) {
+    let Some(owner) = owner else {
+        return;
+    };
+    let Some([r, g, b]) = with_app(|app| panel::own_colour(&app.settings, key)) else {
+        return;
+    };
+    let mut custom = CUSTOM.get();
+    let mut choose = CHOOSECOLORW {
+        lStructSize: size_of::<CHOOSECOLORW>() as u32,
+        hwndOwner: owner,
+        rgbResult: COLORREF(u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16),
+        lpCustColors: custom.as_mut_ptr(),
+        Flags: CC_RGBINIT | CC_FULLOPEN,
+        ..Default::default()
+    };
+    let picked = nested(|| unsafe { ChooseColorW(&mut choose).as_bool() });
+    CUSTOM.set(custom);
+    if picked {
+        let rgb = choose.rgbResult.0;
+        let picked = [rgb as u8, (rgb >> 8) as u8, (rgb >> 16) as u8];
+        with_app(|app| {
+            let next = panel::with_own_colour(&app.settings, key, picked);
+            app.adopt(next);
+        });
     }
 }
 

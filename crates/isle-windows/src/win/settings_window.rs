@@ -1146,7 +1146,9 @@ impl SettingsWindow {
             }
             Spot::Tile(key, i) => {
                 self.focus = Some(Spot::Row(key));
-                if panel::value(key, settings, starts_with_windows) == Value::Chosen(i) {
+                if panel::asks_colour(key, i) {
+                    Asked::Press(key)
+                } else if panel::value(key, settings, starts_with_windows) == Value::Chosen(i) {
                     Asked::Nothing
                 } else {
                     Asked::Settings(panel::set(settings, key, Value::Chosen(i)))
@@ -1196,6 +1198,10 @@ impl SettingsWindow {
                             now,
                             at: (at.x, at.y),
                         }
+                    }
+                    // The arrows go from tile to tile; Space or Enter asks for a colour of one's own.
+                    (Control::Picker(names, _), _) if panel::asks_colour(key, names.len() - 1) => {
+                        Asked::Press(key)
                     }
                     (Control::Recorder, _) => {
                         if recorded != Some(key) {
@@ -2018,6 +2024,26 @@ fn draw_tile(
                     ui.text,
                 );
             }
+        }
+        // A colour of one's own not yet picked: the sign that one can be (prefs.js's `customIcon`).
+        Tiles::BotColor
+            if panel::asks_colour(Key::BotColor, index)
+                && crate::bot::hex(&settings.bot_color).is_none() =>
+        {
+            let size = ROW_ICON * s;
+            cx.icons.draw_colored(
+                context,
+                "isle-plus-symbolic",
+                x + (w - size) / 2.0,
+                y + (h - size) / 2.0,
+                size,
+                f64::from(ui.text.a),
+                [
+                    f64::from(ui.text.r),
+                    f64::from(ui.text.g),
+                    f64::from(ui.text.b),
+                ],
+            );
         }
         Tiles::BotShape | Tiles::BotColor => {
             let shapes = crate::bot::shapes();

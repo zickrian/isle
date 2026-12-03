@@ -6,6 +6,35 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-03
+
+Fixes for 1.8.0. On Windows, Isle starts on a PC that has no Visual C++ runtime, the assistant hears you in
+seconds instead of minutes, and its colour can be one of your own. On GNOME, the island comes back when GNOME's
+clock was opened just after unlocking.
+
+To update on GNOME: click Update on the new-version alert (or Settings → About → Update), then log out and back
+in. On Windows: Update on the alert or in Settings → About; if Isle 1.8.0 never started on your PC, open
+`isle-1.8.1-windows-x64-setup.exe` from this release.
+
+### Windows 11
+
+- **Isle starts on a PC without the Visual C++ runtime.** Isle 1.8.0 needed `VCRUNTIME140.dll`, which Windows
+  does not have until another program installs it: without it, Windows said "VCRUNTIME140.dll was not found"
+  and Isle did not start, nor could its speech recognition. Isle now carries what it needs.
+- **The assistant hears you in seconds again.** Isle 1.8.0's speech recognition was built without the compiler's
+  optimization, so a short request took minutes and the island showed "Still working" all along. It is built
+  optimized now, about seven times faster, and if it ever takes longer than two minutes it stops and says so,
+  with what to do, instead of waiting without end.
+- **A colour of your own for the assistant.** Settings → Assistant → Look → Colour now ends with a tile that
+  opens Windows' colour dialog, as GNOME's has, and Glow offers "Your own colour" too. Before, Windows offered
+  only Natural and Isle's eleven colours, and kept a colour of your own only if it was already in settings.json.
+
+### Fixed
+
+- **The island comes back after the screen locks.** Opening GNOME's clock in the moment after unlocking, before
+  the island was back, left GNOME's top bar in its place, Isle still on, and often every unlock after that did
+  the same. The island now closes that clock and comes back as usual.
+
 ## [1.8.0] - 2026-12-03
 
 Isle now runs on Windows 11 too. On GNOME: your AI plans in your order and all on one page, Antigravity among
@@ -2263,7 +2292,8 @@ The first release.
   dark, vivid ones bright.
 - Text is at least 12 px throughout.
 
-[Unreleased]: https://github.com/zickrian/isle/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/zickrian/isle/compare/v1.8.1...HEAD
+[1.8.1]: https://github.com/zickrian/isle/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/zickrian/isle/compare/v1.7.3...v1.8.0
 [1.7.3]: https://github.com/zickrian/isle/compare/v1.7.2...v1.7.3
 [1.7.2]: https://github.com/zickrian/isle/compare/v1.7.1...v1.7.2

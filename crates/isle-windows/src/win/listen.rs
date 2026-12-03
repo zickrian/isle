@@ -14,7 +14,9 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use isle_core::voice::{CHUNK_MS, Endpointer, Verdict, meter, rms};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WPARAM};
@@ -32,6 +34,7 @@ use windows::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     SetInformationJobObject,
 };
+use windows::Win32::System::Threading::TerminateProcess;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey,
 };
@@ -57,6 +60,11 @@ const NO_AUDIO_MS: u128 = 4000;
 /// Started hidden, giving way to what the user does.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+/// The longest isle-whisper may take to answer a request, its model's loading included: a helper that hangs, or one
+/// far too slow for this PC, is ended and said, never waited for without end. A request is 30 s at most (isle-core's
+/// endpointer); whisper.cpp built with optimization wrote 8 s of speech down in 25 s with the small model on two
+/// threads of a 2019 laptop's processor (Isle's test VM); the medium model is three times the small one's size.
+const TRANSCRIBE_LIMIT: Duration = Duration::from_secs(120);
 
 /// How listening went.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -70,6 +78,8 @@ enum Heard {
     Muted,
     NoMic,
     Failed(String),
+    /// Speech recognition took longer than TRANSCRIBE_LIMIT.
+    TooSlow,
     /// Set up: downloading (how much, 0..100), done, or not.
     Downloading(u32),
     SetUp,
@@ -207,8 +217,36 @@ impl Whisper {
         }
     }
 
+    /// `audio`'s words, waited for at most `limit` (TRANSCRIBE_LIMIT): past it the helper is ended, which closes its
+    /// pipe and so ends the wait.
+    fn transcribe(&mut self, audio: &[i16], limit: Duration) -> Result<String, Heard> {
+        let process = self.child.as_raw_handle() as isize;
+        let (answered, waiting) = channel::<()>();
+        std::thread::scope(|scope| {
+            let watch = std::thread::Builder::new()
+                .name("isle-whisper-limit".into())
+                .spawn_scoped(scope, move || {
+                    let late = waiting.recv_timeout(limit) == Err(RecvTimeoutError::Timeout);
+                    if late {
+                        unsafe {
+                            let _ = TerminateProcess(HANDLE(process as *mut _), 1);
+                        }
+                    }
+                    late
+                })
+                .map_err(|err| Heard::Failed(err.to_string()))?;
+            let heard = self.ask(audio).map_err(Heard::Failed);
+            drop(answered);
+            if watch.join().unwrap_or(false) {
+                Err(Heard::TooSlow)
+            } else {
+                heard
+            }
+        })
+    }
+
     /// `audio`'s words (isled's whisper.rs `ask`): written to a file of Isle's own, named in one line.
-    fn transcribe(&mut self, audio: &[i16]) -> Result<String, String> {
+    fn ask(&mut self, audio: &[i16]) -> Result<String, String> {
         if !self.ready {
             let first = self.read().ok_or("speech recognition stopped")?;
             if let Some(error) = first["error"].as_str() {
@@ -419,10 +457,10 @@ fn listen(
     set(Heard::Transcribing);
     let text = match whisper.lock() {
         Ok(mut kept) => match kept.as_mut() {
-            Some(w) => w.transcribe(&audio),
-            None => Err("speech recognition did not start".into()),
+            Some(w) => w.transcribe(&audio, TRANSCRIBE_LIMIT),
+            None => Err(Heard::Failed("speech recognition did not start".into())),
         },
-        Err(_) => Err("speech recognition did not start".into()),
+        Err(_) => Err(Heard::Failed("speech recognition did not start".into())),
     };
     if cancel.load(Ordering::Relaxed) {
         return;
@@ -430,12 +468,12 @@ fn listen(
     match text {
         Ok(text) if text.is_empty() => set(Heard::Nothing),
         Ok(text) => set(Heard::Text(text)),
-        Err(why) => {
+        Err(heard) => {
             // A helper that failed is started afresh next time.
             if let Ok(mut kept) = whisper.lock() {
                 *kept = None;
             }
-            set(Heard::Failed(why));
+            set(heard);
         }
     }
 }
@@ -767,6 +805,10 @@ impl App {
                 self.listener.busy = false;
                 self.voice_failed(voice::SPEECH_FAILED.0, voice::SPEECH_FAILED.1, true);
             }
+            Heard::TooSlow => {
+                self.listener.busy = false;
+                self.voice_failed(voice::TOO_SLOW.0, voice::TOO_SLOW.1, false);
+            }
             Heard::Downloading(percent) => {
                 let hint = format!("Downloading the speech model \u{b7} {percent}%");
                 self.voice_failed("Setting up voice\u{2026}", &hint, false);
@@ -889,5 +931,52 @@ impl App {
         if started.is_err() {
             setting_up.store(false, Ordering::Release);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A helper running PowerShell's `script`, as start_whisper runs isle-whisper.
+    fn helper(script: &str) -> Whisper {
+        let mut child = Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", script])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .unwrap();
+        Whisper {
+            stdin: child.stdin.take().unwrap(),
+            stdout: BufReader::new(child.stdout.take().unwrap()),
+            child,
+            job: 0,
+            ready: false,
+            model: "small".into(),
+        }
+    }
+
+    #[test]
+    fn a_helper_that_never_answers_is_ended_and_said() {
+        let mut whisper = helper("Start-Sleep 600");
+        let asked = std::time::Instant::now();
+        let heard = whisper.transcribe(&[0; 16_000], Duration::from_secs(3));
+        assert_eq!(heard, Err(Heard::TooSlow));
+        // The wait ends only once the helper's pipe closes, so it was ended, not left to run.
+        assert!(asked.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn an_answer_in_time_is_kept() {
+        // Its JSON is written with # for its quotes, kept out of the command line.
+        let mut whisper = helper(
+            "'{#ready#: true}'.Replace('#', [char]34); $null = [Console]::In.ReadLine(); \
+             '{#text#: # Buka Firefox #}'.Replace('#', [char]34); Start-Sleep 600",
+        );
+        let heard = whisper.transcribe(&[0; 16_000], Duration::from_secs(30));
+        assert_eq!(heard, Ok("Buka Firefox".into()));
+        assert!(whisper.child.try_wait().unwrap().is_none());
     }
 }

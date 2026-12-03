@@ -395,22 +395,8 @@ const SHAPE_NAMES: [&str; 25] = [
     "Sprout",
     "Watering can",
 ];
-/// Natural, then Isle's colours (bot.js's COLORS); with one of the user's own, it too.
-const COLOR_NAMES: [&str; 12] = [
-    "Natural: each object\u{2019}s own colours",
-    "Cloud",
-    "Ink",
-    "Peach",
-    "Coral",
-    "Amber",
-    "Mint",
-    "Teal",
-    "Sky",
-    "Lavender",
-    "Rose",
-    "Graphite",
-];
-const COLOR_NAMES_OWN: [&str; 13] = [
+/// Natural, then Isle's colours (bot.js's COLORS), then one of the user's own (prefs.js's `customColor`).
+const COLOR_NAMES: [&str; 13] = [
     "Natural: each object\u{2019}s own colours",
     "Cloud",
     "Ink",
@@ -425,8 +411,40 @@ const COLOR_NAMES_OWN: [&str; 13] = [
     "Graphite",
     "Your own colour",
 ];
-const GLOW_NAMES: [&str; 2] = ["Its colour", "Violet to cyan"];
-const GLOW_NAMES_OWN: [&str; 3] = ["Its colour", "Violet to cyan", "Your own colour"];
+const GLOW_NAMES: [&str; 3] = ["Its colour", "Violet to cyan", "Your own colour"];
+/// The colour Windows' colour dialog starts at while none of the user's own is set (prefs.js's).
+const OWN_COLOR_START: [u8; 3] = [0x8e, 0x7d, 0xff];
+
+/// Whether choosing the `i`th of `key`'s row asks for a colour of the user's own (Windows' colour dialog) rather
+/// than setting one: the Colour's last tile, the Glow's last choice.
+pub fn asks_colour(key: Key, i: usize) -> bool {
+    matches!(key, Key::BotColor if i == COLOR_NAMES.len() - 1)
+        || matches!(key, Key::BotGlow if i == GLOW_NAMES.len() - 1)
+}
+
+/// The colour of the user's own `key`'s row has now, else the one the dialog starts at.
+pub fn own_colour(settings: &Settings, key: Key) -> [u8; 3] {
+    let now = if key == Key::BotGlow {
+        &settings.bot_glow
+    } else {
+        &settings.bot_color
+    };
+    crate::bot::hex(now).map_or(OWN_COLOR_START, |rgb| {
+        rgb.map(|v| (v * 255.0).round() as u8)
+    })
+}
+
+/// `settings` with `rgb` as `key`'s colour of the user's own, stored as GNOME stores it ("#rrggbb").
+pub fn with_own_colour(settings: &Settings, key: Key, [r, g, b]: [u8; 3]) -> Settings {
+    let mut next = settings.clone();
+    let hex = format!("#{r:02x}{g:02x}{b:02x}");
+    match key {
+        Key::BotColor => next.bot_color = hex,
+        Key::BotGlow => next.bot_glow = hex,
+        _ => {}
+    }
+    next
+}
 
 /// The place of `value` among `choices`' values (the first when it isn't one).
 fn place(choices: &[(&str, &str)], value: &str) -> usize {
@@ -550,8 +568,6 @@ pub fn choose(settings: &Settings, key: Key, names: &'static [&'static str], i: 
 fn assistant(settings: &Settings) -> Vec<Group> {
     let automatic = automatic_id();
     let (model_names, model_about) = drawn_model_row(settings);
-    let own_color = settings.bot_color.starts_with('#');
-    let own_glow = settings.bot_glow.starts_with('#');
     let offered = offered_providers(&installed_ids(), &settings.voice_provider);
     let chat = self::notes().chat;
     // What a person should know before asking (prefs.js's "About the AIs", said for Windows).
@@ -675,24 +691,13 @@ fn assistant(settings: &Settings) -> Vec<Group> {
                     key: Key::BotColor,
                     title: "Colour",
                     subtitle: "Its body, and the light it brings to the island",
-                    control: Control::Picker(
-                        if own_color {
-                            &COLOR_NAMES_OWN
-                        } else {
-                            &COLOR_NAMES
-                        },
-                        Tiles::BotColor,
-                    ),
+                    control: Control::Picker(&COLOR_NAMES, Tiles::BotColor),
                 },
                 Row {
                     key: Key::BotGlow,
                     title: "Glow",
                     subtitle: "The light along the island\u{2019}s edge while the assistant is open",
-                    control: Control::Choice(if own_glow {
-                        &GLOW_NAMES_OWN
-                    } else {
-                        &GLOW_NAMES
-                    }),
+                    control: Control::Choice(&GLOW_NAMES),
                 },
             ],
         },
@@ -1674,15 +1679,15 @@ pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value 
         Key::BotColor => Value::Chosen(
             color_ids()
                 .position(|id| id == settings.bot_color)
-                .unwrap_or(if settings.bot_color.starts_with('#') {
-                    COLOR_NAMES.len()
+                .unwrap_or(if crate::bot::hex(&settings.bot_color).is_some() {
+                    COLOR_NAMES.len() - 1
                 } else {
                     1
                 }),
         ),
         Key::BotGlow => Value::Chosen(match settings.bot_glow.as_str() {
             "classic" => 1,
-            glow if glow.starts_with('#') => 2,
+            glow if crate::bot::hex(glow).is_some() => 2,
             _ => 0,
         }),
     }
@@ -1830,12 +1835,12 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
             }
         }
         (Key::BotColor, Value::Chosen(i)) => {
-            // "Your own colour" keeps the one already set.
+            // "Your own colour" keeps the one already set: it is asked for (`asks_colour`).
             if let Some(id) = color_ids().nth(i) {
                 next.bot_color = id.into();
             }
         }
-        // "Custom" keeps the colour already set.
+        // "Your own colour" keeps the colour already set: it is asked for (`asks_colour`).
         (Key::BotGlow, Value::Chosen(i)) if i < 2 => next.bot_glow = ["match", "classic"][i].into(),
         (Key::PageTab(name), Value::On(on)) => {
             next.hidden_pages.retain(|page| page != name);
@@ -1976,6 +1981,10 @@ mod tests {
                         if row.key == Key::StartWithWindows || row.key == Key::VoiceModel {
                             continue;
                         }
+                        // A colour of one's own is asked for, not set (tested on its own).
+                        if matches!(v, Value::Chosen(i) if asks_colour(row.key, i)) {
+                            continue;
+                        }
                         settings = set(&settings, row.key, v.clone());
                         assert_eq!(value(row.key, &settings, false), v, "{:?}", row.key);
                     }
@@ -2094,7 +2103,7 @@ mod tests {
             .collect();
         assert_eq!(labels, SHAPE_NAMES);
         let colors: Vec<&str> = crate::bot::COLORS.iter().map(|c| c.label).collect();
-        assert_eq!(&COLOR_NAMES[1..], colors);
+        assert_eq!(&COLOR_NAMES[1..COLOR_NAMES.len() - 1], colors);
         let settings = Settings::default();
         assert_eq!(value(Key::VoiceModel, &settings, false), Value::Chosen(1));
         assert_eq!(
@@ -2131,6 +2140,105 @@ mod tests {
             set(&own, Key::BotColor, Value::Chosen(12)).bot_color,
             "#123456"
         );
+    }
+
+    #[test]
+    fn the_assistant_s_colour_is_chosen_as_on_gnome_and_kept() {
+        let look = |s: &Settings| groups(Section::Assistant, s);
+        let control = |s: &Settings, key| {
+            look(s)
+                .into_iter()
+                .flat_map(|g| g.rows)
+                .find(|r| r.key == key)
+                .map(|r| r.control)
+        };
+        // As GNOME comes: Cloud, the glow its colour; a colour of one's own offered before there is one.
+        let start = Settings::default();
+        assert_eq!(
+            (start.bot_color.as_str(), start.bot_glow.as_str()),
+            ("cloud", "match")
+        );
+        assert_eq!(value(Key::BotColor, &start, false), Value::Chosen(1));
+        assert_eq!(value(Key::BotGlow, &start, false), Value::Chosen(0));
+        assert_eq!(
+            control(&start, Key::BotColor),
+            Some(Control::Picker(&COLOR_NAMES, Tiles::BotColor))
+        );
+        assert_eq!(COLOR_NAMES.last(), Some(&"Your own colour"));
+        assert_eq!(
+            control(&start, Key::BotGlow),
+            Some(Control::Choice(&GLOW_NAMES))
+        );
+        assert_eq!(GLOW_NAMES.last(), Some(&"Your own colour"));
+
+        // Each of Natural and Isle's eleven, saved to settings.json and read back, is the one shown chosen.
+        let dir =
+            std::env::temp_dir().join(format!("isle-windows-bot-color-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        for i in 0..COLOR_NAMES.len() - 1 {
+            assert!(!asks_colour(Key::BotColor, i));
+            let next = set(&start, Key::BotColor, Value::Chosen(i));
+            next.save(&path).unwrap();
+            let (read, _) = Settings::load(&path);
+            assert_eq!(read.bot_color, color_ids().nth(i).unwrap());
+            assert_eq!(value(Key::BotColor, &read, false), Value::Chosen(i));
+        }
+        // The last asks for one's own (Windows' colour dialog), then it is kept and shown as one's own.
+        assert!(asks_colour(Key::BotColor, 12) && asks_colour(Key::BotGlow, 2));
+        assert!(!asks_colour(Key::BotGlow, 1) && !asks_colour(Key::BotShape, 12));
+        assert_eq!(own_colour(&start, Key::BotColor), [0x8e, 0x7d, 0xff]);
+        let own = with_own_colour(&start, Key::BotColor, [0x12, 0xab, 0xef]);
+        let glowing = with_own_colour(&own, Key::BotGlow, [0xff, 0x00, 0x80]);
+        glowing.save(&path).unwrap();
+        let (read, _) = Settings::load(&path);
+        assert_eq!(
+            (read.bot_color.as_str(), read.bot_glow.as_str()),
+            ("#12abef", "#ff0080")
+        );
+        assert_eq!(value(Key::BotColor, &read, false), Value::Chosen(12));
+        assert_eq!(value(Key::BotGlow, &read, false), Value::Chosen(2));
+        assert_eq!(own_colour(&read, Key::BotColor), [0x12, 0xab, 0xef]);
+        assert_eq!(own_colour(&read, Key::BotGlow), [0xff, 0x00, 0x80]);
+        let palette = crate::bot::palette_for(&read.bot_color, &read.bot_glow, &read.bot_shape);
+        assert_eq!(palette.body.base, crate::bot::hex("#12abef").unwrap());
+        // Choosing "Your own colour" sets nothing by itself: the colour already there stays.
+        assert_eq!(set(&read, Key::BotColor, Value::Chosen(12)), read);
+        assert_eq!(set(&read, Key::BotGlow, Value::Chosen(2)), read);
+        // The glow's two others, as GNOME stores them.
+        for (i, glow) in [(0, "match"), (1, "classic")] {
+            assert_eq!(set(&read, Key::BotGlow, Value::Chosen(i)).bot_glow, glow);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+
+        // An older file without the keys: the defaults, everything else in it as it was.
+        let old =
+            Settings::parse(r#"{"shape": "pill", "bot_shape": "cat", "voice_language": "id"}"#);
+        assert_eq!(
+            (old.bot_color.as_str(), old.bot_glow.as_str()),
+            ("cloud", "match")
+        );
+        assert_eq!((old.shape, old.bot_shape.as_str()), (Shape::Pill, "cat"));
+        assert_eq!(old.voice_language, "id");
+        // A colour this Isle doesn't know (a newer one's, a slip by hand): shown and drawn as the default, and
+        // written back as it was, never reset, nor anything else with it.
+        let odd = Settings::parse(
+            r#"{"shape": "pill", "bot_color": "ultraviolet", "bot_glow": "aurora", "bot_shape": "cat"}"#,
+        );
+        assert_eq!(value(Key::BotColor, &odd, false), Value::Chosen(1));
+        assert_eq!(value(Key::BotGlow, &odd, false), Value::Chosen(0));
+        let slip = Settings::parse(r##"{"bot_color": "#12ab", "bot_glow": "#zzzzzz"}"##);
+        assert_eq!(value(Key::BotColor, &slip, false), Value::Chosen(1));
+        assert_eq!(value(Key::BotGlow, &slip, false), Value::Chosen(0));
+        assert_eq!(own_colour(&slip, Key::BotColor), [0x8e, 0x7d, 0xff]);
+        assert_eq!(slip.bot_color, "#12ab");
+        assert_eq!(
+            crate::bot::palette_for(&odd.bot_color, &odd.bot_glow, &odd.bot_shape),
+            crate::bot::palette_for("cloud", "match", "cat")
+        );
+        assert_eq!(odd.shape, Shape::Pill);
+        let text = serde_json::to_string(&odd).unwrap();
+        assert!(text.contains(r#""bot_color":"ultraviolet""#), "{text}");
+        assert!(text.contains(r#""bot_glow":"aurora""#), "{text}");
     }
 
     #[test]

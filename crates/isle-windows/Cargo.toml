@@ -125,6 +125,8 @@ windows = { version = "0.62", features = [
     "Win32_System_Wmi",
     "Win32_UI_Accessibility",
     "Win32_UI_Controls",
+    # The colour dialog, for the assistant's colour of one's own.
+    "Win32_UI_Controls_Dialogs",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_Ime",
     "Win32_UI_Input_KeyboardAndMouse",

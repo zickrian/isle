@@ -122,6 +122,13 @@ newest that is out and has its own package (`isle-core`'s `release::newest`):
   Linux until Windows ships.
 - On Linux, `isle.exe` can be built for trying it out with Zig as the linker (`x86_64-pc-windows-gnullvm`); the
   release is built with Microsoft's toolchain on Windows.
+- `isle-whisper.exe` (speech to text) is built with Microsoft's toolchain only, and needs `CMAKE_C_FLAGS_RELEASE`
+  and `CMAKE_CXX_FLAGS_RELEASE` set to `/MT /O2 /Ob2 /DNDEBUG`: with Visual Studio's generator the cmake crate sets
+  whisper.cpp's Release flags itself and leaves out the optimization (Isle 1.8.0's helper took about 3 minutes for a
+  2-second request). The release workflow sets them, and fails a build that has C's `assert` linked in.
+- Both programs carry the C runtime (`+crt-static` in `.cargo/config.toml`, `/MT` for whisper.cpp): Windows has no
+  Visual C++ runtime of its own, and Isle 1.8.0, built to load it, did not start on a PC where no other program had
+  installed it. The release workflow fails a build that asks for `VCRUNTIME140.dll` or `MSVCP140.dll`.
 - **Signing** is ready in the release workflow and off until a provider's secrets are set (the workflow's `windows`
   job says which): Azure Trusted Signing, or SignPath, free for open source. Signed, `isle.exe`, `isle-whisper.exe`
   and the setup carry the publisher's name, SmartScreen stops warning once the certificate is known, Isle's identity
@@ -237,6 +244,8 @@ honest thing and says so in Settings:
   island vanish from every stream as it opened during a call); Settings → Island → Hide Isle from screen
   captures leaves the whole island out, for who wants that.
 - Shortcuts are Windows' hot keys, set by pressing them; the assistant's is Win+Alt+I, as Win+I is Windows' own.
+- A colour of your own for the assistant and for its glow (Settings → Assistant → Look: Colour's last tile, Glow's
+  "Your own colour") is picked in Windows' own colour dialog, as GNOME's is in GTK's.
 - Three AIs answer the assistant on Windows: Claude Code, Codex and Antigravity, each driven as isled drives it
   (`crates/isle-windows/src/ai/`, `src/win/assistant/`), found where its own Windows installer puts it and on
   the PATH as Windows has it now (never in a network folder), and offered in Settings only when installed.

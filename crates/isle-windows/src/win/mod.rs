@@ -689,11 +689,14 @@ fn settings_later(asked: Asked) {
             else {
                 return;
             };
-            if let Some(chosen) = nested(|| settings_window::choose(owner, names, now, at)) {
+            let chosen = nested(|| settings_window::choose(owner, names, now, at));
+            if let Some(chosen) = chosen.filter(|&i| !crate::panel::asks_colour(key, i)) {
                 with_app(|app| {
                     let next = crate::panel::choose(&app.settings, key, names, chosen);
                     app.adopt(next);
                 });
+            } else if chosen.is_some() {
+                settings_asks::press(key);
             }
         }
         Asked::Open(link) => unsafe {

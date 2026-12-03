@@ -73,7 +73,9 @@ fn threads() -> i32 {
 
 /// Where Isle for Windows downloaded the models, as it says (ISLE_WHISPER_MODELS: its known folder, which follows a
 /// moved one where %LOCALAPPDATA% may not); else %LOCALAPPDATA%\Isle\models. Built there without Vulkan, on the
-/// processor: `cargo build -p isle-whisper --no-default-features`.
+/// processor: `cargo build -p isle-whisper --no-default-features --release`, with CMAKE_C_FLAGS_RELEASE and
+/// CMAKE_CXX_FLAGS_RELEASE set to `/MT /O2 /Ob2 /DNDEBUG` (as the release workflow does): with Visual Studio's generator
+/// the cmake crate leaves out the optimization, and whisper.cpp is then about seven times slower.
 #[cfg(windows)]
 fn models_dir() -> PathBuf {
     std::env::var_os("ISLE_WHISPER_MODELS")

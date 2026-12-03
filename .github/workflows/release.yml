@@ -178,13 +178,37 @@ jobs:
         run: cargo build --release --locked -p isle-windows --target x86_64-pc-windows-msvc
       # The assistant's speech to text (whisper.cpp, CPU), which every setup brings: a release without it would have
       # an assistant that can't hear, so its build failing fails the release, and it must start before it is packed.
+      # With Visual Studio's generator the cmake crate sets whisper.cpp's Release flags itself and leaves out /O2 and
+      # /DNDEBUG: unoptimized, a 2-second request took about 3 minutes. whisper-rs-sys passes CMAKE_* on to cmake, which
+      # then keeps these (CMake's own Release flags, with the C runtime built in as .cargo/config.toml has Rust's).
       - name: Build speech to text
+        env:
+          CMAKE_C_FLAGS_RELEASE: /MT /O2 /Ob2 /DNDEBUG
+          CMAKE_CXX_FLAGS_RELEASE: /MT /O2 /Ob2 /DNDEBUG
         run: cargo build --release --locked -p isle-whisper --no-default-features --target x86_64-pc-windows-msvc
       - name: Check speech to text
         shell: pwsh
         run: |
-          & target\x86_64-pc-windows-msvc\release\isle-whisper.exe --version
+          $whisper = 'target\x86_64-pc-windows-msvc\release\isle-whisper.exe'
+          & $whisper --version
           if ($LASTEXITCODE -ne 0) { Write-Error 'isle-whisper.exe does not start'; exit 1 }
+          # C's assert() is only linked in when whisper.cpp was built without its Release flags.
+          if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($whisper)).Contains('_wassert')) {
+            Write-Error 'whisper.cpp was built unoptimized: set CMAKE_C_FLAGS_RELEASE and CMAKE_CXX_FLAGS_RELEASE'; exit 1
+          }
+      # Windows has no Visual C++ runtime of its own: a program that asks for its DLLs does not start on a PC where
+      # no other program installed them (Isle 1.8.0), though it starts here, where Visual Studio is.
+      - name: Check the programs carry the C runtime
+        shell: pwsh
+        run: |
+          foreach ($program in 'isle.exe', 'isle-whisper.exe') {
+            $bytes = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("target\x86_64-pc-windows-msvc\release\$program"))
+            foreach ($dll in 'VCRUNTIME140.dll', 'VCRUNTIME140_1.dll', 'MSVCP140.dll') {
+              if ($bytes.IndexOf($dll, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                Write-Error "$program needs $dll, which Windows does not have: build it with +crt-static (.cargo/config.toml) and /MT"; exit 1
+              }
+            }
+          }
       # Isle's identity package (docs/platforms.md), for a signed release only: its manifest with the certificate's
       # subject as publisher and this version, packed beside isle.exe to be signed with it, for the setup.
       - name: Make the identity package
