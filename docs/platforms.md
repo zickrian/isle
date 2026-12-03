@@ -246,6 +246,9 @@ honest thing and says so in Settings:
 - Shortcuts are Windows' hot keys, set by pressing them; the assistant's is Win+Alt+I, as Win+I is Windows' own.
 - A colour of your own for the assistant and for its glow (Settings → Assistant → Look: Colour's last tile, Glow's
   "Your own colour") is picked in Windows' own colour dialog, as GNOME's is in GTK's.
+- Speech recognition has one model, whisper.cpp's small (265 MB, downloaded once when the assistant is first asked
+  to listen), and no row to choose another as GNOME has: of the smaller ones, base got 44% of the words of spoken
+  Indonesian wrong and tiny 61%, small 21% (25 recordings from FLEURS, the language found by itself).
 - Three AIs answer the assistant on Windows: Claude Code, Codex and Antigravity, each driven as isled drives it
   (`crates/isle-windows/src/ai/`, `src/win/assistant/`), found where its own Windows installer puts it and on
   the PATH as Windows has it now (never in a network folder), and offered in Settings only when installed.

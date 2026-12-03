@@ -338,7 +338,7 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         Key::PageShortcut(_) | Key::VoiceShortcut => symbolic("isle-keyboard-symbolic"),
         Key::CheckUpdates => symbolic("isle-globe"),
         Key::WorldClocks | Key::VoiceLanguage => symbolic("isle-globe"),
-        Key::PrivacyIndicators | Key::SpeechModel => symbolic("isle-mic-symbolic"),
+        Key::PrivacyIndicators => symbolic("isle-mic-symbolic"),
         Key::AppUsage | Key::UsageLayout => symbolic("isle-apps"),
         Key::DevicesPage | Key::AlertBluetooth => symbolic("isle-bluetooth-symbolic"),
         Key::ClearAppUsage => symbolic("isle-trash"),

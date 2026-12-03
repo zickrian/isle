@@ -5,7 +5,7 @@
 //! shortcut opens it listening, the face and the mic too; the microphone is read with WASAPI, 16 kHz mono as
 //! Whisper takes it, until isle-core's endpointer hears the request end (or the face is pressed again); then
 //! `isle-whisper.exe` beside Isle (whisper.cpp on the processor) turns it into words, which are asked as a typed
-//! request is. Set up downloads the speech model chosen in Settings, checked against its published SHA-256.
+//! request is. Set up downloads the speech model (voice::SPEECH_MODEL), checked against its published SHA-256.
 //! Everything that waits runs off the island's thread; the window hears by `MESSAGE`.
 
 use std::io::{BufRead, BufReader, Write};
@@ -63,7 +63,7 @@ const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
 /// The longest isle-whisper may take to answer a request, its model's loading included: a helper that hangs, or one
 /// far too slow for this PC, is ended and said, never waited for without end. A request is 30 s at most (isle-core's
 /// endpointer); whisper.cpp built with optimization wrote 8 s of speech down in 25 s with the small model on two
-/// threads of a 2019 laptop's processor (Isle's test VM); the medium model is three times the small one's size.
+/// threads of a 2019 laptop's processor (Isle's test VM).
 const TRANSCRIBE_LIMIT: Duration = Duration::from_secs(120);
 
 /// How listening went.
@@ -100,7 +100,6 @@ struct Whisper {
     /// Its job's handle, as a number: the job ends it with Isle.
     job: isize,
     ready: bool,
-    model: String,
 }
 
 impl Drop for Whisper {
@@ -165,10 +164,10 @@ fn post(hwnd: isize, kind: usize) {
     }
 }
 
-/// Starts isle-whisper with `model` and `language`, hidden, in a job that ends it with Isle.
-fn start_whisper(program: &PathBuf, model: &str, language: &str) -> Option<Whisper> {
+/// Starts isle-whisper with Isle's speech model and `language`, hidden, in a job that ends it with Isle.
+fn start_whisper(program: &PathBuf, language: &str) -> Option<Whisper> {
     let mut child = Command::new(program)
-        .args(["--model", model, "--language", language])
+        .args(["--model", voice::SPEECH_MODEL, "--language", language])
         // Where Isle put the models, so the two never look in different folders.
         .env("ISLE_WHISPER_MODELS", models())
         .stdin(Stdio::piped())
@@ -198,7 +197,6 @@ fn start_whisper(program: &PathBuf, model: &str, language: &str) -> Option<Whisp
         stdout,
         job,
         ready: false,
-        model: model.into(),
     })
 }
 
@@ -420,14 +418,12 @@ fn record(
 
 /// One listening, in its own thread: isle-whisper started (it loads as the user speaks), the recording, then its
 /// words.
-#[allow(clippy::too_many_arguments)]
 fn listen(
     shared: Arc<Mutex<Shared>>,
     finish: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
     whisper: Arc<Mutex<Option<Whisper>>>,
     program: PathBuf,
-    model: String,
     language: String,
     hwnd: isize,
 ) {
@@ -438,9 +434,9 @@ fn listen(
         post(hwnd, 1);
     };
     if let Ok(mut kept) = whisper.lock()
-        && kept.as_ref().is_none_or(|w| w.model != model)
+        && kept.is_none()
     {
-        *kept = start_whisper(&program, &model, &language);
+        *kept = start_whisper(&program, &language);
     }
     let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
     let recorded = record(&shared, &finish, &cancel, hwnd);
@@ -644,9 +640,7 @@ impl App {
     /// Listens for a request (the face, the mic in the field, the shortcut).
     pub(super) fn voice_listen(&mut self) {
         let program = helper();
-        let model = self.settings.voice_speech_model.clone();
-        let downloaded =
-            voice::speech_file(&model).is_some_and(|(file, _, _)| models().join(file).is_file());
+        let downloaded = models().join(voice::SPEECH_FILE.0).is_file();
         let failure = match (&program, downloaded) {
             (None, _) => Some((
                 voice::NOT_SET_UP.0,
@@ -691,11 +685,7 @@ impl App {
         let hwnd = self.island.hwnd.0 as isize;
         let started = std::thread::Builder::new()
             .name("isle-listen".into())
-            .spawn(move || {
-                listen(
-                    shared, finish, cancel, whisper, program, model, language, hwnd,
-                )
-            });
+            .spawn(move || listen(shared, finish, cancel, whisper, program, language, hwnd));
         if started.is_err() {
             self.listener.busy = false;
             self.voice_failed(voice::SPEECH_FAILED.0, voice::SPEECH_FAILED.1, true);
@@ -870,15 +860,12 @@ impl App {
         true
     }
 
-    /// Set up: the speech model chosen in Settings (and Silero's voice detector) downloaded, once, checked.
+    /// Set up: the speech model (and Silero's voice detector) downloaded, once, checked.
     pub(super) fn voice_set_up(&mut self) {
         if helper().is_none() {
             return;
         }
-        let model = self.settings.voice_speech_model.clone();
-        let Some((file, sha, size)) = voice::speech_file(&model) else {
-            return;
-        };
+        let (file, sha, size) = voice::SPEECH_FILE;
         let shared = self.listener.shared.clone();
         // Pressed again while it downloads: the one under way goes on (two would write the same file).
         let setting_up = self.listener.setting_up.clone();
@@ -909,7 +896,7 @@ impl App {
                         0,
                         &|_| {},
                     );
-                let path = dir.join(&file);
+                let path = dir.join(file);
                 if ok && !path.is_file() {
                     ok = download(
                         &format!("{}/{file}", voice::WHISPER_URL),
@@ -954,7 +941,6 @@ mod tests {
             child,
             job: 0,
             ready: false,
-            model: "small".into(),
         }
     }
 

@@ -183,7 +183,6 @@ pub enum Key {
     VoiceProvider,
     /// The model of the AI picked (Claude's when Automatic).
     VoiceModel,
-    SpeechModel,
     VoiceLanguage,
     KeepChat,
     UseSelection,
@@ -333,18 +332,6 @@ fn provider_names(
     kept.push(made);
     made
 }
-const SPEECH: [(&str, &str); 4] = [
-    ("tiny", "Tiny (44 MB)"),
-    ("base", "Base (82 MB)"),
-    ("small", "Small (265 MB)"),
-    ("medium", "Medium (823 MB)"),
-];
-const SPEECH_NAMES: [&str; 4] = [
-    "Tiny (44 MB)",
-    "Base (82 MB)",
-    "Small (265 MB)",
-    "Medium (823 MB)",
-];
 const LANGUAGES: [(&str, &str); 4] = [
     ("", "Any (detected)"),
     ("id,en", "Indonesian or English"),
@@ -630,12 +617,6 @@ fn assistant(settings: &Settings) -> Vec<Group> {
                     title: "Model",
                     subtitle: model_about,
                     control: Control::Choice(model_names),
-                },
-                Row {
-                    key: Key::SpeechModel,
-                    title: "Speech recognition",
-                    subtitle: "Bigger is more accurate, and slower; downloaded once",
-                    control: Control::Choice(&SPEECH_NAMES),
                 },
                 Row {
                     key: Key::VoiceLanguage,
@@ -1665,7 +1646,6 @@ pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value 
             let (provider, row) = model_row(settings);
             Value::Chosen(row.place(provider, settings.model_for(provider.id())))
         }
-        Key::SpeechModel => Value::Chosen(place(&SPEECH, &settings.voice_speech_model)),
         Key::VoiceLanguage => Value::Chosen(place(&LANGUAGES, &settings.voice_language)),
         Key::KeepChat => Value::Chosen(place(&KEEP, &settings.voice_keep_chat)),
         Key::UseSelection => Value::On(settings.voice_use_selection),
@@ -1818,9 +1798,6 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
                 set_model(&mut next, provider, id);
             }
         }
-        (Key::SpeechModel, Value::Chosen(i)) => {
-            next.voice_speech_model = SPEECH[i.min(SPEECH.len() - 1)].0.into()
-        }
         (Key::VoiceLanguage, Value::Chosen(i)) => {
             next.voice_language = LANGUAGES[i.min(LANGUAGES.len() - 1)].0.into()
         }
@@ -1947,8 +1924,8 @@ mod tests {
         assert_eq!(picked.voice_codex_model, "gpt-6-astra");
         assert_eq!(picked.voice_claude_model, settings.voice_claude_model);
         // Another row's menu is as `set` has it.
-        let spoken = choose(&settings, Key::SpeechModel, &SPEECH_NAMES, 0);
-        assert_eq!(spoken.voice_speech_model, "tiny");
+        let spoken = choose(&settings, Key::VoiceLanguage, &LANGUAGE_NAMES, 2);
+        assert_eq!(spoken.voice_language, "id");
     }
 
     #[test]
@@ -2239,6 +2216,27 @@ mod tests {
         let text = serde_json::to_string(&odd).unwrap();
         assert!(text.contains(r#""bot_color":"ultraviolet""#), "{text}");
         assert!(text.contains(r#""bot_glow":"aurora""#), "{text}");
+    }
+
+    #[test]
+    fn one_speech_model_and_no_row_to_choose_it() {
+        // Isle 1.8.0 asked which of four; its answer stays in the file, and nothing else in it changes.
+        let old = Settings::parse(
+            r#"{"shape": "pill", "voice_speech_model": "base", "voice_language": "id"}"#,
+        );
+        let titles: Vec<&str> = groups(Section::Assistant, &old)
+            .into_iter()
+            .flat_map(|g| g.rows)
+            .map(|r| r.title)
+            .collect();
+        assert!(titles.contains(&"Language"), "{titles:?}");
+        assert!(!titles.contains(&"Speech recognition"), "{titles:?}");
+        assert_eq!(
+            (old.shape, old.voice_language.as_str()),
+            (Shape::Pill, "id")
+        );
+        let text = serde_json::to_string(&old).unwrap();
+        assert!(text.contains(r#""voice_speech_model":"base""#), "{text}");
     }
 
     #[test]

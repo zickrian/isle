@@ -664,30 +664,17 @@ pub fn shortcut_name(modifiers: u32, key: u32) -> Option<String> {
     Some(parts.join("+"))
 }
 
-/// A speech model's file as `isle-setup-voice` downloads it: its name, its published SHA-256 and its size
+/// The one speech model Isle for Windows hears with, with nothing to choose: the smallest that writes down more
+/// than English well. On 25 recordings of spoken Indonesian (FLEURS), its language found by itself, tiny got 61%
+/// of the words wrong, base 44% and small 21%.
+pub const SPEECH_MODEL: &str = "small";
+/// Its file as `isle-setup-voice` downloads it: its name, its published SHA-256 and its size
 /// (scripts/setup-voice.sh), from whisper.cpp's own files.
-pub fn speech_file(model: &str) -> Option<(String, &'static str, u64)> {
-    let (sha, size) = match model {
-        "tiny" => (
-            "c2085835d3f50733e2ff6e4b41ae8a2b8d8110461e18821b09a15c40c42d1cca",
-            43_537_433,
-        ),
-        "base" => (
-            "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9",
-            81_768_585,
-        ),
-        "small" => (
-            "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f",
-            264_464_607,
-        ),
-        "medium" => (
-            "42a1ffcbe4167d224232443396968db4d02d4e8e87e213d3ee2e03095dea6502",
-            823_369_779,
-        ),
-        _ => return None,
-    };
-    Some((isle_core::speech::model_file(model)?, sha, size))
-}
+pub const SPEECH_FILE: (&str, &str, u64) = (
+    "ggml-small-q8_0.bin",
+    "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f",
+    264_464_607,
+);
 
 /// Where whisper.cpp's models and Silero's voice detector are published (WHISPER_URL, VAD_URL), and the
 /// detector's SHA-256.
@@ -722,7 +709,7 @@ pub const SPEECH_FAILED: (&str, &str) = (
 /// Speech recognition gave up on a request that took too long (Windows only: isled waits for it).
 pub const TOO_SLOW: (&str, &str) = (
     "Speech recognition took too long",
-    "Choose a smaller model under Speech recognition in Settings, or type instead.",
+    "Try again, or type instead.",
 );
 
 /// It listens by itself at most this many times in a row, a question back shown this long first
@@ -798,8 +785,10 @@ mod tests {
         // Shift and a letter is typing; a key Isle can't name is none.
         assert_eq!(shortcut_name(4, 0x41), None);
         assert_eq!(shortcut_name(2, 0x1B), None);
-        assert_eq!(speech_file("small").unwrap().0, "ggml-small-q8_0.bin");
-        assert_eq!(speech_file("large"), None);
+        assert_eq!(
+            isle_core::speech::model_file(SPEECH_MODEL).as_deref(),
+            Some(SPEECH_FILE.0)
+        );
     }
 
     #[test]

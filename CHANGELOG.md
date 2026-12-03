@@ -9,8 +9,8 @@ All notable changes to Isle are listed here. The format follows
 ## [1.8.1] - 2026-12-03
 
 Fixes for 1.8.0. On Windows, Isle starts on a PC that has no Visual C++ runtime, the assistant hears you in
-seconds instead of minutes, and its colour can be one of your own. On GNOME, the island comes back when GNOME's
-clock was opened just after unlocking.
+seconds instead of minutes, with one speech model and nothing to choose, and its colour can be one of your own.
+On GNOME, the island comes back when GNOME's clock was opened just after unlocking.
 
 To update on GNOME: click Update on the new-version alert (or Settings → About → Update), then log out and back
 in. On Windows: Update on the alert or in Settings → About; if Isle 1.8.0 never started on your PC, open
