@@ -209,9 +209,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --locked -p isle-windows --target x86_64-pc-windows-msvc -- -D warnings
       - run: cargo build --locked -p isle-windows --target x86_64-pc-windows-msvc
-      # The assistant's speech to text as the release builds it (CPU), started once: a break shows here, not at a
-      # release.
+      # The assistant's speech to text as the release builds it (CPU, whisper.cpp's flags as release.yml sets them:
+      # the C runtime built in, as .cargo/config.toml has Rust's), started once: a break shows here, not at a release.
       - run: cargo build --locked -p isle-whisper --no-default-features --target x86_64-pc-windows-msvc
+        env:
+          CMAKE_C_FLAGS_RELEASE: /MT /O2 /Ob2 /DNDEBUG
+          CMAKE_CXX_FLAGS_RELEASE: /MT /O2 /Ob2 /DNDEBUG
       - run: target\x86_64-pc-windows-msvc\debug\isle-whisper.exe --version
       # The setup's script compiled with the build just made (no identity package, no speech), so a mistake in it
       # shows here rather than at a release. Inno Setup at the release workflow's version.
