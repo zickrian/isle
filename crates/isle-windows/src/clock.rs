@@ -37,6 +37,42 @@ pub fn time(at: Moment, twelve: bool) -> (String, &'static str) {
     }
 }
 
+/// How the island's clocks are written: 12- or 24-hour, and with a 12-hour clock whether AM or PM shows beside them
+/// (a time in a list keeps it always: "8:00" alone could be morning or evening).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hours {
+    pub twelve: bool,
+    pub meridiem: bool,
+}
+
+impl Hours {
+    /// As a Windows time format has it ("h:mm tt", "HH:mm"): 12-hour without an "H", its AM or PM where it has a
+    /// "t"; words in quotes ("HH:mm 'Uhr'") are not the format's.
+    pub fn of_format(format: &str) -> Self {
+        let mut quoted = false;
+        let mut hours = Self {
+            twelve: true,
+            meridiem: false,
+        };
+        for c in format.chars() {
+            match c {
+                '\'' => quoted = !quoted,
+                'H' if !quoted => hours.twelve = false,
+                't' if !quoted => hours.meridiem = true,
+                _ => {}
+            }
+        }
+        hours.meridiem &= hours.twelve;
+        hours
+    }
+
+    /// The time, and its AM or PM where it shows.
+    pub fn time(self, at: Moment) -> (String, &'static str) {
+        let (time, meridiem) = time(at, self.twelve);
+        (time, if self.meridiem { meridiem } else { "" })
+    }
+}
+
 /// "Thu 26", before the time on the closed island, and in the open island's header where "Thu 26 Nov" has no room.
 pub fn short_day(at: Moment) -> String {
     format!("{} {}", DAYS[at.weekday as usize % 7], at.day)
@@ -92,5 +128,33 @@ mod tests {
         );
         assert_eq!(short_day(EVENING), "Thu 26");
         assert_eq!(long_day(EVENING), "Thu 26 Nov");
+    }
+
+    #[test]
+    fn windows_formats_say_the_hours_and_whether_am_or_pm_shows() {
+        let hours = |format| {
+            let hours = Hours::of_format(format);
+            (hours.twelve, hours.meridiem)
+        };
+        assert_eq!(hours("h:mm tt"), (true, true));
+        assert_eq!(hours("hh:mm:ss tt"), (true, true));
+        assert_eq!(hours("tt h:mm"), (true, true));
+        assert_eq!(hours("h:mm"), (true, false));
+        assert_eq!(hours("HH:mm"), (false, false));
+        assert_eq!(hours("H:mm:ss"), (false, false));
+        assert_eq!(hours("HH:mm 'Uhr'"), (false, false));
+        assert_eq!(hours("h:mm 'heute'"), (true, false));
+        assert_eq!(
+            Hours::of_format("h:mm").time(EVENING),
+            ("6:06".to_owned(), "")
+        );
+        assert_eq!(
+            Hours::of_format("h:mm tt").time(EVENING),
+            ("6:06".to_owned(), "PM")
+        );
+        assert_eq!(
+            Hours::of_format("HH:mm").time(EVENING),
+            ("18:06".to_owned(), "")
+        );
     }
 }

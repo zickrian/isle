@@ -31,7 +31,7 @@ const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
 pub fn run(command: &Command, stop: &AtomicBool) -> Outcome {
     if command.program == desk::SLEEP {
         // Returns once the PC wakes again.
-        return if may_shut_down() && unsafe { SetSuspendState(false, false, false) } {
+        return if may_shut_down() && unsafe { SetSuspendState(0, 0, 0) } != 0 {
             Outcome::done("This PC slept, and is awake again.")
         } else {
             Outcome::failed(

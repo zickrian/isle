@@ -10,7 +10,7 @@ import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
-import {VERTICAL} from '../compat.js';
+import {VERTICAL, iconSize} from '../compat.js';
 import * as Format from '../format.js';
 import {icon, label} from '../widgets.js';
 import {Page} from './page.js';
@@ -109,7 +109,7 @@ class AppsPage extends Page {
             x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER, x_expand: true});
         this._empty.add_child(new St.Icon({
             gicon: icon('isle-apps'),
-            icon_size: 24,
+            icon_size: iconSize(24),
             style_class: 'isle-empty-icon',
             x_align: Clutter.ActorAlign.CENTER,
         }));
@@ -174,7 +174,7 @@ class AppsPage extends Page {
         const shellApp = Shell.AppSystem.get_default().lookup_app(app.id);
         row.add_child(new St.Icon({
             gicon: shellApp?.get_icon() ?? icon('application-x-executable-symbolic'),
-            icon_size: 18,
+            icon_size: iconSize(18),
             style_class: 'isle-apps-icon',
             y_align: Clutter.ActorAlign.CENTER,
         }));

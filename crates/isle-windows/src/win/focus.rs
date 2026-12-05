@@ -15,7 +15,17 @@ impl App {
     /// focus session that asks for it.
     pub(super) fn quiet(&self) -> bool {
         self.settings.notifications_muted
-            || super::notifications::do_not_disturb()
+            || self.windows_holds()
             || crate::focus::quiet(self.settings.focus_dnd, &self.timer.view(now_ms()))
+    }
+
+    /// Whether Windows' notifications' mode holds alerts back now. Not the alarms only Windows turns on by itself
+    /// while something is full screen, when Settings brings alerts out over it (`alerts-over-fullscreen`): that is
+    /// what the setting asks for. Do Not Disturb the user turned on still holds them.
+    pub(super) fn windows_holds(&self) -> bool {
+        super::notifications::do_not_disturb()
+            && !(self.settings.alerts_over_fullscreen
+                && self.island.hidden
+                && super::notifications::alarms_only())
     }
 }

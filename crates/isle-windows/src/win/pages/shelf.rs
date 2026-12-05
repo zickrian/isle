@@ -1280,8 +1280,8 @@ fn transformed(
             scale as f32,
             scale as f32,
             Vector2 {
-                X: mx as f32,
-                Y: my as f32,
+                x: mx as f32,
+                y: my as f32,
             },
         );
         context.SetTransform(&(around * Matrix3x2::translation(0.0, dy as f32) * before));
@@ -1316,10 +1316,10 @@ fn rising_glow(
         let brush = cx.context.CreateRadialGradientBrush(
             &D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
                 center: Vector2 {
-                    X: (view.x + view.w / 2.0) as f32,
-                    Y: (view.y + view.h * 1.3) as f32,
+                    x: (view.x + view.w / 2.0) as f32,
+                    y: (view.y + view.h * 1.3) as f32,
                 },
-                gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
+                gradientOriginOffset: Vector2 { x: 0.0, y: 0.0 },
                 radiusX: radius,
                 radiusY: radius,
             },

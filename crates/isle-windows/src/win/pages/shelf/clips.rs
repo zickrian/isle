@@ -855,12 +855,12 @@ impl ClipsView {
                         cx.context.GetTransform(&mut before);
                         cx.context.SetTransform(
                             &(Matrix3x2 {
-                                M11: k as f32,
-                                M12: 0.0,
-                                M21: 0.0,
-                                M22: k as f32,
-                                M31: (mx - k * mx) as f32,
-                                M32: (my - k * my) as f32,
+                                m11: k as f32,
+                                m12: 0.0,
+                                m21: 0.0,
+                                m22: k as f32,
+                                m31: (mx - k * mx) as f32,
+                                m32: (my - k * my) as f32,
                             } * before),
                         );
                     }
@@ -1382,12 +1382,12 @@ fn cover(
             Some(&D2D1_BRUSH_PROPERTIES {
                 opacity: cx.alpha as f32,
                 transform: Matrix3x2 {
-                    M11: k as f32,
-                    M12: 0.0,
-                    M21: 0.0,
-                    M22: k as f32,
-                    M31: dx as f32,
-                    M32: dy as f32,
+                    m11: k as f32,
+                    m12: 0.0,
+                    m21: 0.0,
+                    m22: k as f32,
+                    m31: dx as f32,
+                    m32: dy as f32,
                 },
             }),
         )?;
@@ -1451,12 +1451,12 @@ fn fade_layer(cx: &Cx, view: Rect, left: bool, right: bool) -> bool {
         let Ok(brush) = cx.context.CreateLinearGradientBrush(
             &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                 startPoint: Vector2 {
-                    X: view.x as f32,
-                    Y: 0.0,
+                    x: view.x as f32,
+                    y: 0.0,
                 },
                 endPoint: Vector2 {
-                    X: view.right() as f32,
-                    Y: 0.0,
+                    x: view.right() as f32,
+                    y: 0.0,
                 },
             },
             None,

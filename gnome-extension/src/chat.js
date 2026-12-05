@@ -14,7 +14,7 @@ import St from 'gi://St';
 
 import {copiedText, cutMessage} from './actionRules.js';
 import {BotIcon} from './botIcon.js';
-import {VERTICAL, onUiScale, px} from './compat.js';
+import {VERTICAL, iconSize, onUiScale, px} from './compat.js';
 import * as Format from './format.js';
 import {icon, iconButton, playMotion, slideBy, wrapLines} from './widgets.js';
 
@@ -248,7 +248,7 @@ export function shellMarkup(command) {
 /** What to know about a command, in its colour: an icon and a few words. */
 function riskRow(risk, iconName, text) {
     const row = new St.BoxLayout({style_class: `isle-card-risk isle-card-risk-${risk}`});
-    row.add_child(new St.Icon({gicon: icon(iconName), icon_size: 11, y_align: Clutter.ActorAlign.CENTER}));
+    row.add_child(new St.Icon({gicon: icon(iconName), icon_size: iconSize(11), y_align: Clutter.ActorAlign.CENTER}));
     row.add_child(label(text, 'isle-card-risk-text', {y_align: Clutter.ActorAlign.CENTER}));
     return row;
 }
@@ -304,7 +304,7 @@ export const CommandCard = GObject.registerClass({
         this._command.clutter_text.set({use_markup: true, line_wrap_mode: Pango.WrapMode.WORD_CHAR});
         line.add_child(copyButton(this._command, () => this._commandText, () => this._flashCopied()));
         this._status = new St.BoxLayout({style_class: 'isle-card-status', y_align: Clutter.ActorAlign.CENTER});
-        this._statusIcon = new St.Icon({icon_size: 11, y_align: Clutter.ActorAlign.CENTER});
+        this._statusIcon = new St.Icon({icon_size: iconSize(11), y_align: Clutter.ActorAlign.CENTER});
         this._statusText = label('', 'isle-card-status-text', {y_align: Clutter.ActorAlign.CENTER});
         this._status.add_child(this._statusIcon);
         this._status.add_child(this._statusText);
@@ -689,7 +689,7 @@ export const ChatView = GObject.registerClass({
             row.add_child(copyButton(command, () => item.command, () => this._copied()));
             if (text) {
                 const status = new St.BoxLayout({style_class: `isle-card-status isle-chat-command-status ${styleClass}`});
-                status.add_child(new St.Icon({gicon: icon(iconName), icon_size: 10, y_align: Clutter.ActorAlign.CENTER}));
+                status.add_child(new St.Icon({gicon: icon(iconName), icon_size: iconSize(10), y_align: Clutter.ActorAlign.CENTER}));
                 status.add_child(label(text, 'isle-card-status-text', {y_align: Clutter.ActorAlign.CENTER}));
                 row.add_child(status);
             }

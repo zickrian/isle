@@ -26,13 +26,14 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
-    CreatePolygonRgn, GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
-    PtInRegion, SetWindowRgn, WINDING,
+    CreatePolygonRgn, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
+    MONITORINFO, MonitorFromPoint, MonitorFromRect, PtInRegion, SetWindowRgn, WINDING,
 };
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SetWindowPos,
+    HWND_TOPMOST, SET_WINDOW_POS_FLAGS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowPos,
 };
 use windows::core::{HSTRING, Interface, Result};
 use windows_numerics::{Matrix3x2, Vector2, Vector3};
@@ -55,7 +56,7 @@ use super::pages::{Action, Cx, HOVER, HOVER_TAB, Kind, Rect};
 use super::paint::{self, WHITE, color};
 use super::text::{Style, Texts};
 use super::voice::{Ask as VoiceAsk, VoiceView};
-use crate::clock::{self, Moment};
+use crate::clock::{self, Hours, Moment};
 use crate::header;
 use crate::layout::{self, HEADER, PAGE_INSET, PILL_GAP, PILL_HEADER_TOP, State, Target};
 use crate::look::{self, PILL_EDGE, Paint};
@@ -111,7 +112,7 @@ const SIGNS: [Signs; 2] = [
         ring: 19.0,
         bot: 19.0,
         glyph: 15.0,
-        gap: 24.0,
+        gap: 28.0,
         clock_side: 24.0,
     },
     Signs {
@@ -121,7 +122,7 @@ const SIGNS: [Signs; 2] = [
         ring: 17.0,
         bot: 17.5,
         glyph: 15.0,
-        gap: 24.0,
+        gap: 28.0,
         clock_side: 24.0,
     },
 ];
@@ -373,7 +374,7 @@ pub struct Island {
     paint: Paint,
     look: Look,
     shape: Shape,
-    twelve: bool,
+    hours: Hours,
     show_date: bool,
     now: Moment,
     texts: Texts,
@@ -434,6 +435,8 @@ pub struct Island {
     pub monitor: Option<windows::Win32::Graphics::Gdi::HMONITOR>,
     /// The display it is on, as last placed (the strip kept for it is at its top).
     pub display: RECT,
+    /// How far below the display's top it hangs, in pixels: under what other apps keep there (`hang`).
+    below: i32,
     /// When it was last drawn, for the frame log.
     last_drawn: Option<Instant>,
     /// The box the pointer is given while the shape springs (`clip`), while one is set.
@@ -464,7 +467,7 @@ impl Island {
         graphics: &Graphics,
         settings: &Settings,
         now: Moment,
-        twelve: bool,
+        hours: Hours,
     ) -> Result<Self> {
         unsafe {
             // Glass shows the desktop behind the island, blurred by Windows (Windows 11's host backdrop).
@@ -480,7 +483,7 @@ impl Island {
         let interop: ICompositorDesktopInterop = compositor.cast()?;
         let target = unsafe { interop.CreateDesktopWindowTarget(hwnd, true)? };
         let root: ContainerVisual = compositor.CreateContainerVisual()?;
-        root.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
+        root.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
         target.SetRoot(&root)?;
         let sprite = |surface: &CompositionDrawingSurface| -> Result<SpriteVisual> {
             let visual = compositor.CreateSpriteVisual()?;
@@ -549,7 +552,7 @@ impl Island {
             paint: look::paint(settings.look, settings.glass_tint),
             look: settings.look,
             shape: settings.shape,
-            twelve,
+            hours,
             show_date: settings.show_date,
             now,
             texts: Texts::new(1.0),
@@ -599,6 +602,7 @@ impl Island {
             edge: false,
             monitor: None,
             display: RECT::default(),
+            below: 0,
             last_drawn: None,
             region_box: None,
             shape_points: Vec::new(),
@@ -665,7 +669,7 @@ impl Island {
                 self.hwnd,
                 Some(HWND_TOPMOST),
                 x,
-                rect.top,
+                rect.top + self.below,
                 room.0,
                 room.1,
                 SWP_NOACTIVATE | SWP_NOOWNERZORDER,
@@ -707,14 +711,62 @@ impl Island {
         self.drawn = None;
         self.size_mask(graphics)?;
         let size = Vector2 {
-            X: room.0 as f32,
-            Y: room.1 as f32,
+            x: room.0 as f32,
+            y: room.1 as f32,
         };
         self.body.SetSize(size)?;
         self.glass.SetSize(size)?;
         self.glass
             .SetIsVisible(self.look.translucent() && self.backdrop)?;
         Ok(())
+    }
+
+    /// Hung under the toolbars other apps keep at the top of its display, a closed pill in their middle where it
+    /// fits (`layout::below_bars`); at the top itself while something is `full` screen there, which they go under.
+    /// `own`: where Isle's own strip begins there.
+    pub fn hang(&mut self, full: bool, own: Option<i32>) {
+        let display = self.display;
+        let (below, on_bar) = if full {
+            (0, false)
+        } else {
+            let mut info = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            let monitor = unsafe { MonitorFromRect(&display, MONITOR_DEFAULTTONEAREST) };
+            if !unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool()
+                || info.rcMonitor != display
+            {
+                return;
+            }
+            let pill = (self.shape == Shape::Pill).then_some(self.scale);
+            let below = layout::below_bars(display.top, info.rcWork.top, own, pill);
+            let bar_bottom = own.unwrap_or(info.rcWork.top).min(info.rcWork.top);
+            (below, display.top + below < bar_bottom)
+        };
+        // On another app's toolbar, itself kept on top of everything (its window raised each time another comes to
+        // the front, the toolbar clicked among them): put before it again, or it would hide the pill.
+        if below == self.below && !on_bar {
+            return;
+        }
+        self.below = below;
+        let x = display.left + ((display.right - display.left) - self.room.0) / 2;
+        let order = if on_bar {
+            SET_WINDOW_POS_FLAGS(0)
+        } else {
+            SWP_NOZORDER
+        };
+        unsafe {
+            let _ = SetWindowPos(
+                self.hwnd,
+                Some(HWND_TOPMOST),
+                x,
+                display.top + below,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | order,
+            );
+        }
     }
 
     /// The look that is drawn: the one Settings has, at its tint; under a contrast theme, the theme's colours.
@@ -812,13 +864,13 @@ impl Island {
         })?;
         for bar in &self.bars {
             bar.SetSize(Vector2 {
-                X: w as f32,
-                Y: h as f32,
+                x: w as f32,
+                y: h as f32,
             })?;
             bar.SetCenterPoint(Vector3 {
-                X: (w / 2.0) as f32,
-                Y: (h / 2.0) as f32,
-                Z: 0.0,
+                x: (w / 2.0) as f32,
+                y: (h / 2.0) as f32,
+                z: 0.0,
             })?;
         }
         Ok(())
@@ -1234,14 +1286,14 @@ impl Island {
         &mut self,
         graphics: &Graphics,
         now: Moment,
-        twelve: bool,
+        hours: Hours,
         settings: &Settings,
     ) -> Result<()> {
-        if now == self.now && twelve == self.twelve {
+        if now == self.now && hours == self.hours {
             return Ok(());
         }
         self.now = now;
-        self.twelve = twelve;
+        self.hours = hours;
         // "9:59" to "10:00" widens the closed island.
         self.go(graphics, self.state, settings);
         self.draw(graphics)
@@ -1281,8 +1333,8 @@ impl Island {
             self.echo = Some(echo);
             changed = true;
         }
-        if (self.now, self.twelve) != (island.now, island.twelve) {
-            (self.now, self.twelve) = (island.now, island.twelve);
+        if (self.now, self.hours) != (island.now, island.hours) {
+            (self.now, self.hours) = (island.now, island.hours);
             changed = true;
         }
         if self.music.playing != island.music.playing {
@@ -1623,9 +1675,9 @@ impl Island {
                 }
                 _ => {
                     let _ = bar.SetScale(Vector3 {
-                        X: 1.0,
-                        Y: BAR_REST[index],
-                        Z: 1.0,
+                        x: 1.0,
+                        y: BAR_REST[index],
+                        z: 1.0,
                     });
                 }
             }
@@ -1642,8 +1694,8 @@ impl Island {
         let compositor = self.root.Compositor()?;
         let animation = compositor.CreateVector3KeyFrameAnimation()?;
         let sine = compositor.CreateCubicBezierEasingFunction(
-            Vector2 { X: 0.37, Y: 0.0 },
-            Vector2 { X: 0.63, Y: 1.0 },
+            Vector2 { x: 0.37, y: 0.0 },
+            Vector2 { x: 0.63, y: 1.0 },
         )?;
         // Each bar its own bounces, the same each time Isle starts (a small generator, seeded by the bar).
         let mut seed = 0x9e37_79b9_u32.wrapping_mul(index as u32 + 1);
@@ -1658,11 +1710,7 @@ impl Island {
             .collect();
         let total: f64 = bounces.iter().map(|(_, ms)| ms).sum();
         let rest = BAR_REST[index];
-        let frame = |y: f32| Vector3 {
-            X: 1.0,
-            Y: y,
-            Z: 1.0,
-        };
+        let frame = |y: f32| Vector3 { x: 1.0, y, z: 1.0 };
         animation.InsertKeyFrame(0.0, frame(rest))?;
         let mut at = 0.0;
         for (i, (height, ms)) in bounces.iter().enumerate() {
@@ -1680,7 +1728,7 @@ impl Island {
             )?;
         }
         animation.SetDuration(windows::Foundation::TimeSpan {
-            Duration: (total * 10_000.0) as i64,
+            duration: (total * 10_000.0) as i64,
         })?;
         animation.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
         Ok(animation)
@@ -1691,21 +1739,21 @@ impl Island {
         let compositor = self.root.Compositor()?;
         let animation = compositor.CreateVector3KeyFrameAnimation()?;
         let out = compositor.CreateCubicBezierEasingFunction(
-            Vector2 { X: 0.5, Y: 1.0 },
-            Vector2 { X: 0.89, Y: 1.0 },
+            Vector2 { x: 0.5, y: 1.0 },
+            Vector2 { x: 0.89, y: 1.0 },
         )?;
         animation.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"))?;
         animation.InsertKeyFrameWithEasingFunction(
             1.0,
             Vector3 {
-                X: 1.0,
-                Y: BAR_REST[index],
-                Z: 1.0,
+                x: 1.0,
+                y: BAR_REST[index],
+                z: 1.0,
             },
             &out,
         )?;
         animation.SetDuration(windows::Foundation::TimeSpan {
-            Duration: 200 * 10_000,
+            duration: 200 * 10_000,
         })?;
         Ok(animation)
     }
@@ -2081,9 +2129,9 @@ impl Island {
         // Auto-hide: drawn up into the screen's edge by as much of its height (whole pixels), faded.
         let (lift, opacity) = self.lift.at(now);
         let _ = self.root.SetOffset(Vector3 {
-            X: 0.0,
-            Y: -(lift * bottom.ceil()).round() as f32,
-            Z: 0.0,
+            x: 0.0,
+            y: -(lift * bottom.ceil()).round() as f32,
+            z: 0.0,
         });
         let _ = self.root.SetOpacity(opacity as f32);
         Ok(())
@@ -2185,8 +2233,8 @@ impl Island {
         if new {
             let _ = graphics.resize(&self.aura_surface, self.room.0 as u32, self.room.1 as u32);
             let _ = self.aura.SetSize(Vector2 {
-                X: self.room.0 as f32,
-                Y: self.room.1 as f32,
+                x: self.room.0 as f32,
+                y: self.room.1 as f32,
             });
             let _ = self.aura.SetIsVisible(true);
             let _ = self.aura.StopAnimation(&HSTRING::from("Opacity"));
@@ -2237,13 +2285,13 @@ impl Island {
         let compositor = self.root.Compositor()?;
         let animation = compositor.CreateScalarKeyFrameAnimation()?;
         let sine = compositor.CreateCubicBezierEasingFunction(
-            Vector2 { X: 0.37, Y: 0.0 },
-            Vector2 { X: 0.63, Y: 1.0 },
+            Vector2 { x: 0.37, y: 0.0 },
+            Vector2 { x: 0.63, y: 1.0 },
         )?;
         animation.InsertKeyFrame(0.0, 1.0)?;
         animation.InsertKeyFrameWithEasingFunction(1.0, BREATH_OPACITY as f32, &sine)?;
         animation.SetDuration(windows::Foundation::TimeSpan {
-            Duration: BREATH.as_millis() as i64 * 10_000,
+            duration: BREATH.as_millis() as i64 * 10_000,
         })?;
         animation.SetIterationBehavior(AnimationIterationBehavior::Count)?;
         animation.SetIterationCount(2 * BREATHS as i32)?;
@@ -2274,7 +2322,7 @@ impl Island {
             Kind::Notifications => self.notifications.draw(cx, area),
             Kind::Reminders => self.reminders.draw(cx, area),
             Kind::Shelf => self.shelf.draw(cx, area),
-            Kind::Calendar => self.calendar.draw(cx, area, self.twelve),
+            Kind::Calendar => self.calendar.draw(cx, area, self.hours.twelve),
             Kind::Apps => self.apps.draw(cx, area),
             Kind::Devices => self.devices.draw(cx, area),
             Kind::Usage => self.usage.draw(cx, area),
@@ -2418,25 +2466,25 @@ impl Island {
             if visible {
                 let x = start + index as f64 * (BAR_WIDTH + BAR_SPACING) * scale;
                 bar.SetSize(Vector2 {
-                    X: width as f32,
-                    Y: height as f32,
+                    x: width as f32,
+                    y: height as f32,
                 })?;
                 bar.SetCenterPoint(Vector3 {
-                    X: (width / 2.0) as f32,
-                    Y: (height / 2.0) as f32,
-                    Z: 0.0,
+                    x: (width / 2.0) as f32,
+                    y: (height / 2.0) as f32,
+                    z: 0.0,
                 })?;
                 bar.SetOffset(Vector3 {
-                    X: x.round() as f32,
-                    Y: (middle - height / 2.0).round() as f32,
-                    Z: 0.0,
+                    x: x.round() as f32,
+                    y: (middle - height / 2.0).round() as f32,
+                    z: 0.0,
                 })?;
                 bar.SetOpacity((opacity * resting) as f32)?;
                 if !self.bars_dancing && !rest_easing {
                     bar.SetScale(Vector3 {
-                        X: 1.0,
-                        Y: BAR_REST[index],
-                        Z: 1.0,
+                        x: 1.0,
+                        y: BAR_REST[index],
+                        z: 1.0,
                     })?;
                 }
             }
@@ -2678,7 +2726,7 @@ impl Island {
         if let Some((title, artist)) = self.song_words() {
             return Ok(self.song_width(graphics, &title, &artist));
         }
-        let (time, meridiem) = clock::time(self.now, self.twelve);
+        let (time, meridiem) = self.hours.time(self.now);
         let gap = CLOCK_ROW_SPACING * self.scale;
         let mut width = self.texts.line(graphics, &time, Style::Clock)?.width;
         if !meridiem.is_empty() {
@@ -2783,7 +2831,7 @@ impl Island {
         lead: Lead,
     ) -> Option<()> {
         let scale = self.scale;
-        let (time, meridiem) = clock::time(self.now, self.twelve);
+        let (time, meridiem) = self.hours.time(self.now);
         let gap = CLOCK_ROW_SPACING * scale;
         let spacing = CLOCK_BOX_SPACING * scale;
         let time = cx.line(&time, Style::Clock)?;
@@ -3245,7 +3293,7 @@ impl Island {
                 .map_or(0.0, |text| text.width / self.scale)
         };
         let tabs = self.available();
-        let (time, meridiem) = clock::time(self.now, self.twelve);
+        let (time, meridiem) = self.hours.time(self.now);
         let meridiem = if meridiem.is_empty() {
             0.0
         } else {
@@ -3412,7 +3460,7 @@ impl Island {
         );
         cx.target(gear, Action::Settings);
         let mut x = gear_x - (HEADER_SPACING + 4.0) * scale;
-        let (time, meridiem) = clock::time(self.now, self.twelve);
+        let (time, meridiem) = self.hours.time(self.now);
         if let Some(meridiem) = (!meridiem.is_empty())
             .then(|| cx.line(meridiem, Style::HeaderMeridiem))
             .flatten()

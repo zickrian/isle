@@ -265,7 +265,7 @@ fn follow_endpoints(
             {
                 let endpoint = endpoint(info.clone());
                 changed(&added, window, |seen| {
-                    seen.endpoints.insert(id.to_string(), endpoint);
+                    seen.endpoints.insert(id.to_string_lossy(), endpoint);
                 });
             }
             Ok(())
@@ -278,9 +278,10 @@ fn follow_endpoints(
                 && let Ok(id) = update.Id()
             {
                 changed(&updated, window, |seen| {
-                    if let Some(known) = seen.endpoints.remove(&id.to_string()) {
+                    if let Some(known) = seen.endpoints.remove(&id.to_string_lossy()) {
                         let _ = known.info.Update(update);
-                        seen.endpoints.insert(id.to_string(), endpoint(known.info));
+                        seen.endpoints
+                            .insert(id.to_string_lossy(), endpoint(known.info));
                     }
                 });
             }
@@ -294,7 +295,7 @@ fn follow_endpoints(
                 && let Ok(id) = update.Id()
             {
                 changed(&removed, window, |seen| {
-                    seen.endpoints.remove(&id.to_string());
+                    seen.endpoints.remove(&id.to_string_lossy());
                 });
             }
             Ok(())
@@ -341,7 +342,7 @@ fn endpoint(info: DeviceInformation) -> Endpoint {
     };
     let name = info
         .Name()
-        .map(|name| name.to_string())
+        .map(|name| name.to_string_lossy())
         .ok()
         .filter(|name| !name.trim().is_empty())
         .unwrap_or_else(|| "Bluetooth device".into());

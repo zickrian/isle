@@ -658,7 +658,7 @@ fn sha256(path: &Path) -> Option<String> {
     Some(
         CryptographicBuffer::EncodeToHexString(&value)
             .ok()?
-            .to_string()
+            .to_string_lossy()
             .to_ascii_lowercase(),
     )
 }

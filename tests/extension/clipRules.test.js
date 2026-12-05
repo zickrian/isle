@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {thumbSize} from '../../gnome-extension/src/clipRules.js';
+import {LARGE_PICTURE, thumbSize} from '../../gnome-extension/src/clipRules.js';
 
 test('a full thumbnail covers the card at 1× and 2×', () => {
     assert.equal(thumbSize(272, 216, 1), 'cover');
@@ -41,4 +41,17 @@ test('a small icon stays its own size', () => {
 test("an older isled's thumbnail covers, as before", () => {
     assert.equal(thumbSize(undefined, undefined, 2), 'cover');
     assert.equal(thumbSize(null, null, 1), 'cover');
+});
+
+test("Large's thumbnail covers its taller card at 1× and 2×", () => {
+    assert.equal(thumbSize(332, 324, 1, LARGE_PICTURE), 'cover');
+    assert.equal(thumbSize(332, 324, 2, LARGE_PICTURE), 'cover');
+    // 300×80 is kept whole: its own pixels on Large's card too.
+    assert.equal(thumbSize(300, 80, 2, LARGE_PICTURE), '150px');
+});
+
+test("the card's thumbnail stands in on Large's card without being blown up", () => {
+    // Until isled has made Large's: enough for 1×, at its own pixels at 2×.
+    assert.equal(thumbSize(272, 216, 1, LARGE_PICTURE), 'cover');
+    assert.equal(thumbSize(272, 216, 2, LARGE_PICTURE), '136px');
 });

@@ -1,5 +1,6 @@
 # Weekly pull requests for newer GitHub Actions and Rust crates. Patch and minor crate updates come together in
-# one pull request; a new major version, or one that needs a newer Rust than rust-version, comes on its own.
+# one pull request; a new major version, or one that needs a newer Rust than rust-version, comes on its own, except
+# the windows-rs crates, which always come together.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -19,5 +20,8 @@ updates:
       # Pinned on purpose: it brings whisper.cpp, built from source (see crates/isle-whisper/Cargo.toml).
       - dependency-name: whisper-rs
     groups:
+      # windows-rs crates only build at one version together, so every update of them, major too, comes as one.
+      windows-rs:
+        patterns: ["windows", "windows-*"]
       cargo-minor:
         update-types: [minor, patch]

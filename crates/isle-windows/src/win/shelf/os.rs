@@ -123,6 +123,10 @@ pub struct Target {
     helper: Option<IDropTargetHelper>,
 }
 
+// OLE calls a drop target only on the thread that registered it (the island's), which made the helper too.
+unsafe impl Send for Target {}
+unsafe impl Sync for Target {}
+
 impl Target {
     pub fn new(hwnd: HWND) -> Self {
         let helper =

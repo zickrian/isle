@@ -68,7 +68,12 @@
       </choices>
       <default>'system'</default>
       <summary>The island's clock</summary>
-      <description>system: as GNOME's own clock is set. 24h: 20:40. 12h: 8:40 PM, with AM or PM. Every time Isle shows follows it.</description>
+      <description>system: as GNOME's own clock is set. 24h: 20:40. 12h: 8:40 PM, with AM or PM (see clock-meridiem). Every time Isle shows follows it.</description>
+    </key>
+    <key name="clock-meridiem" type="b">
+      <default>true</default>
+      <summary>AM or PM beside a 12-hour clock</summary>
+      <description>Off, a 12-hour clock in the island and the top bar shows 8:40 alone, as Isle did before 1.5.3. Times in lists (events, alerts) keep AM or PM.</description>
     </key>
     <key name="glass-tint" type="i">
       <range min="0" max="100"/>
@@ -280,6 +285,17 @@
       <default>false</default>
       <summary>Leave notifications to GNOME's own banners</summary>
       <description>The island then shows no notification alerts; its Notifications page still lists them.</description>
+    </key>
+    <key name="tall-notifications" type="b">
+      <default>false</default>
+      <summary>A taller Notifications page</summary>
+      <description>When on, the island open on its Notifications page is taller than on the others by three cards (327 px with Size on Standard, 399 on Large), so more notifications show at once, and back to their height on another page. Never past the middle of the display: on a small one it grows by fewer cards, or none.</description>
+    </key>
+    <key name="notification-seconds" type="i">
+      <range min="4" max="8"/>
+      <default>4</default>
+      <summary>How long an app's notification stays on the island, in seconds</summary>
+      <description>4 by default, as GNOME's own banner. A critical notification stays 20 seconds and a passing one (a screenshot taken) 2.5, whatever this says. The pointer on an alert holds it, and away from the computer it waits for you.</description>
     </key>
     <key name="super-v" type="s">
       <choices>

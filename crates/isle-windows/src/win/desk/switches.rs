@@ -113,7 +113,7 @@ pub fn radios() -> Vec<(RadioKind, String, bool)> {
         .filter_map(|radio| {
             Some((
                 radio.Kind().ok()?,
-                radio.Name().ok()?.to_string(),
+                radio.Name().ok()?.to_string_lossy(),
                 radio.State().ok()? == RadioState::On,
             ))
         })

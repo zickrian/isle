@@ -10,8 +10,9 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 
 import {timerColor} from './compact.js';
-import {VERTICAL, onUiScale, px, uiScale} from './compat.js';
+import {VERTICAL, iconSize, onUiScale, px, uiScale} from './compat.js';
 import * as Format from './format.js';
+import {tallPageHeight} from './notificationRules.js';
 import * as Playback from './playback.js';
 import {watchClock} from './wallClock.js';
 import {Bars, PrivacyDots, RecordingDot, Ring, easeTo, fence, icon, iconButton, label, slideBy} from './widgets.js';
@@ -107,6 +108,8 @@ export const ExpandedView = GObject.registerClass({
         /** Where the pointer was as hovering last opened a page (see `_onTabHover`). */
         this._hoverTabAt = null;
         this._width = px(EXPANDED_WIDTH);
+        /** With Settings → Alerts → Taller page, the room the Notifications page grows into (see `notificationsRoom`). */
+        this._notificationsRoom = null;
         /** Set once smooth scrolling is seen; its click-style copies are then dropped. */
         this._smoothScrolling = false;
         this._lastFlip = 0;
@@ -241,7 +244,7 @@ export const ExpandedView = GObject.registerClass({
         this._tabs = this._pages.map(page => {
             const {icon: iconName, label: text} = TABS[page.name];
             const glyph = new St.Widget({layout_manager: new Clutter.BinLayout(), y_align: Clutter.ActorAlign.CENTER});
-            const tabIcon = new St.Icon({gicon: icon(iconName), icon_size: 16});
+            const tabIcon = new St.Icon({gicon: icon(iconName), icon_size: iconSize(16)});
             glyph.add_child(tabIcon);
             // Something new waits on this page (unseen notifications).
             const badge = new St.Widget({
@@ -388,6 +391,9 @@ export const ExpandedView = GObject.registerClass({
         });
         for (const page of this._pages) {
             page.x_expand = page.y_expand = true;
+            // At its own height from the top, whatever the area's: while a taller page slides out (or in), the
+            // area keeps its room, and the other page's content stays where it rests as the island grows or shrinks.
+            page.y_align = Clutter.ActorAlign.START;
             page.hide();
             this._pager.add_child(page);
         }
@@ -418,19 +424,38 @@ export const ExpandedView = GObject.registerClass({
             return;
         this._large = large;
         for (const page of this._pages) {
-            page.pageHeight = large ? LARGE_PAGE_HEIGHT : PAGE_HEIGHT;
             // Its type larger too (the stylesheet's "Large type").
             if (large)
                 page.add_style_class_name('isle-large');
             else
                 page.remove_style_class_name('isle-large');
         }
+        this._syncPageHeights();
         this._syncWidth();
         this.syncHeight();
     }
 
     get large() {
         return Boolean(this._large);
+    }
+
+    /** Settings → Alerts → Taller page (#94): the room below the header down to the middle of the display (CSS px),
+     * which the Notifications page grows into; null for it as tall as the others. */
+    set notificationsRoom(room) {
+        if (room === this._notificationsRoom)
+            return;
+        this._notificationsRoom = room;
+        this._syncPageHeights();
+        this.syncHeight();
+    }
+
+    /** Each page as tall as Size says, the Notifications page taller with Taller page on. */
+    _syncPageHeights() {
+        const height = this._large ? LARGE_PAGE_HEIGHT : PAGE_HEIGHT;
+        for (const page of this._pages) {
+            page.pageHeight = page.name === 'notifications' && this._notificationsRoom !== null
+                ? tallPageHeight(height, this._notificationsRoom, this._large) : height;
+        }
     }
 
     /** Sizes the pages' area to the open page, telling the island when that is another height: it grows or shrinks

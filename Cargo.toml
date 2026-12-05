@@ -16,7 +16,7 @@ members = [
 default-members = ["crates/isle-assistant", "crates/isle-core", "crates/isle-daemon"]
 
 [workspace.package]
-version = "1.8.1"
+version = "1.8.2"
 edition = "2024"
 # isle-core and isled use let chains (1.88); isle-shelf sets its own, for gtk-rs.
 rust-version = "1.88"

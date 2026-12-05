@@ -188,14 +188,15 @@ not-allowed`, `409 shelf-full`, `411 length`, `413 too-big` or
 
 ## io.github.zickrian.isle.Clipboard1
 
-Clipboard history. The extension watches the clipboard and reports each
-copy; isled keeps the list in `~/.local/share/isle/clipboard.json` and
-images in `~/.local/share/isle/clips` (`<hash>.png` as copied, plus a
-`<hash>.card.png` thumbnail: the middle of the image cut to the card's shape
-at 272×216, or at its own pixels when too small or thin to fill that).
-Thumbnails older versions made (`<hash>.thumb.png`) are made again shortly
-after isled starts. `app_id` is the desktop app id of the app copied from,
-or `""`.
+Clipboard history. The extension watches the clipboard and reports each copy;
+isled keeps the list in `~/.local/share/isle/clipboard.json` and images in
+`~/.local/share/isle/clips` (`<hash>.png` as copied, plus a `<hash>.card.png`
+thumbnail: the middle of the image cut to the card's shape at 272×216, or at
+its own pixels when too small or thin to fill that, and `<hash>.large.png`,
+the same at 332×324 for the taller card of Settings → Size → Large).
+Thumbnails older versions made (`<hash>.thumb.png`), or left without a Large
+one, are made again shortly after isled starts. `app_id` is the desktop app id
+of the app copied from, or `""`.
 
 | Member | Signature | |
 |---|---|---|
@@ -208,7 +209,7 @@ or `""`.
 | `SetPinned(t id, b pinned)` | | At most 10 items are pinned; pinning an eleventh fails with `LimitsExceeded`. |
 | `Remove(t id)` | | |
 | `Clear()` | | Remove every item that is not pinned. |
-| `Items` | `s` | `[{id, kind, preview, uris, image, thumb, thumb_width, thumb_height, width, height, app_id, at_ms, pinned}]`, newest first. `kind` is `text`, `link`, `image` or `files`; `preview` is the first 160 characters of a text, or the file names one per line (the first 50); `uris` is empty except for files; `image` and `thumb` (paths), `width` and `height` are null except for images; `thumb` is null, and `thumb_width` and `thumb_height` too, while the thumbnail is being made again, and the two sizes are null while an older one stands in; `at_ms` is when it was last copied. |
+| `Items` | `s` | `[{id, kind, preview, uris, image, thumb, thumb_width, thumb_height, large_thumb, large_thumb_width, large_thumb_height, width, height, app_id, at_ms, pinned}]`, newest first. `kind` is `text`, `link`, `image` or `files`; `preview` is the first 160 characters of a text, or the file names one per line (the first 50); `uris` is empty except for files; `image` and `thumb` (paths), `width` and `height` are null except for images; `thumb` is null, and `thumb_width` and `thumb_height` too, while the thumbnail is being made again, and the two sizes are null while an older one stands in; `large_thumb` and its sizes are null until the Large thumbnail is made; `at_ms` is when it was last copied. |
 
 Adding something already in the history (the same text, image or list of
 files) moves that item to the top and returns its id; it stays pinned if

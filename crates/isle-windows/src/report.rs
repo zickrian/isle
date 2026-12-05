@@ -80,9 +80,16 @@ static TROUBLE: std::sync::Mutex<std::collections::VecDeque<Trouble>> =
 /// the next bug report: kept in memory only, the latest few; the same again counted rather than kept twice.
 /// Plain words of Isle's own, never something the user typed or copied.
 pub fn trouble(what: &str) {
-    let mut troubles = TROUBLE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    add(
+        &mut TROUBLE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        what,
+    );
+}
+
+/// `what` noted in `troubles` (`trouble`'s list, or a test's own).
+fn add(troubles: &mut std::collections::VecDeque<Trouble>, what: &str) {
     let now = std::time::Instant::now();
     if let Some(last) = troubles.back_mut().filter(|last| last.what == what) {
         last.at = now;
@@ -132,9 +139,15 @@ pub fn unreadable(path: &std::path::Path) {
 
 /// The troubles noted, oldest first: "12 min ago: The settings couldn't be saved (3 times)".
 pub fn troubles() -> Vec<String> {
-    let troubles = TROUBLE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    told(
+        &TROUBLE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
+}
+
+/// `troubles` as `troubles` tells them.
+fn told(troubles: &std::collections::VecDeque<Trouble>) -> Vec<String> {
     troubles
         .iter()
         .map(|trouble| {
@@ -505,19 +518,21 @@ mod tests {
 
     #[test]
     fn troubles_are_the_latest_few_and_the_same_again_is_counted() {
+        // A list of the test's own: other tests note troubles in Isle's list as they run alongside.
+        let mut list = std::collections::VecDeque::new();
         for _ in 0..3 {
-            trouble("Test: the same");
+            add(&mut list, "Test: the same");
         }
         for n in 0..TROUBLES {
-            trouble(&format!("Test: number {n}"));
+            add(&mut list, &format!("Test: number {n}"));
         }
-        let noted = troubles();
+        let noted = told(&list);
         assert_eq!(noted.len(), TROUBLES);
         assert_eq!(noted[0], "just now: Test: number 0");
-        trouble("Test: again");
-        trouble("Test: again");
+        add(&mut list, "Test: again");
+        add(&mut list, "Test: again");
         assert_eq!(
-            troubles().last().unwrap(),
+            told(&list).last().unwrap(),
             "just now: Test: again (2 times)"
         );
     }

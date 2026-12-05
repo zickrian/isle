@@ -14,7 +14,7 @@ import St from 'gi://St';
 
 import {paletteFor} from './bot.js';
 import {BotIcon} from './botIcon.js';
-import {onUiScale, px, uiScale} from './compat.js';
+import {cssLength, iconSize, onUiScale, px, uiScale} from './compat.js';
 import * as Format from './format.js';
 import * as Palette from './palette.js';
 import * as Playback from './playback.js';
@@ -126,10 +126,10 @@ export const CompactView = GObject.registerClass({
         this._dot = new St.Widget({style_class: 'isle-unseen-dot', y_align: Clutter.ActorAlign.CENTER});
         this._recordingDot = new RecordingDot();
         // A call: a green phone, and on the right a red microphone while it is muted.
-        this._phone = new St.Icon({gicon: icon('isle-phone-symbolic'), icon_size: 15, style_class: 'isle-call-icon', y_align: Clutter.ActorAlign.CENTER});
-        this._micOff = new St.Icon({gicon: icon('isle-mic-off-symbolic'), icon_size: 15, style_class: 'isle-call-muted', y_align: Clutter.ActorAlign.CENTER});
+        this._phone = new St.Icon({gicon: icon('isle-phone-symbolic'), icon_size: iconSize(15), style_class: 'isle-call-icon', y_align: Clutter.ActorAlign.CENTER});
+        this._micOff = new St.Icon({gicon: icon('isle-mic-off-symbolic'), icon_size: iconSize(15), style_class: 'isle-call-muted', y_align: Clutter.ActorAlign.CENTER});
         // isled is not running: what needs it cannot work (see the controller's service watch).
-        this._serviceDown = new St.Icon({gicon: icon('dialog-warning-symbolic'), icon_size: 15, style_class: 'isle-compact-warning', y_align: Clutter.ActorAlign.CENTER});
+        this._serviceDown = new St.Icon({gicon: icon('dialog-warning-symbolic'), icon_size: iconSize(15), style_class: 'isle-compact-warning', y_align: Clutter.ActorAlign.CENTER});
         // The assistant at work with the island closed: still, but for a blink and a glance every few seconds.
         // In a slot as big as the cover's, as far in from the edge; a little smaller, as a solid shape looks bigger.
         this._assistant = new BotIcon(SIZES.hanging.art, this._botLook(), {body: SIZES.hanging.bot});
@@ -165,7 +165,7 @@ export const CompactView = GObject.registerClass({
         times.add_child(this._elapsed);
         times.add_child(this._song);
         // Do Not Disturb: a moon before the time (or what takes its place), whatever the sides hold.
-        this._moon = new St.Icon({gicon: icon('isle-moon'), icon_size: 14, style_class: 'isle-dnd-moon', y_align: Clutter.ActorAlign.CENTER, visible: false});
+        this._moon = new St.Icon({gicon: icon('isle-moon'), icon_size: iconSize(14), style_class: 'isle-dnd-moon', y_align: Clutter.ActorAlign.CENTER, visible: false});
         // As wide as the moon after the time, so the time itself is centred and the moon hangs before it.
         this._moonBalance = new St.Widget({visible: false});
         this._centerRow = new St.BoxLayout({style_class: 'isle-compact-clock-box', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
@@ -189,7 +189,7 @@ export const CompactView = GObject.registerClass({
         // island's pages).
         this._secondRing = new Ring({size: 20, lineWidth: 3});
         this._secondArt = new Art({size: 24, radius: 6});
-        this._secondPhone = new St.Icon({gicon: icon('isle-phone-symbolic'), icon_size: 15, style_class: 'isle-call-icon', y_align: Clutter.ActorAlign.CENTER});
+        this._secondPhone = new St.Icon({gicon: icon('isle-phone-symbolic'), icon_size: iconSize(15), style_class: 'isle-call-icon', y_align: Clutter.ActorAlign.CENTER});
         /** The width the island needs for both sides around the centre, in stage pixels (0: no activity). */
         this._contentWidth = 0;
         /** The island's height where the signs sit, in stage pixels, once laid out; and the inset it gives. */
@@ -295,7 +295,7 @@ export const CompactView = GObject.registerClass({
         const inset = Math.max(0, Math.round((pill - size.art) / 2), Math.round(corner - size.artRadius));
         if (inset !== this._inset) {
             this._inset = inset;
-            this._row.style = `padding: 0 ${inset}px;`;
+            this._row.style = `padding: 0 ${cssLength(inset)};`;
         }
         const square = Math.round(px(size.art));
         setWidth(this._lead, square);
@@ -484,8 +484,8 @@ export const CompactView = GObject.registerClass({
         const size = this._sizes;
         this._sizeSigns();
         this._bars.maxHeight = size.bars;
-        this._moon.icon_size = size.moon;
-        this._phone.icon_size = this._micOff.icon_size = this._secondPhone.icon_size = size.call;
+        this._moon.icon_size = iconSize(size.moon);
+        this._phone.icon_size = this._micOff.icon_size = this._secondPhone.icon_size = iconSize(size.call);
     }
 
     /** Sizes the signs set in stage pixels (cover, assistant, the timer's ring) for the place and the scale. */

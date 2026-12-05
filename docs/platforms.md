@@ -41,7 +41,20 @@ follows that system, so Isle is at home on it and not a copy set down there:
   floats.
 - **Its own space.** With Settings → Island → Its own space on, the top of the display kept for the notch is
   4 px taller than the notch (`layout::NOTCH_SPACE_GAP`), so a maximised window's top edge is a little under the
-  island, as under GNOME's top bar, not against it. The pill already has its gap on both sides.
+  island, as under GNOME's top bar, not against it. The pill already has its gap on both sides. Another app's
+  top toolbar keeps its place above the strip, as Windows stacks them. Settings → Island → Top bar, shown with it,
+  shades the strip from see-through glass (0, the default) to black in steps of 5, as GNOME's Top bar shades its bar;
+  at black the notch blends into it. Nothing is blurred behind it, and clicks still reach the windows under it.
+- **Other apps' top bars.** A taskbar moved to the top, or a bar such as YASB, Zebar, Seelen UI or MyDockFinder's,
+  keeps the top of the display as its own (Windows' work area). A closed pill sits in the middle of that bar, as
+  much room above it as below, when the bar has room for it and 3 px each side (34 px at 100%); in a bar too short
+  it hangs 3 px under it. The notch hangs from the bar's bottom edge as it hangs from the screen's. The island moves
+  once when the bar comes, goes or changes height, stays above an always-on-top bar, and opens down from where it
+  is (`layout::below_bars`). With something full screen, the bars hide and the island is at the top again. With Its
+  own space on, the pill stays centred in Isle's own strip, which Windows keeps below the other bar.
+- **Clock.** As Windows, the island's clock follows Windows' short time format (Settings → Time & language →
+  Language & region → Regional format), 12- or 24-hour and with AM/PM or not, as the taskbar's clock does; a
+  12-hour clock chosen in Isle has Show AM/PM.
 - **One size, one height.** Windows has no Size and no Island height in Settings: the closed island is 30 px
   tall (a pill 28), Isle's own, at whatever scale Windows gives it.
 - **Two looks.** Windows has Black and Glass; Clear Glass is GNOME's. A settings file that says Clear Glass
@@ -223,7 +236,9 @@ shows its own banner as well; to see them only in the island, turn off "Show not
 in Windows' notification settings.
 
 Do Not Disturb is Windows' own: Isle reads it (no alerts while it is on, as GNOME's), but no app may switch it,
-so the bell opens Windows' notification settings, where it is.
+so the bell opens Windows' notification settings, where it is. The Alarms only Windows turns on by itself while
+something is full screen holds Isle's alerts too, unless Settings → Alerts over full-screen apps is on: then they
+show over it, while Do Not Disturb turned on by hand or on a schedule (Windows' priority only) still holds them.
 
 ## What Isle does on Windows
 

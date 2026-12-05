@@ -95,6 +95,8 @@ pub struct Settings {
     pub glass_tint: u8,
     pub shape: Shape,
     pub clock_format: ClockFormat,
+    /// AM or PM beside the island's 12-hour clock (Time format on 12-hour; as Windows, its own format says).
+    pub show_am_pm: bool,
     /// The clock in the closed island (`island-clock`): off, the island keeps its size with nothing in it but what
     /// comes and goes (the taskbar has the time).
     pub island_clock: bool,
@@ -106,6 +108,9 @@ pub struct Settings {
     /// The top of the island's display kept for it (Windows' own way, as the taskbar keeps its edge): windows,
     /// maximised or snapped, start below the closed island rather than under it. Off at first.
     pub reserve_top: bool,
+    /// That strip from see-through glass (0, as it always was) to black (100) for a black notch to blend into, in
+    /// steps of 5 (GNOME's `top-bar-opacity`).
+    pub top_bar_opacity: u8,
     /// Opening when the pointer rests on it, after `hover_delay_ms`.
     pub open_on_hover: bool,
     pub hover_delay_ms: u32,
@@ -227,6 +232,11 @@ pub struct Settings {
 /// The assistant's shortcut at first: GNOME's Super+I, with Alt, as Windows keeps Win+I for its own Settings.
 pub const VOICE_SHORTCUT: &str = "Win+Alt+I";
 
+/// `level` as the top bar's slider keeps it: 0 to 100, in steps of 5 (prefs.js's `topBarRow`).
+pub fn top_bar(level: u8) -> u8 {
+    (level.min(100) + 2) / 5 * 5
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -234,8 +244,10 @@ impl Default for Settings {
             glass_tint: 0,
             shape: Shape::Notch,
             clock_format: ClockFormat::Windows,
+            show_am_pm: true,
             island_clock: true,
             reserve_top: false,
+            top_bar_opacity: 0,
             notifications_muted: false,
             show_date: false,
             open_on_hover: true,
@@ -328,6 +340,7 @@ impl Settings {
     pub fn parse(text: &str) -> Self {
         let mut settings = Self::read(without_bom(text));
         settings.glass_tint = settings.glass_tint.min(100);
+        settings.top_bar_opacity = top_bar(settings.top_bar_opacity);
         // The schema's ranges.
         settings.hover_delay_ms = settings.hover_delay_ms.clamp(60, 1000);
         settings.auto_hide_delay_s = settings.auto_hide_delay_s.clamp(1, 60);
@@ -580,6 +593,29 @@ mod tests {
         // From before the agents' switches: on, as GNOME's are by default.
         let settings = Settings::parse(r#"{"shape": "pill"}"#);
         assert!(settings.agent_alerts_claude && settings.agent_alerts_codex);
+        // From before AM/PM could be left out: shown, as it always was.
+        let settings = Settings::parse(r#"{"clock_format": "12h"}"#);
+        assert!(settings.clock_format == ClockFormat::Twelve && settings.show_am_pm);
+        let settings = Settings::parse(r#"{"clock_format": "12h", "show_am_pm": false}"#);
+        assert!(!settings.show_am_pm);
+        // From before the top bar could be shaded: see-through, as the strip always was; a value off the steps of 5
+        // goes to the nearest, one past black to black.
+        assert_eq!(
+            Settings::parse(r#"{"reserve_top": true}"#).top_bar_opacity,
+            0
+        );
+        assert_eq!(
+            Settings::parse(r#"{"top_bar_opacity": 37}"#).top_bar_opacity,
+            35
+        );
+        assert_eq!(
+            Settings::parse(r#"{"top_bar_opacity": 200}"#).top_bar_opacity,
+            100
+        );
+        assert_eq!(
+            Settings::parse(&serde_json::to_string(&settings).unwrap()),
+            settings
+        );
     }
 
     #[test]

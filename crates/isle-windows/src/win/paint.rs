@@ -95,8 +95,8 @@ pub const WHITE: D2D1_COLOR_F = D2D1_COLOR_F {
 /// The outline as a Direct2D geometry.
 pub fn geometry(context: &ID2D1DeviceContext5, outline: &Outline) -> Result<ID2D1PathGeometry> {
     let point = |x: f64, y: f64| Vector2 {
-        X: x as f32,
-        Y: y as f32,
+        x: x as f32,
+        y: y as f32,
     };
     unsafe {
         let factory = context.GetFactory()?;
@@ -234,12 +234,12 @@ pub fn rim(
         let brush = context.CreateLinearGradientBrush(
             &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                 startPoint: Vector2 {
-                    X: 0.0,
-                    Y: from as f32,
+                    x: 0.0,
+                    y: from as f32,
                 },
                 endPoint: Vector2 {
-                    X: 0.0,
-                    Y: to as f32,
+                    x: 0.0,
+                    y: to as f32,
                 },
             },
             None,
@@ -379,8 +379,8 @@ impl Text {
             let brush = solid(context, ink)?;
             context.DrawTextLayout(
                 Vector2 {
-                    X: x as f32,
-                    Y: y as f32,
+                    x: x as f32,
+                    y: y as f32,
                 },
                 &self.layout,
                 &brush,
@@ -425,12 +425,12 @@ pub fn draw_icon(
         let k = (size / 16.0) as f32;
         context.SetTransform(
             &(Matrix3x2 {
-                M11: k,
-                M12: 0.0,
-                M21: 0.0,
-                M22: k,
-                M31: x as f32,
-                M32: y as f32,
+                m11: k,
+                m12: 0.0,
+                m21: 0.0,
+                m22: k,
+                m31: x as f32,
+                m32: y as f32,
             } * before),
         );
         // Wholly opaque, no layer at all; else one only as big as the icon (its 16 units, and one round them).
@@ -559,12 +559,12 @@ pub fn draw_cover(
             Some(&D2D1_BRUSH_PROPERTIES {
                 opacity: opacity as f32,
                 transform: Matrix3x2 {
-                    M11: k as f32,
-                    M12: 0.0,
-                    M21: 0.0,
-                    M22: k as f32,
-                    M31: dx as f32,
-                    M32: dy as f32,
+                    m11: k as f32,
+                    m12: 0.0,
+                    m21: 0.0,
+                    m22: k as f32,
+                    m31: dx as f32,
+                    m32: dy as f32,
                 },
             }),
         )?;
@@ -637,16 +637,16 @@ pub fn chevron(
     unsafe {
         let brush = solid(context, ink)?;
         let a = Vector2 {
-            X: (x - size) as f32,
-            Y: (y - size / 2.0) as f32,
+            x: (x - size) as f32,
+            y: (y - size / 2.0) as f32,
         };
         let b = Vector2 {
-            X: x as f32,
-            Y: (y + size / 2.0) as f32,
+            x: x as f32,
+            y: (y + size / 2.0) as f32,
         };
         let c = Vector2 {
-            X: (x + size) as f32,
-            Y: (y - size / 2.0) as f32,
+            x: (x + size) as f32,
+            y: (y - size / 2.0) as f32,
         };
         context.DrawLine(a, b, &brush, scale as f32, None);
         context.DrawLine(b, c, &brush, scale as f32, None);
@@ -677,8 +677,8 @@ pub fn ring(
             context.DrawEllipse(
                 &D2D1_ELLIPSE {
                     point: Vector2 {
-                        X: cx as f32,
-                        Y: cy as f32,
+                        x: cx as f32,
+                        y: cy as f32,
                     },
                     radiusX: radius as f32,
                     radiusY: radius as f32,
@@ -707,8 +707,8 @@ pub fn ring(
             context.DrawEllipse(
                 &D2D1_ELLIPSE {
                     point: Vector2 {
-                        X: cx as f32,
-                        Y: cy as f32,
+                        x: cx as f32,
+                        y: cy as f32,
                     },
                     radiusX: radius as f32,
                     radiusY: radius as f32,
@@ -724,15 +724,15 @@ pub fn ring(
         let sink = path.Open()?;
         sink.BeginFigure(
             Vector2 {
-                X: cx as f32,
-                Y: (cy - radius) as f32,
+                x: cx as f32,
+                y: (cy - radius) as f32,
             },
             D2D1_FIGURE_BEGIN_FILLED,
         );
         sink.AddArc(&D2D1_ARC_SEGMENT {
             point: Vector2 {
-                X: (cx + radius * angle.sin()) as f32,
-                Y: (cy - radius * angle.cos()) as f32,
+                x: (cx + radius * angle.sin()) as f32,
+                y: (cy - radius * angle.cos()) as f32,
             },
             size: D2D_SIZE_F {
                 width: radius as f32,
@@ -767,8 +767,8 @@ pub fn circle(
         context.FillEllipse(
             &D2D1_ELLIPSE {
                 point: Vector2 {
-                    X: cx as f32,
-                    Y: cy as f32,
+                    x: cx as f32,
+                    y: cy as f32,
                 },
                 radiusX: radius as f32,
                 radiusY: radius as f32,
@@ -806,12 +806,12 @@ pub fn gradient_pill(
         let brush = context.CreateLinearGradientBrush(
             &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                 startPoint: Vector2 {
-                    X: left as f32,
-                    Y: y as f32,
+                    x: left as f32,
+                    y: y as f32,
                 },
                 endPoint: Vector2 {
-                    X: left as f32,
-                    Y: (y + height) as f32,
+                    x: left as f32,
+                    y: (y + height) as f32,
                 },
             },
             None,

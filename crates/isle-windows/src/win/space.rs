@@ -6,19 +6,23 @@
 //! maximised or snapped window starts below the island rather than under it, as on a screen with a notch. It is an
 //! application desktop toolbar (SHAppBarMessage), the way the taskbar and docked toolbars keep their edge: Windows
 //! moves nothing that is there already but full-screen apps, which cover it as they cover the taskbar. Off at
-//! first; let go as Isle ends, or the setting goes off.
+//! first; let go as Isle ends, or the setting goes off. It is see-through at first, as Windows' own desktop shows
+//! through; Settings' Top bar shades it, up to black for a black notch to blend into (GNOME's top bar). Its shade
+//! is the window's own alpha over a black background, which Windows composes: Isle draws nothing for it, and does
+//! nothing again until the shade changes.
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH, InvalidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
     ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABN_POSCHANGED, APPBARDATA,
     SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, LWA_ALPHA,
-    MoveWindow, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes,
-    SetWindowLongPtrW, ShowWindow, WM_APP, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
+    GetWindowRect, LWA_ALPHA, MoveWindow, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE,
+    SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow, WM_APP, WNDCLASSEXW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::w;
 
@@ -26,10 +30,11 @@ use windows::core::w;
 const CALLBACK: u32 = WM_APP + 0x51;
 
 /// The strip, while it is kept: its window (hidden, Windows' handle on it), the display's rectangle and its height
-/// in pixels.
+/// in pixels; and its shade, 0 (see-through) to 100 (black).
 pub struct Space {
     hwnd: Option<HWND>,
     kept: Option<(RECT, i32)>,
+    shade: u8,
 }
 
 impl Space {
@@ -37,6 +42,18 @@ impl Space {
         Self {
             hwnd: None,
             kept: None,
+            shade: 0,
+        }
+    }
+
+    /// Shaded `shade` (0 see-through to 100 black), now if it is there, else as it is made.
+    pub fn shade(&mut self, shade: u8) {
+        if shade == self.shade {
+            return;
+        }
+        self.shade = shade;
+        if let Some(hwnd) = self.hwnd {
+            set_alpha(hwnd, shade);
         }
     }
 
@@ -68,6 +85,13 @@ impl Space {
         }
     }
 
+    /// Where the strip begins while it is kept at the top of `display`: below what other apps keep there.
+    pub fn top(&self, display: RECT) -> Option<i32> {
+        let (hwnd, (kept, _)) = (self.hwnd?, self.kept?);
+        let mut rect = RECT::default();
+        (kept == display && unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok()).then_some(rect.top)
+    }
+
     /// Explorer started again (its toolbars forgotten): kept again where it was.
     pub fn again(&mut self) {
         let kept = self.kept.take();
@@ -84,8 +108,8 @@ impl Space {
         }
     }
 
-    /// Its window, made once: a tool window (out of the taskbar and Alt+Tab), wholly see-through, clicks going
-    /// through it, never taking the keyboard.
+    /// Its window, made once: a tool window (out of the taskbar and Alt+Tab), black at its shade's alpha (none,
+    /// wholly see-through, at first), clicks going through it whatever its shade, never taking the keyboard.
     fn window(&mut self) -> Option<HWND> {
         if self.hwnd.is_none() {
             unsafe {
@@ -96,6 +120,7 @@ impl Space {
                     lpfnWndProc: Some(space_proc),
                     hInstance: instance.into(),
                     lpszClassName: class,
+                    hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0),
                     ..Default::default()
                 };
                 RegisterClassExW(&wc);
@@ -115,7 +140,7 @@ impl Space {
                 )
                 .ok();
                 if let Some(hwnd) = self.hwnd {
-                    let _ = SetLayeredWindowAttributes(hwnd, Default::default(), 0, LWA_ALPHA);
+                    set_alpha(hwnd, self.shade);
                 }
             }
         }
@@ -131,6 +156,15 @@ impl Drop for Space {
                 let _ = DestroyWindow(hwnd);
             }
         }
+    }
+}
+
+/// The strip's window `shade` (0 to 100) black, painted again at it.
+fn set_alpha(hwnd: HWND, shade: u8) {
+    let alpha = (u32::from(shade.min(100)) * 255 / 100) as u8;
+    unsafe {
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
+        let _ = InvalidateRect(Some(hwnd), None, true);
     }
 }
 
@@ -161,7 +195,7 @@ fn place(hwnd: HWND, display: RECT, height: i32) {
             rc.top,
             rc.right - rc.left,
             rc.bottom - rc.top,
-            false,
+            true,
         );
         // Where it is, for Windows asking again (its edge changed).
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, pack(display, height));

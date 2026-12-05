@@ -259,8 +259,8 @@ pub struct SettingsWindow {
     /// What has the keyboard's focus, and whether its ring shows (a key was used since the last click).
     focus: Option<Spot>,
     ringed: bool,
-    /// The glass slider while it is dragged.
-    dragging: bool,
+    /// The slider being dragged (the glass's, the top bar's).
+    dragging: Option<Key>,
     /// The scroll bar: under the pointer (it shows wider, as Windows 11's does), and while its thumb is dragged, how
     /// far down the thumb it was taken.
     bar_hot: bool,
@@ -317,10 +317,11 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         Key::AgentClaude => ("isle-claude", true),
         Key::AgentCodex => ("isle-openai", true),
         Key::Look => symbolic("isle-image"),
-        Key::GlassTint => symbolic("isle-sun-symbolic"),
+        Key::GlassTint | Key::TopBar => symbolic("isle-sun-symbolic"),
         Key::Shape | Key::IslandMonitor | Key::ReserveTop => symbolic("isle-display-symbolic"),
         Key::UseSelection => symbolic("isle-text"),
         Key::ClockFormat
+        | Key::ShowAmPm
         | Key::IslandClock
         | Key::HoverDelay
         | Key::AutoHideDelay
@@ -478,7 +479,7 @@ impl SettingsWindow {
             pressed: None,
             focus: Some(Spot::Section(0)),
             ringed: false,
-            dragging: false,
+            dragging: None,
             bar_hot: false,
             bar_held: None,
             recording: None,
@@ -544,8 +545,8 @@ impl SettingsWindow {
             self.size = size;
             graphics.resize(&self.surface, size.0, size.1)?;
             self.visual.SetSize(Vector2 {
-                X: size.0 as f32,
-                Y: size.1 as f32,
+                x: size.0 as f32,
+                y: size.1 as f32,
             })?;
         }
         Ok(())
@@ -880,8 +881,8 @@ impl SettingsWindow {
                                             1.0,
                                             -1.0,
                                             Vector2 {
-                                                X: mx as f32,
-                                                Y: my as f32,
+                                                x: mx as f32,
+                                                y: my as f32,
                                             },
                                         ) * before),
                                     );
@@ -1029,12 +1030,12 @@ impl SettingsWindow {
             }
             return Some(Asked::Nothing);
         }
-        let hot = self.on_bar(f64::from(x)) && !self.dragging;
+        let hot = self.on_bar(f64::from(x)) && self.dragging.is_none();
         let lit = std::mem::replace(&mut self.bar_hot, hot) != hot;
         let spot = self.spot(f64::from(x), f64::from(y), settings);
         let mut asked = None;
-        if self.dragging {
-            asked = self.slide(f64::from(x), settings).map(Asked::Settings);
+        if let Some(key) = self.dragging {
+            asked = self.slide(f64::from(x), key, settings).map(Asked::Settings);
         }
         if lit && spot == self.hover && asked.is_none() {
             return Some(Asked::Nothing);
@@ -1071,9 +1072,11 @@ impl SettingsWindow {
         if spot.is_some() {
             self.focus = spot;
         }
-        if let Some(Spot::Row(Key::GlassTint)) = spot {
-            self.dragging = true;
-            return self.slide(f64::from(x), settings).map(Asked::Settings);
+        if let Some(Spot::Row(key)) = spot
+            && self.is_slider(key, settings)
+        {
+            self.dragging = Some(key);
+            return self.slide(f64::from(x), key, settings).map(Asked::Settings);
         }
         None
     }
@@ -1088,7 +1091,7 @@ impl SettingsWindow {
         starts_with_windows: bool,
     ) -> Asked {
         let pressed = self.pressed.take();
-        if std::mem::take(&mut self.dragging) || self.bar_held.take().is_some() {
+        if self.dragging.take().is_some() || self.bar_held.take().is_some() {
             return Asked::Nothing;
         }
         let spot = self.spot(f64::from(x), f64::from(y), settings);
@@ -1260,119 +1263,107 @@ impl SettingsWindow {
             .focus
             .and_then(|focus| stops.iter().position(|&stop| stop == focus));
         let page = f64::from(self.size.1) - 80.0 * self.scale();
-        let asked = match virtual_key {
-            k if k == VK_TAB.0 => {
-                // The list of sections is one stop (its arrows move within it), as Windows' own.
-                let all: Vec<Spot> = std::iter::once(Spot::Section(self.section))
-                    .chain(stops.iter().copied())
-                    .collect();
-                let now = self
-                    .focus
-                    .and_then(|focus| all.iter().position(|&stop| stop == focus))
-                    .unwrap_or(0);
-                let next = if shift {
-                    (now + all.len() - 1) % all.len()
-                } else {
-                    (now + 1) % all.len()
-                };
-                self.focus = Some(all[next]);
-                Asked::Nothing
-            }
-            k if k == VK_UP.0 || k == VK_DOWN.0 => {
-                let down = k == VK_DOWN.0;
-                match self.focus {
-                    // In the list, the section turns as the focus moves (Windows' Settings does the same).
-                    Some(Spot::Section(i)) => {
-                        let next = if down {
-                            (i + 1).min(SECTIONS.len() - 1)
-                        } else {
-                            i.saturating_sub(1)
-                        };
-                        if next != self.section {
-                            self.section = next;
-                            self.scroll = 0.0;
-                            if SECTIONS[next] == Section::Assistant {
-                                crate::ai::lookup::stale();
-                            }
-                        }
-                        self.focus = Some(Spot::Section(next));
-                    }
-                    _ => match at {
-                        Some(at) => {
-                            let next = if down {
-                                (at + 1).min(stops.len() - 1)
-                            } else {
-                                at.saturating_sub(1)
-                            };
-                            self.focus = Some(stops[next]);
-                        }
-                        None => self.focus = stops.first().copied(),
-                    },
-                }
-                Asked::Nothing
-            }
-            k if k == VK_LEFT.0 || k == VK_RIGHT.0 => match self.focus {
-                Some(Spot::Row(Key::GlassTint)) => {
-                    let level = settings.glass_tint;
-                    let next = if k == VK_RIGHT.0 {
-                        level.saturating_add(SLIDER_STEP).min(100)
+        let asked =
+            match virtual_key {
+                k if k == VK_TAB.0 => {
+                    // The list of sections is one stop (its arrows move within it), as Windows' own.
+                    let all: Vec<Spot> = std::iter::once(Spot::Section(self.section))
+                        .chain(stops.iter().copied())
+                        .collect();
+                    let now = self
+                        .focus
+                        .and_then(|focus| all.iter().position(|&stop| stop == focus))
+                        .unwrap_or(0);
+                    let next = if shift {
+                        (now + all.len() - 1) % all.len()
                     } else {
-                        level.saturating_sub(SLIDER_STEP)
+                        (now + 1) % all.len()
                     };
-                    if next == level {
-                        Asked::Nothing
-                    } else {
-                        Asked::Settings(panel::set(settings, Key::GlassTint, Value::Level(next)))
-                    }
+                    self.focus = Some(all[next]);
+                    Asked::Nothing
                 }
-                Some(Spot::Row(key)) => {
-                    let picker =
-                        layout
-                            .groups
-                            .iter()
-                            .flat_map(|(_, _, rows)| rows)
-                            .find_map(|(row, _)| match row.control {
+                k if k == VK_UP.0 || k == VK_DOWN.0 => {
+                    let down = k == VK_DOWN.0;
+                    match self.focus {
+                        // In the list, the section turns as the focus moves (Windows' Settings does the same).
+                        Some(Spot::Section(i)) => {
+                            let next = if down {
+                                (i + 1).min(SECTIONS.len() - 1)
+                            } else {
+                                i.saturating_sub(1)
+                            };
+                            if next != self.section {
+                                self.section = next;
+                                self.scroll = 0.0;
+                                if SECTIONS[next] == Section::Assistant {
+                                    crate::ai::lookup::stale();
+                                }
+                            }
+                            self.focus = Some(Spot::Section(next));
+                        }
+                        _ => match at {
+                            Some(at) => {
+                                let next = if down {
+                                    (at + 1).min(stops.len() - 1)
+                                } else {
+                                    at.saturating_sub(1)
+                                };
+                                self.focus = Some(stops[next]);
+                            }
+                            None => self.focus = stops.first().copied(),
+                        },
+                    }
+                    Asked::Nothing
+                }
+                k if k == VK_LEFT.0 || k == VK_RIGHT.0 => match self.focus {
+                    Some(Spot::Row(key)) if self.is_slider(key, settings) => {
+                        self.step(key, k == VK_RIGHT.0, settings)
+                    }
+                    Some(Spot::Row(key)) => {
+                        let picker = layout.groups.iter().flat_map(|(_, _, rows)| rows).find_map(
+                            |(row, _)| match row.control {
                                 Control::Picker(names, _) if row.key == key => Some(names.len()),
                                 _ => None,
-                            });
-                    let (Some(count), Value::Chosen(now)) =
-                        (picker, panel::value(key, settings, starts_with_windows))
-                    else {
-                        return None;
-                    };
-                    let next = if k == VK_RIGHT.0 {
-                        (now + 1).min(count - 1)
-                    } else {
-                        now.saturating_sub(1)
-                    };
-                    if next == now {
-                        Asked::Nothing
-                    } else {
-                        Asked::Settings(panel::set(settings, key, Value::Chosen(next)))
+                            },
+                        );
+                        let (Some(count), Value::Chosen(now)) =
+                            (picker, panel::value(key, settings, starts_with_windows))
+                        else {
+                            return None;
+                        };
+                        let next = if k == VK_RIGHT.0 {
+                            (now + 1).min(count - 1)
+                        } else {
+                            now.saturating_sub(1)
+                        };
+                        if next == now {
+                            Asked::Nothing
+                        } else {
+                            Asked::Settings(panel::set(settings, key, Value::Chosen(next)))
+                        }
                     }
+                    _ => return None,
+                },
+                k if k == VK_SPACE.0 || k == VK_RETURN.0 => {
+                    self.activate(self.focus?, settings, starts_with_windows)
+                }
+                k if k == VK_PRIOR.0 || k == VK_NEXT.0 => {
+                    let by = if k == VK_NEXT.0 { page } else { -page };
+                    self.scroll = (self.scroll + by).clamp(0.0, self.most_scroll(&layout));
+                    Asked::Nothing
+                }
+                k if k == VK_HOME.0 || k == VK_END.0 => {
+                    if k == VK_HOME.0 {
+                        self.scroll = 0.0;
+                        self.focus = stops.first().copied().or(self.focus);
+                    } else {
+                        self.scroll = self.most_scroll(&layout);
+                        self.focus = stops.last().copied().or(self.focus);
+                    }
+                    Asked::Nothing
                 }
                 _ => return None,
-            },
-            k if k == VK_SPACE.0 || k == VK_RETURN.0 => {
-                self.activate(self.focus?, settings, starts_with_windows)
-            }
-            k if k == VK_PRIOR.0 || k == VK_NEXT.0 => {
-                let by = if k == VK_NEXT.0 { page } else { -page };
-                self.scroll = (self.scroll + by).clamp(0.0, self.most_scroll(&layout));
-                Asked::Nothing
-            }
-            k if k == VK_HOME.0 || k == VK_END.0 => {
-                if k == VK_HOME.0 {
-                    self.scroll = 0.0;
-                    self.focus = stops.first().copied().or(self.focus);
-                } else {
-                    self.scroll = self.most_scroll(&layout);
-                    self.focus = stops.last().copied().or(self.focus);
-                }
-                Asked::Nothing
-            }
-            _ => return None,
-        };
+            };
         self.ringed = true;
         self.show_focus(settings);
         Some(asked)
@@ -1433,7 +1424,7 @@ impl SettingsWindow {
 
     /// The window lost the keyboard (another window in front): its ring goes, the focus stays where it was.
     pub fn blur(&mut self) -> bool {
-        self.dragging = false;
+        self.dragging = None;
         self.bar_held = None;
         self.pressed = None;
         let recorded = self.recording.take().is_some();
@@ -1597,15 +1588,42 @@ impl SettingsWindow {
         None
     }
 
-    /// The glass slider set where the pointer is along it.
-    fn slide(&self, x: f64, settings: &Settings) -> Option<Settings> {
+    /// `key`'s slider set where the pointer is along it.
+    fn slide(&self, x: f64, key: Key, settings: &Settings) -> Option<Settings> {
         let s = self.scale();
         let layout = self.layout(settings);
         let x1 = layout.right - (ROW_PADDING + 40.0) * s;
         let x0 = x1 - SLIDER_WIDTH * s;
         let level = (((x - x0) / (x1 - x0)).clamp(0.0, 1.0) * 100.0).round() as u8;
-        (level != settings.glass_tint)
-            .then(|| panel::set(settings, Key::GlassTint, Value::Level(level)))
+        let next = panel::set(settings, key, Value::Level(level));
+        (next != *settings).then_some(next)
+    }
+
+    /// `key`'s slider a step to the right or the left (the arrow keys).
+    fn step(&self, key: Key, right: bool, settings: &Settings) -> Asked {
+        let Value::Level(level) = panel::value(key, settings, false) else {
+            return Asked::Nothing;
+        };
+        let level = if right {
+            level.saturating_add(SLIDER_STEP).min(100)
+        } else {
+            level.saturating_sub(SLIDER_STEP)
+        };
+        let next = panel::set(settings, key, Value::Level(level));
+        if next == *settings {
+            Asked::Nothing
+        } else {
+            Asked::Settings(next)
+        }
+    }
+
+    /// Whether `key`'s row is a slider.
+    fn is_slider(&self, key: Key, settings: &Settings) -> bool {
+        self.layout(settings)
+            .groups
+            .iter()
+            .flat_map(|(_, _, rows)| rows)
+            .any(|(row, _)| row.key == key && matches!(row.control, Control::Slider(..)))
     }
 
     /// Where it is and how big, kept at `path` for the next time it opens (as Windows keeps it: its size when not

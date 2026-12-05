@@ -8,9 +8,10 @@ import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
-import {VERTICAL, onUiScale} from '../compat.js';
+import {VERTICAL, iconSize, onUiScale} from '../compat.js';
 import {isShelfCopy} from '../downloads.js';
 import {DropLight} from '../dropLight.js';
+import {PAGE_HEIGHT} from '../expanded.js';
 import {Thumbnails} from '../thumbnails.js';
 import {icon, iconButton, label, pillButton, setEnabled, underGear} from '../widgets.js';
 import {ClipsView} from './clips.js';
@@ -168,7 +169,7 @@ export const ShelfPage = GObject.registerClass({
         for (const filter of FILTERS) {
             const button = new St.Button({
                 style_class: 'isle-segment',
-                child: new St.Icon({gicon: icon(filter.icon), icon_size: 13}),
+                child: new St.Icon({gicon: icon(filter.icon), icon_size: iconSize(13)}),
                 accessible_name: `Only ${filter.name.toLowerCase()}`,
                 can_focus: true,
             });
@@ -179,7 +180,7 @@ export const ShelfPage = GObject.registerClass({
         this._clipboardControls.add_child(filters);
 
         this._search = new St.Entry({style_class: 'isle-entry isle-shelf-field', hint_text: 'Search', can_focus: true, x_expand: true});
-        this._search.set_primary_icon(new St.Icon({gicon: icon('isle-search'), icon_size: 12, style_class: 'isle-shelf-field-icon'}));
+        this._search.set_primary_icon(new St.Icon({gicon: icon('isle-search'), icon_size: iconSize(12), style_class: 'isle-shelf-field-icon'}));
         const text = this._search.clutter_text;
         text.connect('text-changed', () => {
             if (!this._clearingSearch)
@@ -222,7 +223,7 @@ export const ShelfPage = GObject.registerClass({
         });
         bar.add_child(this._filesHint);
         const phone = new St.BoxLayout({style_class: 'isle-shelf-phone-box'});
-        phone.add_child(new St.Icon({gicon: icon('isle-smartphone-symbolic'), icon_size: 13, y_align: Clutter.ActorAlign.CENTER}));
+        phone.add_child(new St.Icon({gicon: icon('isle-smartphone-symbolic'), icon_size: iconSize(13), y_align: Clutter.ActorAlign.CENTER}));
         phone.add_child(label('Phone', 'isle-shelf-phone-label'));
         this._phoneStart = new St.Button({
             style_class: 'isle-pill isle-pill-small isle-shelf-phone',
@@ -685,6 +686,12 @@ export const ShelfPage = GObject.registerClass({
     }
 
     // Page
+
+    /** Large's taller page: its cards are drawn for it. */
+    onPageHeight(height) {
+        this._clips.large = height > PAGE_HEIGHT;
+        this._refresh('clips');
+    }
 
     /** Redraws the views that changed while closed. */
     _flushStale() {

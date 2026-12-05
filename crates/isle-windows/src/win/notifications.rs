@@ -97,6 +97,9 @@ const MOST_WAITING: usize = 3;
 /// Windows' Do Not Disturb as Windows last said (its notifications' mode not unrestricted: priority only, or alarms
 /// only), and its manager, kept for as long as Isle follows it.
 static QUIET: AtomicBool = AtomicBool::new(false);
+/// Whether that mode is alarms only: what Windows turns on by itself while something is full screen (Do Not Disturb
+/// the user turns on, or schedules, lets priority notifications through instead).
+static ALARMS_ONLY: AtomicBool = AtomicBool::new(false);
 static MODE: OnceLock<ToastNotificationManagerForUser> = OnceLock::new();
 
 /// What the reading thread is asked: a read (by the island), a read as Windows said the list changed, a
@@ -616,7 +619,7 @@ impl App {
             return;
         };
         // Windows' Do Not Disturb, or Isle's own (the page's bell).
-        let dnd = do_not_disturb() || self.settings.notifications_muted;
+        let dnd = self.windows_holds() || self.settings.notifications_muted;
         // A focus session with Do Not Disturb while focusing on (`focus-dnd`): as under Do Not Disturb, they wait.
         let quiet = self.quiet();
         let windows_banners = self.settings.windows_banners;
@@ -796,11 +799,22 @@ pub(super) fn do_not_disturb() -> bool {
     QUIET.load(Ordering::Relaxed)
 }
 
-/// Whether Windows' notifications' mode holds banners back: Do Not Disturb (priority only), or alarms only.
-fn quiet_mode() -> bool {
-    ToastNotificationManager::GetDefault()
+/// Whether Windows holds banners back as alarms only (see ALARMS_ONLY).
+pub(super) fn alarms_only() -> bool {
+    ALARMS_ONLY.load(Ordering::Relaxed)
+}
+
+/// Reads Windows' notifications' mode: whether it holds banners back (Do Not Disturb's priority only, or alarms
+/// only), and whether as alarms only.
+fn read_mode() {
+    let mode = ToastNotificationManager::GetDefault()
         .and_then(|manager| manager.NotificationMode())
-        .is_ok_and(|mode| mode != ToastNotificationMode::Unrestricted)
+        .unwrap_or(ToastNotificationMode::Unrestricted);
+    QUIET.store(
+        mode != ToastNotificationMode::Unrestricted,
+        Ordering::Relaxed,
+    );
+    ALARMS_ONLY.store(mode == ToastNotificationMode::AlarmsOnly, Ordering::Relaxed);
 }
 
 /// Follows Windows' Do Not Disturb from a short thread of its own (asking Windows may wait on another process, never
@@ -816,9 +830,9 @@ fn follow_mode(window: Window) {
             let Ok(manager) = ToastNotificationManager::GetDefault() else {
                 return;
             };
-            QUIET.store(quiet_mode(), Ordering::Relaxed);
+            read_mode();
             let changed = manager.NotificationModeChanged(&TypedEventHandler::new(move |_, _| {
-                QUIET.store(quiet_mode(), Ordering::Relaxed);
+                read_mode();
                 window.post(MODE_CHANGED, 0);
                 Ok(())
             }));
@@ -966,13 +980,13 @@ fn read_one(
     let app = info
         .as_ref()
         .and_then(|i| i.AppUserModelId().ok())
-        .map(|s| s.to_string())
+        .map(|s| s.to_string_lossy())
         .unwrap_or_default();
     let display = info.as_ref().and_then(|i| i.DisplayInfo().ok());
     let app_name = display
         .as_ref()
         .and_then(|d| d.DisplayName().ok())
-        .map(|s| s.to_string())
+        .map(|s| s.to_string_lossy())
         .unwrap_or_default();
     let texts: Vec<String> = notification
         .Notification()
@@ -987,7 +1001,7 @@ fn read_one(
             elements
                 .into_iter()
                 .filter_map(|text| text.Text().ok())
-                .map(|text| text.to_string())
+                .map(|text| text.to_string_lossy())
                 .collect()
         })
         .unwrap_or_default();
@@ -995,7 +1009,7 @@ fn read_one(
     if title.is_empty() && body.is_empty() {
         return None;
     }
-    let universal = notification.CreationTime().map(|t| t.UniversalTime).ok()?;
+    let universal = notification.CreationTime().map(|t| t.universal_time).ok()?;
     let (weekday, day, month) = local_day(universal);
     if !app.is_empty() && !logos.contains_key(&app) {
         // A desktop program's notifications carry no logo: its icon as the Start menu shows it, as Windows' own

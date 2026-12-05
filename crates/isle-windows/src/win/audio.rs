@@ -19,7 +19,7 @@ use windows::Win32::Media::Audio::{
     eCommunications, eConsole, eMultimedia, eRender,
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, STGM_READ};
-use windows::core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PCWSTR, interface};
+use windows::core::{GUID, HRESULT, IUnknown, Interface, PCWSTR, interface};
 
 /// An output, as the page lists it: its id (Windows' endpoint id), its name and what it is on ("Speakers",
 /// "Realtek(R) Audio"), whether it is the default, and whether it is worn (headphones or a headset: their icon).

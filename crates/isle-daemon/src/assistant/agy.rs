@@ -72,9 +72,9 @@ fn link_login(user: &Path, isle: &Path) {
     }
 }
 
-/// Whether the user signed in to agy, in their own home.
+/// Whether the user signed in to agy: in the keyring (agy 1.5 and later), or in a file in their own home.
 pub fn signed_in() -> bool {
-    dirs::home_dir().is_some_and(|home| signed_in_at(&home))
+    super::keyring::agy() || dirs::home_dir().is_some_and(|home| signed_in_at(&home))
 }
 
 // Antigravity's plan usage (Settings → AI Usage → Antigravity, off by default), after @naufalgholib's work (#32).

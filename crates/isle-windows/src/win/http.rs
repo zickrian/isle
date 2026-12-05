@@ -96,7 +96,7 @@ pub fn get(
         .and_then(|headers| headers.RetryAfter().ok())
         .and_then(|after| after.Delta().ok())
         .and_then(|delta| delta.Value().ok())
-        .map(|span| u64::try_from(span.Duration / 10_000_000).unwrap_or(0));
+        .map(|span| u64::try_from(span.duration / 10_000_000).unwrap_or(0));
     let content = response.Content().map_err(|_| ())?;
     let stated = content
         .Headers()

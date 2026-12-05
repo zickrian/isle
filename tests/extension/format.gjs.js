@@ -5,7 +5,7 @@
 
 import GLib from 'gi://GLib';
 
-import {answerPlain, clockParts, hoursMinutes, setClockFormat, shortcutLabel, uses12Hour, weekendDays} from '../../gnome-extension/src/format.js';
+import {answerPlain, clockParts, hoursMinutes, setClockFormat, shortcutLabel, timeOfDay, uses12Hour, weekendDays} from '../../gnome-extension/src/format.js';
 
 let failures = 0;
 // Prints a failure and counts it; JSON compares arrays by value.
@@ -47,6 +47,14 @@ setClockFormat('12h');
 check('Clock set to 12-hour', uses12Hour(), true);
 setClockFormat('24h');
 check('Clock set to 24-hour', uses12Hour(), false);
+// Show AM/PM off (#101): the clocks drop it, lists keep it; a 24-hour clock is as it was.
+setClockFormat('12h', false);
+check('12-hour clock without AM/PM', clockParts(afternoon), {time: '3:04', meridiem: ''});
+check('A time in a list keeps AM/PM', timeOfDay(afternoon), '3:04 PM');
+setClockFormat('24h', false);
+check('24-hour clock, Show AM/PM off', clockParts(afternoon), {time: '15:04', meridiem: ''});
+setClockFormat('12h', true);
+check('12-hour clock with AM/PM again', clockParts(afternoon), {time: '3:04', meridiem: 'PM'});
 setClockFormat('system');
 
 if (failures)

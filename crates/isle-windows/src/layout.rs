@@ -247,6 +247,30 @@ pub fn room(settings: &Settings) -> (f64, f64) {
     )
 }
 
+/// How far below its display's top (`top`) the island's window hangs, in pixels: from where the work area begins,
+/// below the toolbars other apps keep at the top, but never below the start of Isle's own strip (`own`, which
+/// Windows puts below theirs: the island hangs in it). A closed pill (`pill`: its scale) that fits in their strip
+/// with its gap above and below, as GNOME's pill sits in its top bar (PILL_IN_BAR_GAP), sits in the middle of it
+/// instead, as far from its top as from its bottom to the pixel (a pixel more on one side, at most); opened, it grows
+/// down from there as from the screen's top.
+pub fn below_bars(top: i32, work_top: i32, own: Option<i32>, pill: Option<f64>) -> i32 {
+    let kept = (own.map_or(work_top, |own| own.min(work_top)) - top).max(0);
+    match pill {
+        Some(scale)
+            if own.is_none()
+                && f64::from(kept) >= (2.0 * PILL_CLOSED_GAP + PILL_HEIGHT) * scale =>
+        {
+            // The closed pill in the window, as `outline` draws it: its top at its gap, its bottom on a whole pixel.
+            let (pill_top, pill_bottom) = (
+                PILL_CLOSED_GAP * scale,
+                ((PILL_CLOSED_GAP + PILL_HEIGHT) * scale).round(),
+            );
+            ((f64::from(kept) - pill_top - pill_bottom) / 2.0).round() as i32
+        }
+        _ => kept,
+    }
+}
+
 /// `rect` (left, top, right, bottom) moved, and cut to `area`'s size where larger, so all of it is inside `area`:
 /// a window kept from a larger display, or made taller than the screen, opens whole within the work area.
 pub fn inside(rect: [i32; 4], area: [i32; 4]) -> [i32; 4] {
@@ -269,6 +293,52 @@ mod tests {
         // One that fits stays where it was; one hanging off the right comes back in.
         assert_eq!(inside([300, 80, 1590, 1000], work), [300, 80, 1590, 1000]);
         assert_eq!(inside([1500, 100, 2400, 700], work), [1020, 100, 1920, 700]);
+    }
+
+    #[test]
+    fn the_island_hangs_below_other_apps_toolbars_but_not_its_own_strip() {
+        // Nothing kept at the top: at the top, on the main display and on one above it, notch or pill.
+        assert_eq!(below_bars(0, 0, None, None), 0);
+        assert_eq!(below_bars(-1080, -1080, None, None), 0);
+        assert_eq!(below_bars(0, 0, None, Some(1.0)), 0);
+        // A 48 px toolbar, then also Isle's own 34 px strip below it, then the strip alone.
+        assert_eq!(below_bars(0, 48, None, None), 48);
+        assert_eq!(below_bars(-1080, -1032, None, None), 48);
+        assert_eq!(below_bars(0, 82, Some(48), None), 48);
+        assert_eq!(below_bars(0, 34, Some(0), None), 0);
+        // The strip set before Windows has moved the work area: no further down than either says.
+        assert_eq!(below_bars(0, 0, Some(48), None), 0);
+        // A pill keeps to its own strip below a toolbar it would fit in.
+        assert_eq!(below_bars(0, 82, Some(48), Some(1.0)), 48);
+    }
+
+    #[test]
+    fn a_closed_pill_sits_in_the_middle_of_a_toolbar_it_fits_in() {
+        // The pill's top and bottom in the window at `scale`, as `outline` draws it; the room above and below it in
+        // a toolbar `kept` tall.
+        let gaps = |kept: i32, scale: f64| {
+            let below = below_bars(0, kept, None, Some(scale));
+            let top = f64::from(below) + PILL_CLOSED_GAP * scale;
+            let bottom = f64::from(below) + ((PILL_CLOSED_GAP + PILL_HEIGHT) * scale).round();
+            (below, top, f64::from(kept) - bottom)
+        };
+        // 48 px: 28 tall, 10 above and below.
+        assert_eq!(gaps(48, 1.0), (7, 10.0, 10.0));
+        // An odd room left: a pixel more on one side, never more.
+        assert_eq!(gaps(49, 1.0), (8, 11.0, 10.0));
+        // Just room for its 3 px each side: at the toolbar's top, as it hangs from the screen's.
+        assert_eq!(gaps(34, 1.0), (0, 3.0, 3.0));
+        // At 150% on a 1920 × 1080 laptop (1.28): 36 is too small, 48 and 64 hold it.
+        assert_eq!(below_bars(0, 36, None, Some(1.28)), 36);
+        for kept in [48, 64] {
+            let (_, above, below) = gaps(kept, 1.28);
+            assert!((above - below).abs() <= 1.0, "{kept}: {above} {below}");
+            assert!(above >= PILL_CLOSED_GAP * 1.28);
+        }
+        // Too small: under it, as the notch always is.
+        assert_eq!(below_bars(0, 30, None, Some(1.0)), 30);
+        assert_eq!(below_bars(0, 48, None, None), 48);
+        assert_eq!(below_bars(-1080, -1032, None, Some(1.0)), 7);
     }
 
     #[test]

@@ -1745,12 +1745,12 @@ fn fade_brush(
         let brush = context.CreateLinearGradientBrush(
             &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                 startPoint: Vector2 {
-                    X: pane.x as f32,
-                    Y: pane.y as f32,
+                    x: pane.x as f32,
+                    y: pane.y as f32,
                 },
                 endPoint: Vector2 {
-                    X: pane.x as f32,
-                    Y: pane.bottom() as f32,
+                    x: pane.x as f32,
+                    y: pane.bottom() as f32,
                 },
             },
             None,
@@ -1787,12 +1787,12 @@ pub fn wash(
         let brush = context.CreateLinearGradientBrush(
             &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                 startPoint: Vector2 {
-                    X: 0.0,
-                    Y: top as f32,
+                    x: 0.0,
+                    y: top as f32,
                 },
                 endPoint: Vector2 {
-                    X: 0.0,
-                    Y: bottom.max(top + 1.0) as f32,
+                    x: 0.0,
+                    y: bottom.max(top + 1.0) as f32,
                 },
             },
             None,
@@ -1904,12 +1904,12 @@ fn scaled(context: &ID2D1DeviceContext5, x: f64, y: f64, scale: f64, draw: impl 
         context.GetTransform(&mut before);
         let (x, y, s) = (x as f32, y as f32, scale as f32);
         let about = Matrix3x2 {
-            M11: s,
-            M12: 0.0,
-            M21: 0.0,
-            M22: s,
-            M31: x - s * x,
-            M32: y - s * y,
+            m11: s,
+            m12: 0.0,
+            m21: 0.0,
+            m22: s,
+            m31: x - s * x,
+            m32: y - s * y,
         };
         context.SetTransform(&(about * before));
         draw();
@@ -1977,8 +1977,8 @@ fn draw_wave(cx: &Cx, x0: f64, row: f64, played: f64, levels: &[f64; LEVELS], ph
     let (ends, wavelength) = (cx.px(WAVE_ENDS), cx.px(WAVELENGTH));
     let step = cx.px(1.0).max(1.0);
     let point = |x: f64, y: f64| Vector2 {
-        X: x as f32,
-        Y: y as f32,
+        x: x as f32,
+        y: y as f32,
     };
     let filled = unsafe {
         (|| -> windows::core::Result<()> {

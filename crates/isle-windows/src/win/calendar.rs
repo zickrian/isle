@@ -801,7 +801,7 @@ fn fetch(
         }
         any = true;
         if let (Ok(id), Ok(color)) = (calendar.LocalId(), calendar.DisplayColor()) {
-            colors.insert(id.to_string(), [color.R, color.G, color.B]);
+            colors.insert(id.to_string_lossy(), [color.R, color.G, color.B]);
         }
     }
     if !any {
@@ -829,26 +829,27 @@ fn fetch(
     let found = store
         .FindAppointmentsAsyncWithOptions(
             DateTime {
-                UniversalTime: from,
+                universal_time: from,
             },
             TimeSpan {
-                Duration: (to - from).max(0),
+                duration: (to - from).max(0),
             },
             &options,
         )?
         .join()?;
-    let text =
-        |value: windows::core::Result<HSTRING>| value.map(|t| t.to_string()).unwrap_or_default();
+    let text = |value: windows::core::Result<HSTRING>| {
+        value.map(|t| t.to_string_lossy()).unwrap_or_default()
+    };
     let zone = here();
     let mut events = Vec::new();
     for item in found {
         let Ok(start) = item.StartTime() else {
             continue;
         };
-        let length = item.Duration().map_or(0, |d| d.Duration).max(0);
+        let length = item.Duration().map_or(0, |d| d.duration).max(0);
         let (Some(first), Some(last)) = (
-            wall_of_universal(&zone, start.UniversalTime),
-            wall_of_universal(&zone, start.UniversalTime.saturating_add(length)),
+            wall_of_universal(&zone, start.universal_time),
+            wall_of_universal(&zone, start.universal_time.saturating_add(length)),
         ) else {
             continue;
         };
@@ -864,7 +865,7 @@ fn fetch(
         let uri = item
             .Uri()
             .and_then(|uri| uri.AbsoluteUri())
-            .map(|t| t.to_string())
+            .map(|t| t.to_string_lossy())
             .unwrap_or_default();
         let texts = [
             text(item.OnlineMeetingLink()),

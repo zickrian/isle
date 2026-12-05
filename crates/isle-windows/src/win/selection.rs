@@ -5,9 +5,10 @@
 //! (Settings → Use selected text), read through UI Automation's text pattern of the focused element, never from a
 //! terminal or a password manager; and the latest notifications (Settings → Read notifications), from Windows' own
 //! list of them. Both are gathered off the island's thread as the assistant opens, before anything can move the
-//! selection, and an app slow to answer is not waited for. Also the clipboard's text, for pasting into the field.
+//! selection, and an app slow to answer is not waited for long. Also the clipboard's text, for pasting into the field.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use windows::UI::Notifications::Management::{
     UserNotificationListener, UserNotificationListenerAccessStatus,
@@ -20,7 +21,8 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
 use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationTextPattern, UIA_TextPatternId,
@@ -33,6 +35,9 @@ use windows::core::{Interface, PWSTR};
 const MAX_SELECTION: usize = 4000;
 const MAX_NOTIFICATIONS: usize = 10;
 const MAX_NOTIFICATION_BODY: usize = 300;
+/// How long the island waits for the selection to be read before it takes the keys, which moves the focus off it:
+/// an app answers within a few milliseconds; one that doesn't by then is not waited for.
+const SELECTION_WAIT: Duration = Duration::from_millis(300);
 /// Programs whose selection never goes to the AI: terminals (tokens, commands) and password managers.
 const KEPT_OUT: [&str; 16] = [
     "windowsterminal.exe",
@@ -64,14 +69,17 @@ pub struct Gathered {
     pub notifications: Option<Vec<Note>>,
 }
 
-/// Gathers what Settings allows, in a thread of its own; it lands in what this returns.
+/// Gathers what Settings allows, in a thread of its own; it lands in what this returns. The selection is read
+/// before this returns (up to SELECTION_WAIT): UI Automation reads it from the element with the keyboard's focus,
+/// which is the island's once it takes the keys, as it does right after.
 pub fn gather(selection: bool, notifications: bool) -> Arc<Mutex<Gathered>> {
     let gathered = Arc::new(Mutex::new(Gathered::default()));
     // The window in front now, before the island takes the keys.
     let front = unsafe { GetForegroundWindow() };
     let front = front.0 as isize;
     let into = gathered.clone();
-    let _ = std::thread::Builder::new()
+    let (read, wait) = std::sync::mpsc::sync_channel(1);
+    let started = std::thread::Builder::new()
         .name("isle-context".into())
         .spawn(move || {
             let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
@@ -80,15 +88,21 @@ pub fn gather(selection: bool, notifications: bool) -> Arc<Mutex<Gathered>> {
             } else {
                 String::new()
             };
-            let notes = if notifications { recent() } else { None };
             if let Ok(mut gathered) = into.lock() {
                 gathered.selection = text;
+            }
+            let _ = read.send(());
+            let notes = if notifications { recent() } else { None };
+            if let Ok(mut gathered) = into.lock() {
                 gathered.notifications = notes;
             }
             if initialized {
                 unsafe { CoUninitialize() };
             }
         });
+    if selection && started.is_ok() {
+        let _ = wait.recv_timeout(SELECTION_WAIT);
+    }
     gathered
 }
 
@@ -125,6 +139,12 @@ fn selected(front: HWND) -> Option<String> {
     if front.0.is_null() || KEPT_OUT.contains(&program_of(front).as_str()) {
         return None;
     }
+    // Isle's own windows (Settings) have no text to select, and reading them would wait on the island's thread.
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(front, Some(&mut pid)) };
+    if pid == unsafe { GetCurrentProcessId() } {
+        return None;
+    }
     unsafe {
         let automation: IUIAutomation =
             CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -138,7 +158,13 @@ fn selected(front: HWND) -> Option<String> {
         let mut text = String::new();
         for i in 0..ranges.Length().ok()? {
             let range = ranges.GetElement(i).ok()?;
-            text.push_str(&range.GetText(MAX_SELECTION as i32 + 1).ok()?.to_string());
+            text.push_str(
+                &range
+                    .GetText(MAX_SELECTION as i32 + 1)
+                    .ok()?
+                    .display()
+                    .to_string(),
+            );
         }
         let trimmed = text.trim();
         Some(if trimmed.chars().count() > MAX_SELECTION {
@@ -179,7 +205,7 @@ fn recent() -> Option<Vec<Note>> {
             .AppInfo()
             .and_then(|a| a.DisplayInfo())
             .and_then(|d| d.DisplayName())
-            .map(|n| n.to_string())
+            .map(|n| n.to_string_lossy())
             .unwrap_or_default();
         let texts: Vec<String> = item
             .Notification()
@@ -190,11 +216,11 @@ fn recent() -> Option<Vec<Note>> {
                 elements
                     .into_iter()
                     .filter_map(|t| t.Text().ok())
-                    .map(|t| t.to_string())
+                    .map(|t| t.to_string_lossy())
                     .collect()
             })
             .unwrap_or_default();
-        let when = item.CreationTime().map(|t| t.UniversalTime).unwrap_or(0);
+        let when = item.CreationTime().map(|t| t.universal_time).unwrap_or(0);
         let title = texts.first().cloned().unwrap_or_default();
         let body: String = texts.iter().skip(1).cloned().collect::<Vec<_>>().join(" ");
         let body = shortened(&body.split_whitespace().collect::<Vec<_>>().join(" "));

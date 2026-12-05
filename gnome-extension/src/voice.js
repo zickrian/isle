@@ -21,7 +21,7 @@ import {ROOM, withRoom} from './botIcon.js';
 import {ChatView, CommandCard, answerMarkup, elapsed} from './chat.js';
 import {isTerminal} from './clipboard.js';
 import {answerPlain} from './format.js';
-import {VERTICAL, eventActor, maximize, onUiScale, px, uiScale, unmaximize} from './compat.js';
+import {VERTICAL, eventActor, iconSize, maximize, onUiScale, px, uiScale, unmaximize} from './compat.js';
 import {plainBody} from './notifications.js';
 import {cornerClose, icon, iconButton, pillButton, revealClose, wrapLines} from './widgets.js';
 
@@ -269,7 +269,7 @@ export const VoiceView = GObject.registerClass({
         this._heard = new St.Label({style_class: 'isle-voice-heard', y_align: Clutter.ActorAlign.CENTER});
         this._heard.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         const heardRow = new St.BoxLayout({style_class: 'isle-voice-heard-row'});
-        this._earlier = new St.Icon({gicon: icon('isle-chevron-up-symbolic'), icon_size: 10, style_class: 'isle-voice-earlier',
+        this._earlier = new St.Icon({gicon: icon('isle-chevron-up-symbolic'), icon_size: iconSize(10), style_class: 'isle-voice-earlier',
             y_align: Clutter.ActorAlign.CENTER, visible: false});
         heardRow.add_child(this._earlier);
         heardRow.add_child(this._heard);
@@ -326,7 +326,7 @@ export const VoiceView = GObject.registerClass({
         const caret = this._entry.clutter_text;
         caret.connect('activate', () => this._send());
         // Inside the field, as in Messages: a mic while it is empty (speak instead), Send once there are words.
-        this._sendIcon = new St.Icon({gicon: icon('isle-mic-symbolic'), icon_size: 14});
+        this._sendIcon = new St.Icon({gicon: icon('isle-mic-symbolic'), icon_size: iconSize(14)});
         this._sendButton = new St.Bin({style_class: 'isle-voice-send', reactive: true, child: this._sendIcon});
         this._sendButton.set_pivot_point(0.5, 0.5);
         this._sendShows = null;
@@ -697,7 +697,7 @@ export const VoiceView = GObject.registerClass({
         this._stepsBox.destroy_all_children();
         for (const step of done) {
             const row = new St.BoxLayout({style_class: 'isle-voice-step'});
-            row.add_child(new St.Icon({gicon: icon('isle-check-symbolic'), icon_size: 11, style_class: 'isle-voice-step-tick',
+            row.add_child(new St.Icon({gicon: icon('isle-check-symbolic'), icon_size: iconSize(11), style_class: 'isle-voice-step-tick',
                 y_align: Clutter.ActorAlign.CENTER}));
             // As read, not as written: an AI's step may come with Markdown ("**done**").
             const line = new St.Label({text: answerPlain(step).replace(/\s+/g, ' '), style_class: 'isle-voice-step-text', y_align: Clutter.ActorAlign.CENTER});

@@ -61,8 +61,8 @@ pub fn draw(
         let sink = path.Open()?;
         let r = body.radius.max(0.0).min((body.right - body.left) / 2.0);
         let point = |x: f64, y: f64| Vector2 {
-            X: x as f32,
-            Y: y as f32,
+            x: x as f32,
+            y: y as f32,
         };
         let arc = |x: f64, y: f64| D2D1_ARC_SEGMENT {
             point: point(x, y),
@@ -243,12 +243,12 @@ fn gradient(
         context.CreateLinearGradientBrush(
             &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                 startPoint: Vector2 {
-                    X: from.0 as f32,
-                    Y: from.1 as f32,
+                    x: from.0 as f32,
+                    y: from.1 as f32,
                 },
                 endPoint: Vector2 {
-                    X: to.0 as f32,
-                    Y: to.1 as f32,
+                    x: to.0 as f32,
+                    y: to.1 as f32,
                 },
             },
             None,

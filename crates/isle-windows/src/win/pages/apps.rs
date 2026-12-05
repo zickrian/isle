@@ -526,12 +526,12 @@ pub fn faded(cx: &Cx, view: Rect, top: bool, bottom: bool, draw: impl FnOnce()) 
                 .CreateLinearGradientBrush(
                     &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                         startPoint: Vector2 {
-                            X: view.x as f32,
-                            Y: view.y as f32,
+                            x: view.x as f32,
+                            y: view.y as f32,
                         },
                         endPoint: Vector2 {
-                            X: view.x as f32,
-                            Y: view.bottom() as f32,
+                            x: view.x as f32,
+                            y: view.bottom() as f32,
                         },
                     },
                     None,

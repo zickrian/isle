@@ -9,16 +9,20 @@ import Gio from 'gi://Gio';
 let interfaceSettings = null;
 // Isle's own choice (Settings → Appearance → Clock): 'system', '24h' or '12h'.
 let clockFormat = 'system';
+// Settings → Show AM/PM: off, a 12-hour clock shows "8:40" alone.
+let showMeridiem = true;
 
 /** Lets go of GNOME's settings once Isle is turned off; they are read again when needed. */
 export function release() {
     interfaceSettings = null;
     clockFormat = 'system';
+    showMeridiem = true;
 }
 
-/** Isle's clock setting, as controller.js reads it. */
-export function setClockFormat(format) {
+/** Isle's clock settings, as controller.js reads them: the format, and whether a 12-hour clock shows AM or PM. */
+export function setClockFormat(format, meridiem = true) {
     clockFormat = format;
+    showMeridiem = meridiem;
 }
 
 /** Whether times show with a 12-hour clock: as Isle's setting says, else as GNOME's. */
@@ -30,10 +34,11 @@ export function uses12Hour() {
 }
 
 /** The clock's two parts: {time: "14:05"} or, with a 12-hour clock, {time: "2:05", meridiem: "PM"} (none where the
- * language has no such word). Two labels show them, the second smaller and dimmer (see stylesheet.css). */
+ * language has no such word, or with Show AM/PM off). Two labels show them, the second smaller and dimmer (see
+ * stylesheet.css). Times in lists keep AM or PM (`timeOfDay`): "8:00" alone there could be either. */
 export function clockParts(dateTime = GLib.DateTime.new_now_local(), twelveHour = uses12Hour()) {
     const time = dateTime.format(twelveHour ? '%l:%M' : '%H:%M').trim();
-    const meridiem = twelveHour ? dateTime.format('%p').trim() : '';
+    const meridiem = twelveHour && showMeridiem ? dateTime.format('%p').trim() : '';
     return {time, meridiem};
 }
 

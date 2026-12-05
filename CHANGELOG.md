@@ -6,6 +6,94 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.8.2] - 2026-12-05
+
+On GNOME, Isle follows Text Size, a notification's alert can stay longer and the Notifications page can be taller,
+the closed island has room between its cover and its clock again, a 12-hour clock can drop AM or PM, and the island
+fits beside Dash to Panel, Just Perfection, Vitals and other extensions that change the top bar. On Windows, the
+island fits other apps' top bars, Isle's own space can have a top bar from glass to black, and Alerts over
+full-screen apps, Use selected text and the assistant's ✦ work as they say. Antigravity signed in with agy 1.5 is
+seen again.
+
+To update on GNOME: click Update on the new-version alert (or Settings → About → Update), then log out and back
+in. On Windows: Update on the alert or in Settings → About, or open `isle-1.8.2-windows-x64-setup.exe` from this
+release.
+
+### Added
+
+- **A taller Notifications page.** Settings → Alerts → Taller page, off by default, on GNOME: the island open
+  on Notifications is three cards taller than on the other pages, so three more notifications show at once,
+  and it is back to their height as you turn to another page. It never reaches past the middle of the display:
+  on a small one it grows by fewer cards. (#94)
+- **A notification's alert stays longer, if you like.** Settings → Alerts → Show for, on GNOME: an app's
+  notification stays on the island 4 seconds, as GNOME's banner does, or up to 8, so a message that comes while
+  you type isn't gone before you look. A critical one still stays 20 seconds and a passing one 2.5; the pointer
+  on an alert still holds it, and away from the computer it still waits for you.
+- **A 12-hour clock without AM or PM.** Settings → Island → Show AM/PM, shown while the clock is 12-hour, on
+  by default: off, the island, its header and the top bar's clock show "8:40" alone, as before 1.5.3. Times in
+  lists, as an event's, keep AM or PM. On Windows, Isle's clock follows Windows' own time format, AM/PM or not,
+  and the switch is there for a 12-hour clock chosen in Isle. (#101)
+
+### Changed
+
+- **Crisper alerts on the notch.** On GNOME an alert hung from the top had corners as round as half a capsule;
+  they are now a third of its height, as the closed notch's and Isle for Windows' are, so it reads as the notch
+  grown. A pill's alert floats and stays a capsule.
+- **More room between the closed island's cover and its clock**, as before 1.8.0: on GNOME 28 px in the top bar
+  and 30 hanging below it (30 and 34 on Large), on Windows 28. (#101)
+- **Clipboard cards fill the Shelf on Large.** On GNOME, with Settings → Size on Large, the cards grow to the
+  page's height, as Standard's do, with no empty band below them: more lines of text and code, a longer link, a
+  larger picture, and a file's larger icon with its name at the card's foot. isled makes a second thumbnail of
+  each image for the taller card, sharp at 100% and 200% (#24); images copied with an earlier version get it by
+  themselves shortly after Isle starts. Standard is unchanged.
+
+### Fixed
+
+- **GNOME's Text Size makes the whole island larger.** Settings → Accessibility → Text Size left Isle's type
+  as it was, smaller than the top bar's beside it. Now the island follows it, its type, boxes, icons and gaps
+  together, so nothing is cut short, as far as the open island still fits the display (on a display 1280 wide,
+  up to 173%). Changed while Isle runs, it takes the new size at once; at the usual size nothing changes. (#92)
+- **The open island keeps to half of a narrow display.** At 175% or 200% on a 1920 × 1080 display GNOME lays out
+  only about 1000 pixels across, and the open island took two thirds of it; it now keeps to half, a little smaller
+  (never under 80%). Every display 1280 wide and more, at its scale, is as before.
+- **The island beside other top-bar extensions.** With Dash to Panel at the top, the island shows in its panel,
+  centred, the pill 3 px clear above and below, the panel's margins included; before, the panel hid it, laid out
+  for a 34 px bar. With Dash to Panel or Just Perfection putting the bar at the bottom, or Just Perfection hiding
+  it, the island hangs from the top edge as on a display without a bar, and Isle leaves that bar's height and
+  colour alone. Items another extension puts in the bar's centre (Vitals, Top Bar Organizer) line up beside the
+  island instead of under it. A bar made taller or shorter while Isle runs (Just Perfection's panel size, an
+  extension turned off or on) moves the island at once.
+- **Antigravity signed in with agy 1.5 or newer is seen.** agy now keeps its sign-in in the desktop's keyring
+  rather than a file, so on GNOME Isle took it for signed out: AI Usage asked you to sign in, the assistant would
+  not use it, and `isled --doctor` said so. Isle now looks in the keyring too (only whether agy's item is there,
+  never the secret), and sees signing in or out at once.
+- **Opening a file from the Shelf on GNOME 51.** A second click on a file there, which opens it, failed on GNOME
+  51 (it asked GNOME for the double-click time in a way 51 no longer allows); it opens the file again.
+- **System alerts turned off before 0.7 stay off.** Carried over to the alerts' own switches, the old switch now
+  keeps a Bluetooth device's low-battery alert off too.
+
+### Windows 11
+
+- **The island fits other apps' top bars.** A taskbar moved to the top, or a bar such as YASB, Zebar, Seelen UI
+  or MyDockFinder's, no longer covers the island: the pill sits in the middle of the bar, as much room above it as
+  below, or just under a bar too short for it; the notch hangs from the bar's bottom edge. It follows the bar as it
+  comes, goes or changes height, and stays above it. With something full screen it is at the top.
+- **As Windows, the clock follows Windows' short time format**, as the taskbar's does, AM/PM included.
+- **A Top bar for Its own space.** With Settings → Island → Its own space on, Top bar shades the strip Isle keeps
+  at the top from see-through glass (the default, as before) to black, so the black notch can blend into a bar as
+  on GNOME.
+- **Use selected text sends the selection.** The island took the keyboard before the selection was read, so
+  Windows reported the island's own nothing; the selection is now read first.
+- **Clear the conversation now clears it for every AI.** Right after New chat, Codex's and Antigravity's
+  conversation set aside was kept for good; now it goes as Claude's does.
+- **The assistant's ✦ shows as soon as Isle starts.** After signing in or an update, the open island could go
+  without it for up to five minutes.
+- **Alerts over full-screen apps does what it says.** Windows turns on Alarms only by itself while something is
+  full screen, and Isle followed it, so ordinary notifications stayed held with the setting on. Now the setting
+  wins over that automatic rule; Do Not Disturb you turn on yourself, or schedule, still holds them.
+- **Clicking Settings while typing to the assistant opens Settings.** The keys went to the desktop instead, and
+  the first click on a button there was lost.
+
 ## [1.8.1] - 2026-12-03
 
 Fixes for 1.8.0. On Windows, Isle starts on a PC that has no Visual C++ runtime, the assistant hears you in
@@ -2295,7 +2383,8 @@ The first release.
   dark, vivid ones bright.
 - Text is at least 12 px throughout.
 
-[Unreleased]: https://github.com/zickrian/isle/compare/v1.8.1...HEAD
+[Unreleased]: https://github.com/zickrian/isle/compare/v1.8.2...HEAD
+[1.8.2]: https://github.com/zickrian/isle/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/zickrian/isle/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/zickrian/isle/compare/v1.7.3...v1.8.0
 [1.7.3]: https://github.com/zickrian/isle/compare/v1.7.2...v1.7.3

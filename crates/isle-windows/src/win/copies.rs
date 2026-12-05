@@ -25,7 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, w};
 
 use super::island::Island;
-use super::{App, now, twelve_hour, with_app};
+use super::{App, hours, now, with_app};
 use crate::layout::State;
 use crate::settings::Monitor;
 
@@ -62,8 +62,8 @@ impl App {
             let Some(hwnd) = (unsafe { window() }) else {
                 continue;
             };
-            let twelve = twelve_hour(&self.settings);
-            match Island::new(hwnd, &self.graphics, &self.settings, now(), twelve) {
+            let hours = hours(&self.settings);
+            match Island::new(hwnd, &self.graphics, &self.settings, now(), hours) {
                 Ok(mut island) => {
                     island.monitor = Some(monitor);
                     // Hidden until it is known to show (`sync_copies`).

@@ -932,12 +932,12 @@ fn fade_brush(cx: &Cx, list: Rect, top: bool, bottom: bool) -> windows::core::Re
             .CreateLinearGradientBrush(
                 &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                     startPoint: Vector2 {
-                        X: list.x as f32,
-                        Y: list.y as f32,
+                        x: list.x as f32,
+                        y: list.y as f32,
                     },
                     endPoint: Vector2 {
-                        X: list.x as f32,
-                        Y: list.bottom() as f32,
+                        x: list.x as f32,
+                        y: list.bottom() as f32,
                     },
                 },
                 None,

@@ -11,7 +11,7 @@ import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {VERTICAL, px} from '../compat.js';
+import {VERTICAL, iconSize, px} from '../compat.js';
 import * as Format from '../format.js';
 import {PROVIDER_ORDER, pageOrder} from '../pageOrder.js';
 import * as Palette from '../palette.js';
@@ -64,7 +64,7 @@ const LOGOS = {claude: 'isle-claude', codex: 'isle-openai', grok: 'isle-grok', a
 /** The provider's logo, or a dot of its colour for one without. */
 function mark(id, size = 18) {
     if (LOGOS[own(id)])
-        return new St.Icon({gicon: icon(LOGOS[own(id)]), icon_size: size, style_class: 'isle-usage-logo', y_align: Clutter.ActorAlign.CENTER});
+        return new St.Icon({gicon: icon(LOGOS[own(id)]), icon_size: iconSize(size), style_class: 'isle-usage-logo', y_align: Clutter.ActorAlign.CENTER});
     const dot = new St.Widget({style_class: 'isle-usage-mark', y_align: Clutter.ActorAlign.CENTER});
     dot.style = `background-color: ${css(ACCENTS[own(id)] ?? FALLBACK)};`;
     return dot;

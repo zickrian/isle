@@ -70,7 +70,7 @@ use windows::Win32::Foundation::RECT;
 use windows::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WPARAM,
 };
-use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_STIMEFORMAT};
+use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SSHORTTIME};
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -114,7 +114,7 @@ use self::pages::Action;
 use self::pages::timer::Ask;
 use self::settings_window::{Asked, SettingsWindow};
 use self::tray::{Choice, TRAY_MESSAGE, Tray};
-use crate::clock::Moment;
+use crate::clock::{Hours, Moment};
 use crate::layout::State;
 use crate::settings::{ClockFormat, Settings};
 use crate::timer::Timer;
@@ -417,7 +417,7 @@ unsafe fn start() -> windows::core::Result<App> {
     }
     let hwnd = unsafe { window()? };
     theme::watch_text_size(hwnd);
-    let mut island = Island::new(hwnd, &graphics, &settings, now(), twelve_hour(&settings))?;
+    let mut island = Island::new(hwnd, &graphics, &settings, now(), hours(&settings))?;
     let timer_path = settings_path.with_file_name("timer.json");
     let (timer, whole) = Timer::load(&timer_path);
     if !whole {
@@ -536,6 +536,7 @@ unsafe fn start() -> windows::core::Result<App> {
     app.follow_top();
     app.follow_space();
     app.follow_copies();
+    app.hang();
     app.capture_settings();
     app.island.notifications.muted = app.settings.notifications_muted;
     app.page_shortcuts();
@@ -1547,6 +1548,8 @@ impl App {
                     island.set_backdrop(&self.graphics, backdrop);
                     island.animations = animations;
                 }
+                // The work area: a toolbar at the top came, went or changed size.
+                self.hang();
                 self.follow_top();
                 (None, Then::Nothing)
             }
@@ -1862,11 +1865,11 @@ impl App {
 
     /// The time now, and the tick for the next minute.
     fn tick_clock(&mut self) {
-        let twelve = twelve_hour(&self.settings);
-        self.island.voice.twelve = twelve;
+        let hours = hours(&self.settings);
+        self.island.voice.twelve = hours.twelve;
         let _ = self
             .island
-            .set_time(&self.graphics, now(), twelve, &self.settings);
+            .set_time(&self.graphics, now(), hours, &self.settings);
         let time = unsafe { GetLocalTime() };
         let left = 60_000u32
             .saturating_sub(u32::from(time.wSecond) * 1000 + u32::from(time.wMilliseconds))
@@ -1880,6 +1883,7 @@ impl App {
     fn follow_fullscreen(&mut self) {
         // Each copy on its own display, as the island on its.
         self.copies_fullscreen();
+        self.hang();
         let full = self.settings.hide_in_fullscreen && self.fullscreen.now();
         // Out for alerts over the app: it stays out until they are done (`resurface`).
         if full && self.surfaced {
@@ -1951,6 +1955,18 @@ impl App {
         let _ = self.island.draw(&self.graphics);
         self.follow_space();
         self.follow_copies();
+        self.hang();
+    }
+
+    /// The island, and each copy, hung below the toolbars other apps keep at the top of its display (as a window
+    /// maximised there starts below them), or a closed pill in their middle (`Island::hang`).
+    fn hang(&mut self) {
+        let own = self.space.top(self.island.display);
+        self.island.hang(self.fullscreen.now(), own);
+        for copy in &mut self.copies {
+            copy.island
+                .hang(self.fullscreen.over(copy.island.hwnd), None);
+        }
     }
 
     /// A frame for the island while it moves, and for each copy that moves.
@@ -1970,6 +1986,7 @@ impl App {
             (display, height.round() as i32)
         });
         self.space.set(want);
+        self.space.shade(self.settings.top_bar_opacity);
     }
 
     fn pointer_on_island(&self) -> bool {
@@ -2059,6 +2076,8 @@ impl App {
             self.tick_clock();
             self.island
                 .go(&self.graphics, self.island.state, &self.settings);
+            // The top bar's shade moves nothing: only its window's alpha changes.
+            self.space.shade(self.settings.top_bar_opacity);
         }
         self.calendar_settings();
         self.page_shortcuts();
@@ -2428,20 +2447,32 @@ fn now() -> Moment {
     }
 }
 
-/// A 12-hour clock: as Isle's setting says, else as Windows' own (its time format has no "H").
-fn twelve_hour(settings: &Settings) -> bool {
+/// The island's clock: as Isle's setting says, else as Windows' own short time (the taskbar's): 12-hour where it has
+/// no "H", AM or PM where it has a "t".
+fn hours(settings: &Settings) -> Hours {
     match settings.clock_format {
-        ClockFormat::TwentyFour => false,
-        ClockFormat::Twelve => true,
+        ClockFormat::TwentyFour => Hours {
+            twelve: false,
+            meridiem: false,
+        },
+        ClockFormat::Twelve => Hours {
+            twelve: true,
+            meridiem: settings.show_am_pm,
+        },
         ClockFormat::Windows => {
             let mut format = [0u16; 80];
             let length =
-                unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_STIMEFORMAT, Some(&mut format)) };
-            let format =
-                String::from_utf16_lossy(&format[..(length.max(1) as usize - 1).min(format.len())]);
-            !format.contains('H')
+                unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_SSHORTTIME, Some(&mut format)) };
+            Hours::of_format(&String::from_utf16_lossy(
+                &format[..(length.max(1) as usize - 1).min(format.len())],
+            ))
         }
     }
+}
+
+/// A 12-hour clock, for times in lists (they keep their AM or PM).
+fn twelve_hour(settings: &Settings) -> bool {
+    hours(settings).twelve
 }
 
 /// %APPDATA%\Isle\settings.json.

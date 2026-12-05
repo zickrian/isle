@@ -31,6 +31,11 @@ struct AlphaMask {
     sources: [IGraphicsEffectSource; 2],
 }
 
+// The compositor reads an effect once, on the thread that builds the factory; its sources are composition's own
+// effect parameters, which any thread may hold.
+unsafe impl Send for AlphaMask {}
+unsafe impl Sync for AlphaMask {}
+
 impl IGraphicsEffect_Impl for AlphaMask_Impl {
     fn Name(&self) -> Result<HSTRING> {
         Ok(HSTRING::new())
@@ -86,6 +91,10 @@ struct Saturation {
     source: IGraphicsEffectSource,
     amount: f32,
 }
+
+// As AlphaMask.
+unsafe impl Send for Saturation {}
+unsafe impl Sync for Saturation {}
 
 impl IGraphicsEffect_Impl for Saturation_Impl {
     fn Name(&self) -> Result<HSTRING> {

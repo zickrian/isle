@@ -18,6 +18,7 @@ mod codex;
 mod eval;
 mod files;
 mod grok;
+mod keyring;
 mod mic;
 mod models;
 mod music;
@@ -44,6 +45,7 @@ use zbus::{Connection, fdo, interface};
 
 pub use self::agenda::Sources;
 pub use self::agy::{UsageError as AgyUsageError, signed_in as agy_signed_in, usage as agy_usage};
+pub use self::keyring::watch as watch_keyring;
 // What every AI answers with is shared with every system (isle-assistant).
 use isle_assistant::answer;
 use isle_assistant::request::{one_line, said, soften};
@@ -1963,6 +1965,7 @@ async fn publish(iface: &InterfaceRef<AssistantService>, update: impl FnOnce(&mu
 
 /// Asks what `report` cannot ask without waiting: opencode's version, so opencode 2's sign-ins are read.
 pub async fn prepare_report() {
+    keyring::refresh().await;
     if let Some(program) = Provider::Opencode.program() {
         opencode::learn_version(&program).await;
     }

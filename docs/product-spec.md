@@ -31,15 +31,21 @@ height: GNOME's own (2.2em: 32 px at the usual text size, more with larger text)
 while the island hangs below it; with the island inside it, 2.34em (34 px), and with Settings → Size
 on Large 2.47em (36 px). The bar's type and spacing stay GNOME's. `B` is the band the closed island fills: `P`
 without the space below the island (30 px in the bar with it on, the default; 34 px with it off).
-All sizes are logical pixels.
+All sizes are logical pixels at the usual text size. With a larger Text Size (Settings → Accessibility) every
+size of the island is that much larger, its type, boxes, icons and gaps alike (#92), as far as the open island at its
+widest (lyrics) still fits each display with 16 px to spare each side and in three quarters of its height
+(`textSizeRules.js`): at 200% on a display 1280 wide it is 1.73 times as large. On a display narrow in logical pixels
+(1920 × 1080 at 175% or 200%, under about 1200 wide) the open island keeps to half its width at its usual size, as much
+smaller as that takes and never under 80%; every usual display (1280 wide and more) keeps it at its own size. Changed
+while Isle runs (Text Size, a display, its scale), the island is built anew at the new size, as after unlocking.
 
 | Presentation | Size (w × h) | Corner | Shoulder | Content |
 |---|---|---|---|---|
 | Compact | as wide as it shows, at least 140 (the clock alone) × B | 10 | 7 | Clock, centred; one sign each side (first activity left; a second activity's sign or what goes with the first right), privacy dots after it |
 | Compact, hanging | as wide as it shows, at least 152 × (P + 30; Settings 24–40) | 16 | 10 | As above |
-| Peek (alert) | fits its content, up to 380 wide × (P + 50); 50 high off a black bar; 9 px round the badge above, below and on its left; words, the value or a button end 14 px from the right edge, clear of the corner's curve | 28 | 13 | Badge · title/subtitle (a notification's words on up to two lines) · value, level bar or button, centred |
+| Peek (alert) | fits its content, up to 380 wide × (P + 50); 50 high off a black bar; 9 px round the badge above, below and on its left; words, the value or a button end 14 px from the right edge, clear of the corner's curve | a third of its height (17 at 50); a pill's 28 | 13 | Badge · title/subtitle (a notification's words on up to two lines) · value, level bar or button, centred |
 | Peek with buttons | fits its words up to 440, its buttons whole up to 560; buttons that don't fit go on to a line below; 16 px round one lit along its edges | 28 | 13 | Badge · title/subtitle · code · small buttons under the words, from the left |
-| Expanded | at least 600 × (P + 170) on every page; wider when its tabs and status need room (about 650 with the usual tabs); 720 for lyrics. With Settings → Island → Size on Large, 720 wide (840 for lyrics) × (P + 230): every page 210 tall, each laid out for the room (the cover and the timer's ring 146 px, the month's days 24 px (22 with six weeks), more rows of notifications and reminders, the call's window copy larger), the type 12% larger (see Size, below) and the clipboard's cards their usual size (107 px, from the top) | 32 | 22 | Header row (tabs) · page, 20 px in from the sides and the bottom |
+| Expanded | at least 600 × (P + 170) on every page; wider when its tabs and status need room (about 650 with the usual tabs); 720 for lyrics. With Settings → Island → Size on Large, 720 wide (840 for lyrics) × (P + 230): every page 210 tall, each laid out for the room (the cover and the timer's ring 146 px, the month's days 24 px (22 with six weeks), more rows of notifications and reminders, the call's window copy larger), the type 12% larger (see Size, below) and the clipboard's cards as tall as the page leaves them (170 × 166) | 32 | 22 | Header row (tabs) · page, 20 px in from the sides and the bottom |
 
 Every width is even, so the island sits centred on its display to the pixel.
 
@@ -55,7 +61,9 @@ and controls as they are. An alert keeps its height; its title is 15.5 px, its s
 **Shape: notch or pill** (Settings → Island → Shape; notch by default). The table is the
 notch, joined to the screen's top with its shoulders. A pill floats free, round all over, with no
 shoulders and no band. Inside the bar it is 28 tall, 3 px of bar above and below it: the bar keeps the
-notch's 34 px, so windows start where they do with a notch; hanging,
+notch's 34 px, so windows start where they do with a notch. A bar another extension makes taller or
+shorter, or floats lower (Just Perfection's panel size, Dash to Panel's own size and margins), keeps those
+3 px above and below the pill, which grows or shrinks with it; hanging,
 6 px below the bar, 32 tall; on a display without the bar, 8 px from its top. Its clock is the notch's
 (16 px inside the bar, 17 px off it) and its signs a step smaller inside the bar (a 22 px cover, 3 px
 clear of the pill above and below; 24 px off it). Closed, its ends are half its height round; an alert,
@@ -73,7 +81,7 @@ cover (24 px in the bar and hanging), as far in from the end as from the top
 and bottom ((height − cover) / 2: 3 px in the 30 px band, 5 px in a 34 px one), and no
 nearer the corner than the island's radius less the cover's (4 px in the bar, 10 px hanging). The privacy dots follow the right side's sign 6 px on;
 alone, they sit centred in the end's square. Both sides are as wide as the
-wider one, each 24 px from the clock, so the clock stays
+wider one, each 28 px from the clock (30 hanging; 30 and 34 with Settings → Size on Large), so the clock stays
 centred. The width is the two insets, the two sides with their gaps, and the
 time (with the Do Not Disturb moon's room on both sides of it), never less
 than the clock alone (140, 152 hanging; Do Not Disturb's moon takes the room
@@ -255,8 +263,14 @@ with the wheel or touchpad and never show a scrollbar.
   moving there once closed; or (Settings) on every display. A display without the top bar has the island
   hang from its top edge, with a header of its own when open, and GNOME's clock comes back to the main top
   bar meanwhile (not on every display: the main one always has an island). So does the main display when
-  another extension moves the bar off its top (to the bottom of the screen, say); Isle then leaves the
-  bar's colour and height as that extension has them.
+  another extension moves the bar off its top (to the bottom of the screen, say), or keeps it for the
+  overview alone (Just Perfection with the panel off); Isle then leaves the bar's colour and height as that
+  extension has them. A bar slid away for a moment (Hide Top Bar) is still the top bar: the island keeps its
+  place in it. Where the bar is drawn counts, so a bar inside another extension's panel (Dash to Panel at
+  the top) holds the island, drawn over that panel, and one at the bottom of the screen does not.
+- Other items another extension puts in the bar's centre (Vitals, Top Bar Organizer) line up beside the
+  island, clear of it and its shoulders: the room Isle keeps there grows on the side with fewer items, so the
+  island stays centred on the display.
 - On every display, the island itself is on the display of the window in use, as above, and each other
   display shows a copy of it: the closed island, and every alert at the same time and in the same shape.
   Only the island opens. The pointer coming onto a copy (or a press on it) moves the island into the
@@ -291,7 +305,7 @@ with the wheel or touchpad and never show a scrollbar.
   waits with them, an agent's ask goes back to its terminal, and what waited shows once the app leaves
   full screen (or in the overview). On X11 (GNOME 49 and older) the closed island's place takes the
   pointer there, the bar and its band being away.
-- Centre: the clock (24- or 12-hour as Settings → Island → Time format says, by default as GNOME's clock; with 12 hours a smaller, dimmer AM or PM beside it), exactly centred; with Settings → Island → Show the date, the day before it ("Fri 6", as large, 70% white, 6 px from it), day and time centred together and the island only as much wider as they need, also beside the unseen dot, not beside an activity (music, a call, the timer, the assistant at work: their sides take its room); while the screen records,
+- Centre: the clock (24- or 12-hour as Settings → Island → Time format says, by default as GNOME's clock; with 12 hours a smaller, dimmer AM or PM beside it, unless Settings → Island → Show AM/PM is off), exactly centred; with Settings → Island → Show the date, the day before it ("Fri 6", as large, 70% white, 6 px from it), day and time centred together and the island only as much wider as they need, also beside the unseen dot, not beside an activity (music, a call, the timer, the assistant at work: their sides take its room); while the screen records,
   how long it has been recording in its place. A call keeps the clock (its length is on the open
   island). With Settings → Island → Clock in the island off (#62), the closed island (and its copies) keeps
   its size with the clock's room left empty, and Show the date goes grey; Isle puts no clock of its own
@@ -482,7 +496,12 @@ first and the next 50 as the list nears its end, a card is added or removed
 on its own as a notification comes or goes, and a title or text longer than
 500 characters is cut before it is laid out. Click a card to open
 it (the island closes). Opening the page marks them seen. Empty: a bell,
-"No notifications · You're all caught up".
+"No notifications · You're all caught up". With Settings → Alerts → Taller page (off by default, #94) the page
+is three cards taller than the others (327; 399 on Large), so it ends on as much of the next card as theirs, the
+island growing at its bottom as the page comes and back as another opens; never past the middle of its display,
+so on a small one it grows by fewer whole cards (two at 1280 × 720 with the notch in the bar), or none. Each page
+is laid out at its own height from the top as the pages slide: the one coming in (or going out) stays where it rests
+while only the island's shape grows or shrinks round it.
 
 **Timer** (its tab, its Settings page and its row in Settings → Pages → Tabs say
 Timer): a 104 px ring on the left that fills clockwise as the phase
@@ -796,8 +815,8 @@ One at a time. *Instant* alerts replace whatever is showing; the rest queue
 (the same one updated replaces itself in place) and wait while the island is
 open or hidden by a fullscreen window. Volume, brightness and Caps Lock are
 dropped instead of waiting, since they are stale by then. More than three
-notifications waiting come as one ("6 new notifications"); a notification
-only counts as seen once it was on screen with someone at the computer.
+notifications waiting come as one ("6 new notifications", shown as long as
+one notification); a notification only counts as seen once it was on screen with someone at the computer.
 Reminders and critical notifications are *sticky*: their time only runs while
 someone is at the computer; any notification waits for them so too, as GNOME's
 banner does. Right-clicking an alert puts it away without opening it.
@@ -816,7 +835,7 @@ banner does. Right-clicking an alert puts it away without opening it.
 | New song | cover | title / artist | – | 2.6 s |
 | Timer phase ends (+ chime) | timer | Focus session done… | Start break | 8 s |
 | Screen recording started | red record icon | Recording screen | Stop | 2.6 s |
-| Notification (GNOME's sound) | app icon, large | title / first line (only who it is from while the screen is shared) | its first button ("Mark as read") | 4 s; passing (a screenshot taken) 2.5 s; critical 20 s, instant and sticky |
+| Notification (GNOME's sound) | app icon, large | title / first line (only who it is from while the screen is shared) | its first button ("Mark as read") | 4 s (Settings → Alerts → Show for: 4–8 s); passing (a screenshot taken) 2.5 s; critical 20 s, instant and sticky |
 | Reminder (+ chime) | bell | the reminder | – | 8 s, sticky |
 | Assistant done in the background (resting the pointer holds it; it opens no page) | mic | the answer / Isle Assistant (· Click to read more, when cut) | – | as long as it takes to read, at most 8 s |
 | Isle's service stopped | warning | Isle's service isn't running | Restart | 8 s |

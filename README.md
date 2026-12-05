@@ -252,8 +252,9 @@ Click the gear right of the clock in the open island (or Isle's gear in the
     showing through; the island's shape, a notch joined to the top or a pill
     floating free; a standard or large island (Large: the closed island's type and signs a step larger, in a bar 2 px taller; the open island and its pages larger, their type and alerts' too); the closed island inside
     the bar or hanging below it (and how far), with a little space below it
-    inside the bar (on by default).
-  - *Clock:* a 24- or 12-hour clock (or as GNOME's); **Clock in the island**
+    inside the bar (on by default). The whole island follows GNOME's Text Size
+    (Settings → Accessibility), as far as it still fits the display.
+  - *Clock:* a 24- or 12-hour clock (or as GNOME's), with or without AM/PM; **Clock in the island**
     (on by default; off, the closed island keeps its size with nothing in it)
     and the date beside it; the song's title in the island while music plays
     (off by default); **Clock in the top bar** (off by default), an extra clock
@@ -281,7 +282,9 @@ Click the gear right of the clock in the open island (or Isle's gear in the
   apps whose copies are never kept (password managers are on the list from the
   start); clearing app usage; world clocks, and their cities.
 - **Alerts:** apps' notifications in the island (or GNOME's own banners
-  instead), over full-screen apps too (off by default); volume and brightness;
+  instead), how long each stays (4 to 8 seconds; 4 by default, as GNOME's
+  banner), over full-screen apps too (off by default), and a taller
+  Notifications page to show more at once (off by default); volume and brightness;
   charging, network, Bluetooth, a Bluetooth device's low battery and Caps Lock,
   each on its own; new songs; lyrics online, and from
   NetEase too when LRCLIB has none (off by default); the seekbar waving with the
@@ -577,9 +580,10 @@ with firewalld on a zone that blocks them (Fedora Workstation's own does not),
 `sudo firewall-cmd --permanent --add-port=47830-47839/tcp && sudo firewall-cmd --reload`.
 Isle never changes the firewall itself, and listens only while you share.
 
-**Another extension covers the island.** Extensions that restyle or move the
-top bar (Dash to Panel, Hide Top Bar, other islands) can get in the way;
-turn them off in the Extensions app.
+**Another extension covers the island.** Isle fits beside extensions that
+resize, move, hide or fill the top bar (Just Perfection, Dash to Panel, Hide
+Top Bar, Vitals); another island can still get in the way: turn it off in the
+Extensions app.
 
 **The voice assistant does not answer.** Run `~/.local/bin/isled --doctor`: it says what
 is missing (speech recognition, an AI, or its sign-in) and what to run.

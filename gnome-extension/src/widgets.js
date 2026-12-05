@@ -13,7 +13,7 @@ import Graphene from 'gi://Graphene';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {onUiScale, px, uiScale} from './compat.js';
+import {cssLength, iconSize, onUiScale, px, uiScale} from './compat.js';
 import {backgroundScale} from './pictureRules.js';
 import * as Theme from './theme.js';
 import {loudestOf, waveLevel} from './cavaCore.js';
@@ -199,7 +199,7 @@ export function fence(box) {
 export function iconButton(iconName, styleClass, onClick, {size = 16, accessibleName = ''} = {}) {
     const button = new St.Button({
         style_class: `isle-button ${styleClass}`,
-        child: new St.Icon({gicon: icon(iconName), icon_size: size}),
+        child: new St.Icon({gicon: icon(iconName), icon_size: iconSize(size)}),
         can_focus: true,
         accessible_name: accessibleName,
         y_align: Clutter.ActorAlign.CENTER,
@@ -1025,7 +1025,7 @@ export const Art = GObject.registerClass({
         this._showsIcon = false;
         this._placeholder = new St.Icon({
             gicon: icon('isle-music'),
-            icon_size: Math.round(size * 0.42),
+            icon_size: iconSize(Math.round(size * 0.42)),
             style_class: 'isle-art-placeholder',
         });
         this.setPath('');
@@ -1046,7 +1046,7 @@ export const Art = GObject.registerClass({
     resize(size, radius) {
         this._size = size;
         this.set_size(px(size), px(size));
-        this._placeholder.icon_size = Math.round(size * 0.42);
+        this._placeholder.icon_size = iconSize(Math.round(size * 0.42));
         this._radius = radius;
         this._key = null;
         this.setPath(this._path);
@@ -1072,7 +1072,7 @@ export const Art = GObject.registerClass({
     /** The image at `path` as the background, or the placeholder for none; an `unreadable` cover shows the bare
      * tile, as St showed one it could not load. Then emits `shown`. */
     _show(path, {unreadable = false} = {}) {
-        const base = `border-radius: ${this._radius}px;`;
+        const base = `border-radius: ${cssLength(this._radius)};`;
         if (path) {
             const uri = GLib.filename_to_uri(path, null).replace(/"/g, '%22');
             // An app's logo instead of a cover (Chrome sends its own when the
@@ -1240,7 +1240,7 @@ class VolumeGlyph extends St.Widget {
     /** The speaker, its slashed form and three waves, stacked; `size` in CSS pixels. */
     _init({size = 16} = {}) {
         super._init({layout_manager: new Clutter.BinLayout(), x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
-        const part = name => new St.Icon({gicon: icon(name), icon_size: size});
+        const part = name => new St.Icon({gicon: icon(name), icon_size: iconSize(size)});
         this._body = part('isle-speaker-0-symbolic');
         this._off = part('isle-speaker-off-symbolic');
         this._off.opacity = 0;

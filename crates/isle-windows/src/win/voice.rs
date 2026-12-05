@@ -1286,8 +1286,8 @@ impl VoiceView {
                         pop as f32,
                         pop as f32,
                         windows_numerics::Vector2 {
-                            X: mx as f32,
-                            Y: my as f32,
+                            x: mx as f32,
+                            y: my as f32,
                         },
                     ) * before),
                 );
@@ -1617,8 +1617,8 @@ fn draw_para(context: &ID2D1DeviceContext5, p: &Para, x: f64, y: f64, ink: D2D1_
         if let Ok(brush) = super::paint::solid(context, ink) {
             context.DrawTextLayout(
                 Vector2 {
-                    X: x as f32,
-                    Y: y as f32,
+                    x: x as f32,
+                    y: y as f32,
                 },
                 &p.layout,
                 &brush,
@@ -1763,12 +1763,12 @@ fn flow(
             .CreateLinearGradientBrush(
                 &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                     startPoint: Vector2 {
-                        X: left as f32,
-                        Y: 0.0,
+                        x: left as f32,
+                        y: 0.0,
                     },
                     endPoint: Vector2 {
-                        X: right as f32,
-                        Y: 0.0,
+                        x: right as f32,
+                        y: 0.0,
                     },
                 },
                 None,
@@ -1808,12 +1808,12 @@ fn vertical(
             .CreateLinearGradientBrush(
                 &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                     startPoint: Vector2 {
-                        X: 0.0,
-                        Y: top as f32,
+                        x: 0.0,
+                        y: top as f32,
                     },
                     endPoint: Vector2 {
-                        X: 0.0,
-                        Y: bottom as f32,
+                        x: 0.0,
+                        y: bottom as f32,
                     },
                 },
                 None,
@@ -2007,14 +2007,14 @@ fn fall_off(
     };
     for (cx_, x0) in [(left + reach, left), (right - reach, right - reach)] {
         let middle = Vector2 {
-            X: cx_ as f32,
-            Y: (bottom - reach) as f32,
+            x: cx_ as f32,
+            y: (bottom - reach) as f32,
         };
         let Ok(mask) = (unsafe {
             context.CreateRadialGradientBrush(
                 &D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
                     center: middle,
-                    gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
+                    gradientOriginOffset: Vector2 { x: 0.0, y: 0.0 },
                     radiusX: reach as f32,
                     radiusY: reach as f32,
                 },
@@ -2083,8 +2083,8 @@ fn draw_glow(cx: &Cx, outline: &Outline, colors: [[f64; 3]; 3], time: f64, level
         };
         let Ok(sink) = path.Open() else { return };
         let p = |x: f64, y: f64| Vector2 {
-            X: x as f32,
-            Y: y as f32,
+            x: x as f32,
+            y: y as f32,
         };
         let arc = |to: Vector2| D2D1_ARC_SEGMENT {
             point: to,

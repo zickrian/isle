@@ -191,6 +191,9 @@ impl Service {
         // The AIs are looked for off this thread, and leave out the PATH's folders on other computers.
         ISLAND.store(hwnd.0 as isize, Ordering::Relaxed);
         ai::lookup::tell_when_looked(looked);
+        // The island, made first, began the first look: done already, it told no one, and the ✦ would wait for
+        // the next look (five minutes) to show.
+        looked();
         ai::network_from(super::paths::network);
         Self {
             hwnd,
@@ -652,14 +655,16 @@ impl App {
     }
 
     /// The keys go back: the island takes none again until asked, and (`back`, while it still has them) the window
-    /// that had them gets them again, or the desktop if that one is gone.
+    /// that had them gets them again, or the desktop if that one is gone. With none noted (already given up as
+    /// another window took them) nothing is handed on: a window of Isle's own clicked (Settings) deactivates the
+    /// island before it is in front itself, and the desktop would take its place.
     pub(super) fn give_keys(&mut self, back: bool) {
         let hwnd = self.island.hwnd;
         let before = self.assistant.keys_from.take();
         unsafe {
             let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE.0 as isize);
-            if back && GetForegroundWindow() == hwnd {
+            if back && before.is_some() && GetForegroundWindow() == hwnd {
                 let to = before
                     .map(|window| HWND(window as *mut _))
                     .filter(|&window| {
@@ -837,10 +842,8 @@ impl App {
         unsafe {
             let _ = KillTimer(Some(self.island.hwnd), UNDO_TIMER);
         }
-        if let Some(old) = self.assistant.undone.take()
-            && Provider::from_id(&old.provider) == Some(Provider::Claude)
-        {
-            forget_claude(&self.assistant.local.join("assistant"), &old.conversation);
+        if let Some(old) = self.assistant.undone.take() {
+            forget_conversation(&self.assistant.local, &old.provider, &old.conversation);
         }
         self.assistant.drop_conversation(true);
         self.assistant.chat = Chat::default();

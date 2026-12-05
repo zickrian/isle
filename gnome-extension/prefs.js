@@ -354,8 +354,16 @@ export default class IslePreferences extends ExtensionPreferences {
             subtitle: 'Apps’ notifications in the island, with their buttons, as GNOME shows them'});
         settings.bind('gnome-banners', notifications, 'active', Gio.SettingsBindFlags.INVERT_BOOLEAN);
         notes.add(notifications);
+        const showFor = choiceRow(settings, 'notification-seconds', 'Show for',
+            'How long an app’s notification stays in the island; the pointer on it holds it',
+            [4, 5, 6, 7, 8].map(seconds => [seconds, `${seconds} seconds`]));
+        settings.bind('gnome-banners', showFor, 'sensitive',
+            Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN);
+        notes.add(showFor);
         notes.add(switchRow(settings, 'alerts-over-fullscreen', 'Over full-screen apps',
             'Alerts show over a video or game, then hide again; off, they wait until it leaves full screen'));
+        notes.add(switchRow(settings, 'tall-notifications', 'Taller page',
+            'The Notifications page opens taller than the others, to show more at once'));
         page.add(notes);
 
         const system = new Adw.PreferencesGroup({title: 'System'});
@@ -515,6 +523,7 @@ export default class IslePreferences extends ExtensionPreferences {
             ['24h', '24-hour (20:40)'],
             ['12h', '12-hour (8:40 PM)'],
         ]));
+        clock.add(meridiemRow(settings));
         clock.add(switchRow(settings, 'island-clock', 'Clock in the island',
             'Turn off for an empty island; the open island still shows the time'));
         const date = switchRow(settings, 'clock-date', 'Show the date', 'The day beside the time on the closed island, as “Fri 6”');
@@ -927,7 +936,8 @@ function topBarRow(settings, window) {
 function barClockShowsRow(settings) {
     const examples = () => {
         const now = GLib.DateTime.new_now_local();
-        const time = now.format(useTwelveHour(settings) ? '%l:%M %p' : '%H:%M').trim();
+        const twelve = useTwelveHour(settings);
+        const time = now.format(!twelve ? '%H:%M' : settings.get_boolean('clock-meridiem') ? '%l:%M %p' : '%l:%M').trim();
         return [['time', 'Time', time], ['day', 'Day and time', `${now.format('%a')} ${time}`],
             ['date', 'Date and time', `${now.format('%a %-d %b')} ${time}`],
             ['date-only', 'Date only', now.format('%a %-d %b')]];
@@ -942,7 +952,8 @@ function barClockShowsRow(settings) {
         row.selected = selected;
     };
     const byClock = () => (row.visible = settings.get_string('top-bar-clock') !== 'off');
-    const changed = [settings.connect('changed::top-bar-clock', byClock), settings.connect('changed::clock-format', relabel)];
+    const changed = [settings.connect('changed::top-bar-clock', byClock), settings.connect('changed::clock-format', relabel),
+        settings.connect('changed::clock-meridiem', relabel)];
     row.connect('destroy', () => changed.forEach(id => settings.disconnect(id)));
     byClock();
     return row;
@@ -1326,12 +1337,23 @@ function worldClocksGroup(settings, window) {
     return group;
 }
 
+/** Show AM/PM, there only while the clock is 12-hour: Isle's choice, or GNOME's with As GNOME. */
+function meridiemRow(settings) {
+    const row = switchRow(settings, 'clock-meridiem', 'Show AM/PM', 'Beside the 12-hour clock in the island and the top bar');
+    const gnome = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+    const sync = () => (row.visible = useTwelveHour(settings, gnome));
+    const changed = [[settings, settings.connect('changed::clock-format', sync)], [gnome, gnome.connect('changed::clock-format', sync)]];
+    row.connect('destroy', () => changed.forEach(([source, id]) => source.disconnect(id)));
+    sync();
+    return row;
+}
+
 /** Whether times show with a 12-hour clock: as Isle's Clock setting says, else as GNOME's clock. */
-function useTwelveHour(settings) {
+function useTwelveHour(settings, gnome = null) {
     const format = settings.get_string('clock-format');
     if (format !== 'system')
         return format === '12h';
-    return new Gio.Settings({schema_id: 'org.gnome.desktop.interface'}).get_string('clock-format') === '12h';
+    return (gnome ?? new Gio.Settings({schema_id: 'org.gnome.desktop.interface'})).get_string('clock-format') === '12h';
 }
 
 /** A dialog to search GNOME's list of cities; `onPick` gets the one chosen. */
@@ -1482,6 +1504,25 @@ function grokHome() {
 }
 
 /** Whether AI `id` has a sign-in, checked as isled does (brain.rs `signed_in`). */
+/** Whether the user signed in to agy, as isled tells (assistant/agy.rs, keyring.rs): a file before agy 1.5 (before
+ * 1.4, and since), the desktop's keyring from 1.5 on. Only whether its item is there is asked, never its secret. */
+function agySignedIn() {
+    const home = GLib.get_home_dir();
+    if (['.gemini/antigravity-cli/antigravity-oauth-token', '.gemini/jetski-standalone-oauth-token']
+        .some(login => GLib.file_test(GLib.build_filenamev([home, login]), GLib.FileTest.EXISTS)))
+        return true;
+    try {
+        const [unlocked, locked] = Gio.DBus.session.call_sync('org.freedesktop.secrets', '/org/freedesktop/secrets',
+            'org.freedesktop.Secret.Service', 'SearchItems',
+            new GLib.Variant('(a{ss})', [{service: 'gemini', username: 'antigravity'}]),
+            new GLib.VariantType('(aoao)'), Gio.DBusCallFlags.NONE, 2000, null).deepUnpack();
+        return unlocked.length + locked.length > 0;
+    } catch {
+        // No keyring on this desktop.
+        return false;
+    }
+}
+
 function signedIn(id) {
     const exists = (...parts) => GLib.file_test(GLib.build_filenamev(parts), GLib.FileTest.EXISTS);
     const env = name => Boolean(GLib.getenv(name));
@@ -1539,9 +1580,7 @@ function signedIn(id) {
         }
     }
     case 'agy':
-        // Before agy 1.4, and since.
-        return exists(GLib.get_home_dir(), '.gemini/antigravity-cli/antigravity-oauth-token') ||
-            exists(GLib.get_home_dir(), '.gemini/jetski-standalone-oauth-token');
+        return agySignedIn();
     default:
         return false;
     }
@@ -1615,8 +1654,7 @@ function usageProviders(settings) {
         providers.push({key: 'usage-grok', title: 'Grok', subtitle: 'Signed in with Grok'});
     else
         signedOut('usage-grok', 'Grok', 'Grok');
-    const agyLogins = ['.gemini/antigravity-cli/antigravity-oauth-token', '.gemini/jetski-standalone-oauth-token'];
-    if (agyLogins.some(login => GLib.file_test(GLib.build_filenamev([GLib.get_home_dir(), login]), GLib.FileTest.EXISTS))) {
+    if (agySignedIn()) {
         providers.push({key: 'usage-agy', title: 'Antigravity',
             subtitle: 'Its Gemini, Claude and GPT, and Argon limits, read with agy when the Usage page opens, at most every 30 minutes'});
     } else {
@@ -1660,8 +1698,9 @@ function valueItem() {
     return factory;
 }
 
-/** A drop-down for a string key with `choices`: [[value, label], …]. */
+/** A drop-down for a string or int key with `choices`: [[value, label], …]. */
 function choiceRow(settings, key, title, subtitle, choices) {
+    const current = () => settings.get_value(key).unpack();
     const row = new Adw.ComboRow({
         title,
         subtitle,
@@ -1672,7 +1711,7 @@ function choiceRow(settings, key, title, subtitle, choices) {
     // A value not in the list (from an older Isle, say) shows as the first choice, and stays until one is picked.
     let syncing = false;
     const sync = () => {
-        const index = choices.findIndex(([value]) => value === settings.get_string(key));
+        const index = choices.findIndex(([value]) => value === current());
         syncing = true;
         row.selected = Math.max(0, index);
         syncing = false;
@@ -1681,8 +1720,8 @@ function choiceRow(settings, key, title, subtitle, choices) {
     const changed = settings.connect(`changed::${key}`, sync);
     row.connect('notify::selected', () => {
         const value = choices[row.selected]?.[0];
-        if (!syncing && value !== undefined && value !== settings.get_string(key))
-            settings.set_string(key, value);
+        if (!syncing && value !== undefined && value !== current())
+            settings.set_value(key, new GLib.Variant(settings.get_value(key).get_type_string(), value));
     });
     row.connect('destroy', () => settings.disconnect(changed));
     return row;

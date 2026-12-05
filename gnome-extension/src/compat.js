@@ -5,6 +5,7 @@
 // code reads the same on all of them.
 
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
@@ -25,6 +26,12 @@ export function clutterBackend() {
     return Clutter.get_default_backend
         ? Clutter.get_default_backend()
         : global.stage.context.get_backend();
+}
+
+/** How soon a second click makes a double click, in ms, as GNOME's mouse settings say: what Clutter's settings read,
+ * which GNOME 51 no longer offers to extensions. */
+export function doubleClickTime() {
+    return new Gio.Settings({schema_id: 'org.gnome.desktop.peripherals.mouse'}).get_int('double-click');
 }
 
 /** Whether `grab` (from `Main.pushModal`) holds the keyboard; GNOME 50 dropped `get_seat_state`. */
@@ -74,10 +81,24 @@ export function isWayland() {
 let stageTheme = null;
 const themeContext = () => (stageTheme ??= St.ThemeContext.get_for_stage(global.stage));
 
-/** Stage pixels per CSS pixel: 2 on a 200% display GNOME 46 to 49 lay out in physical pixels, else 1.
- * St scales what CSS sizes, never what code sets: that takes `px`. */
-export function uiScale() {
+/** GNOME's Text Size as the island takes it (textSize.js): 1 at the usual size. */
+let zoom = 1;
+
+/** Sets the zoom textSize.js found, before anything is built at it. */
+export function setZoom(value) {
+    zoom = value;
+}
+
+/** Stage pixels per logical pixel of the display, as windows and GTK count them: 2 on a 200% display GNOME 46 to 49
+ * lay out in physical pixels, else 1. Text Size has no part in it. */
+export function displayScale() {
     return themeContext().scale_factor;
+}
+
+/** Stage pixels per CSS pixel: the display's scale, times Text Size's zoom. St scales what CSS sizes (Isle's
+ * stylesheet, or its copy at the zoom), never what code sets: that takes `px`, and an icon's `icon_size` `iconSize`. */
+export function uiScale() {
+    return displayScale() * zoom;
 }
 
 /** `n` CSS pixels in stage pixels, for a size, place or distance set from code (never an icon's `icon_size`). */
@@ -85,18 +106,29 @@ export function px(n) {
     return n * uiScale();
 }
 
-/** Calls `apply(scale)` now (unless `now` is false) and whenever `uiScale` changes, while `actor` lives:
- * before the next frame, once St restyled for the new scale, so what is measured then is right. */
+/** An icon `n` CSS pixels big as `icon_size`, which St itself multiplies by the display's scale. */
+export function iconSize(n) {
+    return Math.round(n * zoom);
+}
+
+/** `n` CSS pixels as a length for a style set from code, at the zoom as the stylesheet is. */
+export function cssLength(n) {
+    return `${n * zoom}px`;
+}
+
+/** Calls `apply(uiScale())` now (unless `now` is false) and whenever the display's scale changes, while `actor`
+ * lives: before the next frame, once St restyled for the new scale, so what is measured then is right. A new Text
+ * Size builds the island anew instead (extension.js). */
 export function onUiScale(actor, apply, {now = true} = {}) {
     const context = themeContext();
     if (now)
-        apply(context.scale_factor);
+        apply(uiScale());
     const laters = global.compositor.get_laters();
     let later = 0;
     const id = context.connect('notify::scale-factor', () => {
         later ||= laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
             later = 0;
-            apply(context.scale_factor);
+            apply(uiScale());
             return false;
         });
     });

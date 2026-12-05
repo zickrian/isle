@@ -549,7 +549,7 @@ fn download(url: &str, path: &PathBuf, sha: &str, size: u64, progress: &dyn Fn(u
         drop(file);
         let got = CryptographicBuffer::EncodeToHexString(&hash.GetValueAndReset().ok()?)
             .ok()?
-            .to_string()
+            .to_string_lossy()
             .to_ascii_lowercase();
         if got != sha {
             return Some(false);

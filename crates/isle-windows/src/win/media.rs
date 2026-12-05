@@ -288,7 +288,7 @@ fn run(window: Window, inbox: Receiver<Work>, again: Sender<Work>, (now, players
 fn app_of(session: &GlobalSystemMediaTransportControlsSession) -> String {
     session
         .SourceAppUserModelId()
-        .map(|id| id.to_string())
+        .map(|id| id.to_string_lossy())
         .unwrap_or_default()
 }
 
@@ -381,22 +381,22 @@ fn read(
     let properties = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
     let title = properties
         .Title()
-        .map(|t| crate::media::said(&t.to_string()))
+        .map(|t| crate::media::said(&t.to_string_lossy()))
         .unwrap_or_default();
     if title.is_empty() {
         return None;
     }
     let artist = properties
         .Artist()
-        .map(|t| crate::media::said(&t.to_string()))
+        .map(|t| crate::media::said(&t.to_string_lossy()))
         .unwrap_or_default();
     let album = properties
         .AlbumTitle()
-        .map(|t| crate::media::said(&t.to_string()))
+        .map(|t| crate::media::said(&t.to_string_lossy()))
         .unwrap_or_default();
     let app = session
         .SourceAppUserModelId()
-        .map(|t| t.to_string())
+        .map(|t| t.to_string_lossy())
         .unwrap_or_default();
     let same_song = before
         .as_ref()
@@ -433,16 +433,16 @@ fn read(
     let timeline = session.GetTimelineProperties().ok()?;
     let length_ms = timeline
         .EndTime()
-        .map(|t| t.Duration as f64 / 10_000.0)
+        .map(|t| t.duration as f64 / 10_000.0)
         .unwrap_or(0.0);
     let position_ms = timeline
         .Position()
-        .map(|t| t.Duration as f64 / 10_000.0)
+        .map(|t| t.duration as f64 / 10_000.0)
         .unwrap_or(0.0);
     // The position is as of when the player last said it; on from there to now while it plays.
     let said = timeline
         .LastUpdatedTime()
-        .map(|t| t.UniversalTime)
+        .map(|t| t.universal_time)
         .unwrap_or(0);
     let since_ms = if said > 0 {
         (now_filetime() - said).max(0) as f64 / 10_000.0

@@ -150,8 +150,8 @@ pub fn paint(
 /// The light's path: up both sides and along the bottom, round its corners (`traceSides`).
 fn sides(context: &ID2D1DeviceContext5, shape: &Box) -> Result<ID2D1PathGeometry> {
     let point = |x: f64, y: f64| Vector2 {
-        X: x as f32,
-        Y: y as f32,
+        x: x as f32,
+        y: y as f32,
     };
     let r = shape
         .radius
@@ -209,12 +209,12 @@ fn vertical(
         context.CreateLinearGradientBrush(
             &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                 startPoint: Vector2 {
-                    X: 0.0,
-                    Y: top as f32,
+                    x: 0.0,
+                    y: top as f32,
                 },
                 endPoint: Vector2 {
-                    X: 0.0,
-                    Y: bottom as f32,
+                    x: 0.0,
+                    y: bottom as f32,
                 },
             },
             None,
@@ -295,12 +295,12 @@ fn flow(
         context.CreateLinearGradientBrush(
             &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                 startPoint: Vector2 {
-                    X: shape.left as f32,
-                    Y: 0.0,
+                    x: shape.left as f32,
+                    y: 0.0,
                 },
                 endPoint: Vector2 {
-                    X: shape.right as f32,
-                    Y: 0.0,
+                    x: shape.right as f32,
+                    y: 0.0,
                 },
             },
             None,

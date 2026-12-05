@@ -107,9 +107,12 @@ pub enum Key {
     GlassTint,
     Shape,
     ClockFormat,
+    ShowAmPm,
     IslandClock,
     ShowDate,
     ReserveTop,
+    /// The strip "Its own space" keeps, from glass to black (GNOME's Top bar).
+    TopBar,
     OpenOnHover,
     HideInFullscreen,
     /// Kept by Windows (your Run list), not in Isle's file.
@@ -792,6 +795,15 @@ fn about(settings: &Settings) -> Vec<Group> {
     ]
 }
 
+/// What the top bar's row says of its shade (prefs.js's `topBarRow`).
+fn top_bar_words(level: u8) -> &'static str {
+    match level {
+        0 => "See-through glass",
+        100.. => "The island blends into the bar",
+        _ => kept(&format!("{level}% black")),
+    }
+}
+
 /// How long before an event its alert comes: GNOME's 1 to 60 minutes (`event-alert-minutes`), as a choice.
 pub const EVENT_ALERT_MINUTES: [u32; 7] = [1, 2, 5, 10, 15, 30, 60];
 const EVENT_ALERT_NAMES: [&str; 7] = [
@@ -965,6 +977,15 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
                 subtitle: "Its own space: windows stay below the island, as below a notch",
                 control: Control::Picker(&["Over windows", "Its own space"], Tiles::Space),
             });
+            // Only while there is a strip to shade, right below the choice that keeps it.
+            if settings.reserve_top {
+                behaviour.push(Row {
+                    key: Key::TopBar,
+                    title: "Top bar",
+                    subtitle: top_bar_words(settings.top_bar_opacity),
+                    control: Control::Slider("Glass", "Black"),
+                });
+            }
             behaviour.push(Row {
                 key: Key::AutoHide,
                 title: "Auto-hide",
@@ -1010,20 +1031,27 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
                 });
             }
             // Every clock row together: the format, then the island's clock and its day (prefs.js's order).
-            let mut clock = vec![
-                Row {
-                    key: Key::ClockFormat,
-                    title: "Time format",
-                    subtitle: "12- or 24-hour, wherever Isle shows the time",
-                    control: Control::Choice(&["As Windows", "24-hour", "12-hour"]),
-                },
-                Row {
-                    key: Key::IslandClock,
-                    title: "Clock in the island",
-                    subtitle: "Off: a plain dark island; the open island still shows the time",
+            let mut clock = vec![Row {
+                key: Key::ClockFormat,
+                title: "Time format",
+                subtitle: "12- or 24-hour, wherever Isle shows the time",
+                control: Control::Choice(&["As Windows", "24-hour", "12-hour"]),
+            }];
+            // As Windows, its own format says whether AM or PM shows.
+            if settings.clock_format == ClockFormat::Twelve {
+                clock.push(Row {
+                    key: Key::ShowAmPm,
+                    title: "Show AM/PM",
+                    subtitle: "Beside a 12-hour clock",
                     control: Control::Switch,
-                },
-            ];
+                });
+            }
+            clock.push(Row {
+                key: Key::IslandClock,
+                title: "Clock in the island",
+                subtitle: "Off: a plain dark island; the open island still shows the time",
+                control: Control::Switch,
+            });
             if settings.island_clock {
                 clock.push(Row {
                     key: Key::ShowDate,
@@ -1550,8 +1578,10 @@ pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value 
             ClockFormat::TwentyFour => 1,
             ClockFormat::Twelve => 2,
         }),
+        Key::ShowAmPm => Value::On(settings.show_am_pm),
         Key::IslandClock => Value::On(settings.island_clock),
         Key::ReserveTop => Value::Chosen(usize::from(settings.reserve_top)),
+        Key::TopBar => Value::Level(settings.top_bar_opacity),
         Key::ShowDate => Value::On(settings.show_date),
         Key::OpenOnHover => Value::On(settings.open_on_hover),
         Key::SongTitle => Value::On(settings.song_title),
@@ -1697,8 +1727,12 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
                 ClockFormat::Twelve,
             ][i.min(2)];
         }
+        (Key::ShowAmPm, Value::On(on)) => next.show_am_pm = on,
         (Key::IslandClock, Value::On(on)) => next.island_clock = on,
         (Key::ReserveTop, Value::Chosen(i)) => next.reserve_top = i == 1,
+        (Key::TopBar, Value::Level(level)) => {
+            next.top_bar_opacity = crate::settings::top_bar(level)
+        }
         (Key::ShowDate, Value::On(on)) => next.show_date = on,
         (Key::OpenOnHover, Value::On(on)) => next.open_on_hover = on,
         (Key::SongTitle, Value::On(on)) => next.song_title = on,
@@ -1932,6 +1966,7 @@ mod tests {
     fn every_row_reads_back_what_it_sets() {
         let mut settings = Settings {
             look: Look::Glass,
+            reserve_top: true,
             ..Settings::default()
         };
         for section in SECTIONS {
@@ -2257,6 +2292,59 @@ mod tests {
             })
             .contains(&Key::GlassTint)
         );
+    }
+
+    #[test]
+    fn the_top_bar_only_with_its_own_space_right_after_it() {
+        let rows = |reserve_top| {
+            groups(
+                Section::Island,
+                &Settings {
+                    reserve_top,
+                    ..Settings::default()
+                },
+            )
+            .into_iter()
+            .flat_map(|g| g.rows)
+            .map(|r| r.key)
+            .collect::<Vec<_>>()
+        };
+        assert!(!rows(false).contains(&Key::TopBar));
+        let kept = rows(true);
+        let at = kept.iter().position(|&k| k == Key::ReserveTop).unwrap();
+        assert_eq!(kept.get(at + 1), Some(&Key::TopBar));
+        // In steps of 5, and what the row says with each.
+        let set = |level| set(&Settings::default(), Key::TopBar, Value::Level(level));
+        assert_eq!(set(37).top_bar_opacity, 35);
+        assert_eq!(set(100).top_bar_opacity, 100);
+        assert_eq!(top_bar_words(0), "See-through glass");
+        assert_eq!(top_bar_words(35), "35% black");
+        assert_eq!(top_bar_words(100), "The island blends into the bar");
+    }
+
+    #[test]
+    fn am_pm_only_with_a_12_hour_clock_right_after_it() {
+        let rows = |clock_format| {
+            groups(
+                Section::Island,
+                &Settings {
+                    clock_format,
+                    ..Settings::default()
+                },
+            )
+            .into_iter()
+            .flat_map(|g| g.rows)
+            .map(|r| r.key)
+            .collect::<Vec<_>>()
+        };
+        let twelve = rows(ClockFormat::Twelve);
+        let at = twelve.iter().position(|&k| k == Key::ClockFormat).unwrap();
+        assert_eq!(twelve[at + 1], Key::ShowAmPm);
+        assert!(!rows(ClockFormat::Windows).contains(&Key::ShowAmPm));
+        assert!(!rows(ClockFormat::TwentyFour).contains(&Key::ShowAmPm));
+        let off = set(&Settings::default(), Key::ShowAmPm, Value::On(false));
+        assert!(!off.show_am_pm);
+        assert_eq!(value(Key::ShowAmPm, &off, false), Value::On(false));
     }
 
     #[test]

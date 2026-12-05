@@ -43,11 +43,10 @@ impl Installed for Provider {
             .find(|path| path.is_file())
     }
 
-    /// Whether the user signed in to it, as far as its sign-in file tells.
+    /// Whether the user signed in to it, as far as its sign-in file (or for agy, the keyring) tells.
     fn signed_in(self) -> bool {
-        let home = dirs::home_dir().unwrap_or_default();
         match self {
-            Provider::Agy => agy::signed_in_at(&home),
+            Provider::Agy => agy::signed_in(),
             Provider::Claude => super::claude::signed_in(),
             Provider::Codex => {
                 super::codex::user_auth().exists()

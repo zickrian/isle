@@ -8,7 +8,7 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 
 import {timerColor} from '../compact.js';
-import {VERTICAL, onUiScale, px} from '../compat.js';
+import {VERTICAL, iconSize, onUiScale, px} from '../compat.js';
 import * as Format from '../format.js';
 import {LENGTHS, SWITCHES, canStep, heldNow, stepped, typedMinutes} from '../timerRules.js';
 import {Ring, icon, iconButton, label, setEnabled, underGear} from '../widgets.js';
@@ -87,7 +87,7 @@ class TimerPage extends Page {
             steppers.add_child(this._buildStepper(length));
         this._moreButton = this._buildRowButton('More', 'isle-stepper-name', 'isle-timer-more');
         this._moreButton.accessible_name = 'More timer settings';
-        const chevron = new St.Icon({gicon: icon('isle-chevron-right-symbolic'), icon_size: 10, opacity: 178,
+        const chevron = new St.Icon({gicon: icon('isle-chevron-right-symbolic'), icon_size: iconSize(10), opacity: 178,
             y_align: Clutter.ActorAlign.CENTER});
         this._moreButton.child.add_child(chevron);
         // Bundled icons are white pictures, which take no colour: brighter under the pointer by their opacity.
@@ -106,7 +106,7 @@ class TimerPage extends Page {
         this._reset.y_align = Clutter.ActorAlign.CENTER;
         controls.add_child(this._reset);
         const pill = new St.BoxLayout({style_class: 'isle-start-pill-box'});
-        this._playIcon = new St.Icon({gicon: icon('isle-play-symbolic'), icon_size: 13, y_align: Clutter.ActorAlign.CENTER});
+        this._playIcon = new St.Icon({gicon: icon('isle-play-symbolic'), icon_size: iconSize(13), y_align: Clutter.ActorAlign.CENTER});
         this._playLabel = label('Start', 'isle-start-pill-label');
         pill.add_child(this._playIcon);
         pill.add_child(this._playLabel);

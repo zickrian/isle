@@ -150,8 +150,8 @@
 
 /* Each side's padding toward the clock is its gap to it; compact.js makes both sides as wide, and sets
  * the room at the ends from the island's height. */
-.isle-compact-start { padding-right: 24px; }
-.isle-compact-end { padding-left: 24px; }
+.isle-compact-start { padding-right: 30px; }
+.isle-compact-end { padding-left: 30px; }
 
 .isle-compact-clock { font-size: 17px; font-weight: 600; letter-spacing: -0.2px; }
 .isle-compact-clock-box { spacing: 6px; }
@@ -162,21 +162,21 @@
 .isle-compact-date { font-size: 17px; font-weight: 500; letter-spacing: -0.2px; margin-right: 2px; color: rgba(255, 255, 255, 0.7); }
 
 /* Inside the top bar: a step smaller than hanging, a little over half the island's height. */
-.isle-compact-in-bar .isle-compact-start { padding-right: 24px; }
-.isle-compact-in-bar .isle-compact-end { padding-left: 24px; }
+.isle-compact-in-bar .isle-compact-start { padding-right: 28px; }
+.isle-compact-in-bar .isle-compact-end { padding-left: 28px; }
 .isle-compact-in-bar .isle-compact-clock { font-size: 16px; letter-spacing: -0.15px; }
 .isle-compact-in-bar .isle-compact-clock-row { spacing: 3px; }
 .isle-compact-in-bar .isle-compact-meridiem { font-size: 12.8px; }
 .isle-compact-in-bar .isle-compact-date { font-size: 16px; letter-spacing: -0.15px; }
 
 /* Settings → Size → Large: the type larger and its sides wider, hanging and in the bar (which is taller for it). */
-.isle-compact-large .isle-compact-start { padding-right: 28px; }
-.isle-compact-large .isle-compact-end { padding-left: 28px; }
+.isle-compact-large .isle-compact-start { padding-right: 34px; }
+.isle-compact-large .isle-compact-end { padding-left: 34px; }
 .isle-compact-large .isle-compact-clock, .isle-compact-large .isle-compact-date { font-size: 18.5px; letter-spacing: -0.25px; }
 .isle-compact-large .isle-compact-meridiem { font-size: 14.8px; }
 .isle-compact-large .isle-compact-song { font-size: 15px; }
-.isle-compact-large.isle-compact-in-bar .isle-compact-start { padding-right: 26px; }
-.isle-compact-large.isle-compact-in-bar .isle-compact-end { padding-left: 26px; }
+.isle-compact-large.isle-compact-in-bar .isle-compact-start { padding-right: 30px; }
+.isle-compact-large.isle-compact-in-bar .isle-compact-end { padding-left: 30px; }
 .isle-compact-large.isle-compact-in-bar .isle-compact-clock, .isle-compact-large.isle-compact-in-bar .isle-compact-date { font-size: 17.5px; letter-spacing: -0.2px; }
 .isle-compact-large.isle-compact-in-bar .isle-compact-meridiem { font-size: 14px; }
 .isle-compact-large.isle-compact-in-bar .isle-compact-song { font-size: 14.5px; }
@@ -1015,14 +1015,19 @@
 
 .isle-clip {
   width: 136px;
-  /* 107 with its border, as the row has always given it: its own height now, so a taller page (Settings → Size)
-   * leaves the cards as they are (their pictures are made for it, #24). */
+  /* 107 with its border, as the row has always given it: its own height, so a taller page never stretches it
+   * (its picture is made for it, #24). */
   height: 103px;
   border-radius: 12px;
   border: 2px solid transparent;
   background-color: #1c1c1e;
   color: #ffffff;
 }
+
+/* Large (Settings → Size): as tall as its taller page leaves the row (166 with its border), as Standard's is, and as
+ * wide as three whole and the start of a fourth under the fade fill its wider island, as on Standard. isled makes its
+ * pictures for it (LARGE_PICTURE in clipRules.js). */
+.isle-page.isle-large .isle-clip { width: 166px; height: 162px; }
 
 .isle-clip:hover { background-color: #242426; }
 /* The keyboard's choice, for Enter to paste. */

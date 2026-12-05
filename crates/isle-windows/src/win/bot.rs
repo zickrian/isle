@@ -137,8 +137,8 @@ fn infinite() -> D2D_RECT_F {
 
 fn point(x: f64, y: f64) -> Vector2 {
     Vector2 {
-        X: x as f32,
-        Y: y as f32,
+        x: x as f32,
+        y: y as f32,
     }
 }
 
@@ -155,12 +155,12 @@ fn rgba([r, g, b]: [f64; 3], a: f64) -> D2D1_COLOR_F {
 fn rotation(angle: f64) -> Matrix3x2 {
     let (s, c) = (angle.sin() as f32, angle.cos() as f32);
     Matrix3x2 {
-        M11: c,
-        M12: s,
-        M21: -s,
-        M22: c,
-        M31: 0.0,
-        M32: 0.0,
+        m11: c,
+        m12: s,
+        m21: -s,
+        m22: c,
+        m31: 0.0,
+        m32: 0.0,
     }
 }
 
