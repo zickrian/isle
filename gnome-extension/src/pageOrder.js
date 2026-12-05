@@ -6,10 +6,10 @@
 
 /** The pages that can be moved, in the order they had before it was a setting: the order with none set. */
 export const DEFAULT_ORDER = ['music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar', 'apps', 'devices',
-    'usage'];
+    'usage', 'system'];
 
 /** The AI plans on the Usage page, in Isle's own order (Settings → AI Usage → Order may give another). */
-export const PROVIDER_ORDER = ['claude', 'codex', 'grok', 'agy'];
+export const PROVIDER_ORDER = ['claude', 'codex', 'grok', 'agy', 'opencode', 'qwen'];
 
 /**
  * `wanted` (the `page-order` setting) made whole: names not in `defaults` and repeats are dropped, and each page it

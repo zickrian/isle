@@ -786,9 +786,14 @@ only as `isled`'s state does (BlueZ says when a level moves; a new level only
 moves that card's fill and number): nothing is asked, polled or timed for the
 page, open or not.
 
-**Usage** (only with an AI plan found): how much of each plan's limits is used (Claude, ChatGPT, Grok, and
-Antigravity when turned on), in the order of Settings → AI Usage → Order (Isle's own: Claude, ChatGPT, Grok,
-Antigravity). Antigravity (off by default) is a card for each of its pools agy lists for the plan: Gemini,
+**Usage** (only with an AI plan found): how much of each plan's limits is used (Claude, ChatGPT, Grok,
+Antigravity when turned on, OpenCode Go and Qwen Code's plans), in the order of Settings → AI Usage → Order (Isle's
+own: Claude, ChatGPT, Grok, Antigravity, OpenCode, Qwen Code). OpenCode shows Go's 5-hour, weekly and monthly
+limits, read with `opencode` or Go's usage API and its key; Qwen Code shows a Token Plan's or Coding Plan's
+5-hour, weekly and monthly quota, read with the Bailian CLI (`bl`) when Qwen Code's settings point at one. Both
+are read every 5 minutes at most, every 15 after a failure. Without `bl`, or signed out of it, Qwen Code's card
+says how to sign in: with `bl auth login --oauth`, the sign-in `bl` renews by itself (one made with `--console`
+runs out after a day). Antigravity (off by default) is a card for each of its pools agy lists for the plan: Gemini,
 Claude and GPT, and Argon, named so, with "Antigravity" as the plan and its logo; agy says what is left, the
 card what is used, as on every card. It is read with `agy --print /usage` only when the page opens, at most
 every 30 minutes. Turned on but not readable now (signed out, agy not installed, the assistant off), its card
@@ -808,6 +813,13 @@ With every plan on the page a limit is 12 px type over its bar. When it resets s
 "2h 15m") only with room: with two plans, or on a Large island; under the bar in a row, before the share
 in a column. A plan's bars keep its colour and turn red from the second warning's share, as its number does.
 Nothing scrolls, and scrolling over the page does nothing.
+
+**System** (only with its switch on, in Settings → Pages): a line each for CPU, memory, GPU and network, each with its
+own switch there: its name, a bar and a value (CPU, memory and GPU as a share, memory with what is used of the
+total; network as download and upload speeds, with no bar). They are read from `/proc/stat`, `/proc/meminfo`,
+`/proc/net/dev` and the graphics driver's `gpu_busy_percent`, every 1 to 10 seconds (Settings → Pages → System
+Monitor), only while the page is open: closed, nothing is read. A GPU whose driver says nothing shows a dash, dimmed;
+with every line off, the page says so.
 
 ## 6. Alerts
 

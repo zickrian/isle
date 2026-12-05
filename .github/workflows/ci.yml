@@ -135,6 +135,7 @@ jobs:
           gjs -m tests/extension/format.gjs.js
           gjs -m tests/extension/downloads.gjs.js
           gjs -m tests/extension/bot.gjs.js
+          gjs -m tests/extension/systemMonitor.gjs.js
 
   package:
     name: Release packages

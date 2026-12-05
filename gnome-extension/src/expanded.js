@@ -47,6 +47,7 @@ const TABS = {
     apps: {icon: 'isle-apps', label: 'Apps'},
     devices: {icon: 'isle-headphones', label: 'Devices'},
     usage: {icon: 'isle-gauge', label: 'Usage'},
+    system: {icon: 'computer-symbolic', filled: 'computer-symbolic', label: 'System'},
 };
 /** How bright a tab's icon is: open, under the pointer, otherwise. */
 const TAB_OPACITY = {open: 255, hover: 200, idle: 140};
@@ -242,7 +243,7 @@ export const ExpandedView = GObject.registerClass({
         /** The open name's width per page name, measured once (see `_syncTabs`); by name, as tabs may move. */
         this._nameWidths = new Map();
         this._tabs = this._pages.map(page => {
-            const {icon: iconName, label: text} = TABS[page.name];
+            const {icon: iconName, filled = `${iconName}-fill`, label: text} = TABS[page.name];
             const glyph = new St.Widget({layout_manager: new Clutter.BinLayout(), y_align: Clutter.ActorAlign.CENTER});
             const tabIcon = new St.Icon({gicon: icon(iconName), icon_size: iconSize(16)});
             glyph.add_child(tabIcon);
@@ -272,7 +273,7 @@ export const ExpandedView = GObject.registerClass({
                 y_align: Clutter.ActorAlign.CENTER,
             });
             // Drawn in lines; filled while its page is open (`-fill`, see `_syncTabs`).
-            const entry = {page, tab, icon: tabIcon, name, nameClip, badge, gicons: [icon(iconName), icon(`${iconName}-fill`)]};
+            const entry = {page, tab, icon: tabIcon, name, nameClip, badge, gicons: [icon(iconName), icon(filled)]};
             // Its page wherever it is now: the tabs may be put in another order (`order`).
             tab.connect('clicked', () => {
                 this._cancelHoverTab();
