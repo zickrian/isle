@@ -49,11 +49,13 @@ impl Site {
         }
     }
 
+    /// The Aliyun OAuth sign-in, which `bl` renews by itself: a `--console` one is a bare token that the Console
+    /// stops taking after a day, so the card would ask to sign in again every day.
     fn login_hint(self) -> &'static str {
         match self {
-            Self::China => "Sign in with bl auth login --console to see this quota.",
+            Self::China => "Sign in with bl auth login --oauth to see this quota.",
             Self::International => {
-                "Sign in with bl auth login --console --console-site international to see this quota."
+                "Sign in with bl auth login --oauth --console-site international to see this quota."
             }
         }
     }
@@ -258,6 +260,19 @@ mod tests {
         assert_eq!(
             plan_at("https://coding-intl.dashscope.aliyuncs.com.example/v1"),
             None
+        );
+    }
+
+    #[test]
+    fn asks_for_the_sign_in_that_renews_itself() {
+        for site in [Site::China, Site::International] {
+            assert!(site.login_hint().contains("bl auth login --oauth"));
+            assert!(!site.login_hint().contains("--console "));
+        }
+        assert!(
+            Site::International
+                .login_hint()
+                .contains("--console-site international")
         );
     }
 
