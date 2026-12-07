@@ -62,3 +62,23 @@ export function agendaHeight(heights, spacing) {
 export function pageHeightFor({base, room, content}) {
     return Math.max(base, Math.min(Math.ceil(content), room ?? Infinity));
 }
+
+/** Where the agenda scrolls for a row at [top, bottom) (content coordinates): the row at the top, as far as the
+ * list goes. */
+export function rowScrollTarget(top, {pageSize, upper}) {
+    return Math.max(0, Math.min(top, upper - pageSize));
+}
+
+/** The event dot to light for `rows` ([top, bottom) in content coordinates) at scroll `value`: the first row still
+ * showing, or at the end of the list the lowest row in view (rows near the end can't reach the top). -1 before layout. */
+export function activeRowIndex(rows, {value, pageSize, upper}) {
+    if (!rows.length || rows.every(([top, bottom]) => bottom <= top))
+        return -1;
+    if (value >= upper - pageSize - 1) {
+        const lowest = rows.findLastIndex(([top]) => top < value + pageSize - 1);
+        return Math.max(0, lowest);
+    }
+    const first = rows.findIndex(([, bottom]) => bottom > value + 1);
+    return first < 0 ? rows.length - 1 : first;
+}
+

@@ -881,9 +881,10 @@
 .isle-cal-target-tick { color: #ffffff; }
 .isle-cal-scroll { -st-vfade-offset: 14px; }
 .isle-cal-list-viewport { spacing: 4px; }
-.isle-cal-list-dots { spacing: 6px; padding-left: 10px; }
+.isle-cal-list-dots { spacing: 0; padding-left: 4px; }
+.isle-cal-list-dot-hit { padding: 3px 6px; border-radius: 6px; }
 .isle-cal-list-dot { width: 6px; height: 6px; min-width: 6px; min-height: 6px; padding: 0; border-radius: 4px; background-color: rgba(255, 255, 255, 0.22); transition-duration: 200ms; }
-.isle-cal-list-dot:hover { background-color: rgba(255, 255, 255, 0.45); }
+.isle-cal-list-dot-hit:hover .isle-cal-list-dot { background-color: rgba(255, 255, 255, 0.45); }
 .isle-cal-list-dot.shown { height: 16px; background-color: #ffffff; }
 .isle-cal-list { spacing: 12px; padding-bottom: 4px; }
 .isle-cal-event-card { spacing: 8px; }
@@ -1320,7 +1321,7 @@
 
 /* Focused (from the keyboard), a button lights up: no ring around it. */
 .isle-pill:focus, .isle-pill-small:focus, .isle-notification-row:focus, .isle-output-button:focus,
-.isle-cal-today:focus, .isle-cal-month-title:focus, .isle-segment:focus, .isle-usage-dot:focus, .isle-cal-list-dot:focus,
+.isle-cal-today:focus, .isle-cal-month-title:focus, .isle-segment:focus, .isle-usage-dot:focus, .isle-cal-list-dot-hit:focus,
 .isle-recording-pill:focus {
   color: #ffffff;
 }

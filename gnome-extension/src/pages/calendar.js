@@ -19,7 +19,7 @@ import * as Format from '../format.js';
 import {icon, iconButton, label, underGear} from '../widgets.js';
 import {WeatherService, temperatureUnit} from '../weather.js';
 import * as WeatherRules from '../weatherRules.js';
-import {agendaHeight, pageHeightFor} from '../calendarRules.js';
+import {activeRowIndex, agendaHeight, pageHeightFor, rowScrollTarget} from '../calendarRules.js';
 import * as WorldClocks from '../worldClocks.js';
 import {Page} from './page.js';
 import {onHover} from './tasks.js';
@@ -467,6 +467,8 @@ export const CalendarPage = GObject.registerClass({
         const adjustment = this._scroll.vadjustment;
         for (const property of ['value', 'upper', 'page-size'])
             adjustment.connect(`notify::${property}`, () => this._syncEventDots());
+        // Rows drawn before layout have no place yet: light the dot again once they do.
+        this._eventRows.connect('notify::allocation', () => this.later('event-dots', 0, () => this._syncEventDots()));
         this._noEvents = new St.BoxLayout({...VERTICAL, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER,
             x_expand: true, y_expand: true});
         this._noEvents.add_child(label('No events', 'isle-cal-empty', {x_align: Clutter.ActorAlign.CENTER}));
@@ -1049,15 +1051,41 @@ export const CalendarPage = GObject.registerClass({
         this._syncListShown(events.length);
     }
 
+    /** Each event row as [top, bottom) in the scrolled list's coordinates (a row's own y is within the card). */
+    _rowSpans() {
+        const rowsTop = this._eventCard.y + this._eventRows.y;
+        return this._eventRows.get_children().map(row => [rowsTop + row.y, rowsTop + row.y + row.height]);
+    }
+
     /** Scrolls the list just enough to show `row` whole. */
     _scrollTo(row) {
         if (row.get_parent() !== this._eventRows)
             return;
         const adjustment = this._scroll.vadjustment;
-        const top = row.y, bottom = row.y + row.height;
+        const [top, bottom] = this._rowSpans()[this._eventRows.get_children().indexOf(row)];
         const value = Math.min(Math.max(adjustment.value, bottom - adjustment.page_size), top);
         if (value !== adjustment.value)
             adjustment.ease(value, {duration: 200, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+    }
+
+    /** A dot's click: its row at the top of the list (as far as it goes), the dot lit on the way and once there. */
+    _jumpTo(index) {
+        const adjustment = this._scroll.vadjustment;
+        const span = this._rowSpans()[index];
+        if (!span)
+            return;
+        const target = rowScrollTarget(span[0], {pageSize: adjustment.page_size, upper: adjustment.upper});
+        // ponytail: pinned until the list moves elsewhere; a row near the end never reaches the top, so the
+        // scroll position alone would light the lowest row instead.
+        this._pinnedDot = {index, target, easing: true};
+        adjustment.remove_transition('value');
+        adjustment.ease(target, {duration: 220, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onStopped: () => {
+                if (this._pinnedDot?.index === index)
+                    this._pinnedDot.easing = false;
+                this._syncEventDots();
+            }});
+        this._syncEventDots();
     }
 
     /** A dot per event, like AI Usage's provider pills: each jumps to its row and the visible row stays lit. */
@@ -1068,25 +1096,29 @@ export const CalendarPage = GObject.registerClass({
         const adjustment = this._scroll.vadjustment;
         const canScroll = adjustment.upper > adjustment.page_size + 1;
         if (rows.length !== this._eventDots.get_n_children()) {
+            this._pinnedDot = null;
             this._eventDots.destroy_all_children();
             rows.forEach((row, index) => {
-                const dot = new St.Button({style_class: 'isle-cal-list-dot', can_focus: true,
+                // The 6px dot sits in a larger target, so it is easy to hit.
+                const hit = new St.Button({style_class: 'isle-cal-list-dot-hit', can_focus: true, track_hover: true,
                     accessible_name: `Event ${index + 1} of ${rows.length}`});
-                dot.connect('clicked', () => this._scrollTo(row));
-                this._eventDots.add_child(dot);
+                hit.set_child(new St.Widget({style_class: 'isle-cal-list-dot'}));
+                hit.connect('clicked', () => this._jumpTo(index));
+                this._eventDots.add_child(hit);
             });
         }
         this._eventDots.visible = canScroll && rows.length > 1 && this._scroll.visible;
-        const top = adjustment.value;
-        // `top` is in scroll-content coordinates, while each row's y is relative to `_eventRows`.
-        // Include the card and rows container offsets so the final rows don't fall behind the
-        // adjustment at the bottom of the agenda.
-        const rowsTop = this._eventCard.y + this._eventRows.y;
-        const firstVisible = rows.findIndex(row => rowsTop + row.y + row.height > top + 1);
-        // Rounding at the lower scroll limit can put the last row just outside the comparison.
-        const active = firstVisible < 0 ? rows.length - 1 : firstVisible;
-        this._eventDots.get_children().forEach((dot, index) =>
-            dot.set_style_class_name(`isle-cal-list-dot${index === active ? ' shown' : ''}`));
+        const list = {value: adjustment.value, pageSize: adjustment.page_size, upper: adjustment.upper};
+        const pin = this._pinnedDot;
+        if (pin && !pin.easing && Math.abs(list.value - pin.target) >= 1)
+            this._pinnedDot = null;
+        const active = this._pinnedDot ? this._pinnedDot.index : activeRowIndex(this._rowSpans(), list);
+        this._eventDots.get_children().forEach((hit, index) => {
+            const dot = hit.get_child();
+            const name = `isle-cal-list-dot${index === active ? ' shown' : ''}`;
+            if (dot.style_class !== name)
+                dot.style_class = name;
+        });
     }
 
     /** Events and forecast scroll together; world clocks and calendar selection use the same space. */
