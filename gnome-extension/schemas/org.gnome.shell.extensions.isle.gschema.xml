@@ -241,6 +241,21 @@
       <summary>World clocks on the Calendar page</summary>
       <description>A globe on the Calendar page shows the time in the cities of GNOME’s World Clocks.</description>
     </key>
+    <key name="weather-in-calendar" type="b">
+      <default>false</default>
+      <summary>Weather on the Calendar page</summary>
+      <description>Shows the current weather and its forecast, for the place GNOME Weather lists first, on the Calendar page. Off by default: turning it on makes GWeather (the library GNOME Weather uses) ask the public weather services (Met.no, NWS, METAR) for that place every 30 minutes. Nothing is asked while this is off.</description>
+    </key>
+    <key name="weather-unit" type="s">
+      <choices>
+        <choice value="auto"/>
+        <choice value="metric"/>
+        <choice value="imperial"/>
+      </choices>
+      <default>'auto'</default>
+      <summary>Temperature unit of the weather</summary>
+      <description>"auto": GNOME's own setting (org.gnome.GWeather4 temperature-unit), or the language's region when that is the default. "metric": Celsius. "imperial": Fahrenheit.</description>
+    </key>
     <key name="hidden-pages" type="as">
       <default>[]</default>
       <summary>Pages left out of the island</summary>
