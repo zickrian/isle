@@ -33,6 +33,7 @@ import {
 import {AudioOutputs} from './audio.js';
 import {BarItems} from './barItems.js';
 import {Vitals} from './vitals.js';
+import {WeatherService} from './weather.js';
 import {quickPageWanted, quickSettingsAction} from './barItemRules.js';
 import {CallMonitor} from './call.js';
 import {FocusMode} from './focusMode.js';
@@ -85,8 +86,9 @@ const MOVE_CHECK_MS = 250;
 const STILL_OUTSIDE_MS = 30000;
 /** Grace period before closing when the pointer leaves. */
 const COLLAPSE_DELAY_MS = 300;
-/** Quick Settings opened from an open island waits this long for the island to shrink back to the pill it drops from. */
-const QUICK_SETTINGS_DELAY_MS = 300;
+/** Quick Settings opened from an open island waits for it to shrink back to its pill, without making the popup feel
+ * delayed. */
+const QUICK_SETTINGS_DELAY_MS = 100;
 /** The lyrics pinned open wait this long with no song (between one and the next) before they close and unpin. */
 const PINNED_GAP_MS = 5000;
 /** An alert the pointer rested on stays this long once it leaves, to finish reading. */
@@ -281,6 +283,8 @@ export class Controller {
          * there by a tap, which no pointer leaves, until it is closed again. */
         this._pointedMonitor = null;
         this._pointedByTap = false;
+        /** A mirror handoff can briefly report the moving island as unhovered before it is under the pointer again. */
+        this._mirrorHandoff = false;
 
         // Built a part at a time, frames drawn in between: all at once, it held the screen still for a tenth
         // of a second at every login and unlock. Nothing outside calls in before the last part.
@@ -337,13 +341,16 @@ export class Controller {
         this._barItems.connect('items-changed', () => this._syncSideIslands());
         // Vitals' values, read from its own labels in the bar (Settings: on the closed pill always, or over a limit).
         this._vitals = new Vitals(this._settings, this._barItems);
+        this._weather = new WeatherService();
+        this._weather.enabled = this._settings.get_boolean('weather-in-calendar');
     }
 
     /** The island and its closed, alert and voice views; the pages follow a step at a time. */
     _buildViews() {
         this._island = new Island();
         this._syncTheme();
-        this._compact = new CompactView(this._daemon, this._settings, this._privacy, this._call, this._audio, this._vitals, false, this._barItems);
+        this._compact = new CompactView(this._daemon, this._settings, this._privacy, this._call, this._audio,
+            this._vitals, false, this._barItems, this._weather);
         // A quick click on the pill's battery and network icons opens Quick Settings, before hovering opens the island.
         this._compact.statusClickable = true;
         this._compact.connect('status-clicked', () => this._openQuickSettings());
@@ -485,7 +492,7 @@ export class Controller {
             () => new TimerPage(this._daemon, size),
             () => new TasksPage(this._daemon, size),
             () => new ShelfPage(this._daemon, this._clipboard, this._settings, size),
-            () => new CalendarPage(this._daemon, this._settings, size),
+            () => new CalendarPage(this._daemon, this._settings, size, this._weather),
             () => new AppsPage(this._daemon, this._appUsage, size),
             () => new DevicesPage(this._daemon, size),
             () => new QuickSettingsPage(this._daemon, this._settings, size),
@@ -607,6 +614,9 @@ export class Controller {
 
         this._settingsChanged = ['notch-depth', 'island-in-top-bar', 'open-size'].map(key =>
             this._settings.connect(`changed::${key}`, () => this._render()));
+        this._settingsChanged.push(this._settings.connect('changed::weather-in-calendar', () => {
+            this._weather.enabled = this._settings.get_boolean('weather-in-calendar');
+        }));
         // Notch or pill: where the island starts, whether it blends into a black bar, and its open header.
         this._settingsChanged.push(this._settings.connect('changed::island-shape', () => this._updateGeometry()));
         // The corner islands: which items they hold and where (Settings → Top bar in the island), and their size.
@@ -661,7 +671,7 @@ export class Controller {
         this._settingsChanged.push(this._settings.connect('changed::voice-shortcut', () => (this._voice.shortcut = this._voiceShortcut)));
         for (const key of ['bot-shape', 'bot-color', 'bot-glow'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncBotLook()));
-        for (const key of ['usage-enabled', 'usage-claude', 'usage-codex', 'usage-grok', 'usage-agy', 'usage-warn', 'usage-critical',
+        for (const key of ['usage-enabled', 'usage-claude', 'usage-codex', 'usage-grok', 'usage-agy', 'usage-opencode', 'usage-kiro', 'usage-warn', 'usage-critical',
             'usage-order', 'usage-layout'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncUsage()));
         for (const key of ['event-alerts', 'event-alert-minutes'])
@@ -928,13 +938,16 @@ export class Controller {
         this._cancel('pointed');
         this._pointedMonitor = this._pointedMonitor ? wanted[this._pointedMonitor.index] ?? null : null;
         this._destroyMirrors();
-        const services = {daemon: this._daemon, settings: this._settings, privacy: this._privacy, call: this._call};
+        const services = {daemon: this._daemon, settings: this._settings, privacy: this._privacy, call: this._call,
+            weather: this._weather};
         this._mirrors = wanted.map(monitor => {
             const mirror = new MirrorIsland(monitor, services, {
                 onHover: copy => this._onMirrorHover(copy),
                 onRelease: (released, event) => this._onMirrorRelease(released, event),
-                // Closed, as copies are but for alerts.
-                onResize: resized => this._presentation !== 'peek' && this._renderMirror(resized),
+                // Let the shared state settle across all views before sizing this one. The main view may already
+                // have rendered the copies in the same update; this catches any copy-only width change once.
+                onResize: resized => this._later(`mirror-resize-${resized.monitor.index}`, 0,
+                    () => this._presentation !== 'peek' && this._renderMirror(resized)),
                 onShown: shown => {
                     this._renderMirror(shown);
                     this._syncAutoHide();
@@ -1051,9 +1064,26 @@ export class Controller {
         const scale = uiScale();
         const inBar = onBar && this._settings.get_boolean('island-in-top-bar');
         const large = this._settings.get_string('open-size') === 'large';
-        const gap = this._floatGapOn(onBar);
-        const body = inBar ? Math.max(0, this._topBar.height - gap - PILL_IN_BAR_GAP * scale) :
-            (PILL_HEIGHT + (large ? LARGE_TALLER : 0)) * scale;
+        let gap, body;
+        if (this._pill) {
+            // Keep the corner pills the same overall height and position as the centre pill.
+            gap = this._floatGapOn(onBar);
+            body = inBar ? Math.max(0, this._topBar.height - gap - PILL_IN_BAR_GAP * scale) :
+                (PILL_HEIGHT + (large ? LARGE_TALLER : 0)) * scale;
+        } else {
+            // The corner stays a pill. Centre it on the notch's visible body instead of extending it to the bar edge.
+            const top = onBar ? this._topBar.height : 0;
+            const centreInBar = onBar && this._settings.get_boolean('island-in-top-bar');
+            const notchTop = centreInBar ? 0 : top;
+            const notchHeight = centreInBar ? top - this._topBar.gap :
+                (this._settings.get_int('notch-depth') + (large ? LARGE_TALLER : 0)) * scale;
+            // The shape shader treats a zero gap as a notch. Keep a visible inset above and below the pill even when
+            // the notch and the desired pill have the same height.
+            const inset = PILL_IN_BAR_GAP * scale;
+            const maxBody = Math.max(0, notchHeight - 2 * inset);
+            body = Math.min((PILL_HEIGHT + (large ? LARGE_TALLER : 0)) * scale, maxBody);
+            gap = notchTop + Math.max(0, (notchHeight - body) / 2);
+        }
         // Open, it has the centre's radius and room above it.
         return {gap, body, inBar: this._compactInBar(onBar), large,
             openGap: Math.max(gap, PILL_OPEN_GAP * scale), radius: EXPANDED_RADIUS * scale};
@@ -1102,6 +1132,7 @@ export class Controller {
         this._pointedMonitor = mirror.monitor;
         this._pointedByTap = false;
         this._updateGeometry();
+        this._mirrorHandoff = false;
         if (this._monitor === mirror.monitor)
             this._onSideClicked(copy.side, '');
         return Clutter.EVENT_STOP;
@@ -1271,6 +1302,7 @@ export class Controller {
         const came = !mirror.island.changedUnderPointer;
         this._pointedMonitor = mirror.monitor;
         this._pointedByTap = false;
+        this._mirrorHandoff = true;
         this._updateGeometry();
         // Under the pointer, where the copy was: a hover as soon as GNOME sees the pointer on it.
         if (came)
@@ -1279,10 +1311,12 @@ export class Controller {
         // A tap moves no pointer, which may never come: it goes back once closed again (see `_render`).
         if (press) {
             this._pointedByTap = !this._island.hovered;
+            this._mirrorHandoff = false;
             return Clutter.EVENT_STOP;
         }
         // Only passed over, the pointer gone by then: back to the display in use.
         this._later('pointed', MOVE_CHECK_MS, () => {
+            this._mirrorHandoff = false;
             this._island.syncHover();
             if (!this._island.hovered)
                 this._leavePointed();
@@ -1709,6 +1743,7 @@ export class Controller {
         const tint = see && this._settings.get_string('island-theme') === 'glass'
             ? this._settings.get_int('glass-tint') : 0;
         for (const [name, on] of [['isle-translucent', see], ['isle-accent-system', see && HAS_ACCENT],
+            ['isle-has-system-accent', HAS_ACCENT],
             ['isle-glass-mid', see && tint >= 34 && tint < 67], ['isle-glass-dark', see && tint >= 67]]) {
             if (on)
                 island.add_style_class_name(name);
@@ -2253,7 +2288,7 @@ export class Controller {
             this._pointedMonitor = this._monitor;
             this._pointedByTap = false;
         }
-        else if (!this._island.hovered)
+        else if (!this._island.hovered && !this._mirrorHandoff)
             this._leavePointed();
         // Under the pointer, a hidden island comes back; away, its time to hide starts.
         const wasHidden = this._autoHidden;
@@ -2356,8 +2391,9 @@ export class Controller {
             const [nowX, nowY] = global.get_pointer();
             // The assistant still at work: its progress, rather than the pages (as a click does).
             const rested = Math.hypot(nowX - x, nowY - y) <= px(REST_DISTANCE_PX);
-            // Quick Settings, open from the pill, is what the pointer came for.
-            if (Main.panel.statusArea.quickSettings?.menu?.isOpen)
+            // A popup opened from the tray is what the pointer came for. Let it take the click instead of
+            // expanding Isle underneath it (which can also bring up GNOME's native Quick Settings panel).
+            if (this._popupOpen || this._pointerNearTrayItem(nowX, nowY))
                 return;
             if (rested && this._voiceWorking)
                 this._reopenVoice({byHover: true});
@@ -2366,6 +2402,26 @@ export class Controller {
             else if (this._island.hovered)
                 this._expandOnRest();
         });
+    }
+
+    /** A tray icon and its small hit margin belong to the icon, not to hover-to-expand. */
+    _pointerNearTrayItem(x, y) {
+        if (!this._barItems?.shown)
+            return false;
+        const margin = px(8);
+        return this._barItems.row.get_children().some(actor => {
+            if (!actor.visible || !actor.mapped)
+                return false;
+            const [left, top] = actor.get_transformed_position();
+            const [width, height] = actor.get_transformed_size();
+            return x >= left - margin && x <= left + width + margin &&
+                y >= top - margin && y <= top + height + margin;
+        });
+    }
+
+    /** Any open panel popup blocks the pending hover expansion. */
+    get _popupOpen() {
+        return Boolean(this._barItems?.anyMenuOpen || this._quickMenuOpen || Main.panel.menuManager.activeMenu?.isOpen);
     }
 
     // As `_hoverOnMove`, by the island's own motion: nothing runs while the pointer rests on it at the top.
@@ -2666,6 +2722,19 @@ export class Controller {
 
     /** Left opens or acts, middle plays or pauses, right puts an alert away or brings the call or player forward. */
     _onClick(event, button = event.get_button()) {
+        // Tray indicators are moved into the island without changing their own click handlers. Their release also
+        // bubbles through the island actor; do not treat opening an app's menu as a click on the island itself.
+        // Besides expanding underneath the menu, that moves its source actor while GNOME is positioning the popup.
+        const [x, y] = event.get_coords();
+        if (this._barItems?.shown && this._pointerNearTrayItem(x, y)) {
+            // A press on an item is already being handled by that item's button. Clear a hover-open
+            // queued earlier for the same pointer: its timeout can otherwise run after the item menu
+            // has opened and closed, expanding the island under the tray and exposing GNOME's panel.
+            this._cancel('expand');
+            this._cancel('hover');
+            this._cancel('collapse');
+            return Clutter.EVENT_STOP;
+        }
         // Released off the island: the press outside that ended typing (see `_setKeyboard`) comes back here.
         if (!this._shelfHelper.containsPointer() &&
             !this._island.contains(global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, ...event.get_coords())))
@@ -3211,6 +3280,8 @@ export class Controller {
             codex: this._settings.get_boolean('usage-codex'),
             grok: this._settings.get_boolean('usage-grok'),
             agy: this._settings.get_boolean('usage-agy'),
+            opencode: this._settings.get_boolean('usage-opencode'),
+            kiro: this._settings.get_boolean('usage-kiro'),
             // Off, a plan seen there starts no AI to list its models.
             assistant: this._settings.get_boolean('voice-assistant'),
             warn: this._settings.get_int('usage-warn'),
@@ -4009,6 +4080,7 @@ export class Controller {
         this._quickPage?.release();
         this._quickCornerPage?.release();
         this._vitals?.destroy();
+        this._weather?.destroy();
         this._barItems.destroy();
         // The views listen to the services below, so they go first.
         this._destroyMirrors();
@@ -4092,6 +4164,7 @@ export class Controller {
         this._quickPage?.release();
         this._quickCornerPage?.release();
         this._vitals?.destroy();
+        this._weather?.destroy();
         this._barItems?.destroy();
         // The views are the island's once it is on screen (see `_buildIsland`); before, each goes by itself.
         if (!this._island?.get_parent()) {

@@ -19,18 +19,19 @@ import {Art, LevelBar, Ring, VolumeGlyph, WrapLayout, cornerClose, icon, isSymbo
 
 /** The widest an alert gets; narrower, it fits its content. Sizes are in CSS pixels (see `px`). */
 const MAX_WIDTH = 380;
-/** Room round the badge, as much on every side (see .isle-peek-row); a pill's alert's corners (PEEK_RADIUS in
- * controller.js) are the badge's radius plus this, so they follow it. */
+/** Room round the badge and alert content on every side (see .isle-peek-row); a pill's alert's corners
+ * (PEEK_RADIUS in controller.js) are the badge's radius plus this, so they follow it. */
 const PADDING = 9;
-/** Room at its right end, where words, a figure or a button end: further in than the round badge, clear of the
- * corner's curve (see .isle-peek-row). */
-const END_PADDING = 14;
+/** Top and side inset for alerts with an action below their text (see .isle-peek-row-asks). */
+const ASK_PADDING = 12;
+/** A short inset below an alert's last button, so the panel ends close to its content. */
+const ASK_BOTTOM_PADDING = 8;
 /** Room round one lit along its edges (an agent's ask): its buttons clear of the light (see .isle-peek-row-glow). */
 const GLOW_PADDING = 16;
 /** Height of the part that hangs below the top bar: the badge and its room above and below. */
 const HEIGHT = 32 + 2 * PADDING;
 /** A two-line title's width: the widest alert less its padding, badge (32) and spacing (10). */
-const TITLE_WRAP_WIDTH = MAX_WIDTH - PADDING - END_PADDING - 42;
+const TITLE_WRAP_WIDTH = MAX_WIDTH - 2 * PADDING - 42;
 /** The widest an alert that asks (Allow, Deny…) gets; narrower, it fits what it says. The assistant is this big beside it. */
 const DECISION_WIDTH = 440;
 /** As wide as its buttons need, up to this (the open island is 600); past it, they go on to a line below. */
@@ -39,7 +40,7 @@ const ACTIONS_WIDTH = 560;
 const ACTIONS_SPACING = 8;
 const BOT_SIZE = 46;
 /** Its texts' widest: less its padding, the assistant and the spacing (12); see .isle-peek-row-asks. */
-const DECISION_TEXT_WIDTH = DECISION_WIDTH - 2 * PADDING - BOT_SIZE - 12;
+const DECISION_TEXT_WIDTH = DECISION_WIDTH - 2 * ASK_PADDING - BOT_SIZE - 12;
 /** Its answer shows this long (ms), the assistant hopping or shaking, before the alert goes. */
 const ANSWERED_MS = 850;
 /** Buttons that answer (Allow, Run) take no press this soon after they show. */
@@ -278,7 +279,7 @@ export const PeekView = GObject.registerClass({
             // An app's own colour icon stands alone; a symbolic one gets a badge.
             const appIcon = alert.appIcon && !isSymbolic(gicon);
             this._icon.gicon = gicon;
-            this._icon.icon_size = iconSize(appIcon ? 28 : 16);
+            this._icon.icon_size = iconSize(appIcon ? 40 : 16);
             this._icon.style = appIcon ? null : `color: ${color};`;
             this._setChild(this._badge, this._icon);
             this._badge.style_class = appIcon ? '' : 'isle-peek-icon';
@@ -499,7 +500,8 @@ export const PeekView = GObject.registerClass({
             const [, texts] = this._texts.get_preferred_width(-1);
             const [, natural] = this._texts.get_preferred_height(this.preferredWidth - (row - texts));
             const [, lead] = this._lead.get_preferred_height(-1);
-            return Math.round(Math.max(lead, natural) + px(2 * (this._lit ? GLOW_PADDING : PADDING)));
+            const padding = this._lit ? 2 * GLOW_PADDING : ASK_PADDING + ASK_BOTTOM_PADDING;
+            return Math.round(Math.max(lead, natural) + px(padding));
         }
         return px(HEIGHT) + Math.round((this._titleLines - 1) * this._lineHeight +
             (this._subtitleLines - 1) * this._subtitleLineHeight);

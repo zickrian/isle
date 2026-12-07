@@ -101,16 +101,22 @@ export const VitalsPill = GObject.registerClass({
     _fix(text, value) {
         if (!text.get_stage())
             return;
+        // Read intrinsic text widths: after a previous call, set_width() makes the actor report its fixed slot as
+        // its preferred width, which would otherwise add the safety margin again on every sensor refresh.
+        text.set_width(-1);
         const width = shown => {
             text.text = shown;
             return Math.ceil(text.get_preferred_width(-1)[1]);
         };
-        const wanted = Math.max(width(slotText(value)), width(value), text._isleSlot ?? 0);
+        // ClutterText's preferred width can sit just inside the painted edges of degree symbols and some themed
+        // fonts. Leave a small guard so neighbouring icons cannot cover the last glyph in a reading.
+        const wanted = Math.max(width(slotText(value)), width(value)) + 4;
+        const slot = Math.max(wanted, text._isleSlot ?? 0);
         text.text = value;
-        if (wanted !== text._isleSlot) {
-            text._isleSlot = wanted;
+        if (slot !== text._isleSlot) {
+            text._isleSlot = slot;
             // Its width fixed, minimum and natural both: a minimum over the natural width is fatal to GNOME 51's layout.
-            text.set_width(wanted);
+            text.set_width(slot);
         }
     }
 
@@ -125,6 +131,7 @@ export const VitalsPill = GObject.registerClass({
         const text = label(entry.text, 'isle-vitals-text');
         // The number ends at the slot's right edge, by its unit.
         text.clutter_text.line_alignment = Pango.Alignment.RIGHT;
+        text.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
         // Another font size (Large, Text Size): the slot is measured again.
         text._isleFont = text.clutter_text.font_name;
         text.connect('style-changed', () => {

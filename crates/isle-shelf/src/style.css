@@ -3,12 +3,11 @@
 
 /* Mirrors the island's Files tab (stylesheet.css), which this window replaces. */
 
-/* See-through: the island beneath is the background. The island's type too: Inter, which Isle
- * installs. */
+/* See-through: the island beneath is the background. GTK uses the system interface font, matching
+ * the island's GNOME theme font. */
 window.isle-shelf {
   background-color: transparent;
   color: #ffffff;
-  font-family: "Inter Variable", "Inter", sans-serif;
   font-feature-settings: "tnum";
 }
 

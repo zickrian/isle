@@ -337,11 +337,15 @@ class WrapLayout extends Clutter.LayoutManager {
 
     vfunc_allocate(container, box) {
         const width = box.get_width();
+        const children = container.get_children().filter(child => child.visible);
         let y = box.y1;
         for (const line of this._lines(container, width)) {
             let x = box.x1;
             for (const [child, childWidth, childHeight] of line.children) {
-                child.allocate(new Clutter.ActorBox({x1: x, y1: y, x2: x + Math.min(childWidth, width), y2: y + childHeight}));
+                // One action beneath an alert's words should fill that line; multiple actions keep their natural
+                // widths so they remain easy to distinguish and wrap as needed.
+                const allocatedWidth = children.length === 1 ? width : Math.min(childWidth, width);
+                child.allocate(new Clutter.ActorBox({x1: x, y1: y, x2: x + allocatedWidth, y2: y + childHeight}));
                 x += childWidth + this._spacing;
             }
             y += line.height + this._spacing;

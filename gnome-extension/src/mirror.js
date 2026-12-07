@@ -17,9 +17,9 @@ import {PeekView} from './peek.js';
 /** A copy of the island on one display: a closed view and two alert views (taking turns, as the island's do). */
 export class MirrorIsland {
     /** `services` are what the closed view watches; `onHover` runs as the pointer comes onto the copy or leaves it,
-     * `onRelease` as a click or a tap on it ends, `onResize` as its closed view changes width, `onShown` as it
+     * `onRelease` as a click or a tap on it ends, `onResize` when its closed view changes width, `onShown` as it
      * shows again, and `onClose` for the × on an alert. */
-    constructor(monitor, {daemon, settings, privacy, call}, {onHover, onRelease, onResize, onShown, onClose}) {
+    constructor(monitor, {daemon, settings, privacy, call, weather}, {onHover, onRelease, onResize, onShown, onClose}) {
         this.monitor = monitor;
         this._settings = settings;
         this._onShown = onShown;
@@ -31,7 +31,7 @@ export class MirrorIsland {
         /** The alert whose glow it shows (see the controller's `_tintMirror`). */
         this.glowAlert = null;
         this.island = new Island();
-        this.compact = new CompactView(daemon, settings, privacy, call, null, null, true);
+        this.compact = new CompactView(daemon, settings, privacy, call, null, null, true, null, weather);
         this._peeks = [new PeekView(), new PeekView()];
         this.peek = this._peeks[0];
         for (const view of [this.compact, ...this._peeks])

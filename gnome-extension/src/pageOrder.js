@@ -14,7 +14,7 @@ export const DEFAULT_ORDER = ['music', 'notifications', 'focus', 'reminders', 's
 export const HEADER_ORDER = ['bars', 'assistant', 'clock', 'settings', 'system'];
 
 /** The AI plans on the Usage page, in Isle's own order (Settings → AI Usage → Order may give another). */
-export const PROVIDER_ORDER = ['claude', 'codex', 'grok', 'agy'];
+export const PROVIDER_ORDER = ['claude', 'codex', 'grok', 'agy', 'opencode', 'kiro'];
 
 /**
  * `wanted` (the `page-order` setting) made whole: names not in `defaults` and repeats are dropped, and each page it

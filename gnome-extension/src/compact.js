@@ -25,6 +25,8 @@ import {watchClock} from './wallClock.js';
 import {crowdedStatus} from './barItemRules.js';
 import {CONTAINERS, decodeLayout, resolveLayout, visibleItems} from './barContainerRules.js';
 import {leftOf} from './timerRules.js';
+import {temperatureUnit} from './weather.js';
+import * as WeatherRules from './weatherRules.js';
 import {Art, Bars, PrivacyDots, RecordingDot, Ring, icon, restsAt} from './widgets.js';
 
 /** Sizes hanging below the top bar, and inside it with smaller text, in CSS pixels. `clock` is the
@@ -109,7 +111,7 @@ export const CompactView = GObject.registerClass({
 }, class CompactView extends St.Widget {
     /** `privacy` and `call` are the shell's recording and call watchers; `audio` the sound output the status shows.
      * `secondary`: a copy on another display, which shows no Vitals and hides its empty side containers. */
-    _init(daemon, settings, privacy, call, audio = null, vitals = null, secondary = vitals === null, barItems = null) {
+    _init(daemon, settings, privacy, call, audio = null, vitals = null, secondary = vitals === null, barItems = null, weather = null) {
         super._init({
             style_class: 'isle-compact',
             layout_manager: new Clutter.BinLayout(),
@@ -125,6 +127,7 @@ export const CompactView = GObject.registerClass({
         this._timeouts = {};
         this._secondary = secondary;
         this._barItems = barItems;
+        this._weather = weather;
         /** Which of the pieces sit in the centre (see `_syncContainers`). */
         this._inCentre = {vitals: false, privacy: true, status: true};
 
@@ -181,11 +184,29 @@ export const CompactView = GObject.registerClass({
         times.add_child(this._clock);
         times.add_child(this._elapsed);
         times.add_child(this._song);
+        // Current conditions beside the clock when the calendar weather setting is enabled.
+        this._weatherIcon = new St.Icon({icon_size: iconSize(14), style_class: 'isle-compact-weather-icon',
+            y_align: Clutter.ActorAlign.CENTER});
+        this._weatherTemp = new St.Label({style_class: 'isle-compact-weather-temp', y_align: Clutter.ActorAlign.CENTER});
+        this._weatherBox = new St.BoxLayout({style_class: 'isle-compact-weather', y_align: Clutter.ActorAlign.CENTER,
+            accessible_name: 'Current weather', visible: false});
+        this._weatherBox.add_child(this._weatherIcon);
+        this._weatherBox.add_child(this._weatherTemp);
+        if (weather) {
+            this._weatherChanged = weather.connect('changed', () => this._syncWeather());
+            this._weatherSettingChanged = settings.connect('changed::weather-unit', () => this._syncWeather());
+            this.connect('destroy', () => {
+                weather.disconnect(this._weatherChanged);
+                settings.disconnect(this._weatherSettingChanged);
+            });
+        }
+        this._syncWeather();
         // Do Not Disturb: a moon before the time (or what takes its place), whatever the sides hold.
         this._moon = new St.Icon({gicon: icon('isle-moon'), icon_size: iconSize(14), style_class: 'isle-dnd-moon', y_align: Clutter.ActorAlign.CENTER, visible: false});
         // As wide as the moon after the time, so the time itself is centred and the moon hangs before it.
         this._moonBalance = new St.Widget({visible: false});
         this._centerRow = new St.BoxLayout({style_class: 'isle-compact-clock-box', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+        this._centerRow.add_child(this._weatherBox);
         this._centerRow.add_child(this._moon);
         this._centerRow.add_child(times);
         this._centerRow.add_child(this._moonBalance);
@@ -316,6 +337,23 @@ export const CompactView = GObject.registerClass({
         return Math.max(px(clock), this._clockWidth, this._contentWidth);
     }
 
+    /** Current temperature and sky icon: shared with Calendar, no second weather request. */
+    _syncWeather() {
+        const view = this._weather?.view;
+        const ready = this._settings.get_boolean('weather-in-calendar') && view?.status === 'ready';
+        const before = this._centerRow ? this.preferredWidth : 0;
+        this._weatherBox.visible = Boolean(ready);
+        if (ready) {
+            this._weatherIcon.gicon = icon(WeatherRules.iconFor(view.current.icon));
+            this._weatherTemp.text = WeatherRules.formatTemp(view.current.temp,
+                temperatureUnit(this._settings.get_string('weather-unit')));
+        }
+        if (this._centerRow)
+            this._fit();
+        if (this._centerRow && this.preferredWidth !== before)
+            this.emit('width-changed');
+    }
+
     /** Sizes both sides as wide as the wider (its sign, and its gap to the centre), and finds the width
      * that holds them around the centre. The privacy dots count in the right side. */
     _fit() {
@@ -374,6 +412,7 @@ export const CompactView = GObject.registerClass({
         this._trail.x_align = right || status ? Clutter.ActorAlign.END : Clutter.ActorAlign.CENTER;
         // Off the stage (Isle starting mid-song) there is no style to read: St complains and returns a blank one.
         const gapOf = side => (side && stage ? this._left.get_theme_node().get_padding(St.Side.RIGHT) : 0);
+        const weather = this._weatherBox.visible ? widthOf(this._weatherBox) : 0;
         const moon = this._moon.visible ? widthOf(this._moon) : 0;
         setWidth(this._moonBalance, moon);
         this._moonBalance.visible = this._moon.visible;
@@ -384,12 +423,14 @@ export const CompactView = GObject.registerClass({
         this._clockDate.visible = date;
         // The time (and the day), each label measured itself, not the row round them, which may still give its size
         // from before; the moon's room on both sides of it.
-        let time = 0, moonRoom = 0, bare = status - optional;
+        let time = 0, moonRoom = 0, weatherRoom = 0, bare = status - optional;
         let keep = {vitals: true, percent: true, profile: true, sound: true};
         if (stage) {
             const labels = [this._clockDate, this._clockTime, this._meridiem].filter(label => label.visible);
             const dayGap = date ? Math.ceil(this._clockDate.get_theme_node().get_margin(St.Side.RIGHT)) : 0;
-            moonRoom = moon ? 2 * (moon + this._centerRow.get_theme_node().get_length('spacing')) : 0;
+            const centreGap = this._centerRow.get_theme_node().get_length('spacing');
+            weatherRoom = weather ? weather + centreGap : 0;
+            moonRoom = moon ? 2 * (moon + centreGap) : 0;
             // A crowded pill: the title is cut first, then the % goes, then the performance mode, then the sound; the
             // network and the battery stay. The room is what the budget leaves after the rest of the island with the
             // optional parts gone; each costs its width on both sides, which are kept as wide as each other.
@@ -398,7 +439,7 @@ export const CompactView = GObject.registerClass({
             const fixed = this._privacy.recording ? widthOf(this._elapsed) : song ? 0 :
                 labels.reduce((sum, label) => sum + widthOf(label), 0) +
                 this._clock.get_theme_node().get_length('spacing') * (labels.length - 1) + dayGap;
-            const base = 2 * px(inset) + 2 * (sideWith(bare) + gapOf(sideWith(bare))) + moonRoom + fixed;
+            const base = 2 * px(inset) + 2 * (sideWith(bare) + gapOf(sideWith(bare))) + moonRoom + weatherRoom + fixed;
             const cost = Object.fromEntries(Object.entries(parts).map(([name, width]) => [name, 2 * width]));
             const fit = crowdedStatus({room: px(CROWD_MAX) - base, title: natural, parts: cost, least: song ? px(TITLE_LEAST) : 0});
             keep = fit.keep;
@@ -415,13 +456,13 @@ export const CompactView = GObject.registerClass({
         for (const slot of [this._left, this._rightSide])
             setWidth(slot, side && side + gap);
         // The clock alone with its sides: the island no wider than that needs, nor than the clock alone.
-        const clockWidth = !side && time ? time + moonRoom + 2 * px((this._large ? LARGE_CLOCK_SIDE : CLOCK_SIDE)[place]) : 0;
+        const clockWidth = !side && time ? time + moonRoom + weatherRoom + 2 * px((this._large ? LARGE_CLOCK_SIDE : CLOCK_SIDE)[place]) : 0;
         this._clockWidth = 2 * Math.ceil(clockWidth / 2);
         if (!side) {
             this._contentWidth = 0;
             return;
         }
-        const width = 2 * px(inset) + 2 * (side + gap) + time + moonRoom;
+        const width = 2 * px(inset) + 2 * (side + gap) + time + moonRoom + weatherRoom;
         // Even, so the centre sits on whole pixels.
         this._contentWidth = 2 * Math.ceil(width / 2);
     }

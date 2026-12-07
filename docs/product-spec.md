@@ -268,10 +268,11 @@ with the wheel or touchpad and never show a scrollbar.
   budget) they are dropped first, before the battery's %. The values are read from Vitals' own labels: Isle reads no
   sensor, so the sensors, units and update time are Vitals' choice.
 - Corner islands (GNOME): Settings → Pages puts each closed-island item (Vitals, battery, network, clock, privacy dots)
-  in the centre island or in a side island at the top-left or top-right corner, 12 px from the screen's edge, as high
-  as the closed centre island. By default Vitals is alone in the top-right one and the top-left one is empty; an
-  island with nothing to show is hidden and takes no pointer, the centre one never is. A side island is the centre
-  island's shape (fill, edge, glass) and never moves or resizes it. A click opens it on its own with the centre
+  in the centre island or in a pill at the top-left or top-right corner, 12 px from the screen's edge and centered
+  vertically on the centre island's notch. By default Vitals is alone in the top-right one and the top-left one is empty; an
+  island with nothing to show is hidden and takes no pointer, the centre one never is. A side island is always a pill,
+  with the centre island's fill, edge and glass; it is vertically centered on the notch's visible body and never moves
+  or resizes the centre island. A click opens it on its own with the centre
   island's morph, its outer edge pinned to the corner throughout: a header row with one icon per item it holds (even
   for one), and below it the chosen item (a click on an item opens on that one, on the pill's background on the
   first). Vitals shows every reading, each with its icon, name and value, over-limit ones in red, live; battery its
@@ -818,9 +819,13 @@ only as `isled`'s state does (BlueZ says when a level moves; a new level only
 moves that card's fill and number): nothing is asked, polled or timed for the
 page, open or not.
 
-**Usage** (only with an AI plan found): how much of each plan's limits is used (Claude, ChatGPT, Grok, and
-Antigravity when turned on), in the order of Settings → AI Usage → Order (Isle's own: Claude, ChatGPT, Grok,
-Antigravity). Antigravity (off by default) is a card for each of its pools agy lists for the plan: Gemini,
+**Usage** (only with an AI plan found): how much of each plan's limits is used (Claude, ChatGPT, Grok,
+Antigravity when turned on, OpenCode Go, and Kiro), in the order of Settings → AI Usage → Order (Isle's own:
+Claude, ChatGPT, Grok, Antigravity, OpenCode Go, Kiro). OpenCode Go uses its documented HTTPS usage API with
+the Go key from OpenCode's auth file only, when the page opens. Kiro is asked through its official CLI's
+documented non-interactive `/usage` command; percentage values are shown only when reported in a recognizable
+form. GitHub Copilot is not included because its documented billing API needs additional GitHub token permission
+and does not report a plan quota. Antigravity (off by default) is a card for each of its pools agy lists for the plan: Gemini,
 Claude and GPT, and Argon, named so, with "Antigravity" as the plan and its logo; agy says what is left, the
 card what is used, as on every card. It is read with `agy --print /usage` only when the page opens, at most
 every 30 minutes. Turned on but not readable now (signed out, agy not installed, the assistant off), its card

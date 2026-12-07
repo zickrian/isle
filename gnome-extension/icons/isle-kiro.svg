@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Kiro's official ghost mark, rendered on its purple app tile. -->
+  <rect width="48" height="48" rx="11" fill="#6d4aff"/>
+  <path fill="#fff" d="M24 8.5c-8.3 0-14.1 6.2-14.1 14.1v13.1c0 1.8 2 2.7 3.3 1.5l3.8-3.3 3.6 3.2a2.1 2.1 0 0 0 2.8 0l3.6-3.2 3.7 3.2c1.4 1.2 3.4.3 3.4-1.5V22.6C34.1 14.7 32.3 8.5 24 8.5Z"/>
+  <ellipse cx="20" cy="23" rx="1.8" ry="2.5" fill="#34236e"/>
+  <ellipse cx="28" cy="23" rx="1.8" ry="2.5" fill="#34236e"/>
+</svg>

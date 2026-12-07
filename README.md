@@ -467,12 +467,14 @@ readable by you alone, and the AI's copy apart from your own chats with it.
 
 ## AI usage
 
-Isle finds your plans from the apps you are signed in to: **Claude** with
-Claude Code's sign-in, **ChatGPT** with Codex's, **Grok** with Grok's, and
-**Antigravity** with agy's (off until you turn it on in Settings → AI Usage).
+Isle finds supported plans from the apps you are signed in to: **Claude** with
+Claude Code's sign-in, **ChatGPT** with Codex's, **Grok** with Grok's,
+**Antigravity** with agy's (off until you turn it on in Settings → AI Usage),
+**OpenCode Go** with its OpenCode Go key, and **Kiro** with the Kiro CLI.
 It shows each limit your plan has (a 5-hour window, the week, a model's
 week), when it resets, and warns at 80% and 95% (set in Settings). A plan
-you are not signed in to does not show at all.
+you have not enabled does not show; Settings → AI Usage lists supported apps
+that can be turned on even while signed out.
 
 Claude's numbers come from the same page Claude Code's `/usage` reads, and
 ChatGPT's from the one Codex's `/status` reads; neither is a documented API,
@@ -488,6 +490,16 @@ logs, as of your last use of Codex. Antigravity's come from the official
 asked only when you open the Usage page and at most every 30 minutes: one
 card for each of its limits (Gemini, Claude and GPT, Argon), showing what is
 used, where agy shows what is left.
+
+OpenCode Go is read from its documented usage endpoint, only when the Usage
+page opens. Isle reads only the Go key saved by OpenCode and sends it to
+`opencode.ai`; it does not read credentials for other OpenCode providers.
+Kiro's official CLI is asked for its documented non-interactive `/usage` view
+when the page opens. Isle shows percentage limits when the CLI reports them in
+a recognizable form. GitHub Copilot is not shown: its documented billing API
+requires an additional GitHub token permission and reports billed usage rather
+than the plan's quota, so Isle does not reuse GitHub credentials or infer a
+limit from that data.
 
 **AI agents.** Isle connects to Claude Code and Codex when it finds them,
 also when you install one later, and says so once. It adds its hooks to
