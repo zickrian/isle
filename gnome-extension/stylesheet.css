@@ -907,6 +907,8 @@
 .isle-cal-event-dot.waiting { width: 4px; height: 4px; border: 1.5px solid transparent; background-color: transparent; }
 .isle-cal-event-text { spacing: 4px; }
 .isle-cal-event-title { font-size: 14px; font-weight: 600; }
+/* A cut-off title scrolling on hover: the gap before it comes round again. */
+.isle-cal-event-title-reel { spacing: 32px; }
 .isle-cal-event-time { font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
 /* World clocks, in place of the events: as their rows, untinted. */
 .isle-cal-world-toggle { padding: 4px; border-radius: 999px; transition-duration: 120ms; }

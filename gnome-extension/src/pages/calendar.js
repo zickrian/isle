@@ -47,6 +47,48 @@ function dayStyle(row, large) {
     };
 }
 
+/** Pixels a cut-off event title moves each second while the pointer is on its row (CSS pixels). */
+const TITLE_SCROLL_SPEED = 32;
+
+/** An event's title, cut off with "…" where it is too long; while the pointer is on `row` it scrolls round and round
+ * instead (the title, a gap, the title again: a seamless loop), back to "…" as the pointer leaves. */
+function scrollingTitle(row, text) {
+    // The reel is laid out at its own width and clipped; it takes no width from the row (natural 0).
+    const clip = new St.Widget({clip_to_allocation: true, x_expand: true, min_width: 0, natural_width: 0});
+    const reel = new St.BoxLayout({style_class: 'isle-cal-event-title-reel'});
+    const title = label(text, 'isle-cal-event-title');
+    title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+    const again = label(text, 'isle-cal-event-title', {visible: false});
+    reel.add_child(title);
+    reel.add_child(again);
+    clip.add_child(reel);
+    let scrolling = false;
+    clip.connect('notify::width', () => {
+        if (!scrolling)
+            reel.width = clip.width;
+    });
+    onHover(row, hovered => {
+        if (hovered && !scrolling && title.clutter_text.get_layout().is_ellipsized() &&
+            St.Settings.get().enable_animations) {
+            scrolling = true;
+            title.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+            again.show();
+            reel.width = -1;
+            const distance = title.get_preferred_width(-1)[1] + reel.get_theme_node().get_length('spacing');
+            reel.ease({translation_x: -distance, duration: Math.round(distance / px(TITLE_SCROLL_SPEED) * 1000),
+                delay: 400, repeatCount: -1, mode: Clutter.AnimationMode.LINEAR});
+        } else if (!hovered && scrolling) {
+            scrolling = false;
+            reel.remove_all_transitions();
+            reel.translation_x = 0;
+            again.hide();
+            title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            reel.width = clip.width;
+        }
+    });
+    return clip;
+}
+
 /** Events of a desktop calendar with no colour of its own (blue), and Isle's own (orange), as RGB. */
 const SYSTEM_COLOR = [10, 132, 255];
 const OWN_COLOR = [255, 159, 10];
@@ -1366,6 +1408,8 @@ export const CalendarPage = GObject.registerClass({
                 return Clutter.EVENT_STOP;
             });
         }
+        // Every row takes the pointer, so a cut-off title can scroll while it is on the row.
+        row.reactive = true;
         // Finished ones recede; one just added is faint until its calendar has it.
         const over = !event.allDay && (event.end ?? event.start) < now;
         if (event.pending)
@@ -1378,9 +1422,7 @@ export const CalendarPage = GObject.registerClass({
             y_align: Clutter.ActorAlign.CENTER}));
         // The title in bold, its time dim under it.
         const text = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-event-text', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-        const title = label(event.title, 'isle-cal-event-title', {x_expand: true});
-        title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        text.add_child(title);
+        text.add_child(scrollingTitle(row, event.title));
         row.add_child(text);
 
         let when = 'All day';
