@@ -219,9 +219,9 @@ cd isle
 | Rest the pointer on an alert | Keep it until the pointer leaves |
 | Swipe up or down on an alert (touchpad) | Put it away, or open it |
 | Right-click the notch | Put an alert away; else bring the call, or the music player, to the front |
-| Super+V | Open the Calendar page (or the clipboard history, search ready, Enter pastes: Settings → Tabs → Shortcuts) |
+| Super+V | Open the Calendar page (or the clipboard history, search ready, Enter pastes: Settings → Pages → Shortcuts) |
 | Ctrl+Tab, Ctrl+1–9 | In the island opened from the keyboard: the next page, or the first to ninth tab |
-| Your own shortcut for a page | Open the island on that page from anywhere (Settings → Tabs → Shortcuts) |
+| Your own shortcut for a page | Open the island on that page from anywhere (Settings → Pages → Shortcuts) |
 | Drag a file towards the notch | Open the files tray to drop it |
 | Super+I | Ask the voice assistant; press again to finish speaking, or after an answer to ask more. Start typing (or click the keyboard) to type the request instead |
 | Enter or Esc on the assistant's card | Run or Deny the command it shows |
@@ -267,8 +267,7 @@ Click the gear right of the clock in the open island (or Isle's gear in the
   - *Behaviour:* opening when the pointer rests on it (and for how long) or
     only on a click; switching tabs on hover (off by default); auto-hide
     (always, with a top bar that hides, or beside maximized windows; off by
-    default), how long it waits, and which other parts of the closed island show
-    with the part under the pointer; **Reveal in full screen** (off by default):
+    default) and how long it waits; **Reveal in full screen** (off by default):
     over a full-screen app, the pointer at the top edge brings the island back
     until it leaves; privacy dots; with more than one display,
     the island on the main one, the one you are using, or all of them.
@@ -281,13 +280,7 @@ Click the gear right of the clock in the open island (or Isle's gear in the
   or the clipboard history); the timer's session and break lengths, and Do Not
   Disturb while focusing; the clipboard history on or off, clearing it, and
   apps whose copies are never kept (password managers are on the list from the
-  start); clearing app usage; world clocks, and their cities. Then where each
-  item of the closed island sits: the centre island, or a small island at the
-  top-left or top-right corner (Vitals starts at the top-right). A click opens a
-  corner island on its own, with icons on top to switch between its items and
-  the chosen one below (Vitals as the full list of its readings). One island is
-  open at a time, auto-hide hides them together, and other displays show copies
-  without Vitals.
+  start); clearing app usage; world clocks, and their cities.
 - **Alerts:** apps' notifications in the island (or GNOME's own banners
   instead), how long each stays (4 to 8 seconds; 4 by default, as GNOME's
   banner), over full-screen apps too (off by default), and a taller
@@ -557,8 +550,7 @@ Isle has no server and no telemetry; your clipboard history, reminders,
 events, timer, app usage and the assistant's chats stay in
 `~/.local/share/isle`, and speech is recognised on this computer. It goes
 online only for synced lyrics ([LRCLIB](https://lrclib.net)) and cover art,
-once per song (lyrics can be turned off in Settings; NetEase is asked too only if you turn that on); the weather on the
-Calendar page, only if you turn it on in Settings (GWeather asks Met.no, NWS and METAR every 30 minutes); your Claude plan's
+once per song (lyrics can be turned off in Settings; NetEase is asked too only if you turn that on); your Claude plan's
 usage (`api.anthropic.com`, with
 Claude Code's own sign-in); a look for a newer Isle on GitHub at most once a
 day (also in Settings); the speech model, downloaded once from Hugging Face

@@ -160,16 +160,6 @@
       <default>3</default>
       <summary>How long the closed island waits before hiding, in seconds</summary>
     </key>
-    <key name="auto-hide-hover-containers" type="as">
-      <default>['left', 'centre', 'right']</default>
-      <summary>Other closed-island containers to show on hover</summary>
-      <description>When auto-hide is active, the container under the pointer always shows. These other containers also show; choose none to show only the one under the pointer. Values are left, centre and right.</description>
-    </key>
-    <key name="auto-hide-containers" type="as">
-      <default>['left', 'centre', 'right']</default>
-      <summary>Closed-island containers to auto-hide</summary>
-      <description>Choose which of the left, centre and right islands auto-hide. Containers not selected stay visible.</description>
-    </key>
     <key name="alerts-over-fullscreen" type="b">
       <default>false</default>
       <summary>Alerts over full-screen apps</summary>
@@ -251,21 +241,6 @@
       <summary>World clocks on the Calendar page</summary>
       <description>A globe on the Calendar page shows the time in the cities of GNOME’s World Clocks.</description>
     </key>
-    <key name="weather-in-calendar" type="b">
-      <default>false</default>
-      <summary>Weather on the Calendar page</summary>
-      <description>Shows the current weather and its forecast, for the place GNOME Weather lists first, on the Calendar page. Off by default: turning it on makes GWeather (the library GNOME Weather uses) ask the public weather services (Met.no, NWS, METAR) for that place every 30 minutes. Nothing is asked while this is off.</description>
-    </key>
-    <key name="weather-unit" type="s">
-      <choices>
-        <choice value="auto"/>
-        <choice value="metric"/>
-        <choice value="imperial"/>
-      </choices>
-      <default>'auto'</default>
-      <summary>Temperature unit of the weather</summary>
-      <description>"auto": GNOME's own setting (org.gnome.GWeather4 temperature-unit), or the language's region when that is the default. "metric": Celsius. "imperial": Fahrenheit.</description>
-    </key>
     <key name="hidden-pages" type="as">
       <default>[]</default>
       <summary>Pages left out of the island</summary>
@@ -274,32 +249,7 @@
     <key name="page-order" type="as">
       <default>[]</default>
       <summary>The order of the open island’s tabs</summary>
-      <description>Page names, left to right: music, notifications, focus, reminders, shelf, calendar, apps, devices, bar, quick, usage. Empty for Isle’s own order (as listed); a page left out goes after the one it follows there. The Call tab always comes first, during a call.</description>
-    </key>
-    <key name="header-order" type="as">
-      <default>[]</default>
-      <summary>The order of the open island’s header items</summary>
-      <description>Item names, left to right: bars, assistant, clock, settings, system (the battery and network). Empty for Isle’s own order (as listed); an item left out goes after the one it follows there. A running recording and the privacy dots always come first.</description>
-    </key>
-    <key name="quick-footer-order" type="as">
-      <default>[]</default>
-      <summary>The order of the Quick Settings header’s buttons</summary>
-      <description>Button names, left to right, in the header at the top of Quick Settings (after the battery): screenshot, settings, lock, power. Empty for Isle’s own order (as listed); a button left out goes after the one it follows there.</description>
-    </key>
-    <key name="quick-tile-order" type="as">
-      <default>[]</default>
-      <summary>The order of the Quick Settings tiles</summary>
-      <description>Tile ids, first to last, as listed in Settings. Empty for GNOME’s own order; a tile left out (one added later) goes after the others, in GNOME’s order.</description>
-    </key>
-    <key name="quick-tiles" type="as">
-      <default>[]</default>
-      <summary>The Quick Settings tiles there are now</summary>
-      <description>Written by the extension for Settings, which cannot see the shell: each tile’s id and name, separated by a tab. Not for changing by hand.</description>
-    </key>
-    <key name="bar-item-order" type="as">
-      <default>[]</default>
-      <summary>The order of the tray’s items</summary>
-      <description>Item ids (the roles of the bar’s items), left to right, as listed in Settings. Empty for the bar’s own order; an item left out goes after the others.</description>
+      <description>Page names, left to right: music, notifications, focus, reminders, shelf, calendar, apps, devices, usage. Empty for Isle’s own order (as listed); a page left out goes after the one it follows there. The Call tab always comes first, during a call.</description>
     </key>
     <key name="app-usage" type="b">
       <default>false</default>
@@ -310,43 +260,6 @@
       <default>false</default>
       <summary>The Devices page</summary>
       <description>Shows the Devices page: each connected Bluetooth device with its battery. Its tab shows only while a device is connected. Off until you turn it on.</description>
-    </key>
-    <key name="bar-in-island" type="b">
-      <default>true</default>
-      <summary>The top bar’s right side and centre in the island</summary>
-      <description>Moves the items of the top bar’s right side and centre (other extensions’ indicators, tray icons, Quick Settings) into the Tray item of a corner island, and puts each back where it was when this is off. GNOME’s clock and the bar’s left side are not touched.</description>
-    </key>
-    <key name="bar-in-island-keep" type="as">
-      <default>[]</default>
-      <summary>Top bar items to keep in the bar</summary>
-      <description>The ids (the shell’s status area names) of the items that stay in the top bar while the top bar is in the island.</description>
-    </key>
-    <key name="bar-in-island-items" type="as">
-      <default>[]</default>
-      <summary>The top bar items there are now</summary>
-      <description>Written by the extension for Settings, which cannot see the shell’s status area: each item’s id and name, separated by a tab. Not for changing by hand.</description>
-    </key>
-    <key name="vitals-in-pill" type="s">
-      <choices>
-        <choice value="off"/>
-        <choice value="always"/>
-        <choice value="limit"/>
-      </choices>
-      <default>'limit'</default>
-      <summary>Vitals' values on the closed island</summary>
-      <description>With the Vitals extension in the bar: "off" shows none on the closed island; "always" shows the first two of the values Vitals shows in the bar; "limit" shows a value only while it is over its limit (vitals-limit-percent, vitals-limit-temp), in the warning colour. A click opens the corner island on Vitals.</description>
-    </key>
-    <key name="vitals-limit-percent" type="i">
-      <range min="1" max="100"/>
-      <default>90</default>
-      <summary>Vitals: limit for percentages</summary>
-      <description>A Vitals value in % (processor, memory, storage, battery use) is over its limit at this many percent or more, and clears 5 points under it after at least 10 seconds.</description>
-    </key>
-    <key name="vitals-limit-temp" type="i">
-      <range min="30" max="120"/>
-      <default>85</default>
-      <summary>Vitals: limit for temperatures</summary>
-      <description>A Vitals temperature is over its limit at this many degrees Celsius or more (converted when Vitals shows Fahrenheit), and clears 3 degrees under it after at least 10 seconds.</description>
     </key>
     <key name="app-usage-clear" type="b">
       <default>false</default>
@@ -402,14 +315,6 @@
     <key name="privacy-indicators" type="b">
       <default>true</default>
       <summary>Show when the camera, microphone or screen sharing is in use</summary>
-    </key>
-    <key name="battery-in-island" type="b">
-      <default>true</default>
-      <summary>Show the battery on the closed island</summary>
-    </key>
-    <key name="network-in-island" type="b">
-      <default>true</default>
-      <summary>Show the network on the closed island</summary>
     </key>
     <key name="call-activity" type="b">
       <default>true</default>
@@ -687,26 +592,6 @@
     <key name="chimes" type="b">
       <default>true</default>
       <summary>Play a sound when a focus session or break ends, and for reminders</summary>
-    </key>
-    <key name="container-item-layout" type="as">
-      <default>['left:', 'centre:clock,privacy', 'right:vitals']</default>
-      <summary>Which container each closed-island item is in</summary>
-      <description>One string per container ("left", "centre", "right"), "container:item,item,...". An item left out goes to the end of its own default container; an unknown name is ignored; a name listed twice counts only its first place.</description>
-    </key>
-    <key name="quick-settings-placement" type="s">
-      <choices>
-        <choice value="centre"/>
-        <choice value="left"/>
-        <choice value="right"/>
-      </choices>
-      <default>'centre'</default>
-      <summary>Where Quick Settings opens</summary>
-      <description>"centre" keeps it as a tab of the island; "left" or "right" holds it in the corner island on that side of the screen instead, which opens on it like GNOME's own panel. It needs the same as the tab (the Top bar switch on, Quick Settings not kept in the bar).</description>
-    </key>
-    <key name="container-sides" type="s">
-      <default>'left:left,right:right'</default>
-      <summary>Which side each side container sits on</summary>
-      <description>"left:SIDE,right:SIDE", each side "left" or "right". Choosing a side the other container already has swaps the two.</description>
     </key>
   </schema>
 </schemalist>

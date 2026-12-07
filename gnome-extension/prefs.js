@@ -15,14 +15,9 @@ import PangoCairo from 'gi://PangoCairo';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import {DesktopAppInfo} from './src/appInfo.js';
-import {decodeItem, hasTrayExtension} from './src/barItemRules.js';
-import {hasVitals} from './src/vitalsRules.js';
-import {CONTAINERS, DEFAULT_LAYOUT, arrowEnabled, assignSide, decodeLayout, encodeLayout, moveToContainer, moveWithin,
-    resolveLayout, resolveSides} from './src/barContainerRules.js';
 import {Bot, COLORS, NATURAL, SHAPES, paletteFor} from './src/bot.js';
 import {paintRim} from './src/glow.js';
-import {HEADER_ORDER, PROVIDER_ORDER, moveAmong, movePage, orderedFirst, pageOrder, storedOrder} from './src/pageOrder.js';
-import {FOOTER_ROLES} from './src/quickSettingsRules.js';
+import {PROVIDER_ORDER, moveAmong, movePage, pageOrder, storedOrder} from './src/pageOrder.js';
 import {listenForSuperV} from './src/shortcutRecorder.js';
 import * as WorldClocks from './src/worldClocks.js';
 
@@ -35,22 +30,16 @@ const ASSISTANT_INTERFACE = 'io.github.zickrian.isle.Assistant1';
 
 // Runs in a process of its own when Settings opens, never inside GNOME Shell.
 export default class IslePreferences extends ExtensionPreferences {
-    // Islands first (what each corner holds), then how they look and act, the top bar, the centre island's tabs, and
-    // the features, About last.
+    // Island, Pages, Alerts, Assistant, AI Usage and About, in that order.
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
         window.set_default_size(560, 680);
-        window.add(this._islandsPage(settings, window));
-        window.add(this._lookPage(settings, window));
-        window.add(this._topBarPage(settings, window));
-        window.add(this._tabsPage(settings, window));
-        window.add(this._calendarPage(settings, window));
+        window.add(this._islandPage(settings, window));
+        window.add(this._pagesPage(settings, window));
         window.add(this._alertsPage(settings));
         window.add(this._voicePage(settings, window));
         window.add(this._usagePage(settings, window));
-        window.add(this._otherFeaturesPage(settings, window));
         window.add(this._aboutPage(settings, window));
-        window.visible_page_name = 'islands';
         // A page asked for by the island (its Update button: About), once, also while open.
         const showAsked = () => {
             const asked = settings.get_string('prefs-page');
@@ -342,64 +331,16 @@ export default class IslePreferences extends ExtensionPreferences {
         return page;
     }
 
-    // The centre island's open tabs: which show and in what order, their shortcuts, the header, and Quick Settings.
-    _tabsPage(settings, window) {
-        const page = new Adw.PreferencesPage({title: 'Tabs', name: 'tabs', icon_name: 'view-grid-symbolic'});
+    // Each page's own settings: the tabs and their shortcuts, then the timer, the clipboard, app usage and the
+    // world clocks.
+    _pagesPage(settings, window) {
+        const page = new Adw.PreferencesPage({title: 'Pages', icon_name: 'view-grid-symbolic'});
         page.add(pagesGroup(settings, window));
         page.add(shortcutsGroup(settings));
-        page.add(itemOrderGroup(settings, window, {
-            key: 'header-order',
-            defaults: HEADER_ORDER,
-            title: 'Header items',
-            description: 'Order of the items in the open island’s header. Recording and privacy indicators stay first.',
-            items: [
-                ['bars', 'Music bars', 'audio-x-generic-symbolic'],
-                ['assistant', 'AI assistant', 'audio-input-microphone-symbolic'],
-                ['clock', 'Clock', 'preferences-system-time-symbolic'],
-                ['settings', 'Settings gear', 'emblem-system-symbolic'],
-                ['system', 'System status', 'preferences-system-symbolic'],
-            ],
-        }));
-        page.add(tilesGroup(settings, window));
-        page.add(itemOrderGroup(settings, window, {
-            key: 'quick-footer-order',
-            defaults: FOOTER_ROLES,
-            title: 'Quick Settings header buttons',
-            description: 'Order of the buttons at the top of Quick Settings, beside the battery.',
-            items: [
-                ['screenshot', 'Screenshot', 'applets-screenshooter-symbolic'],
-                ['settings', 'Settings', 'preferences-system-symbolic'],
-                ['lock', 'Lock', 'system-lock-screen-symbolic'],
-                ['power', 'Power', 'system-shutdown-symbolic'],
-            ],
-        }));
-        return page;
-    }
-
-    // The Calendar page's weather and world clocks.
-    _calendarPage(settings, window) {
-        const page = new Adw.PreferencesPage({title: 'Calendar and Weather', name: 'calendar', icon_name: 'x-office-calendar-symbolic'});
-        const weather = new Adw.PreferencesGroup({title: 'Weather'});
-        weather.add(switchRow(settings, 'weather-in-calendar', 'Weather on the Calendar page',
-            'For the place GNOME Weather lists first. Asks the public weather services (Met.no, NWS) over the internet every 30 minutes while on'));
-        const weatherUnit = choiceRow(settings, 'weather-unit', 'Temperature unit', 'Automatic follows GNOME’s setting', [
-            ['auto', 'Automatic'],
-            ['metric', 'Celsius'],
-            ['imperial', 'Fahrenheit'],
-        ]);
-        settings.bind('weather-in-calendar', weatherUnit, 'sensitive', Gio.SettingsBindFlags.GET);
-        weather.add(weatherUnit);
-        page.add(weather);
-        page.add(worldClocksGroup(settings, window));
-        return page;
-    }
-
-    // The timer, clipboard history and app usage.
-    _otherFeaturesPage(settings, window) {
-        const page = new Adw.PreferencesPage({title: 'Other Features', name: 'other', icon_name: 'applications-utilities-symbolic'});
         this._addTimer(page, settings);
         this._addClipboard(page, settings, window);
         page.add(appUsageGroup(settings, window));
+        page.add(worldClocksGroup(settings, window));
         return page;
     }
 
@@ -445,10 +386,10 @@ export default class IslePreferences extends ExtensionPreferences {
         music.add(seekbarWaveRow(settings));
         page.add(music);
 
-        const calendar = new Adw.PreferencesGroup({title: 'Calendar events and Timer'});
+        const calendar = new Adw.PreferencesGroup({title: 'Calendar and Timer'});
         calendar.add(switchRow(settings, 'event-alerts', 'Calendar events',
             'Before each event with a time, with Join for a Meet, Zoom or Teams link'));
-        const eventMinutes = spinRow(settings, 'event-alert-minutes', 'Minutes before an event', 'How long ahead the alert shows', 1, 60);
+        const eventMinutes = spinRow(settings, 'event-alert-minutes', 'Minutes before an event', null, 1, 60);
         settings.bind('event-alerts', eventMinutes, 'sensitive', Gio.SettingsBindFlags.GET);
         calendar.add(eventMinutes);
         calendar.add(switchRow(settings, 'chimes', 'Sounds', 'Chime when a focus session or break ends, and for reminders'));
@@ -499,15 +440,15 @@ export default class IslePreferences extends ExtensionPreferences {
         const keep = switchRow(settings, 'clipboard-history', 'Keep clipboard history',
             'Text, links, images and files you copy. Passwords from password managers are never kept.');
         history.add(keep);
-        // Its shortcut is set with the others' (Tabs page, Shortcuts), so a page never has two: said here.
+        // Its shortcut is set with the others' (Shortcuts, above), so a page never has two: said here.
         const describe = () => {
             const off = settings.get_strv('hidden-pages').includes('shelf');
             keep.sensitive = !off;
-            const [binding] = settings.get_strv('shortcut-shelf');
-            const shortcut = superVPage(settings) === 'shelf' && !binding ? 'Super+V'
-                : binding ? Gtk.accelerator_get_label(...parsedAccelerator(binding)) : null;
-            history.description = off ? 'Off while the Shelf tab is off (Tabs page).'
-                : `${shortcut ? `${shortcut} opens it` : 'No shortcut opens it'} (Tabs page, Shortcuts). Everything stays on this computer.`;
+            const shortcut = superVPage(settings) === 'shelf' && !settings.get_strv('shortcut-shelf').length ? 'Super+V'
+                : settings.get_strv('shortcut-shelf')[0] ? Gtk.accelerator_get_label(...parsedAccelerator(settings.get_strv('shortcut-shelf')[0]))
+                    : null;
+            history.description = off ? 'Off while the Shelf page is off (Tabs, above).'
+                : `${shortcut ? `${shortcut} opens it` : 'No shortcut opens it'} (Shortcuts, above). Everything stays on this computer.`;
         };
         const described = ['hidden-pages', 'super-v', 'shortcut-shelf'].map(key => settings.connect(`changed::${key}`, describe));
         window.connect('close-request', () => {
@@ -530,152 +471,40 @@ export default class IslePreferences extends ExtensionPreferences {
         fillIgnoredApps(ignored, settings);
     }
 
-    // What each closed island holds, in screen order, then the clock and Vitals those items use.
-    _islandsPage(settings, window) {
-        const page = new Adw.PreferencesPage({title: 'Islands', name: 'islands', icon_name: 'preferences-desktop-appearance-symbolic'});
-        barContainersGroups(settings, window).forEach(group => page.add(group));
+    // How the island looks, its clock, the top bar round it, and how it behaves.
+    _islandPage(settings, window) {
+        const page = new Adw.PreferencesPage({title: 'Island', icon_name: 'preferences-desktop-appearance-symbolic'});
 
-        const clock = new Adw.PreferencesGroup({title: 'Clock',
-            description: 'The clock item of an island above. Turn it on or off there.'});
-        clock.add(choiceRow(settings, 'clock-format', 'Time format', '12- or 24-hour, wherever Isle shows the time', [
-            ['system', 'As GNOME'],
-            ['24h', '24-hour (20:40)'],
-            ['12h', '12-hour (8:40 PM)'],
-        ]));
-        clock.add(meridiemRow(settings));
-        const more = new Adw.ExpanderRow({title: 'More clock options', subtitle: 'The date and the song title'});
-        const date = switchRow(settings, 'clock-date', 'Show the date', 'The day beside the time on the closed island, as “Fri 6”');
-        settings.bind('island-clock', date, 'sensitive', Gio.SettingsBindFlags.GET);
-        more.add_row(date);
-        more.add_row(switchRow(settings, 'compact-song-title', 'Song title in the island',
-            'The title and artist take the clock’s place while music plays'));
-        clock.add(more);
-        page.add(clock);
-        page.add(vitalsGroup(settings, window));
-        return page;
-    }
-
-    // How the islands look and when they open or hide.
-    _lookPage(settings, window) {
-        const page = new Adw.PreferencesPage({title: 'Look and Behaviour', name: 'look', icon_name: 'applications-graphics-symbolic'});
         const look = new Adw.PreferencesGroup({title: 'Look'});
-        look.add(choiceRow(settings, 'island-theme', 'Island colour', 'Black, glass, or clear glass that shows what is behind it, blurred', [
+        const clock = new Adw.PreferencesGroup({title: 'Clock'});
+        const bar = new Adw.PreferencesGroup({title: 'Top Bar'});
+        const behaviour = new Adw.PreferencesGroup({title: 'Behaviour'});
+        look.add(choiceRow(settings, 'island-theme', 'Island', 'Black, glass, or clear glass that shows what is behind it, blurred', [
             ['black', 'Black'],
             ['glass', 'Glass'],
             ['clear', 'Clear Glass'],
         ]));
         look.add(glassRow(settings, window));
-        look.add(choiceRow(settings, 'island-shape', 'Island shape', 'Joined to the top of the screen, or floating free', [
+        look.add(choiceRow(settings, 'island-shape', 'Shape', 'Joined to the top of the screen, or floating free', [
             ['notch', 'Notch'],
             ['pill', 'Pill'],
         ]));
-        look.add(choiceRow(settings, 'open-size', 'Island size', 'The island, closed and open: larger type and signs, a taller bar round it', [
+        bar.add(switchRow(settings, 'top-bar-color', 'Colour the top bar',
+            'Turn off to let your theme or another extension style the bar'));
+        bar.add(topBarRow(settings, window));
+        bar.add(blackBesideWindowsRow(settings, window));
+        look.add(choiceRow(settings, 'open-size', 'Size', 'The island, closed and open: larger type and signs, a taller bar round it', [
             ['standard', 'Standard'],
             ['large', 'Large'],
         ]));
-        page.add(look);
-
-        const behaviour = new Adw.PreferencesGroup({title: 'Behaviour'});
-        behaviour.add(choiceRow(settings, 'open-on', 'Open the island', 'How the closed island opens', [
-            ['hover', 'On hover'],
-            ['click', 'On click'],
-        ]));
-        behaviour.add(choiceRow(settings, 'auto-hide', 'Auto-hide', 'Hide the closed island; alerts still show, and pointing at its place brings it back', [
-            ['off', 'Off'],
-            ['always', 'Always'],
-            ['top-bar', 'With the top bar'],
-            ['windows', 'Beside windows'],
-        ]));
-        const hideContainers = new Adw.ExpanderRow({title: 'Islands that auto-hide',
-            subtitle: 'Choose which closed islands hide when auto-hide is active'});
-        const autoHideContainersEnabled = () => (hideContainers.sensitive = settings.get_string('auto-hide') !== 'off');
-        const autoHideContainersMode = settings.connect('changed::auto-hide', autoHideContainersEnabled);
-        hideContainers.connect('destroy', () => settings.disconnect(autoHideContainersMode));
-        autoHideContainersEnabled();
-        for (const [name, title] of [['left', 'Left'], ['centre', 'Centre'], ['right', 'Right']]) {
-            const row = new Adw.SwitchRow({title});
-            const sync = () => (row.active = settings.get_strv('auto-hide-containers').includes(name));
-            const changed = settings.connect('changed::auto-hide-containers', sync);
-            row.connect('destroy', () => settings.disconnect(changed));
-            row.connect('notify::active', () => {
-                const selected = new Set(settings.get_strv('auto-hide-containers'));
-                row.active ? selected.add(name) : selected.delete(name);
-                settings.set_strv('auto-hide-containers', ['left', 'centre', 'right'].filter(part => selected.has(part)));
-            });
-            hideContainers.add_row(row);
-        }
-        behaviour.add(hideContainers);
-        const hoverContainers = new Adw.ExpanderRow({title: 'Show with the hovered island',
-            subtitle: 'Choose which other parts of the closed island come back on hover'});
-        const autoHideEnabled = () => (hoverContainers.sensitive = settings.get_string('auto-hide') !== 'off');
-        const autoHideSettingChanged = settings.connect('changed::auto-hide', autoHideEnabled);
-        hoverContainers.connect('destroy', () => settings.disconnect(autoHideSettingChanged));
-        autoHideEnabled();
-        for (const [name, title] of [['left', 'Left'], ['centre', 'Centre'], ['right', 'Right']]) {
-            const row = new Adw.SwitchRow({title});
-            const sync = () => (row.active = settings.get_strv('auto-hide-hover-containers').includes(name));
-            const changed = settings.connect('changed::auto-hide-hover-containers', sync);
-            row.connect('destroy', () => settings.disconnect(changed));
-            row.connect('notify::active', () => {
-                const selected = new Set(settings.get_strv('auto-hide-hover-containers'));
-                row.active ? selected.add(name) : selected.delete(name);
-                settings.set_strv('auto-hide-hover-containers', ['left', 'centre', 'right'].filter(part => selected.has(part)));
-            });
-            hoverContainers.add_row(row);
-        }
-        behaviour.add(hoverContainers);
-        behaviour.add(choiceRow(settings, 'island-monitor', 'Display', 'With more than one display, where the island is', [
-            ['primary', 'Main display'],
-            ['active', 'Display in use'],
-            ['all', 'All displays'],
-        ]));
-        const timing = new Adw.ExpanderRow({title: 'Timing and extras',
-            subtitle: 'Delays, tab switching on hover and full-screen reveal'});
-        const delay = Adw.SpinRow.new_with_range(60, 1000, 20);
-        delay.title = 'Rest before opening';
-        delay.subtitle = 'In milliseconds, for opening on hover';
-        settings.bind('hover-delay', delay, 'value', Gio.SettingsBindFlags.DEFAULT);
-        const byHover = () => (delay.sensitive = settings.get_string('open-on') === 'hover');
-        const openOnChanged = settings.connect('changed::open-on', byHover);
-        delay.connect('destroy', () => settings.disconnect(openOnChanged));
-        byHover();
-        timing.add_row(delay);
-        timing.add_row(switchRow(settings, 'hover-tabs', 'Switch tabs on hover',
-            'Rest the pointer on a tab to turn to its page'));
-        // The wait only counts where the island hides on its own: not with a bar that hides.
-        const hideDelay = spinRow(settings, 'auto-hide-delay', 'Hide after', 'Seconds without the pointer on the island', 1, 60);
-        const waits = () => (hideDelay.sensitive = ['always', 'windows'].includes(settings.get_string('auto-hide')));
-        const waitsChanged = settings.connect('changed::auto-hide', waits);
-        hideDelay.connect('destroy', () => settings.disconnect(waitsChanged));
-        waits();
-        timing.add_row(hideDelay);
-        timing.add_row(switchRow(settings, 'reveal-in-fullscreen', 'Reveal in full screen',
-            'Show the island when the pointer reaches the top edge of a full-screen app'));
-        behaviour.add(timing);
-        page.add(behaviour);
-        return page;
-    }
-
-    // The top bar's colour, how the island sits in it, its clock, and the bar's items held in the island.
-    _topBarPage(settings, window) {
-        const page = new Adw.PreferencesPage({title: 'Top Bar', name: 'topbar', icon_name: 'preferences-desktop-display-symbolic'});
-
-        const colour = new Adw.PreferencesGroup({title: 'Top bar colour'});
-        colour.add(switchRow(settings, 'top-bar-color', 'Colour the top bar',
-            'Turn off to let your theme or another extension style the bar'));
-        colour.add(topBarRow(settings, window));
-        colour.add(blackBesideWindowsRow(settings, window));
-        page.add(colour);
-
-        const inside = new Adw.PreferencesGroup({title: 'Island inside the top bar'});
-        inside.add(switchRow(settings, 'island-in-top-bar', 'Island inside the top bar',
+        look.add(switchRow(settings, 'island-in-top-bar', 'Island inside the top bar',
             'Like a notch: the closed island never covers windows'));
         // One of the two, as the notch sits: below the bar, or inside it. A pill sizes itself.
         const depth = spinRow(settings, 'notch-depth', 'Island height', 'How far the closed island hangs below the top bar, in pixels', 24, 40);
-        inside.add(depth);
+        look.add(depth);
         const gap = switchRow(settings, 'notch-gap', 'Space below the island',
             'A little room between the closed island and the windows below');
-        inside.add(gap);
+        look.add(gap);
         const byShape = () => {
             const notch = settings.get_string('island-shape') === 'notch';
             const inBar = settings.get_boolean('island-in-top-bar');
@@ -688,9 +517,20 @@ export default class IslePreferences extends ExtensionPreferences {
             return false;
         });
         byShape();
-        page.add(inside);
-
-        const clock = new Adw.PreferencesGroup({title: 'Clock in the top bar'});
+        // Every clock row together: the format, then the island's clock, then the top bar's.
+        clock.add(choiceRow(settings, 'clock-format', 'Time format', '12- or 24-hour, wherever Isle shows the time', [
+            ['system', 'As GNOME'],
+            ['24h', '24-hour (20:40)'],
+            ['12h', '12-hour (8:40 PM)'],
+        ]));
+        clock.add(meridiemRow(settings));
+        clock.add(switchRow(settings, 'island-clock', 'Clock in the island',
+            'Turn off for an empty island; the open island still shows the time'));
+        const date = switchRow(settings, 'clock-date', 'Show the date', 'The day beside the time on the closed island, as “Fri 6”');
+        settings.bind('island-clock', date, 'sensitive', Gio.SettingsBindFlags.GET);
+        clock.add(date);
+        clock.add(switchRow(settings, 'compact-song-title', 'Song title in the island',
+            'The title and artist take the clock’s place while music plays'));
         clock.add(choiceRow(settings, 'top-bar-clock', 'Clock in the top bar',
             'An extra clock at the left or right end of the bar. Click it to open the calendar', [
                 ['off', 'Off'],
@@ -698,18 +538,55 @@ export default class IslePreferences extends ExtensionPreferences {
                 ['right', 'Right'],
             ]));
         clock.add(barClockShowsRow(settings));
+        behaviour.add(choiceRow(settings, 'open-on', 'Open', 'How the closed island opens', [
+            ['hover', 'On hover'],
+            ['click', 'On click'],
+        ]));
+        const delay = Adw.SpinRow.new_with_range(60, 1000, 20);
+        delay.title = 'Rest before opening';
+        delay.subtitle = 'In milliseconds';
+        settings.bind('hover-delay', delay, 'value', Gio.SettingsBindFlags.DEFAULT);
+        const byHover = () => (delay.sensitive = settings.get_string('open-on') === 'hover');
+        const openOnChanged = settings.connect('changed::open-on', byHover);
+        delay.connect('destroy', () => settings.disconnect(openOnChanged));
+        byHover();
+        behaviour.add(delay);
+        behaviour.add(switchRow(settings, 'hover-tabs', 'Switch tabs on hover',
+            'Rest the pointer on a tab to turn to its page'));
+        behaviour.add(choiceRow(settings, 'auto-hide', 'Auto-hide', 'Hide the closed island; alerts still show, and pointing at its place brings it back', [
+            ['off', 'Off'],
+            ['always', 'Always'],
+            ['top-bar', 'With the top bar'],
+            ['windows', 'Beside windows'],
+        ]));
+        // The wait only counts where the island hides on its own: not with a bar that hides.
+        const hideDelay = spinRow(settings, 'auto-hide-delay', 'Hide after', 'Seconds without the pointer on the island', 1, 60);
+        const waits = () => (hideDelay.sensitive = ['always', 'windows'].includes(settings.get_string('auto-hide')));
+        const waitsChanged = settings.connect('changed::auto-hide', waits);
+        hideDelay.connect('destroy', () => settings.disconnect(waitsChanged));
+        waits();
+        behaviour.add(hideDelay);
+        behaviour.add(switchRow(settings, 'reveal-in-fullscreen', 'Reveal in full screen',
+            'Show the island when the pointer reaches the top edge of a full-screen app'));
+        behaviour.add(switchRow(settings, 'privacy-indicators', 'Privacy indicators', 'Dots when the camera, microphone or screen sharing is in use'));
+        behaviour.add(choiceRow(settings, 'island-monitor', 'Display', 'With more than one display, where the island is', [
+            ['primary', 'Main display'],
+            ['active', 'Display in use'],
+            ['all', 'All displays'],
+        ]));
+        page.add(look);
         page.add(clock);
-
-        page.add(barGroup(settings, window));
+        page.add(bar);
+        page.add(behaviour);
         return page;
     }
 
     // What a focus session does besides counting. Its lengths, how many sessions make a round and what starts on
-    // its own are set on the Timer tab itself (More), so the timer is set in one place.
+    // its own are set on the Timer page itself (More), so the timer is set in one place.
     _addTimer(page, settings) {
         const group = new Adw.PreferencesGroup({
             title: 'Timer',
-            description: 'Its lengths, sessions and what starts on its own are set on the Timer tab, under More.',
+            description: 'Its lengths, sessions and what starts on its own are set on the Timer page, under More.',
         });
         group.add(switchRow(settings, 'focus-dnd', 'Do Not Disturb while focusing',
             'Silence notifications during focus sessions, and restore them afterwards'));
@@ -1221,19 +1098,12 @@ function pagesGroup(settings, window) {
         });
         return [name, row];
     });
-    // The Apps, Devices, Top bar and Usage pages' own switches, here too, so every tab is in one place.
+    // The Apps, Devices and Usage pages' own switches, here too, so every tab is in one place.
     const apps = switchRow(settings, 'app-usage', 'Apps', 'Time spent in each app, kept on this computer for 30 days');
     apps.add_prefix(new Gtk.Image({icon_name: 'view-app-grid-symbolic'}));
     const devices = switchRow(settings, 'devices-page', 'Devices',
         'Connected Bluetooth devices and their battery; its tab shows while one is connected');
     devices.add_prefix(new Gtk.Image({icon_name: 'bluetooth-active-symbolic'}));
-    const bar = switchRow(settings, 'bar-in-island', 'Top bar',
-        'The top bar’s items, held in the island; its tab shows while there is one');
-    bar.add_prefix(new Gtk.Image({icon_name: 'preferences-desktop-display-symbolic'}));
-    // No switch of its own: Quick Settings moves in with the Top bar's, unless it is one of the items kept in the bar.
-    const quick = new Adw.ActionRow({title: 'Quick Settings',
-        subtitle: 'GNOME’s own Quick Settings, held in the island; follows the Top bar switch'});
-    quick.add_prefix(new Gtk.Image({icon_name: 'preferences-system-symbolic'}));
     const usage = switchRow(settings, 'usage-enabled', 'AI Usage', 'Your AI plans’ limits, and warnings as one nears its end');
     usage.add_prefix(new Gtk.Image({icon_name: 'power-profile-performance-symbolic'}));
     // Only its switch goes grey: its tab can still be moved meanwhile.
@@ -1246,7 +1116,7 @@ function pagesGroup(settings, window) {
     assistant.add_prefix(new Gtk.Image({icon_name: 'audio-input-microphone-symbolic'}));
 
     // Every page's row by name, each with arrows to move its tab; laid out in the tabs' order, the assistant last.
-    const byName = new Map([...rows, ['apps', apps], ['devices', devices], ['quick', quick], ['usage', usage]]);
+    const byName = new Map([...rows, ['apps', apps], ['devices', devices], ['usage', usage]]);
     const order = () => pageOrder(settings.get_strv('page-order'));
     const arrows = new Map();
     for (const [name, row] of byName) {
@@ -1308,108 +1178,6 @@ function pagesGroup(settings, window) {
         return false;
     });
     sync();
-    return group;
-}
-
-/** A row per item of `items` (`[name, title, icon]`), with arrows to move it and Reset Order, for the list kept in
- * `key` (names, empty for the order of `defaults`). Top here is left in the island. */
-function itemOrderGroup(settings, window, {key, defaults, title, description, items}) {
-    const group = new Adw.PreferencesGroup({title, description});
-    const order = () => pageOrder(settings.get_strv(key), defaults);
-    const rows = new Map();
-    for (const [name, rowTitle, iconName] of items) {
-        const row = new Adw.ActionRow({title: rowTitle});
-        row.add_prefix(new Gtk.Image({icon_name: iconName}));
-        const move = (step, arrow, tooltip) => {
-            const button = new Gtk.Button({icon_name: arrow, css_classes: ['flat', 'circular'], tooltip_text: tooltip,
-                valign: Gtk.Align.CENTER});
-            button.connect('clicked', () => settings.set_strv(key, storedOrder(movePage(order(), name, step), defaults)));
-            row.add_suffix(button);
-            return button;
-        };
-        rows.set(name, {row, earlier: move(-1, 'go-up-symbolic', 'Move up: it goes left'),
-            later: move(1, 'go-down-symbolic', 'Move down: it goes right')});
-    }
-    const reset = new Gtk.Button({label: 'Reset Order', css_classes: ['flat'], valign: Gtk.Align.CENTER,
-        tooltip_text: 'Put the items back in Isle’s own order'});
-    reset.connect('clicked', () => settings.reset(key));
-    group.header_suffix = reset;
-    const laidOut = [];
-    const sync = () => {
-        const current = order();
-        current.forEach((name, at) => {
-            rows.get(name).earlier.sensitive = at > 0;
-            rows.get(name).later.sensitive = at < current.length - 1;
-        });
-        reset.visible = settings.get_strv(key).length > 0;
-        const wanted = current.map(name => rows.get(name).row);
-        if (wanted.every((row, at) => laidOut[at] === row))
-            return;
-        laidOut.forEach(row => group.remove(row));
-        wanted.forEach(row => group.add(row));
-        laidOut.splice(0, laidOut.length, ...wanted);
-    };
-    sync();
-    const changed = settings.connect(`changed::${key}`, sync);
-    window.connect('close-request', () => {
-        settings.disconnect(changed);
-        return false;
-    });
-    return group;
-}
-
-/** Up and down arrow buttons added to `row`, which call `move(step)`; returns them to be made insensitive at the ends. */
-function arrowButtons(row, move) {
-    const arrow = (icon, step, tooltip) => {
-        const button = new Gtk.Button({icon_name: icon, css_classes: ['flat', 'circular'], tooltip_text: tooltip,
-            valign: Gtk.Align.CENTER});
-        button.connect('clicked', () => move(step));
-        row.add_suffix(button);
-        return button;
-    };
-    return {earlier: arrow('go-up-symbolic', -1, 'Move up: it goes earlier'),
-        later: arrow('go-down-symbolic', 1, 'Move down: it goes later')};
-}
-
-/** The Quick Settings tiles, a row each with arrows, in the order of `quick-tile-order`. The shell is out of reach
- * here: the extension lists the tiles in `quick-tiles`, in GNOME's order, while the island's Quick Settings tab is
- * on. Top here is first there; across the grid left to right, then down. */
-function tilesGroup(settings, window) {
-    const group = new Adw.PreferencesGroup({title: 'Quick Settings tiles',
-        description: 'The tiles of the Quick Settings page, first to last. The sliders keep their order.'});
-    const reset = new Gtk.Button({label: 'Reset Order', css_classes: ['flat'], valign: Gtk.Align.CENTER,
-        tooltip_text: 'Put the tiles back in GNOME’s order'});
-    reset.connect('clicked', () => settings.reset('quick-tile-order'));
-    group.header_suffix = reset;
-    const empty = new Adw.ActionRow({title: 'Open the island’s Quick Settings tab once to list the tiles'});
-    empty.sensitive = false;
-
-    let rows = [];
-    const list = () => {
-        rows.forEach(row => group.remove(row));
-        const found = settings.get_strv('quick-tiles').map(decodeItem);
-        const order = orderedFirst(found.map(({id}) => id), settings.get_strv('quick-tile-order'));
-        reset.visible = settings.get_strv('quick-tile-order').length > 0;
-        rows = order.map((id, at) => {
-            const row = new Adw.ActionRow({title: found.find(tile => tile.id === id).name});
-            const {earlier, later} = arrowButtons(row, step => settings.set_strv('quick-tile-order',
-                storedOrder(movePage(order, id, step), found.map(tile => tile.id))));
-            earlier.sensitive = at > 0;
-            later.sensitive = at < order.length - 1;
-            group.add(row);
-            return row;
-        });
-        if (!rows.length) {
-            group.add(empty);
-            rows = [empty];
-        }
-    };
-    list();
-    const ids = ['quick-tiles', 'quick-tile-order'].map(key => settings.connect(`changed::${key}`, list));
-    window.connect('close-request', () => {
-        ids.forEach(id => settings.disconnect(id));
-        return false;
-    });
     return group;
 }
 
@@ -1484,218 +1252,6 @@ function appUsageGroup(settings, window) {
     }, () => settings.set_boolean('app-usage-clear', true)));
     clear.add_suffix(button);
     group.add(clear);
-    return group;
-}
-
-/** The top bar's items in the island: the switch, and a row per item the bar has, to keep it in the bar. The shell's
- * status area is out of reach here: the extension lists the items in `bar-in-island-items` as they come and go. */
-function barGroup(settings, window) {
-    const group = new Adw.PreferencesGroup({title: 'Top bar in the island',
-        description: 'Hold the bar’s items in the island, and pick the ones that stay in the bar.'});
-    const master = switchRow(settings, 'bar-in-island', 'Move the top bar into the island',
-        'The items on the bar’s right and centre (extensions’ indicators, tray icons, Quick Settings) go to the Tray item of a corner island, and back where they were when this is off');
-    group.add(master);
-
-    // Tray icons are another extension's: with none enabled the tray has no icons to hold, which would look like a fault.
-    const source = Gio.SettingsSchemaSource.get_default();
-    const shell = source?.lookup('org.gnome.shell', true) ? new Gio.Settings({schema_id: 'org.gnome.shell'}) : null;
-    const enabled = shell?.get_strv('enabled-extensions') ?? [];
-    group.description = hasTrayExtension(enabled) ? group.description :
-        'Tray icons need an AppIndicator or StatusNotifier extension, such as AppIndicator and KStatusNotifierItem Support; none is enabled.';
-
-    const reset = new Gtk.Button({label: 'Reset Order', css_classes: ['flat'], valign: Gtk.Align.CENTER,
-        tooltip_text: 'Put the items back in the bar’s own order'});
-    reset.connect('clicked', () => settings.reset('bar-item-order'));
-    group.header_suffix = reset;
-
-    let rows = [];
-    const list = () => {
-        rows.forEach(row => group.remove(row));
-        const found = settings.get_strv('bar-in-island-items').map(decodeItem);
-        const order = orderedFirst(found.map(({id}) => id), settings.get_strv('bar-item-order'));
-        reset.visible = settings.get_strv('bar-item-order').length > 0;
-        rows = order.map((id, at) => {
-            const {name} = found.find(item => item.id === id);
-            const row = new Adw.SwitchRow({title: name, subtitle: 'Keep in the top bar'});
-            const {earlier, later} = arrowButtons(row, step => settings.set_strv('bar-item-order',
-                storedOrder(movePage(order, id, step), found.map(item => item.id))));
-            earlier.sensitive = at > 0;
-            later.sensitive = at < order.length - 1;
-            row.active = settings.get_strv('bar-in-island-keep').includes(id);
-            row.connect('notify::active', () => {
-                const keep = settings.get_strv('bar-in-island-keep').filter(other => other !== id);
-                if (row.active)
-                    keep.push(id);
-                if (keep.join() !== settings.get_strv('bar-in-island-keep').join())
-                    settings.set_strv('bar-in-island-keep', keep);
-            });
-            group.add(row);
-            return row;
-        });
-    };
-    const sensitive = () => rows.forEach(row => (row.sensitive = settings.get_boolean('bar-in-island')));
-    list();
-    sensitive();
-    const ids = [
-        settings.connect('changed::bar-in-island-items', () => {
-            list();
-            sensitive();
-        }),
-        settings.connect('changed::bar-item-order', () => {
-            list();
-            sensitive();
-        }),
-        settings.connect('changed::bar-in-island', sensitive),
-    ];
-    window.connect('close-request', () => {
-        ids.forEach(id => settings.disconnect(id));
-        return false;
-    });
-    return group;
-}
-
-const CONTAINER_TITLES = {left: 'Left corner', centre: 'Centre', right: 'Right corner'};
-const ITEM_TITLES = {vitals: 'Vitals', clock: 'Clock', privacy: 'Privacy dots', tray: 'Tray'};
-const ITEM_SUBTITLES = {
-    vitals: 'Processor, memory and the like, from the Vitals extension',
-    clock: 'The time on the closed island',
-    privacy: 'Dots when the camera, microphone or screen sharing is in use',
-    tray: 'The top bar’s indicators and tray icons, when the top bar is moved into the island',
-};
-
-/** The switch of each closed-island item, with the setting keys it reads and writes. */
-const ITEM_SWITCHES = {
-    vitals: {keys: ['vitals-in-pill'], get: s => s.get_string('vitals-in-pill') !== 'off',
-        set: (s, on) => s.set_string('vitals-in-pill', on ? 'limit' : 'off')},
-    clock: {keys: ['island-clock'], get: s => s.get_boolean('island-clock'), set: (s, on) => s.set_boolean('island-clock', on)},
-    privacy: {keys: ['privacy-indicators'], get: s => s.get_boolean('privacy-indicators'),
-        set: (s, on) => s.set_boolean('privacy-indicators', on)},
-};
-
-/** One group per container of the closed island (left, centre, right), a row per item with its switch, arrows and the
- * container it is in; the side containers also pick their side. Reset Order puts the layout and the sides back. */
-function barContainersGroups(settings, window) {
-    const readLayout = () => resolveLayout(decodeLayout(settings.get_strv('container-item-layout')));
-    const readSides = () => resolveSides(settings.get_string('container-sides'));
-    const groups = new Map(CONTAINERS.map(name => [name, new Adw.PreferencesGroup({title: CONTAINER_TITLES[name],
-        description: name === 'centre' ? 'The main island, at the middle of the top of the screen. Items here sit beside it.'
-            : `The closed island at the top ${name} of the screen. Pick what it holds, its order and its side.`})]));
-
-    // Not an item of the layout: where GNOME's Quick Settings is held, a tab of the island or an item of a corner island.
-    groups.get('centre').add(choiceRow(settings, 'quick-settings-placement', 'Quick Settings placement',
-        'Where Quick Settings opens: a tab of the centre island, or a corner island that opens like GNOME’s own panel', [
-            ['centre', 'Centre island tab'],
-            ['left', 'Left corner'],
-            ['right', 'Right corner'],
-        ]));
-
-    const reset = new Gtk.Button({label: 'Reset Order', css_classes: ['flat'], valign: Gtk.Align.CENTER,
-        tooltip_text: 'Put the items and the sides back where Isle has them'});
-    reset.connect('clicked', () => {
-        settings.reset('container-item-layout');
-        settings.reset('container-sides');
-    });
-    groups.get('left').header_suffix = reset;
-
-    const targets = [['left', 'Left corner'], ['centre', 'Centre'], ['right', 'Right corner']];
-    let rows = [];
-    const list = () => {
-        rows.forEach(([name, row]) => groups.get(name).remove(row));
-        rows = [];
-        const layout = readLayout();
-        const sides = readSides();
-        reset.visible = encodeLayout(layout).join() !== encodeLayout(DEFAULT_LAYOUT).join()
-            || sides.left !== 'left' || sides.right !== 'right';
-        const add = (name, row) => {
-            groups.get(name).add(row);
-            rows.push([name, row]);
-        };
-        for (const name of ['left', 'right']) {
-            const row = new Adw.ComboRow({title: 'Side of the screen', subtitle: 'Which side of the main island this corner island sits on',
-                model: Gtk.StringList.new(['Left', 'Right'])});
-            row.selected = sides[name] === 'right' ? 1 : 0;
-            row.connect('notify::selected', () => {
-                const next = assignSide(readSides(), name, row.selected === 1 ? 'right' : 'left');
-                const text = `left:${next.left},right:${next.right}`;
-                if (text !== settings.get_string('container-sides'))
-                    settings.set_string('container-sides', text);
-            });
-            add(name, row);
-        }
-        for (const name of CONTAINERS) {
-            layout[name].forEach((id, at) => {
-                const control = ITEM_SWITCHES[id];
-                const row = control ? new Adw.SwitchRow({title: ITEM_TITLES[id] ?? id, subtitle: ITEM_SUBTITLES[id] ?? ''})
-                    : new Adw.ActionRow({title: ITEM_TITLES[id] ?? id, subtitle: ITEM_SUBTITLES[id] ?? ''});
-                if (control) {
-                    row.active = control.get(settings);
-                    row.connect('notify::active', () => {
-                        if (row.active !== control.get(settings))
-                            control.set(settings, row.active);
-                    });
-                }
-                const picker = new Gtk.DropDown({model: Gtk.StringList.new(targets.map(([, label]) => label)),
-                    selected: CONTAINERS.indexOf(name), valign: Gtk.Align.CENTER, tooltip_text: 'Move to another island'});
-                picker.connect('notify::selected', () => {
-                    const target = CONTAINERS[picker.selected];
-                    if (target === name)
-                        return;
-                    settings.set_strv('container-item-layout', encodeLayout(moveToContainer(readLayout(), id, target)));
-                });
-                row.add_suffix(picker);
-                const {earlier, later} = arrowButtons(row, step => {
-                    const current = readLayout();
-                    settings.set_strv('container-item-layout',
-                        encodeLayout({...current, [name]: moveWithin(current[name], id, step)}));
-                });
-                const enabled = arrowEnabled(at, layout[name].length);
-                earlier.sensitive = enabled.earlier;
-                later.sensitive = enabled.later;
-                add(name, row);
-            });
-        }
-    };
-    list();
-    const ids = ['container-item-layout', 'container-sides', ...Object.values(ITEM_SWITCHES).flatMap(({keys}) => keys)]
-        .map(key => settings.connect(`changed::${key}`, list));
-    window.connect('close-request', () => {
-        ids.forEach(id => settings.disconnect(id));
-        return false;
-    });
-    return [...groups.values()];
-}
-
-/** Vitals' values on the closed island: shown only while the Vitals extension is in the bar (its item is among the
- * bar's items the extension lists, or it is enabled). The shell's status area is out of reach here. */
-function vitalsGroup(settings, window) {
-    const group = new Adw.PreferencesGroup({
-        title: 'Vitals',
-        description: 'When the Vitals item shows its readings on a closed island. Click them to open the readings.',
-    });
-    group.add(choiceRow(settings, 'vitals-in-pill', 'Show on the closed island',
-        '“Over a limit” shows a value only while it is high, in red', [
-            ['limit', 'Over a limit'],
-            ['always', 'Always'],
-            ['off', 'Never'],
-        ]));
-    const limits = new Adw.ExpanderRow({title: 'Limits', subtitle: 'When a reading counts as high'});
-    limits.add_row(spinRow(settings, 'vitals-limit-percent', 'Limit for percentages (%)',
-        'Processor, memory, storage and the like; clears 5 points under it', 1, 100));
-    limits.add_row(spinRow(settings, 'vitals-limit-temp', 'Limit for temperatures (°C)',
-        'Also used when Vitals shows Fahrenheit; clears 3 degrees under it', 30, 120));
-    group.add(limits);
-    const source = Gio.SettingsSchemaSource.get_default();
-    const shell = source?.lookup('org.gnome.shell', true) ? new Gio.Settings({schema_id: 'org.gnome.shell'}) : null;
-    const show = () => {
-        const ids = settings.get_strv('bar-in-island-items').map(item => decodeItem(item).id);
-        group.visible = hasVitals(ids, shell?.get_strv('enabled-extensions') ?? []);
-    };
-    show();
-    const id = settings.connect('changed::bar-in-island-items', show);
-    window.connect('close-request', () => {
-        settings.disconnect(id);
-        return false;
-    });
     return group;
 }
 

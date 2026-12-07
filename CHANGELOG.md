@@ -6,66 +6,6 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
-### Added
-
-- **Customize Vitals from the corner island.** The Vitals pane ends in a gear that closes the island and opens Vitals'
-  own menu, where its sensors are chosen (its settings, if its button is not in the bar).
-- **Quick Settings in a corner.** Settings → Islands → Centre → Quick Settings placement can keep it as a tab of the island
-  (as now), or move it to the left or right corner island, which opens on its tiles, sliders and footer like GNOME's
-  own panel, and shows the status icons (or a Quick Settings icon) on its closed pill. The tab goes while it is there.
-- **Weather on the Calendar page.** Settings → Calendar and Weather → Weather (off by default) puts a weather button in
-  the day header. It shows the sky's sign and the temperature, and opens the current weather, the next five hours and
-  five days for the first place GNOME Weather lists, with icons of Isle's own. Isle asks Met.no, NWS and METAR through
-  GWeather every 30 minutes only while the switch is on; the unit follows GNOME's setting or Celsius and Fahrenheit.
-- **A roomier Calendar page.** The day heading sets the weekday small over the date, the month name sits between its
-  arrows, days and events are larger, and events, world clocks and weather sit on rounded cards. The weather shows the
-  next five hours (hour, sky, temperature) under the place's name.
-- **Vitals on the closed island.** With the Vitals extension in the bar, the closed island can show the first two values
-  Vitals shows (Settings → Pages → Vitals on the closed island): only while a value is over its limit, in red (the
-  default: 90 % for percentages, 85 °C for temperatures, set in Settings, clearing a little under it so it does not
-  flicker), always, or never. The values are Vitals' own, so its choice of sensors and units is kept; on a crowded
-  pill they go first.
-- **Islands in the screen's corners.** On GNOME, Settings → Pages puts each item of the closed island (Vitals, battery,
-  network, clock, privacy dots) in the centre island or in a small island of its own at the top-left or top-right
-  corner. Vitals starts in the top-right one. A click opens a corner island on its own, with the centre island's
-  morph, pinned to its corner: a row of icons on top, one per item it holds, and below it the chosen item, Vitals as
-  the full list of its readings. Only one island is open at a time, all of them hide and come back together with
-  auto-hide, and they follow the display the centre island is on. Other displays show copies, without Vitals.
-- **The other items in the tray are readable.** Text and icons are white and items light up under the
-  pointer.
-- **Order of the Quick Settings tiles and of the tray's items.** Settings → Pages lists the Quick Settings tiles,
-  and the Top bar in the island rows, each with arrows to move it and a Reset Order button. The tiles are listed once
-  the island's Quick Settings tab has been open. Tiles and items not listed (one added later) come after the others.
-- **Order of the header and of the Quick Settings footer.** Settings → Pages has a row per item of the open island's
-  header (music bars, AI assistant, clock, settings gear, battery and network) and per button of the Quick Settings
-  footer (screenshot, settings, lock, power), each with arrows to move it and a Reset Order button, as for the tabs.
-- **The top bar in the island.** On GNOME, the items on the bar's right and centre (Vitals, tray icons, a weather
-  extension, Quick Settings) move into the Tray item of a corner island (right, after Vitals, unless moved in Settings),
-  each with its own menu, which drops down under the open island and keeps it open; the item shows only while there is
-  one to hold. There is no Bar tab. Settings → Pages → Top bar in the island turns it off, and ticks the items to
-  keep in the bar; each goes back where it was, also when Isle is turned off.
-- **Quick Settings inside the island.** With Quick Settings moved off the bar, the closed island's right end shows
-  GNOME's own status icons (Bluetooth, screen recording, night light, airplane mode and so on, copied from its
-  indicator, the recording one in red), the power mode, sound, network and battery (with its %, red when low), in GNOME's own icons. A quick click on them,
-  the same icons at the top right of the open island, or Super+S opens the island on a new Quick Settings tab. The tab
-  is Isle's own: rounded tiles, sliders two to a row and a footer (settings, lock, power) that mirror GNOME's toggles,
-  and a detail view for Wi-Fi, Bluetooth, power mode and others that shows the list in a rounded panel filling the tab
-  to its bottom. The tiles sit two to a row, as in GNOME's panel, and an opened menu is a single-column list. The island
-  is narrower on this tab (400 px, 480 on Large, or as wide as the header needs, with the tiles sized to it), grows taller when the tiles and sliders need it up to a fixed 300 px
-  (360 on Large), and an open menu has its own fixed height (the same 300 px, 360 on Large, so opening a menu never shrinks the island) and scrolls beyond it, however large
-  the display. The tab keeps a gap under its footer and its menu panel (8 px, inside those heights), so the last row, such as Log Out in the Power menu, is no longer flush with the island's edge. GNOME's popup no longer opens over the island.
-  Where GNOME's toggles are not found, the popup from the island still opens. The power mode shows only when it
-  is Power Saver or Performance, not while it is Balanced. The closed island stays within a width budget with a song,
-  the timer or just the clock: the song's title is cut first, then the %, the power mode and the sound go, in that
-  order; GNOME's status icons, the network and the battery stay. A computer with no battery shows only the network.
-  With Blur my Shell blurring menus, a Quick Settings menu opened in the island (Power Off, Wi-Fi, Bluetooth) is no
-  longer blurred over its own items.
-
-### Changed
-
-- **Settings are arranged by what you want to change.** Islands lists the left corner, the centre and the right corner with the items each holds, then Look and Behaviour, Top Bar, Tabs (the open island's tabs, header, Quick Settings tiles and footer), Calendar and Weather, and the feature pages. Every row has a short description, and rare options sit in folding rows.
-- **The Quick Settings tab and Vitals use GNOME's own icons**, from the icon theme, as GNOME's panel does.
-
 ## [1.8.2] - 2026-12-05
 
 On GNOME, Isle follows Text Size, a notification's alert can stay longer and the Notifications page can be taller,

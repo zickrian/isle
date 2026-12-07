@@ -31,7 +31,7 @@ export class MirrorIsland {
         /** The alert whose glow it shows (see the controller's `_tintMirror`). */
         this.glowAlert = null;
         this.island = new Island();
-        this.compact = new CompactView(daemon, settings, privacy, call, null, null, true, null, weather);
+        this.compact = new CompactView(daemon, settings, privacy, call, weather);
         this._peeks = [new PeekView(), new PeekView()];
         this.peek = this._peeks[0];
         for (const view of [this.compact, ...this._peeks])

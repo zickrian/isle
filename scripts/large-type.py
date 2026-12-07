@@ -31,14 +31,10 @@ def rules(text):
 
 
 def large(selector):
-    """`selector` on a Large page: the page's class goes before its first part, after an id that leads it. A corner
-    island's pane (sidePanes.js) has no page: it grows with its own open view's Large class (sideViews.js)."""
+    """`selector` on a Large page: the page's class goes before its first part, after an id that leads it."""
     parts = []
     for one in selector.split(','):
         one = one.strip()
-        if one.split(' ')[0].startswith('.isle-pane'):
-            parts.append(f'.isle-side-open.isle-large {one}')
-            continue
         lead = re.match(r'(#isleIsland\S*)\s+(.*)', one)
         parts.append(f'{lead.group(1)} .isle-page.isle-large {lead.group(2)}' if lead else f'.isle-page.isle-large {one}')
     return ', '.join(parts)

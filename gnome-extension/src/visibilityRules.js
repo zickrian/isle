@@ -19,15 +19,6 @@ export function autoHide({mode, presentation, visible, hovered, fullscreen, reve
     return false;
 }
 
-/** Whether a hover is revealing islands that would otherwise be auto-hidden. */
-export function hoverReveal({mode, fullscreen, revealInFullscreen = false, barHidden, windowAtTop, hovered}) {
-    if (!hovered)
-        return false;
-    if (fullscreen)
-        return revealInFullscreen;
-    return mode === 'always' || (mode === 'top-bar' && barHidden) || (mode === 'windows' && windowAtTop);
-}
-
 /** How much of the hidden island's top takes the pointer to bring it back, in px: `edge` over a full-screen app when
  * `revealInFullscreen` is on (else none), none with a hidden bar (that bar comes back first), else the bar's band, or
  * `edge` at a display's top. */

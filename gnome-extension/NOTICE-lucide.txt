@@ -1,7 +1,5 @@
 The calendar icons (gnome-extension/icons/isle-calendar.svg, and isle-calendar-fill.svg drawn after it)
-take their shape from Lucide's "calendar-days", and the weather icons (gnome-extension/icons/isle-weather-*.svg)
-from its sun, moon, cloud, cloud-sun, cloud-moon, cloud-rain, cloud-drizzle, cloud-snow, cloud-lightning,
-cloud-fog and wind, https://lucide.dev, under this licence:
+take their shape from Lucide's "calendar-days", https://lucide.dev, under this licence:
 
 ISC License
 
