@@ -51,13 +51,8 @@ pub struct Item {
 }
 
 impl Item {
-    /// The user's words, typed or spoken.
-    pub fn said(text: &str, spoken: bool, at: i64) -> Self {
-        Self::said_with_images(text, spoken, Vec::new(), at)
-    }
-
-    /// The user's words with attached image paths.
-    pub fn said_with_images(text: &str, spoken: bool, images: Vec<String>, at: i64) -> Self {
+    /// The user's words, typed or spoken, with attached image paths.
+    pub fn said(text: &str, spoken: bool, images: Vec<String>, at: i64) -> Self {
         Self {
             role: Role::User,
             text: text.to_owned(),
@@ -309,7 +304,7 @@ mod tests {
     fn a_conversation_never_outlives_its_day() {
         let mut chat = Chat::default();
         assert!(!chat.expired(at(23, 12, 0), Keep::Day));
-        chat.push(Item::said("halo", false, at(23, 9, 0)));
+        chat.push(Item::said("halo", false, Vec::new(), at(23, 9, 0)));
         assert!(!chat.expired(at(23, 23, 59), Keep::Day));
         assert!(chat.expired(at(24, 0, 1), Keep::Day));
         // Quiet for 31 minutes with the 30-minute setting; 29 is fine.
@@ -366,10 +361,10 @@ mod tests {
 
     #[test]
     fn serializes_user_images() {
-        let item = Item::said_with_images("what is this?", false, vec!["/tmp/a.png".into()], 42);
+        let item = Item::said("what is this?", false, vec!["/tmp/a.png".into()], 42);
         let json = serde_json::to_value(&item).unwrap();
         assert_eq!(json["images"], serde_json::json!(["/tmp/a.png"]));
-        let plain = Item::said("hello", false, 43);
+        let plain = Item::said("hello", false, Vec::new(), 43);
         let plain_json = serde_json::to_value(&plain).unwrap();
         assert!(plain_json.get("images").is_none());
     }

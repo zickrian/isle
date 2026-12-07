@@ -1540,8 +1540,7 @@ async fn turn(
                 .iter()
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect();
-            talk.chat
-                .push(Item::said_with_images(&text, spoken, image_paths, now));
+            talk.chat.push(Item::said(&text, spoken, image_paths, now));
             for (command, status) in &answer.ran {
                 talk.chat.push(Item::command(command, status, now));
             }

@@ -363,6 +363,8 @@ async fn ask_in_time_with_images(
 
 /// Asks the AI and runs each step until it answers; the answer's own actions run too, bar those for after the island
 /// closes (`checked` once all worked; a failure goes back). `activity` hears each step; empty means thinking.
+/// Tests and the eval ask this way; the daemon always has a list of images, empty or not.
+#[cfg(test)]
 pub async fn think(
     brain: &mut impl Ask,
     prompt: &str,
