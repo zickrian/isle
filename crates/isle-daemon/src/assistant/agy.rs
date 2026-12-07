@@ -506,8 +506,12 @@ impl Agy {
     pub async fn ask(
         &mut self,
         prompt: &str,
+        images: &[PathBuf],
         activity: Option<&UnboundedSender<String>>,
     ) -> anyhow::Result<Answer> {
+        if !images.is_empty() {
+            bail!("Antigravity does not support pasted images in Isle yet");
+        }
         // Only this turn's lines explain this turn's failure.
         self.stderr.lock().unwrap().clear();
         self.turn(prompt, activity).await.map_err(|err| {
@@ -801,7 +805,7 @@ echo '{"status":"SUCCESS","command":{"name":"usage"}}'
         };
         // Give it the moment to quit, as a signed-out agy does.
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        let err = agy.ask("hi", None).await.unwrap_err();
+        let err = agy.ask("hi", &[], None).await.unwrap_err();
         let failure =
             super::super::brain::explain(super::super::brain::Provider::Agy, &format!("{err:#}"));
         assert!(failure.sign_in, "{err:#}");

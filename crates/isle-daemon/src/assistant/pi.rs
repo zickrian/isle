@@ -104,8 +104,12 @@ impl Pi {
     pub async fn ask(
         &mut self,
         prompt: &str,
+        images: &[PathBuf],
         draft: Option<&UnboundedSender<String>>,
     ) -> anyhow::Result<Answer> {
+        if !images.is_empty() {
+            bail!("Pi does not support pasted images in Isle yet");
+        }
         let mut command = Command::new(&self.program);
         command
             .args(["--mode", "json", "-p"])
