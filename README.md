@@ -550,7 +550,8 @@ Isle has no server and no telemetry; your clipboard history, reminders,
 events, timer, app usage and the assistant's chats stay in
 `~/.local/share/isle`, and speech is recognised on this computer. It goes
 online only for synced lyrics ([LRCLIB](https://lrclib.net)) and cover art,
-once per song (lyrics can be turned off in Settings; NetEase is asked too only if you turn that on); your Claude plan's
+once per song (lyrics can be turned off in Settings; NetEase is asked too only if you turn that on); the weather on the
+Calendar page, only if you turn it on in Settings (GWeather asks Met.no, NWS and METAR every 30 minutes); your Claude plan's
 usage (`api.anthropic.com`, with
 Claude Code's own sign-in); a look for a newer Isle on GitHub at most once a
 day (also in Settings); the speech model, downloaded once from Hugging Face

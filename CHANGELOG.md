@@ -6,6 +6,16 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Weather on the Calendar page.** Settings → Calendar and Weather → Weather (off by default) puts a weather button in
+  the day header. It shows the sky's sign and the temperature, and opens the current weather, the next five hours and
+  five days for the first place GNOME Weather lists, with icons of Isle's own. Isle asks Met.no, NWS and METAR through
+  GWeather every 30 minutes only while the switch is on; the unit follows GNOME's setting or Celsius and Fahrenheit.
+- **A roomier Calendar page.** The day heading sets the weekday small over the date, the month name sits between its
+  arrows, days and events are larger, and events, world clocks and weather sit on rounded cards. The weather shows the
+  next five hours (hour, sky, temperature) under the place's name.
+
 ## [1.8.2] - 2026-12-05
 
 On GNOME, Isle follows Text Size, a notification's alert can stay longer and the Notifications page can be taller,

@@ -30,12 +30,13 @@ const ASSISTANT_INTERFACE = 'io.github.zickrian.isle.Assistant1';
 
 // Runs in a process of its own when Settings opens, never inside GNOME Shell.
 export default class IslePreferences extends ExtensionPreferences {
-    // Island, Pages, Alerts, Assistant, AI Usage and About, in that order.
+    // Island, Pages, Calendar and Weather, Alerts, Assistant, AI Usage and About, in that order.
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
         window.set_default_size(560, 680);
         window.add(this._islandPage(settings, window));
         window.add(this._pagesPage(settings, window));
+        window.add(this._calendarPage(settings, window));
         window.add(this._alertsPage(settings));
         window.add(this._voicePage(settings, window));
         window.add(this._usagePage(settings, window));
@@ -331,8 +332,7 @@ export default class IslePreferences extends ExtensionPreferences {
         return page;
     }
 
-    // Each page's own settings: the tabs and their shortcuts, then the timer, the clipboard, app usage and the
-    // world clocks.
+    // Each page's own settings: the tabs and their shortcuts, then the timer, the clipboard and app usage.
     _pagesPage(settings, window) {
         const page = new Adw.PreferencesPage({title: 'Pages', icon_name: 'view-grid-symbolic'});
         page.add(pagesGroup(settings, window));
@@ -340,6 +340,23 @@ export default class IslePreferences extends ExtensionPreferences {
         this._addTimer(page, settings);
         this._addClipboard(page, settings, window);
         page.add(appUsageGroup(settings, window));
+        return page;
+    }
+
+    // The Calendar page's weather and world clocks.
+    _calendarPage(settings, window) {
+        const page = new Adw.PreferencesPage({title: 'Calendar and Weather', name: 'calendar', icon_name: 'x-office-calendar-symbolic'});
+        const weather = new Adw.PreferencesGroup({title: 'Weather'});
+        weather.add(switchRow(settings, 'weather-in-calendar', 'Weather on the Calendar page',
+            'For the place GNOME Weather lists first. Asks the public weather services (Met.no, NWS) over the internet every 30 minutes while on'));
+        const weatherUnit = choiceRow(settings, 'weather-unit', 'Temperature unit', 'Automatic follows GNOME’s setting', [
+            ['auto', 'Automatic'],
+            ['metric', 'Celsius'],
+            ['imperial', 'Fahrenheit'],
+        ]);
+        settings.bind('weather-in-calendar', weatherUnit, 'sensitive', Gio.SettingsBindFlags.GET);
+        weather.add(weatherUnit);
+        page.add(weather);
         page.add(worldClocksGroup(settings, window));
         return page;
     }

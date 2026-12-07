@@ -768,6 +768,16 @@ clears them.
 switch in Settings → Pages → Tabs is on; then its tab (headphones) shows only while
 a device is connected, and goes with the last one (the island moves to the
 next page if it was open). A card per device, every card alike, in the order
+**Weather** on the Calendar page, off until Settings → Calendar and Weather → Weather is on (it is the one thing on
+this page that goes online: the library GNOME Weather uses asks Met.no, NWS and METAR for the first place GNOME Weather
+lists, at once, every 30 minutes, and when the page opens with older data; nothing is asked while it is off). On, the
+day's header has a button with the sky's sign and the temperature. It swaps the events for that place's name, the
+weather now (sign, temperature, the sky, "Feels like", today's high and low), the next six hours (hour, sign,
+temperature) and five days (Today, then weekdays, with sign, low and high), scrolling when the page is too short for
+them. A click on the button again, picking a day, or the field's calendars brings back the events. With no place in GNOME
+Weather the page says to add one; data older than an hour says when it was fetched, older than three hours is not shown.
+The unit follows GNOME's setting unless Settings sets Celsius or Fahrenheit.
+
 they connected: the device's icon (Isle's own for headphones, a speaker, a
 mouse, a keyboard, a controller…; Bluetooth's for a kind it has none for) in
 white on a 32 px grey tile, 10 px from the card's edge (8 px corners within the

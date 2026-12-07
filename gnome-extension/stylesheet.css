@@ -821,8 +821,8 @@
 .isle-cal-day:focus { background-color: rgba(255, 255, 255, 0.1); color: #ffffff; }
 .isle-cal-day.weekend { color: rgba(255, 255, 255, 0.55); }
 .isle-cal-day.selected { background-color: rgba(255, 255, 255, 0.22); }
-.isle-cal-day.today { background-color: #ff453a; font-weight: 700; }
-.isle-cal-day.today:hover { background-color: #ff5f55; }
+.isle-cal-day.today { background-color: #3584e4; font-weight: 700; }
+.isle-cal-day.today:hover { background-color: #1c71d8; }
 /* Six weeks in a month have 17 px rows: smaller days, still round. */
 .isle-cal-six-weeks .isle-cal-day { width: 16px; height: 16px; border-radius: 8px; }
 /* A taller page (Settings → Size: Large): larger days, as many weeks in its rows. */
@@ -843,7 +843,7 @@
 .isle-cal-dot.on-today { background-color: #ffffff; }
 
 /* The day's events. */
-.isle-cal-agenda { spacing: 5px; }
+.isle-cal-agenda { spacing: 9px; }
 .isle-cal-day-header { spacing: 8px; }
 /* The weekday small and dim over the date, large and bold. */
 .isle-cal-day-heading { spacing: 0; }
@@ -1320,7 +1320,7 @@
 
 /* Focused (from the keyboard), a button lights up: no ring around it. */
 .isle-pill:focus, .isle-pill-small:focus, .isle-notification-row:focus, .isle-output-button:focus,
-.isle-cal-today:focus, .isle-cal-month-title:focus, .isle-segment:focus, .isle-usage-dot:focus,
+.isle-cal-today:focus, .isle-cal-month-title:focus, .isle-segment:focus, .isle-usage-dot:focus, .isle-cal-list-dot:focus,
 .isle-recording-pill:focus {
   color: #ffffff;
 }
@@ -1359,24 +1359,25 @@
 .isle-page.isle-large .isle-reminder-limit { font-size: 12.5px; }
 .isle-page.isle-large .isle-reminders-empty { font-size: 14.5px; }
 #isleIsland .isle-page.isle-large .isle-reminder-field, #isleIsland .isle-page.isle-large .isle-reminder-field:focus { font-size: 14.5px; }
-.isle-page.isle-large .isle-cal-month-name { font-size: 13.5px; }
-.isle-page.isle-large .isle-cal-year { font-size: 13.5px; }
-.isle-page.isle-large .isle-cal-weekday { font-size: 11px; }
-.isle-page.isle-large .isle-cal-day { font-size: 12.5px; }
-.isle-page.isle-large .isle-cal-tall .isle-cal-day { font-size: 14.5px; }
-.isle-page.isle-large .isle-cal-tall.isle-cal-six-weeks .isle-cal-day { font-size: 13.5px; }
-.isle-page.isle-large .isle-cal-day-name { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-month-name { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-year { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-weekday { font-size: 12.5px; }
+.isle-page.isle-large .isle-cal-day { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-tall .isle-cal-day { font-size: 17px; }
+.isle-page.isle-large .isle-cal-tall.isle-cal-six-weeks .isle-cal-day { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-day-weekday { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-day-name { font-size: 19px; }
 .isle-page.isle-large .isle-cal-today { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-add { font-size: 14.5px; }
 .isle-page.isle-large .isle-cal-preview { font-size: 13.5px; }
 .isle-page.isle-large .isle-cal-target-name { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-target-row-name { font-size: 14.5px; }
 .isle-page.isle-large .isle-cal-target-row-account { font-size: 13.5px; }
-.isle-page.isle-large .isle-cal-event-title { font-size: 14.5px; }
-.isle-page.isle-large .isle-cal-event-time { font-size: 12.5px; }
-.isle-page.isle-large .isle-cal-world-city { font-size: 14.5px; }
-.isle-page.isle-large .isle-cal-world-meta { font-size: 12.5px; }
-.isle-page.isle-large .isle-cal-world-time { font-size: 14.5px; }
+.isle-page.isle-large .isle-cal-event-title { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-event-time { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-world-city { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-world-meta { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-world-time { font-size: 17px; }
 .isle-page.isle-large .isle-cal-world-chip-city { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-world-chip-time { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-empty { font-size: 14.5px; }
@@ -1539,6 +1540,16 @@
 
 /* Icon buttons: no fill until the pointer is on them (first: the buttons below have their own). */
 #isleIsland.isle-translucent .isle-button:hover,
+.isle-page.isle-large .isle-cal-card-title { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-weather-place { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-weather-now-temp { font-size: 29px; }
+.isle-page.isle-large .isle-cal-weather-summary { font-size: 14.5px; }
+.isle-page.isle-large .isle-cal-weather-meta { font-size: 12.5px; }
+.isle-page.isle-large .isle-cal-weather-hour-time { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-weather-hour-temp { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-weather-day { font-size: 14.5px; }
+.isle-page.isle-large .isle-cal-weather-low { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-weather-high { font-size: 13.5px; }
 #isleIsland.isle-translucent .isle-header-settings:hover,
 #isleIsland.isle-translucent .isle-stepper-button:hover,
 #isleIsland.isle-translucent .isle-reminder-remove:hover,
@@ -1668,6 +1679,9 @@
 #isleIsland.isle-translucent .isle-stepper-entry:hover { background-color: rgba(255, 255, 255, 0.12) !important; }
 #isleIsland.isle-translucent .isle-stepper-entry:focus,
 #isleIsland.isle-translucent .isle-stepper-entry:focus:hover { background-color: rgba(255, 255, 255, 0.2) !important; }
+#isleIsland.isle-translucent .isle-cal-weather-meta,
+#isleIsland.isle-translucent .isle-cal-weather-hour-time,
+#isleIsland.isle-translucent .isle-cal-weather-low,
 #isleIsland.isle-translucent .isle-entry StLabel.hint-text,
 #isleIsland.isle-translucent .isle-voice-entry StLabel.hint-text,
 #isleIsland.isle-translucent .isle-reminder-field StLabel.hint-text { color: rgba(255, 255, 255, 0.72) !important; }
@@ -1691,8 +1705,8 @@
 #isleIsland.isle-translucent .isle-cal-dot.on-today { background-color: #ffffff; }
 #isleIsland.isle-translucent .isle-cal-day:hover { background-color: rgba(255, 255, 255, 0.16); }
 #isleIsland.isle-translucent .isle-cal-day.selected { background-color: rgba(255, 255, 255, 0.26); }
-#isleIsland.isle-translucent .isle-cal-day.today { background-color: #ff453a; }
-#isleIsland.isle-translucent .isle-cal-day.today:hover { background-color: #ff5f55; }
+#isleIsland.isle-translucent .isle-cal-day.today { background-color: #3584e4; }
+#isleIsland.isle-translucent .isle-cal-day.today:hover { background-color: #1c71d8; }
 
 /* Signal colours lifted for the lighter grey, so they read without glaring: red, green, orange text and icons, links. */
 #isleIsland.isle-translucent .isle-recording-time,
