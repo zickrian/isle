@@ -857,7 +857,7 @@ export class Controller {
         this._monitor = this._wantedMonitor();
         // On a black bar the island grows out of it, its shoulders below the
         // bar; on any other it hangs from the top of the screen like a notch.
-        this._island.topInset = this._blendsIn ? this._topBar.height : 0;
+        this._island.topInset = this._blendsInOn(this._closedOnBar(this._monitor)) ? this._topBar.height : 0;
         this._island.monitor = this._monitor;
         // Without a top bar (another display) the open island's header is its own; in the bar, the bar's height
         // (the space below the closed island is the closed one's alone). A pill's is always its own.
@@ -869,7 +869,7 @@ export class Controller {
         for (const compact of [this._compact, ...this._mirrors.map(mirror => mirror.compact)])
             compact.clockAway = clockAway;
         for (const mirror of this._mirrors) {
-            mirror.island.topInset = this._blendsInOn(this._isOnBar(mirror.monitor)) ? this._topBar.height : 0;
+            mirror.island.topInset = this._blendsInOn(this._closedOnBar(mirror.monitor)) ? this._topBar.height : 0;
             mirror.shown = mirror.monitor !== this._monitor;
         }
         this._syncNotificationsRoom();
@@ -1055,6 +1055,12 @@ export class Controller {
         const tuckingClosedIsland = fullscreen && !this._canShowOverFullscreen() &&
             this._presentation === 'compact' && this._island.visible && !this._autoHidden;
         this._island.visible = this._canShowOverFullscreen() || !fullscreen || tuckingClosedIsland;
+        // In and out of full screen the closed island changes shape: the bar's, or its own fixed one over the app.
+        const overFullscreen = this._revealsOverFullscreen(this._monitor);
+        if (overFullscreen !== this._closedOverFullscreen) {
+            this._closedOverFullscreen = overFullscreen;
+            this._updateGeometry();
+        }
         // Hidden under a full-screen app (or kept there for the pointer alone), pinned lyrics let go: kept open,
         // they would hold the alerts back after it.
         if (!this._alertsAllowed && this._lyricsHeld)
@@ -1235,6 +1241,12 @@ export class Controller {
      * bar off it (see TopBar.isOn). */
     _isOnBar(monitor) {
         return this._topBar.isOn(monitor);
+    }
+
+    /** Whether the closed island on `monitor` takes the bar's shape: not over a full-screen app, where GNOME hides the
+     * bar and the island hangs at its own fixed height (Settings → Notch depth), as on a display without one. */
+    _closedOnBar(monitor) {
+        return this._isOnBar(monitor) && !this._revealsOverFullscreen(monitor);
     }
 
     /** Whether it grows out of a black top bar there. */
@@ -1614,7 +1626,7 @@ export class Controller {
             view = this._peek;
             break;
         default:
-            size = this._compactShape(this._compact, this._onBar);
+            size = this._compactShape(this._compact, this._closedOnBar(this._monitor));
             view = this._compact;
         }
         // An even width: centred on the display to the pixel, as much room on either side.
@@ -1721,7 +1733,7 @@ export class Controller {
         const view = alert ? mirror.peek : mirror.compact;
         mirror.compact.inBar = this._compactInBar(onBar);
         mirror.island.pillGap = this._pillGapOn(onBar);
-        const size = alert ? this._peekShape(view, onBar) : this._compactShape(view, onBar);
+        const size = alert ? this._peekShape(view, onBar) : this._compactShape(view, this._closedOnBar(mirror.monitor));
         size.width = 2 * Math.round(size.width / 2);
         view.set_size(size.width, size.height);
         if (onBar && mirror.shown)
