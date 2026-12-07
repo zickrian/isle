@@ -377,6 +377,9 @@
 .isle-chat-list { spacing: 10px; padding-top: 6px; padding-bottom: 4px; }
 .isle-chat-scroll { -st-vfade-offset: 28px; }
 .isle-chat-user { padding: 6px 12px; spacing: 5px; border-radius: 15px; background-color: rgba(255, 255, 255, 0.12); }
+.isle-chat-user-body { spacing: 6px; }
+.isle-chat-images { spacing: 6px; }
+.isle-chat-image { width: 96px; height: 72px; border-radius: 9px; overflow: hidden; background-color: rgba(255, 255, 255, 0.08); }
 .isle-chat-user-text { font-size: 13px; }
 .isle-chat-reply { font-size: 13px; color: rgba(255, 255, 255, 0.9); }
 .isle-chat-reply-row { spacing: 8px; }
@@ -397,6 +400,22 @@
 .isle-voice-send-mic:hover { background-color: rgba(255, 255, 255, 0.24); }
 
 /* The typed request: a quiet field, no accent ring (GNOME's and Blur my Shell's, with !important). */
+.isle-voice-attachments { spacing: 8px; margin-bottom: 6px; }
+.isle-voice-attachment { width: 48px; height: 48px; border-radius: 10px; background-color: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.12); padding: 2px; }
+.isle-voice-attachment-thumb { border-radius: 8px; }
+.isle-voice-attachment-remove {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background-color: rgba(0, 0, 0, 0.78);
+  color: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.isle-voice-attachment-remove:hover { background-color: rgba(0, 0, 0, 0.94); color: #ffffff; }
+
 #isleIsland .isle-voice-entry,
 #isleIsland .isle-voice-entry:hover,
 #isleIsland .isle-voice-entry:focus,
