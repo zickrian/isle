@@ -401,7 +401,11 @@ export class Controller {
             this._syncMonitor();
         });
         // Drawn into the edge by auto-hide: GNOME may send a window covering the display straight to the screen again.
-        this._island.connect('auto-hide-settled', () => this._syncScanout());
+        this._island.connect('auto-hide-settled', () => {
+            this._syncScanout();
+            if (global.window_group.visible && this._monitor?.inFullscreen && !this._canShowOverFullscreen())
+                this._syncFullscreen();
+        });
         // Hidden by a fullscreen window meanwhile: what waited shows now.
         this._island.connect('notify::visible', () => {
             this._syncScanout();
@@ -1367,8 +1371,10 @@ export class Controller {
     _syncFullscreen() {
         if (this._destroying)
             return;
-        this._island.visible = this._canShowOverFullscreen() ||
-            !(global.window_group.visible && this._monitor?.inFullscreen);
+        const fullscreen = global.window_group.visible && Boolean(this._monitor?.inFullscreen);
+        const tuckingClosedIsland = fullscreen && !this._canShowOverFullscreen() &&
+            this._presentation === 'compact' && this._island.visible && !this._autoHidden;
+        this._island.visible = this._canShowOverFullscreen() || !fullscreen || tuckingClosedIsland;
         // Hidden under a full-screen app (or kept there for the pointer alone), pinned lyrics let go: kept open,
         // they would hold the alerts back after it.
         if (!this._alertsAllowed && this._lyricsHeld)
@@ -1376,6 +1382,7 @@ export class Controller {
         // On X11 the band to point at is the island's own over a full-screen app (see `_chromeParams`).
         this._trackIsland();
         this._syncHeldAlerts();
+        this._syncAutoHide();
     }
 
     /** Kept over a full-screen app for the pointer alone (Reveal in full screen), alerts wait as under a hidden
@@ -1397,8 +1404,7 @@ export class Controller {
 
     /** Whether `monitor` has a full-screen app that Settings show alerts or edge-reveal over. */
     _overFullscreenOn(monitor) {
-        return this._canShowOverFullscreen() && global.window_group.visible &&
-            Boolean(monitor?.inFullscreen);
+        return global.window_group.visible && Boolean(monitor?.inFullscreen);
     }
 
     /** Whether the island, or a copy of it (`mirror`), hides now ('now'), after Settings' wait ('later'), or shows
