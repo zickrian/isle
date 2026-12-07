@@ -496,12 +496,27 @@ export const CalendarPage = GObject.registerClass({
         this._worldStrip = new St.Button({style_class: 'isle-cal-world-strip', can_focus: true, x_expand: true,
             visible: false, accessible_name: 'World clocks'});
         this._worldStrip.set_child(new St.BoxLayout({style_class: 'isle-cal-world-strip-box'}));
-        this._worldStrip.connect('clicked', () => this._setShowingWorld(true));
+        // GNOME Clocks is where cities are added; without it, the strip opens Isle's own list as before.
+        this._worldStrip.connect('clicked', () => (this._clocksApp() ? this._openClocks() : this._setShowingWorld(true)));
         column.add_child(this._worldStrip);
         return column;
     }
 
     // World clocks
+
+    /** GNOME Clocks, where cities are added and removed; null where it isn't installed. */
+    _clocksApp() {
+        return Shell.AppSystem.get_default().lookup_app('org.gnome.clocks.desktop');
+    }
+
+    /** Opens GNOME Clocks and closes the island, as the calendar menu's World Clocks do. */
+    _openClocks() {
+        const app = this._clocksApp();
+        if (!app)
+            return;
+        app.activate();
+        this.emit('request-close');
+    }
 
     /** The globe and the strip while there are cities; with none left, back to the events. */
     _syncWorld() {
@@ -542,6 +557,8 @@ export const CalendarPage = GObject.registerClass({
         this._worldList.destroy_all_children();
         this._worldList.add_child(label('World clocks', 'isle-cal-card-title'));
         this._worldClocks = [];
+        if (!this._cities.length)
+            this._worldStrip.child.add_child(label('Add World Clocks…', 'isle-cal-world-chip-city'));
         for (const [i, {name, timezone}] of this._cities.entries()) {
             const clock = {timezone};
             if (i < STRIP_CITIES) {
@@ -566,6 +583,12 @@ export const CalendarPage = GObject.registerClass({
         }
         if (this._cities.length > STRIP_CITIES)
             this._worldStrip.child.add_child(label(`+${this._cities.length - STRIP_CITIES}`, 'isle-cal-world-chip-city'));
+        if (this._cities.length && this._clocksApp()) {
+            const add = new St.Button({style_class: 'isle-cal-world-add', can_focus: true, x_expand: true,
+                accessible_name: 'Add World Clocks', label: 'Add World Clocks…'});
+            add.connect('clicked', () => this._openClocks());
+            this._worldList.add_child(add);
+        }
         this._tickWorld();
     }
 
@@ -608,7 +631,9 @@ export const CalendarPage = GObject.registerClass({
 
     /** The cities' strip sits under the events and forecast in the regular calendar view. */
     _syncStrip() {
-        this._worldStrip.visible = this._cities.length > 0 && !this._showingWorld && !this._picking;
+        // With no cities the strip is the "Add World Clocks…" action, if Clocks is there to add them.
+        const shown = this._cities.length > 0 || (this._worldEnabled && !!this._clocksApp());
+        this._worldStrip.visible = shown && !this._showingWorld && !this._picking;
         this._wantHeight();
     }
 

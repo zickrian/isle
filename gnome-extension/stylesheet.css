@@ -933,6 +933,16 @@
   transition-duration: 120ms;
 }
 .isle-cal-world-strip:hover .isle-cal-world-chip-city { color: rgba(255, 255, 255, 0.8); }
+.isle-cal-world-add {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.55);
+  transition-duration: 120ms;
+}
+.isle-cal-world-add:hover, .isle-cal-world-add:focus { background-color: rgba(255, 255, 255, 0.1); color: rgba(255, 255, 255, 0.9); }
 .isle-cal-world-strip-box { spacing: 14px; }
 .isle-cal-world-chip { spacing: 5px; }
 .isle-cal-world-chip-city { font-size: 11px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
