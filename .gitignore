@@ -2,3 +2,6 @@
 gnome-extension/schemas/gschemas.compiled
 /dist
 /node_modules
+/.agents/
+/.kiro/
+/docs/superpowers/
