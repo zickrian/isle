@@ -11,6 +11,7 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
+import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 
@@ -25,7 +26,14 @@ import {Daemon} from './daemon.js';
 import {BOTTOM_PADDING, ExpandedView, PAGE_HEIGHT} from './expanded.js';
 import {Island} from './island.js';
 import {MirrorIsland} from './mirror.js';
+import {SideIsland} from './sideIsland.js';
+import {
+    anyHovered, containerVisible, decodeLayout, openAfterClick, quickHost, rectsOverlap, resolveLayout, resolveSides, visibleItems, withQuick,
+} from './barContainerRules.js';
 import {AudioOutputs} from './audio.js';
+import {BarItems} from './barItems.js';
+import {Vitals} from './vitals.js';
+import {quickPageWanted, quickSettingsAction} from './barItemRules.js';
 import {CallMonitor} from './call.js';
 import {FocusMode} from './focusMode.js';
 import * as Format from './format.js';
@@ -42,6 +50,7 @@ import {AppsPage} from './pages/apps.js';
 import {CallPage} from './pages/call.js';
 import {CalendarPage} from './pages/calendar.js';
 import {DevicesPage} from './pages/devices.js';
+import {QuickSettingsPage} from './pages/quickSettings.js';
 import {MediaPage} from './pages/media.js';
 import {NotificationsPage} from './pages/notifications.js';
 import {ShelfPage} from './pages/shelf.js';
@@ -51,7 +60,7 @@ import {UsagePage} from './pages/usage.js';
 import {ReminderWatcher} from './reminders.js';
 import * as Theme from './theme.js';
 import {GREETING, InstalledApps, UNDO_MS, VoiceView, stopUnit, actionTypes, aiSettings, openSetUp, openSignIn, runActions, signInHint, stopPending, voiceContext} from './voice.js';
-import {autoHide, revealBand} from './visibilityRules.js';
+import {autoHide, hoverReveal, revealBand} from './visibilityRules.js';
 import {TextWriter} from './writer.js';
 
 /** While the pointer rests before the island opens (Settings: hover-delay), it moves at most this far (CSS px). */
@@ -76,6 +85,8 @@ const MOVE_CHECK_MS = 250;
 const STILL_OUTSIDE_MS = 30000;
 /** Grace period before closing when the pointer leaves. */
 const COLLAPSE_DELAY_MS = 300;
+/** Quick Settings opened from an open island waits this long for the island to shrink back to the pill it drops from. */
+const QUICK_SETTINGS_DELAY_MS = 300;
 /** The lyrics pinned open wait this long with no song (between one and the next) before they close and unpin. */
 const PINNED_GAP_MS = 5000;
 /** An alert the pointer rested on stays this long once it leaves, to finish reading. */
@@ -209,6 +220,8 @@ export class Controller {
         this._presentation = 'compact';
         /** Whether auto-hide has faded the closed island away (see `_syncAutoHide`). */
         this._autoHidden = false;
+        /** Whether the current auto-hide condition is active, even if only a corner island is selected to hide. */
+        this._autoHideActive = false;
         /** Whether `_warmUp` shows the open island's view out of sight. */
         this._warmShown = false;
         /** A warm-up the island opened in the middle of, and whether it was of all (see `_warmUp`); else null. */
@@ -256,6 +269,13 @@ export class Controller {
         /** With the island on every display, its copies on the others (see mirror.js), and what their closed
          * views are told as the island's is (see `_setCompact`). */
         this._mirrors = [];
+        /** The islands at the screen's corners (see sideIsland.js), by the side each is on; null while that corner has
+         * nothing to show. */
+        this._sideIslands = {left: null, right: null};
+        /** Which island is open: 'centre', 'left', 'right' or null; one at a time (a side opens only on a click). */
+        this._openIsland = null;
+        /** What closes the open side island: `{side, island, capture, hover}` (see `_watchSide`), or null. */
+        this._sideWatch = null;
         this._compactState = {};
         /** The display the pointer took the island to from a copy, until it leaves the island; else null. Taken
          * there by a tap, which no pointer leaves, until it is closed again. */
@@ -310,13 +330,23 @@ export class Controller {
         this._appUsage = new AppUsage(this._daemon);
         this._clearingAppUsage = false;
         this._writer = new TextWriter(this._clipboard);
+        // The top bar's items move into the corner island's tray as it is built (Settings → Top bar in the island).
+        this._barItems = new BarItems(this._settings);
+        this._barItems.connect('menu-changed', () => this._onBarMenu());
+        // The tray item of a corner island comes and goes with the first item and the last.
+        this._barItems.connect('items-changed', () => this._syncSideIslands());
+        // Vitals' values, read from its own labels in the bar (Settings: on the closed pill always, or over a limit).
+        this._vitals = new Vitals(this._settings, this._barItems);
     }
 
     /** The island and its closed, alert and voice views; the pages follow a step at a time. */
     _buildViews() {
         this._island = new Island();
         this._syncTheme();
-        this._compact = new CompactView(this._daemon, this._settings, this._privacy, this._call);
+        this._compact = new CompactView(this._daemon, this._settings, this._privacy, this._call, this._audio, this._vitals, false, this._barItems);
+        // A quick click on the pill's battery and network icons opens Quick Settings, before hovering opens the island.
+        this._compact.statusClickable = true;
+        this._compact.connect('status-clicked', () => this._openQuickSettings());
         // Two, taking turns: a new alert fades in over the one it replaces, rather than swapping in a frame.
         this._peeks = [new PeekView(), new PeekView()];
         this._peek = this._peeks[0];
@@ -338,6 +368,8 @@ export class Controller {
             this._island.addView(view);
         Main.layoutManager.addChrome(this._island, this._chromeParams());
         this._chrome = this._chromeParams();
+        // Quick Settings, away from the bar, drops its menu from the pill.
+        this._barItems.anchor = this._island;
         // GNOME Shell shutting down takes the island with the stage, Isle still on, and GNOME 51 runs on a
         // moment after: nothing of Isle's may run on it then.
         this._island.connect('destroy', () => {
@@ -429,6 +461,8 @@ export class Controller {
         this._syncUsage();
         this._syncEventAlerts();
         this._syncPages();
+        // The corner islands were made before the pages: one with Quick Settings in it needs its page's say.
+        this._syncSideIslands();
         // The pointer met while it was still being built (after unlocking, at rest on it) is told now.
         if (this._island.hovered)
             this._onHoverChanged();
@@ -450,6 +484,7 @@ export class Controller {
             () => new CalendarPage(this._daemon, this._settings, size),
             () => new AppsPage(this._daemon, this._appUsage, size),
             () => new DevicesPage(this._daemon, size),
+            () => new QuickSettingsPage(this._daemon, this._settings, size),
             () => new UsagePage(this._daemon, size),
         ];
     }
@@ -461,7 +496,7 @@ export class Controller {
             page.connect('request-close', () => this.collapse());
             page.connect('cold', () => this._scheduleWarm());
         }
-        const expanded = new ExpandedView(this._daemon, this._privacy, this._call, this._settings, pages);
+        const expanded = new ExpandedView(this._daemon, this._privacy, this._call, this._settings, pages, this._audio);
         expanded.order = this._tabOrder();
         // Pages are laid out ahead only while the island holds still (see `ExpandedView._openWarmStep`).
         expanded.islandMoving = () => this._island?.moving ?? false;
@@ -501,6 +536,7 @@ export class Controller {
             this.collapse();
             this._extension.openPreferences();
         });
+        expanded.connect('quick-settings-requested', () => this._openQuickSettings());
         return expanded;
     }
 
@@ -569,10 +605,21 @@ export class Controller {
             this._settings.connect(`changed::${key}`, () => this._render()));
         // Notch or pill: where the island starts, whether it blends into a black bar, and its open header.
         this._settingsChanged.push(this._settings.connect('changed::island-shape', () => this._updateGeometry()));
+        // The corner islands: which items they hold and where (Settings → Top bar in the island), and their size.
+        for (const key of ['container-item-layout', 'container-sides', 'vitals-in-pill', 'battery-in-island',
+            'network-in-island', 'island-in-top-bar', 'open-size'])
+            this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncSideIslands()));
+        // Quick Settings, a tab or a corner's item: the one that had it lets go before the other takes it.
+        for (const key of ['quick-settings-placement', 'bar-in-island', 'bar-in-island-keep']) {
+            this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => {
+                this._syncSideIslands();
+                this._syncPages();
+            }));
+        }
         // A pill inside the bar or below it: its open header moves, and the taller Notifications page's room with it.
         for (const key of ['island-in-top-bar', 'tall-notifications'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncNotificationsRoom()));
-        for (const key of ['auto-hide', 'auto-hide-delay'])
+        for (const key of ['auto-hide', 'auto-hide-delay', 'auto-hide-containers'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncAutoHide(true)));
         for (const key of ['alerts-over-fullscreen', 'reveal-in-fullscreen']) {
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => {
@@ -615,7 +662,7 @@ export class Controller {
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncUsage()));
         for (const key of ['event-alerts', 'event-alert-minutes'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncEventAlerts()));
-        for (const key of ['hidden-pages', 'world-clocks', 'app-usage', 'devices-page', 'open-size'])
+        for (const key of ['hidden-pages', 'world-clocks', 'app-usage', 'devices-page', 'bar-in-island', 'bar-in-island-keep', 'open-size'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncPages()));
         this._settingsChanged.push(this._settings.connect('changed::app-usage-clear', () => this._syncAppUsage()));
         this._settingsChanged.push(this._settings.connect('changed::page-order', () => {
@@ -854,6 +901,7 @@ export class Controller {
         }
         this._syncNotificationsRoom();
         this._render();
+        this._syncSideIslands();
         if (this._monitor !== before) {
             this._syncFullscreen();
             // Where a copy showed the same, it takes the copy's shape at once rather than growing into it.
@@ -890,6 +938,15 @@ export class Controller {
                 onClose: () => this._alert && !this._expandWanted && this._dismissAlert(true),
             });
             mirror.island.connect('auto-hide-settled', () => this._syncScanout());
+            // A copy of each corner island too, given its items by `_syncSideIslands` (none: hidden).
+            mirror.sides = {};
+            for (const side of ['left', 'right']) {
+                const copy = new SideIsland(side, {...services, audio: this._audio}, {copy: true, monitor,
+                    onHover: () => this._mirrors.includes(mirror) && this._syncAutoHideOf(mirror),
+                    onRelease: (released, event) => this._onSideCopyRelease(released, mirror, event)});
+                this._styleIsland(copy.island);
+                mirror.sides[side] = copy;
+            }
             for (const [name, value] of Object.entries(this._compactState))
                 mirror.compact[name] = value;
             this._styleIsland(mirror.island);
@@ -900,9 +957,294 @@ export class Controller {
         this._keepAbovePanel();
     }
 
+    /** One island at each corner of the main display whose container has something to show (Settings → Top bar in the
+     * island), none at one without; made, moved and given its items as the layout, the sides or the display change. */
+    _syncSideIslands() {
+        if (this._destroying || !this._topBar)
+            return;
+        const layout = resolveLayout(decodeLayout(this._settings.get_strv('container-item-layout')));
+        const sides = resolveSides(this._settings.get_string('container-sides'));
+        const shown = visibleItems(layout, {visible: id => this._sideItemShown(id)});
+        let items = {};
+        for (const container of ['left', 'right'])
+            items[sides[container]] = shown[container];
+        // Quick Settings in a corner: the island's tab lets go of GNOME's menu before the corner's pane takes it.
+        const host = this._quickHost();
+        if (host === 'left' || host === 'right')
+            this._quickPage?.hold(false);
+        items = withQuick(items, host);
+        // On the display with the island itself; its copies on the others have copies of these (`_syncMirrors`).
+        const monitor = this._monitor ?? Main.layoutManager.primaryMonitor;
+        const shape = this._sideShapeOn(this._isOnBar(monitor));
+        const showRightTray = this._settings.get_boolean('bar-in-island');
+        let made = false;
+        for (const side of ['left', 'right']) {
+            let island = this._sideIslands[side];
+            if (!containerVisible(items[side]) && !(side === 'right' && showRightTray)) {
+                if (this._sideWatch?.side === side)
+                    this._unwatchSide();
+                island?.destroy();
+                this._sideIslands[side] = null;
+                if (this._openIsland === side)
+                    this._openIsland = null;
+                continue;
+            }
+            if (!island) {
+                island = new SideIsland(side, {daemon: this._daemon, settings: this._settings, privacy: this._privacy,
+                    call: this._call, audio: this._audio, vitals: this._vitals, barItems: this._barItems});
+                this._sideIslands[side] = island;
+                island.onItemClicked = id => this._onSideClicked(side, id);
+                island.onCloseRequested = () => this._closeSide(side);
+                island.onMorph = () => this._syncYield();
+                // The pointer on any island brings them all back from auto-hide.
+                island.island.connect('notify::hovered', () => !this._destroying && this._syncAutoHideOf(null));
+                this._styleIsland(island.island);
+                made = true;
+            }
+            island.monitor = monitor;
+            island.setItems(items[side], shape);
+        }
+        // The copies leave the vitals out, and hide where the island itself is.
+        const copied = visibleItems(layout, {visible: id => this._sideItemShown(id), secondary: true});
+        let copiedBySide = {};
+        for (const container of ['left', 'right'])
+            copiedBySide[sides[container]] = copied[container];
+        copiedBySide = withQuick(copiedBySide, host);
+        for (const mirror of this._mirrors) {
+            const copyShape = this._sideShapeOn(this._isOnBar(mirror.monitor));
+            for (const side of ['left', 'right']) {
+                const copy = mirror.sides[side];
+                copy.shown = mirror.shown;
+                copy.setItems(copiedBySide[side], copyShape);
+            }
+        }
+        if (made) {
+            this._keepAbovePanel();
+            // A new one hides with the others, if they are hidden.
+            this._syncAutoHideOf(null);
+        }
+    }
+
+    /** Where Quick Settings is held now ('centre', 'left', 'right' or null for nowhere), as Settings place it. */
+    _quickHost() {
+        const wanted = quickPageWanted(this._settings.get_boolean('bar-in-island'),
+            this._settings.get_strv('bar-in-island-keep'), this._quickPage?.canHold);
+        return quickHost(this._settings.get_string('quick-settings-placement'), wanted);
+    }
+
+    /** Whether the item `id` is on in Settings, whether or not it has anything to show now. */
+    _sideItemShown(id) {
+        if (id === 'tray')
+            return this._settings.get_boolean('bar-in-island') && this._barItems.shown > 0;
+        if (id === 'vitals')
+            return this._settings.get_string('vitals-in-pill') !== 'off';
+        return true;
+    }
+
+    /** A corner island's room above it and its body's height, in stage pixels, on a display with the top bar (`onBar`)
+     * or without: a pill's, as `_compactShape` makes it, whatever the island's own shape. */
+    _sideShapeOn(onBar) {
+        const scale = uiScale();
+        const inBar = onBar && this._settings.get_boolean('island-in-top-bar');
+        const large = this._settings.get_string('open-size') === 'large';
+        const gap = this._floatGapOn(onBar);
+        const body = inBar ? Math.max(0, this._topBar.height - gap - PILL_IN_BAR_GAP * scale) :
+            (PILL_HEIGHT + (large ? LARGE_TALLER : 0)) * scale;
+        // Open, it has the centre's radius and room above it.
+        return {gap, body, inBar: this._compactInBar(onBar), large,
+            openGap: Math.max(gap, PILL_OPEN_GAP * scale), radius: EXPANDED_RADIUS * scale};
+    }
+
+    /** A click on a corner island's pill (`id` '' for the pill itself) or one of its items opens it on that item. */
+    _onSideClicked(side, id) {
+        if (id === 'quick-launch') {
+            this._openQuickSettings();
+            return;
+        }
+        // Only the tray on it: each item opens its own menu, the island stays a pill.
+        if (!this._sideIslands[side]?.canOpen)
+            return;
+        // A press on the side container opens it even when it is already the active island; leave it open rather than
+        // treating the press as a second toggle. Closing it is explicit in its header or by clicking elsewhere.
+        if (this._openIsland === side) {
+            this._sideIslands[side]?.openFor(id);
+            return;
+        }
+        const {open, close} = openAfterClick(this._openIsland, side);
+        if (close)
+            this._closeOpen(close);
+        if (open !== side)
+            return;
+        // The centre island goes back to its pill first: one island open at a time.
+        if (this._expandWanted || this._voiceOpen)
+            this.collapse();
+        this._openIsland = side;
+        this._sideIslands[side]?.openFor(id);
+        this._watchSide(side);
+        // Open, it never auto-hides.
+        this._syncAutoHideOf(null);
+    }
+
+    /** A click or a tap on a corner island's copy (`copy`, on `mirror`'s display): the island and its corner islands
+     * come there, and that one opens (as `_onMirrorRelease` for the island's own copy). Open on another display,
+     * nothing. */
+    _onSideCopyRelease(copy, mirror, event) {
+        const tap = event.type() === Clutter.EventType.TOUCH_END;
+        if (!tap && event.get_button() !== Clutter.BUTTON_PRIMARY)
+            return Clutter.EVENT_STOP;
+        if (this._destroying || !this._mirrors.includes(mirror) || !mirror.shown || this._expandWanted ||
+            this._voiceOpen)
+            return Clutter.EVENT_STOP;
+        this._pointedMonitor = mirror.monitor;
+        this._pointedByTap = false;
+        this._updateGeometry();
+        if (this._monitor === mirror.monitor)
+            this._onSideClicked(copy.side, '');
+        return Clutter.EVENT_STOP;
+    }
+
+    /** While `side` is open: Esc, a click elsewhere and the pointer leaving close it. It never auto-hides (only the
+     * centre island and its copies do), and an alert or the assistant on the centre does not touch it. */
+    _watchSide(side) {
+        this._unwatchSide();
+        const island = this._sideIslands[side]?.island;
+        if (!island)
+            return;
+        const capture = global.stage.connect('captured-event', (_stage, event) => {
+            const type = event.type();
+            if (type === Clutter.EventType.KEY_PRESS) {
+                if (event.get_key_symbol() !== Clutter.KEY_Escape)
+                    return Clutter.EVENT_PROPAGATE;
+                // A toggle's menu open in Quick Settings: Escape goes back to the tiles first.
+                if (this._quickCornerPage?.menuOpen)
+                    return Clutter.EVENT_PROPAGATE;
+                this._closeSide(side);
+                return Clutter.EVENT_STOP;
+            }
+            if (type !== Clutter.EventType.BUTTON_PRESS && type !== Clutter.EventType.TOUCH_BEGIN)
+                return Clutter.EVENT_PROPAGATE;
+            // A menu of Isle's own (the bar's items, Quick Settings' grid) is in use: its clicks are not outside.
+            if (this._barItems?.menuOpen || this._quickMenuOpen)
+                return Clutter.EVENT_PROPAGATE;
+            const actor = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, ...event.get_coords());
+            if (!actor || !island.contains(actor) && !this._island.contains(actor))
+                this._closeSide(side);
+            // The click goes on to what it was meant for.
+            return Clutter.EVENT_PROPAGATE;
+        });
+        const hover = island.connect('notify::hovered', () => {
+            if (island.hovered)
+                this._cancel('side-close');
+            else
+                this._closeSideOnMove(side, global.get_pointer());
+        });
+        this._sideWatch = {side, island, capture, hover};
+        island.syncHover();
+        if (!island.hovered)
+            this._closeSideOnMove(side, global.get_pointer());
+    }
+
+    /** Stops watching the open side island (see `_watchSide`). */
+    _unwatchSide() {
+        const watch = this._sideWatch;
+        if (!watch)
+            return;
+        this._sideWatch = null;
+        this._cancel('side-close');
+        global.stage.disconnect(watch.capture);
+        // Gone with its island when that is destroyed.
+        if (this._sideIslands[watch.side]?.island === watch.island)
+            watch.island.disconnect(watch.hover);
+    }
+
+    /** As `_collapseOnMove`, for a side island: closes it after the pointer, outside it, moves from `[x, y]` or has
+     * rested there a while, then COLLAPSE_DELAY_MS. */
+    _closeSideOnMove(side, [x, y], waited = 0) {
+        this._later('side-close', MOVE_CHECK_MS, () => {
+            const [nowX, nowY] = global.get_pointer();
+            if (Math.hypot(nowX - x, nowY - y) > px(2) || waited >= STILL_OUTSIDE_MS)
+                this._later('side-close', COLLAPSE_DELAY_MS, () => this._closeSideUnlessHeld(side));
+            else
+                this._closeSideOnMove(side, [x, y], waited + MOVE_CHECK_MS);
+        });
+    }
+
+    /** Closes the side island, unless a menu of Isle's own, opened from it, is in use (as `_collapseUnlessHeld`). */
+    _closeSideUnlessHeld(side) {
+        if (this._barItems?.menuOpen || this._quickMenuOpen)
+            return;
+        if (this._sideIslands[side]?.island.hovered)
+            return;
+        this._closeSide(side);
+    }
+
+    /** Closes the island `which` ('centre', 'left' or 'right'). */
+    _closeOpen(which) {
+        if (which === 'centre')
+            this.collapse();
+        else
+            this._closeSide(which);
+    }
+
+    _closeSide(side) {
+        if (this._sideWatch?.side === side)
+            this._unwatchSide();
+        const wasOpen = this._sideIslands[side]?.open;
+        this._sideIslands[side]?.close();
+        if (this._openIsland === side)
+            this._openIsland = null;
+        if (!wasOpen)
+            return;
+        // Closed, it may auto-hide again with the others.
+        this._syncAutoHideOf(null);
+        // Brought to another display by its copy (see `_onSideCopyRelease`): back to the display in use, unless the
+        // island itself, or the other corner island, is in use there now (checked once `expand` has said so).
+        this._later('pointed', 0, () => {
+            if (!this._island.hovered && !this._expandWanted && !this._voiceOpen && !this._openIsland)
+                this._leavePointed();
+        });
+    }
+
+    /** An island over another's place morphs the other out until it moves off or closes: the open one wins (the
+     * centre opened or speaking, or an open corner), else the centre (an alert grown wide). ponytail: the display in
+     * use only; the copies on other displays are left as they are. */
+    _syncYield() {
+        if (this._destroying)
+            return;
+        const islands = {centre: this._island, left: this._sideIslands.left?.island, right: this._sideIslands.right?.island};
+        const side = ['left', 'right'].find(name => this._sideIslands[name]?.open);
+        const winner = this._expandWanted || this._voiceOpen ? 'centre' : side ?? 'centre';
+        const rect = islands[winner]?.targetRect();
+        for (const [name, island] of Object.entries(islands)) {
+            if (island)
+                island.yielded = name !== winner && rectsOverlap(rect, island.targetRect());
+        }
+    }
+
+    /** Closes whichever corner island is open. */
+    _closeSides() {
+        for (const side of ['left', 'right'])
+            this._closeSide(side);
+    }
+
+    /** The corner islands' own islands, those there are, and their copies on other displays. */
+    _sideIslandList() {
+        return [...Object.values(this._sideIslands), ...this._mirrors.flatMap(mirror => Object.values(mirror.sides))]
+            .filter(Boolean).map(side => side.island);
+    }
+
+    _destroySideIslands() {
+        this._unwatchSide();
+        for (const side of ['left', 'right']) {
+            this._sideIslands[side]?.destroy();
+            this._sideIslands[side] = null;
+        }
+    }
+
     _destroyMirrors() {
         this._mirrors.forEach(mirror => {
             this._cancel(mirror.autoHideKey);
+            Object.values(mirror.sides).forEach(copy => copy.destroy());
             mirror.destroy();
         });
         this._mirrors = [];
@@ -1064,23 +1406,32 @@ export class Controller {
      * See visibilityRules.js. */
     _autoHideState(mirror = null) {
         const island = mirror?.island ?? this._island;
+        const sides = mirror?.sides ?? this._sideIslands;
         const monitor = mirror?.monitor ?? this._monitor;
         const mode = this._settings.get_string('auto-hide');
         const fullscreen = this._overFullscreenOn(monitor);
         const revealInFullscreen = this._revealsOverFullscreen(monitor);
-        const when = autoHide({
+        const hovered = anyHovered({left: sides.left?.hovered, centre: island.hovered, right: sides.right?.hovered});
+        const revealTogether = hoverReveal({mode, fullscreen, revealInFullscreen,
+            barHidden: mode === 'top-bar' && this._barHidden(monitor),
+            windowAtTop: mode === 'windows' && this._windowAtTop(monitor, island), hovered});
+        // An open popup of the bar's items (an extension's, an app's tray menu) keeps every island shown.
+        const menuOpen = Boolean(this._barItems?.anyMenuOpen || Main.panel.menuManager.activeMenu?.isOpen);
+        const when = !menuOpen && autoHide({
             mode, fullscreen, revealInFullscreen,
             // A copy shows the island's alert, or else the closed island.
             presentation: !mirror || this._presentation === 'peek' ? this._presentation : 'compact',
             visible: island.visible,
-            hovered: island.hovered,
+            // The pointer on any one of the islands on this display (the island or its copy, and the corner islands
+            // or their copies) holds them all.
+            hovered,
             barHidden: mode === 'top-bar' && this._barHidden(monitor),
             windowAtTop: mode === 'windows' && this._windowAtTop(monitor, island),
         });
         // A bar another extension hid is not there to point at.
         const barHeight = this._isOnBar(monitor) && !this._barHidden(monitor) ? this._topBar.height : 0;
         const band = revealBand({mode, fullscreen, revealInFullscreen, barHeight, edge: px(REVEAL_EDGE_PX)});
-        return {when, band};
+        return {when, band, revealTogether: revealTogether && !menuOpen};
     }
 
     /** Hides the closed island and its copies as Settings say, unless in use; brings them back the moment they are
@@ -1098,15 +1449,15 @@ export class Controller {
         const key = mirror?.autoHideKey ?? 'auto-hide';
         if (restart)
             this._cancel(key);
-        const {when, band} = this._autoHideState(mirror);
+        const {when, band, revealTogether} = this._autoHideState(mirror);
         if (when !== 'later')
             this._cancel(key);
         if (!when || when === 'now') {
-            this._setAutoHidden(Boolean(when), band, mirror);
+            this._setAutoHidden(Boolean(when), band, mirror, revealTogether);
             return;
         }
-        if (mirror?.autoHidden ?? this._autoHidden) {
-            this._setAutoHidden(true, band, mirror);
+        if (mirror ? mirror.autoHidden : this._autoHideActive) {
+            this._setAutoHidden(true, band, mirror, revealTogether);
             return;
         }
         if (this._timeouts.has(key))
@@ -1116,22 +1467,41 @@ export class Controller {
                 return;
             const now = this._autoHideState(mirror);
             if (now.when)
-                this._setAutoHidden(true, now.band, mirror);
+                this._setAutoHidden(true, now.band, mirror, now.revealTogether);
         });
     }
 
     /** Fades the island, or a copy of it (`mirror`), out or back (see Island.setAutoHidden). */
-    _setAutoHidden(hidden, band = 0, mirror = null) {
+    _setAutoHidden(hidden, band = 0, mirror = null, revealTogether = false) {
+        const monitor = mirror?.monitor ?? this._monitor;
+        const inBar = this._isOnBar(monitor) && !this._revealsOverFullscreen(monitor);
+        const sides = mirror?.sides ?? this._sideIslands;
+        const hovered = {left: Boolean(sides.left?.hovered), centre: Boolean((mirror?.island ?? this._island).hovered),
+            right: Boolean(sides.right?.hovered)};
+        const reveal = new Set(this._settings.get_strv('auto-hide-hover-containers'));
+        const hideContainers = new Set(this._settings.get_strv('auto-hide-containers'));
+        const hideUnselected = revealTogether && this._settings.get_string('auto-hide') !== 'off';
+        // The corner islands go with it, but for an open one.
+        for (const name of ['left', 'right']) {
+            const side = sides[name];
+            if (side)
+                side.setAutoHidden(hideContainers.has(name) &&
+                    (hidden || (hideUnselected && !hovered[name] && !reveal.has(name))) && !side.open, band, inBar);
+        }
         if (mirror) {
-            const inBar = this._isOnBar(mirror.monitor) && !this._revealsOverFullscreen(mirror.monitor);
-            if (mirror.setAutoHidden(hidden, band, inBar))
+            const tucked = hideContainers.has('centre') &&
+                (hidden || (hideUnselected && !hovered.centre && !reveal.has('centre')));
+            if (mirror.setAutoHidden(tucked, band, inBar))
                 this._syncScanout();
             return;
         }
-        this._island.setAutoHidden(hidden, band);
-        if (hidden === this._autoHidden)
+        const centreHidden = hideContainers.has('centre') &&
+            (hidden || (hideUnselected && !hovered.centre && !reveal.has('centre')));
+        this._island.setAutoHidden(centreHidden, band);
+        this._autoHideActive = hidden;
+        if (centreHidden === this._autoHidden)
             return;
-        this._autoHidden = hidden;
+        this._autoHidden = centreHidden;
         this._trackIsland();
         this._syncScanout();
     }
@@ -1234,8 +1604,11 @@ export class Controller {
     /** A pill's room above it on a display with the top bar (`onBar`) or without, in stage pixels; null for the
      * notch. In the bar it counts from the bar's own top, which another extension's floating bar starts lower. */
     _pillGapOn(onBar) {
-        if (!this._pill)
-            return null;
+        return this._pill ? this._floatGapOn(onBar) : null;
+    }
+
+    /** What `_pillGapOn` is for a pill, whatever the island's own shape: the corner islands are always pills. */
+    _floatGapOn(onBar) {
         const scale = uiScale();
         if (!onBar)
             return PILL_EDGE_GAP * scale;
@@ -1272,6 +1645,10 @@ export class Controller {
             // Devices is off until turned on, as an app is installed: its own switch, not `hidden-pages`.
             else if (page.name === 'devices')
                 page.hidden = !this._settings.get_boolean('devices-page');
+            // The Quick Settings page holds GNOME's own grid while the switch is on and Quick Settings is not kept in
+            // the bar and is placed in the island (else a corner island holds it); given back otherwise, and when this GNOME has no grid to take, it is the popup that opens.
+            else if (page.name === 'quick')
+                page.hold(this._quickHost() === 'centre');
             else if (page.name !== 'call' && page.name !== 'usage')
                 page.hidden = hidden.includes(page.name);
         }
@@ -1288,8 +1665,10 @@ export class Controller {
      * most (see `tallPageHeight`); copies of the island never open, so only its own display counts. */
     _syncNotificationsRoom() {
         const scale = uiScale();
-        this._expanded.notificationsRoom = this._settings.get_boolean('tall-notifications') && this._monitor
-            ? (this._monitor.height / 2 - this._expandedHeader()) / scale - BOTTOM_PADDING : null;
+        const room = this._monitor ? (this._monitor.height / 2 - this._expandedHeader()) / scale - BOTTOM_PADDING : null;
+        this._expanded.notificationsRoom = this._settings.get_boolean('tall-notifications') ? room : null;
+        // The Quick Settings page grows to fit its grid in the same room, whatever that setting says.
+        this._expanded.pageRoom = room;
     }
 
     /** How tall the open island is above its page, in stage px: the top bar, or a header of its own (a pill's below
@@ -1305,7 +1684,7 @@ export class Controller {
     /** The island in Isle's black or in glass, the glass with GNOME's accent (see theme.js). */
     _syncTheme() {
         Theme.setTheme(this._settings.get_string('island-theme'), this._settings.get_int('glass-tint'));
-        for (const island of [this._island, ...this._mirrors.map(mirror => mirror.island)])
+        for (const island of [this._island, ...this._mirrors.map(mirror => mirror.island), ...this._sideIslandList()])
             this._styleIsland(island);
         // An agent's alert glows in the new theme's colours on the copies too.
         for (const mirror of this._mirrors) {
@@ -1526,6 +1905,8 @@ export class Controller {
         const presentation = this._voiceOpen ? 'voice'
             : this._expandWanted ? 'expanded' : this._alert ? 'peek' : 'compact';
         this._presentation = presentation;
+        if (presentation !== 'expanded' && this._openIsland === 'centre')
+            this._openIsland = null;
         // Alerts, the open island and the assistant are never auto-hidden; the resting island waits again.
         this._syncAutoHide();
         if (presentation !== 'compact')
@@ -1593,6 +1974,7 @@ export class Controller {
         if (this._onBar)
             this._topBar.reserveWidth(this._footprint(this._compact));
         this._island.morph(size, view, {gentle: answer && presentation === 'voice' && this._island.view === view});
+        this._syncYield();
         this._expanded.setActive(presentation === 'expanded');
         this._voice.setActive(presentation === 'voice');
         // A new alert under the pointer: its × shows (or not) at once.
@@ -1968,6 +2350,9 @@ export class Controller {
             const [nowX, nowY] = global.get_pointer();
             // The assistant still at work: its progress, rather than the pages (as a click does).
             const rested = Math.hypot(nowX - x, nowY - y) <= px(REST_DISTANCE_PX);
+            // Quick Settings, open from the pill, is what the pointer came for.
+            if (Main.panel.statusArea.quickSettings?.menu?.isOpen)
+                return;
             if (rested && this._voiceWorking)
                 this._reopenVoice({byHover: true});
             else if (rested)
@@ -2027,6 +2412,10 @@ export class Controller {
 
     /** Closes, unless the pointer is on the shelf helper's window over the island, or the lyrics are pinned open. */
     _collapseUnlessHeld() {
+        // A menu of the bar's items, dropped from the open island, is in use: the pointer on it is not away. A popup
+        // of Quick Settings' grid is too.
+        if (this._barItems?.menuOpen || this._quickMenuOpen)
+            return;
         // The shelf helper window covers the island; the pointer may be on it.
         if (this._shelfHelper.containsPointer()) {
             this._later('collapse', COLLAPSE_DELAY_MS, () => this._collapseUnlessHeld());
@@ -2037,6 +2426,111 @@ export class Controller {
         if (this._lyricsHeld && !this._queue.some(alert => !alert.transient))
             return;
         this.collapse();
+    }
+
+    /** The Quick Settings page, holding GNOME's grid while it can (see `_syncPages`). */
+    get _quickPage() {
+        return this._pages?.find(page => page.name === 'quick') ?? null;
+    }
+
+    /** The Quick Settings page of the corner island that has it, or null (see `_quickHost`). */
+    get _quickCornerPage() {
+        return Object.values(this._sideIslands).find(side => side?.openView?.quickPage)?.openView.quickPage ?? null;
+    }
+
+    /** Whichever of the two holds GNOME's grid now, or null. */
+    get _quickHeld() {
+        return this._quickPage?.available ? this._quickPage : this._quickCornerPage?.available ? this._quickCornerPage : null;
+    }
+
+    /** Whether a toggle's menu is open in the Quick Settings page, wherever it is. */
+    get _quickMenuOpen() {
+        return Boolean(this._quickPage?.menuOpen || this._quickCornerPage?.menuOpen);
+    }
+
+    /** Quick Settings, from a quick click on the pill's battery and network icons, the header's copies of them, and
+     * Super+S: the island opens on its Quick Settings page, or closes if it is open on it. The pending hover-open is
+     * cancelled, or the island would open under it. Where the page cannot hold GNOME's grid, it is GNOME's menu that
+     * opens from the pill instead (`_openQuickSettingsMenu`). */
+    _openQuickSettings() {
+        if (this._destroying)
+            return;
+        const host = this._quickHost();
+        const corner = host === 'left' || host === 'right' ? this._sideIslands[host] : null;
+        if (corner?.openView.quickPage?.available) {
+            // In a corner: that island opens on it (or closes), as a click on its item does.
+            this._cancel('expand');
+            this._cancel('hover');
+            this._cancel('quick-settings');
+            if (corner.open && corner.openView.active !== 'quick')
+                corner.openFor('quick');
+            else
+                this._onSideClicked(host, 'quick');
+            return;
+        }
+        const page = this._quickPage;
+        const onPage = this._expandWanted && !this._voiceOpen && this._expanded?.page === page;
+        const action = quickSettingsAction(Boolean(page?.available), onPage);
+        if (action === 'popup') {
+            this._openQuickSettingsMenu();
+            return;
+        }
+        this._cancel('expand');
+        this._cancel('hover');
+        this._cancel('quick-settings');
+        if (action === 'close')
+            this.collapse();
+        else
+            this.expand('quick');
+    }
+
+    /** Opens GNOME's Quick Settings menu from the pill, the island closed first: the way before it was a page, kept for
+     * a GNOME whose menu the page cannot take. Shut again by a second press, as in the bar. */
+    _openQuickSettingsMenu() {
+        const menu = Main.panel.statusArea.quickSettings?.menu;
+        if (!menu)
+            return;
+        this._cancel('expand');
+        this._cancel('hover');
+        this._cancel('quick-settings');
+        if (menu.isOpen) {
+            menu.close();
+            return;
+        }
+        const wasOpen = this._expandWanted || this._voiceOpen;
+        this.collapse();
+        // The menu is placed by the island as it is when it opens: below the open island, if that were not shrunk back
+        // to the pill first.
+        if (!wasOpen) {
+            menu.open(BoxPointer.PopupAnimation.FULL);
+            return;
+        }
+        this._later('quick-settings', QUICK_SETTINGS_DELAY_MS, () => menu.open(BoxPointer.PopupAnimation.FULL));
+    }
+
+    /** A moved bar item's menu opened or closed: closed, the island closes as the pointer being away says, as it
+     * would have while the menu held it open. Quick Settings opened by Super+S (GNOME's own handler, which toggles
+     * the menu where it stands): with the page holding its grid, that menu is empty and shut at once, and the island
+     * opens on the page (or closes, if it is open on it); else, with the island open, the menu is shut and opened
+     * again from the closed pill. */
+    _onBarMenu() {
+        // Shown while a popup is open, and free to hide again (after Settings' wait) once it closes.
+        if (this._island)
+            this._syncAutoHide(true);
+        const quick = this._quickHeld;
+        if (!this._destroying && quick && Main.panel.statusArea.quickSettings?.menu?.isOpen) {
+            quick.closeMenu(BoxPointer.PopupAnimation.NONE);
+            this._openQuickSettings();
+            return;
+        }
+        if (this._expandWanted && Main.panel.statusArea.quickSettings?.menu?.isOpen) {
+            Main.panel.statusArea.quickSettings.menu.close(BoxPointer.PopupAnimation.NONE);
+            this._openQuickSettingsMenu();
+            return;
+        }
+        if (this._destroying || this._barItems.menuOpen || this._quickMenuOpen || !this._expandWanted || this._keyboardGrab || this._island.hovered)
+            return;
+        this._later('collapse', COLLAPSE_DELAY_MS, () => this._collapseUnlessHeld());
     }
 
     /** Whether the open island stays open on the pinned lyrics (#62), the pointer away or not. */
@@ -2222,6 +2716,8 @@ export class Controller {
         // A close still pending (the pointer just left) would shut it again.
         this._cancel('expand');
         this._cancel('collapse');
+        this._closeSides();
+        this._openIsland = 'centre';
         const target = pageName ?? this._alertPage ?? this._defaultPage();
         if (target)
             this._expanded.showPage(target, {animate: this._expandWanted});
@@ -2351,6 +2847,9 @@ export class Controller {
     /** Grabs the keyboard for typing into the island (e.g. a new task). */
     _setKeyboard(wanted) {
         if (wanted && !this._keyboardGrab) {
+            // A moved bar item's menu is open: a grab over its own would keep the press outside from closing it.
+            if (this._barItems?.menuOpen)
+                return;
             const grab = Main.pushModal(this._island, {actionMode: Shell.ActionMode.POPUP});
             // Another grab (a menu, a dialog) may hold the keyboard already.
             if (!grabsKeyboard(grab)) {
@@ -3499,8 +3998,15 @@ export class Controller {
         // still show.
         this._focusMode.destroy();
 
+        // Quick Settings' grid and the bar's items go back first, whatever the island is doing: its pages hold nothing
+        // of theirs after.
+        this._quickPage?.release();
+        this._quickCornerPage?.release();
+        this._vitals?.destroy();
+        this._barItems.destroy();
         // The views listen to the services below, so they go first.
         this._destroyMirrors();
+        this._destroySideIslands();
         this._island.destroy();
         this._writer.destroy();
         this._installedApps.destroy();
@@ -3528,7 +4034,7 @@ export class Controller {
         if (!bar)
             return;
         // Below the lowest of the island and its copies, one of which may be in the bar.
-        const lowest = [this._island, ...this._mirrors.map(mirror => mirror.island)]
+        const lowest = [this._island, ...this._mirrors.map(mirror => mirror.island), ...this._sideIslandList()]
             .reduce((low, island) => children.indexOf(island) < children.indexOf(low) ? island : low);
         if (children.indexOf(bar) > children.indexOf(lowest))
             group.set_child_below_sibling(bar, lowest);
@@ -3576,6 +4082,11 @@ export class Controller {
         this._shelfHelper?.destroy();
         // No island to answer agents' asks: they ask in their terminals.
         this._sayPresent(false);
+        // Given back to the bar before the pages, which would otherwise take the items down with them.
+        this._quickPage?.release();
+        this._quickCornerPage?.release();
+        this._vitals?.destroy();
+        this._barItems?.destroy();
         // The views are the island's once it is on screen (see `_buildIsland`); before, each goes by itself.
         if (!this._island?.get_parent()) {
             for (const view of [this._compact, ...this._peeks ?? [], this._voice, this._expanded])
@@ -3584,6 +4095,7 @@ export class Controller {
                 this._pages.forEach(page => page.destroy());
         }
         this._destroyMirrors();
+        this._destroySideIslands();
         this._island?.destroy();
         for (const service of [this._topBar, this._writer, this._appUsage, this._clipboard, this._focusMode, this._call,
             this._privacy, this._audio, this._notifications, this._daemon])

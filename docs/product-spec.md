@@ -259,6 +259,28 @@ with the wheel or touchpad and never show a scrollbar.
 
 ## 4. Closed island
 
+- Vitals' values (GNOME, with the Vitals extension): the closed island's right end, before the battery and network
+  icons, can show the first two values Vitals shows in its bar button (Settings → Pages → Vitals on the closed island).
+  *Over a limit* (the default) shows a value only while it is at or over its limit, in red: percentages at 90 % or more,
+  temperatures at 85 °C or more (both set in Settings; a Fahrenheit reading is compared in °F). It clears 5 points (3 °C)
+  under its limit once it has been over for at least 10 s, so it does not flicker. *Always* shows the first two values;
+  *Never* none. Each is an icon and a short number ("55°C"), fading in as an alert does. On a crowded pill (the 380 px
+  budget) they are dropped first, before the battery's %. The values are read from Vitals' own labels: Isle reads no
+  sensor, so the sensors, units and update time are Vitals' choice.
+- Corner islands (GNOME): Settings → Pages puts each closed-island item (Vitals, battery, network, clock, privacy dots)
+  in the centre island or in a side island at the top-left or top-right corner, 12 px from the screen's edge, as high
+  as the closed centre island. By default Vitals is alone in the top-right one and the top-left one is empty; an
+  island with nothing to show is hidden and takes no pointer, the centre one never is. A side island is the centre
+  island's shape (fill, edge, glass) and never moves or resizes it. A click opens it on its own with the centre
+  island's morph, its outer edge pinned to the corner throughout: a header row with one icon per item it holds (even
+  for one), and below it the chosen item (a click on an item opens on that one, on the pill's background on the
+  first). Vitals shows every reading, each with its icon, name and value, over-limit ones in red, live; battery its
+  charge and state, network its connection, clock the time and date, privacy what is in use. An item that has no data
+  shows a short line. Its width and height follow the content, scrolling past the maximum. At most one island is open:
+  opening one closes the other. Escape, a click outside or on the pill, or the pointer leaving (as for the centre
+  island) closes it; it opens on a click even with Open on hover. All islands share auto-hide: one wait, and the
+  pointer on any of them reveals all; an open one never hides. The side islands follow the display the centre island
+  is on. Other displays show copies without Vitals, which only show and never open.
 - Where it is: on the main display, in its top bar; or (Settings) on the display of the window in use,
   moving there once closed; or (Settings) on every display. A display without the top bar has the island
   hang from its top edge, with a header of its own when open, and GNOME's clock comes back to the main top
@@ -377,7 +399,7 @@ sides so it stays centred. The Call tab, its phone in green, only shows during a
 Devices tab only while a Bluetooth device is connected. The Call tab always comes first; the others are
 in Isle's order (Music, Notifications, Timer, Reminders, Shelf, Calendar, Apps, Devices, Usage) unless
 Settings → Pages → Tabs moves them: its arrows move a tab left or right, at once, the open page staying
-open, and Reset Order puts Isle's order back. Ctrl+1–9 and Ctrl+Tab follow the order shown. Scrolling or swiping over the header changes
+open, and Reset Order puts Isle's order back. Settings → Pages also orders the header's items, the Quick Settings tiles and footer buttons, and the tray's items the same way. Ctrl+1–9 and Ctrl+Tab follow the order shown. Scrolling or swiping over the header changes
 the page (see §3).
 
 Pages sit 20 px in from the island's sides and from its bottom (cards' 12 px corners concentric with
@@ -744,6 +766,16 @@ computer, a tick on the one in use. Until one is picked, the first
 account's calendar; with no account, Isle's own. The assistant adds to the
 same one. When the account can't be reached the event is kept in Isle and
 the field says "Saved in Isle instead" a moment.
+
+**Weather** on the Calendar page, off until Settings → Calendar and Timer → Weather is on (it is the one thing on
+this page that goes online: the library GNOME Weather uses asks Met.no, NWS and METAR for the first place GNOME Weather
+lists, at once, every 30 minutes, and when the page opens with older data; nothing is asked while it is off). On, the
+day's header has a button with the sky's sign and the temperature. It swaps the events for that place's name, the
+weather now (sign, temperature, the sky, "Feels like", today's high and low), the next six hours (hour, sign,
+temperature) and five days (Today, then weekdays, with sign, low and high), scrolling when the page is too short for
+them. A click on the button again, picking a day, or the field's calendars brings back the events. With no place in GNOME
+Weather the page says to add one; data older than an hour says when it was fetched, older than three hours is not shown.
+The unit follows GNOME's setting unless Settings sets Celsius or Fahrenheit.
 
 **Apps** (title "App Usage"): where the time went. Off until its switch in
 Settings → Pages → Tabs is on; off, nothing is timed and the page has no tab. On the

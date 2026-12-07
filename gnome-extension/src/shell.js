@@ -40,7 +40,7 @@ const GAP_PX = 4;
 /** The primary (usually left) mouse button, as Clutter numbers it. */
 const PRIMARY_BUTTON = 1;
 /** Isle's own clock in the bar (Settings → Clock in the top bar): its role among the bar's items, Isle's alone. */
-const BAR_CLOCK_ROLE = 'isle-clock';
+export const BAR_CLOCK_ROLE = 'isle-clock';
 /** What the bar's clock shows (Settings → Top bar clock shows), before the time: nothing, the day, or the date;
  * 'date-only' is the date with no time after it, the island's own clock having it. */
 const BAR_CLOCK_DAY = {time: null, day: '%a', date: '%a %-d %b', 'date-only': '%a %-d %b'};

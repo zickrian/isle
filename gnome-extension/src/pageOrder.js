@@ -6,7 +6,12 @@
 
 /** The pages that can be moved, in the order they had before it was a setting: the order with none set. */
 export const DEFAULT_ORDER = ['music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar', 'apps', 'devices',
-    'usage'];
+    'quick', 'usage'];
+
+/** The items of the open island's header that can be moved, in the order they have with none set (the recording pill
+ * and the privacy dots stay first): the music bars, the assistant's button, the clock, the settings gear, and the
+ * battery and network. */
+export const HEADER_ORDER = ['bars', 'assistant', 'clock', 'settings', 'system'];
 
 /** The AI plans on the Usage page, in Isle's own order (Settings → AI Usage → Order may give another). */
 export const PROVIDER_ORDER = ['claude', 'codex', 'grok', 'agy'];
@@ -28,6 +33,18 @@ export function pageOrder(wanted, defaults = DEFAULT_ORDER) {
         order.splice(before === undefined ? 0 : order.indexOf(before) + 1, 0, name);
     });
     return order;
+}
+
+/** `ids` with those in `wanted` first, in that order, and the rest after in their own order. Unlike `pageOrder`, an
+ * id `wanted` has never heard of (a tile or an item that came later) goes last, not after the one it followed, since
+ * what there is to order is only known while the shell runs. Names not in `ids` and repeats are dropped. */
+export function orderedFirst(ids, wanted) {
+    const first = [];
+    for (const id of wanted ?? []) {
+        if (ids.includes(id) && !first.includes(id))
+            first.push(id);
+    }
+    return [...first, ...ids.filter(id => !first.includes(id))];
 }
 
 /** `order` with `name` swapped with its neighbour `step` (±1) away; the same order at either end. */

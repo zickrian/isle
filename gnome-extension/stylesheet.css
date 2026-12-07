@@ -218,6 +218,12 @@
 .isle-call-muted { color: #ff453a; }
 /* The closed island's right side: its sign, then the privacy dots. */
 .isle-compact-trail { spacing: 6px; }
+/* The battery and the network, where Quick Settings' icons were in the bar: on the closed island's right end and the
+   open one's header. Dim, lit under the pointer, as the header's other buttons. */
+.isle-status { padding: 0 4px; border-radius: 8px; color: rgba(255, 255, 255, 0.85); }
+.isle-status:hover { color: inherit; background-color: transparent; }
+.isle-status-row { spacing: 4px; }
+.isle-status-percent { font-size: 12px; font-weight: 600; }
 /* The song's title and artist in the clock's place (Settings): a step smaller than the time, the artist quieter. */
 .isle-compact-song { font-size: 14px; font-weight: 600; letter-spacing: -0.1px; }
 .isle-compact-in-bar .isle-compact-song { font-size: 13.5px; }
@@ -439,7 +445,7 @@
 
 /* The open tab sits on a dark grey pill; no outlines. */
 .isle-tab:hover,
-.isle-tab:focus { background-color: rgba(255, 255, 255, 0.05); color: #ffffff; }
+.isle-tab:focus { background-color: transparent; color: inherit; }
 .isle-tab:checked { background-color: rgba(255, 255, 255, 0.09); }
 .isle-tab-box { spacing: 0; min-height: 18px; }
 /* The gap from the icon is the name's own margin, so a closed name takes no room (expanded.js). Its 17 px
@@ -458,7 +464,7 @@
 .isle-header-time-box { spacing: 3px; }
 .isle-header-meridiem { font-size: 10.4px; font-weight: 600; color: rgba(255, 255, 255, 0.72); }
 .isle-header-settings { padding: 4px; color: rgba(255, 255, 255, 0.6); }
-.isle-header-settings:hover { color: #ffffff; background-color: rgba(255, 255, 255, 0.1); }
+.isle-header-settings:hover { color: inherit; background-color: transparent; }
 .isle-header-status { spacing: 10px; }
 
 .isle-recording-pill {
@@ -781,35 +787,35 @@
 /* ── Calendar ─────────────────────────────────────────── */
 
 /* The month, as a calendar widget shows it. */
-.isle-cal-month { width: 196px; spacing: 2px; }
+.isle-cal-month { width: 224px; spacing: 2px; }
 .isle-cal-month-header { spacing: 0; padding-bottom: 2px; }
 .isle-cal-month-title { padding: 1px 4px; border-radius: 6px; }
 .isle-cal-month-title:hover { background-color: rgba(255, 255, 255, 0.06); }
 .isle-cal-month-title-box { spacing: 5px; }
 /* No letter-spacing: St rounds it to whole pixels (none at 100%, 1px at 200%), and Pango then cut the
  * name at the width St measured for it ("OCTOB…"). */
-.isle-cal-month-name { font-size: 12px; font-weight: 700; color: #ff453a; }
-.isle-cal-year { font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.5); }
+.isle-cal-month-name { font-size: 14px; font-weight: 700; }
+.isle-cal-year { font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, 0.5); }
 .isle-cal-arrow { padding: 4px; color: rgba(255, 255, 255, 0.75); }
 
 .isle-cal-weekdays { padding-bottom: 1px; }
 .isle-cal-weekday {
-  width: 28px;
-  font-size: 10px;
+  width: 32px;
+  font-size: 11px;
   font-weight: 600;
   text-align: center;
   color: rgba(255, 255, 255, 0.55);
 }
 .isle-cal-weekday.weekend { color: rgba(255, 255, 255, 0.5); }
 
-.isle-cal-cell { width: 28px; }
+.isle-cal-cell { width: 32px; }
 
 .isle-cal-day {
-  width: 19px;
-  height: 19px;
-  border-radius: 10px;
-  font-size: 11px;
-  font-weight: 600;
+  width: 21px;
+  height: 21px;
+  border-radius: 11px;
+  font-size: 12px;
+  font-weight: 700;
   color: #ffffff;
   transition-duration: 120ms;
 }
@@ -818,16 +824,16 @@
 .isle-cal-day:focus { background-color: rgba(255, 255, 255, 0.1); color: #ffffff; }
 .isle-cal-day.weekend { color: rgba(255, 255, 255, 0.55); }
 .isle-cal-day.selected { background-color: rgba(255, 255, 255, 0.22); }
-.isle-cal-day.today { background-color: #ff453a; font-weight: 700; }
-.isle-cal-day.today:hover { background-color: #ff5f55; }
+.isle-cal-day.today { background-color: #3584e4; font-weight: 700; }
+.isle-cal-day.today:hover { background-color: #1c71d8; }
 /* Six weeks in a month have 17 px rows: smaller days, still round. */
 .isle-cal-six-weeks .isle-cal-day { width: 17px; height: 17px; border-radius: 9px; }
 /* A taller page (Settings → Size: Large): larger days, as many weeks in its rows. */
-.isle-cal-tall .isle-cal-day { width: 24px; height: 24px; border-radius: 12px; font-size: 13px; }
-.isle-cal-tall.isle-cal-six-weeks .isle-cal-day { width: 22px; height: 22px; border-radius: 11px; font-size: 12px; }
+.isle-cal-tall .isle-cal-day { width: 42px; height: 42px; border-radius: 21px; font-size: 17px; }
+.isle-cal-tall.isle-cal-six-weeks .isle-cal-day { width: 38px; height: 38px; border-radius: 19px; font-size: 16px; }
 /* Its dot kept in the circle's bottom edge, the rows taller than the days: (row − day) / 2 above the row's bottom. */
-.isle-cal-tall .isle-cal-dot { margin-bottom: 5px; }
-.isle-cal-tall.isle-cal-six-weeks .isle-cal-dot { margin-bottom: 3px; }
+.isle-cal-tall .isle-cal-dot { margin-bottom: 3px; }
+.isle-cal-tall.isle-cal-six-weeks .isle-cal-dot { margin-bottom: 2px; }
 
 /* A day with events: a dot just under its number. */
 .isle-cal-dot {
@@ -840,9 +846,12 @@
 .isle-cal-dot.on-today { background-color: #ffffff; }
 
 /* The day's events. */
-.isle-cal-agenda { spacing: 5px; }
+.isle-cal-agenda { spacing: 9px; }
 .isle-cal-day-header { spacing: 8px; }
-.isle-cal-day-name { font-size: 14px; font-weight: 600; letter-spacing: -0.1px; }
+/* The weekday small and dim over the date, large and bold. */
+.isle-cal-day-heading { spacing: 0; }
+.isle-cal-day-weekday { font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
+.isle-cal-day-name { font-size: 17px; font-weight: 700; letter-spacing: -0.2px; }
 
 .isle-cal-today {
   font-size: 11px;
@@ -874,15 +883,24 @@
 .isle-cal-target-row-account { font-size: 12px; color: rgba(255, 255, 255, 0.46); max-width: 190px; }
 .isle-cal-target-tick { color: #ffffff; }
 .isle-cal-scroll { -st-vfade-offset: 14px; }
-.isle-cal-events { spacing: 3px; padding-bottom: 2px; }
+.isle-cal-list-viewport { spacing: 4px; }
+.isle-cal-list-dots { spacing: 6px; padding-left: 10px; }
+.isle-cal-list-dot { width: 6px; height: 6px; min-width: 6px; min-height: 6px; padding: 0; border-radius: 4px; background-color: rgba(255, 255, 255, 0.22); transition-duration: 200ms; }
+.isle-cal-list-dot:hover { background-color: rgba(255, 255, 255, 0.45); }
+.isle-cal-list-dot.shown { height: 16px; background-color: #ffffff; }
+.isle-cal-list { spacing: 12px; padding-bottom: 4px; }
+.isle-cal-event-list { spacing: 10px; }
+.isle-cal-events { spacing: 8px; padding-bottom: 2px; }
+/* The rounded cards the events, clocks and weather sit on, as GNOME's own calendar column. */
+.isle-cal-card { border-radius: 12px; padding: 14px; background-color: rgba(255, 255, 255, 0.07); }
 
 /* An event: its calendar's colour as a dot (set in
  * calendar.js), on a row like the world clocks'. */
 .isle-cal-event {
-  spacing: 8px;
-  padding: 0 8px 0 10px;
-  min-height: 26px;
-  border-radius: 7px;
+  spacing: 10px;
+  padding: 12px 14px;
+  min-height: 48px;
+  border-radius: 12px;
   background-color: rgba(255, 255, 255, 0.07);
 }
 
@@ -890,23 +908,24 @@
 .isle-cal-event-dot, .isle-cal-target-row .isle-cal-target-dot { width: 7px; height: 7px; border-radius: 4px; margin: 0 5px 0 4px; }
 /* Kept in Isle until its calendar is in reach: a ring of that one's colour. */
 .isle-cal-event-dot.waiting { width: 4px; height: 4px; border: 1.5px solid transparent; background-color: transparent; }
-.isle-cal-event-title { font-size: 13px; font-weight: 600; }
-.isle-cal-event-time { font-size: 11px; font-weight: 500; color: rgba(255, 255, 255, 0.65); }
+.isle-cal-event-text { spacing: 4px; }
+.isle-cal-event-title { font-size: 14px; font-weight: 700; }
+.isle-cal-event-time { font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
 /* World clocks, in place of the events: as their rows, untinted. */
 .isle-cal-world-toggle { padding: 4px; border-radius: 999px; transition-duration: 120ms; }
 .isle-cal-world-toggle:hover { background-color: rgba(255, 255, 255, 0.1); }
 .isle-cal-world-toggle:checked { background-color: rgba(255, 255, 255, 0.18); }
 .isle-cal-world-row {
-  spacing: 8px;
-  padding: 0 10px;
-  min-height: 26px;
-  border-radius: 7px;
+  spacing: 10px;
+  padding: 12px 14px;
+  min-height: 0;
+  border-radius: 12px;
   background-color: rgba(255, 255, 255, 0.07);
 }
 .isle-cal-world-icon { icon-size: 16px; color: rgba(255, 255, 255, 0.9); }
-.isle-cal-world-city { font-size: 13px; font-weight: 600; }
-.isle-cal-world-meta { font-size: 11px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
-.isle-cal-world-time { font-size: 13px; font-weight: 600; font-feature-settings: "tnum"; }
+.isle-cal-world-city { font-size: 14px; font-weight: 600; }
+.isle-cal-world-meta { font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
+.isle-cal-world-time { font-size: 15px; font-weight: 700; font-feature-settings: "tnum"; }
 .isle-cal-world-strip {
   padding: 3px 2px 0 2px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
@@ -917,6 +936,32 @@
 .isle-cal-world-chip { spacing: 5px; }
 .isle-cal-world-chip-city { font-size: 11px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
 .isle-cal-world-chip-time { font-size: 11px; font-weight: 600; font-feature-settings: "tnum"; }
+/* Forecast follows the selected day's events in the same scrollable agenda. */
+.isle-cal-empty-inline { spacing: 5px; padding: 4px 2px; }
+.isle-cal-weather { spacing: 8px; }
+.isle-cal-weather-card { spacing: 8px; }
+.isle-cal-weather-title { spacing: 8px; }
+.isle-cal-card-title { font-size: 14px; font-weight: 700; }
+.isle-cal-weather-place { font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.55); max-width: 140px; }
+.isle-cal-weather-now { spacing: 10px; padding: 0 0 2px 0; }
+.isle-cal-weather-now-icon { color: #ffffff; }
+.isle-cal-weather-now-temp { font-size: 26px; font-weight: 700; letter-spacing: -0.5px; font-feature-settings: "tnum"; }
+.isle-cal-weather-details { spacing: 1px; }
+.isle-cal-weather-summary { font-size: 13px; font-weight: 600; }
+.isle-cal-weather-meta { font-size: 11px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
+.isle-cal-weather-hours { padding: 4px 0; }
+.isle-cal-weather-hour { spacing: 4px; }
+.isle-cal-weather-hour-time { font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
+.isle-cal-weather-hour-icon { color: rgba(255, 255, 255, 0.9); }
+.isle-cal-weather-hour-temp { font-size: 14px; font-weight: 700; font-feature-settings: "tnum"; }
+.isle-cal-weather-row {
+  spacing: 8px;
+  min-height: 24px;
+}
+.isle-cal-weather-day { font-size: 13px; font-weight: 600; }
+.isle-cal-weather-day-icon { color: rgba(255, 255, 255, 0.9); }
+.isle-cal-weather-low { font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.55); font-feature-settings: "tnum"; min-width: 30px; text-align: right; }
+.isle-cal-weather-high { font-size: 12px; font-weight: 600; font-feature-settings: "tnum"; min-width: 30px; text-align: right; }
 .isle-cal-empty { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.55); }
 .isle-cal-accounts { font-size: 12px; color: rgba(10, 132, 255, 1); padding: 4px 8px; border-radius: 8px; }
 .isle-cal-accounts:hover { background-color: rgba(255, 255, 255, 0.08); }
@@ -1257,9 +1302,155 @@
 .isle-devices-dense .isle-device-level { min-width: 32px; font-size: 12px; }
 .isle-devices-scroll { -st-vfade-offset: 16px; }
 
+/* The tray pane: the top bar's own items in a row, as they are in the bar and 1.35 times the size (sidePanes.js scales it).
+ * Their look is the theme's, not set here. */
+.isle-bar-row { spacing: 6px; }
+/* The bar's own colour rules are for #panel: in the row an item's text and icons are white, lit under the pointer. */
+.isle-bar-row .isle-bar-item { color: #ffffff; }
+.isle-bar-row .isle-bar-item:hover, .isle-bar-row .isle-bar-item:focus { background-color: rgba(255, 255, 255, 0.12); }
+/* Vitals' own panel button can recalculate its sensor labels under the pointer. Keep its hit box fixed so hover
+   feedback cannot move the row out from under the pointer and repeatedly toggle hover. */
+.isle-bar-row .isle-bar-vitals,
+.isle-bar-row .isle-bar-vitals:hover,
+.isle-bar-row .isle-bar-vitals:focus,
+.isle-bar-row .isle-bar-vitals:active {
+  padding: 0 2px;
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+  transition: none;
+}
+.isle-bar-row .isle-bar-vitals:hover,
+.isle-bar-row .isle-bar-vitals:focus { background-color: rgba(255, 255, 255, 0.12); }
+/* Vitals: its readings are an icon and a label each, in a box that clips to its size. Even spacing, one icon size, no
+   ellipsis, and the label's own colour (a value over Vitals' threshold keeps the colour it sets) otherwise white. */
+.isle-bar-vitals .vitals-panel-menu { spacing: 6px; padding: 0 2px; }
+.isle-bar-vitals .vitals-panel-item { spacing: 4px; }
+.isle-bar-vitals .vitals-panel-icon { icon-size: 16px; padding: 0; margin: 0; color: #ffffff; }
+.isle-bar-vitals .vitals-panel-label { color: #ffffff; font-size: 13px; font-weight: 600; font-feature-settings: "tnum"; padding: 0; margin: 0; }
+/* Vitals' values on the closed pill (vitalsPill.js): icon and number, in the warning colour while over a limit. */
+.isle-vitals, .isle-vitals:hover, .isle-vitals:focus, .isle-vitals:active {
+  min-width: 0;
+  min-height: 0;
+  padding: 0 4px;
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+  transition: none;
+}
+.isle-vitals { border-radius: 8px; color: rgba(255, 255, 255, 0.85); }
+.isle-vitals:hover, .isle-vitals:focus, .isle-vitals:active { color: rgba(255, 255, 255, 0.85); background-color: transparent; }
+.isle-vitals-row { spacing: 8px; }
+.isle-vitals-entry { spacing: 4px; }
+.isle-vitals-text { font-size: 12px; font-weight: 600; font-feature-settings: "tnum"; }
+
+/* A corner island's closed pill (sideViews.js): its items in a row, as the centre island's trail. */
+.isle-side-closed { padding: 0 12px; spacing: 6px; color: #ffffff; }
+.isle-side-item { padding: 0 4px; border-radius: 8px; color: #ffffff; }
+.isle-side-item:hover { background-color: transparent; }
+
+/* A corner island open (sideViews.js SideOpenView): a header of icon buttons over the Active_Item's pane, which
+ * scrolls (sidePanes.js) when taller than the island's maximum. */
+.isle-side-open { padding-left: 14px; padding-right: 14px; padding-bottom: 14px; spacing: 8px; color: #ffffff; }
+.isle-side-open-header { height: 32px; }
+.isle-side-open-tabs { spacing: 4px; }
+.isle-side-open-tab { padding: 6px 8px; border-radius: 10px; color: rgba(255, 255, 255, 0.6); }
+.isle-side-open-tab:hover { background-color: transparent; }
+.isle-side-open-tab:checked { background-color: rgba(255, 255, 255, 0.16); color: #ffffff; }
+.isle-side-open-scroll { -st-vfade-offset: 16px; }
+/* Quick Settings in a corner island (sidePanes.js QuickPane): the island's own padding is the page's. */
+.isle-side-open .isle-side-quick { padding-left: 0; padding-right: 0; }
+
+/* An item's pane (sidePanes.js): one row per reading, its icon, its name and its value on the right, the value
+ * over a limit in the warning colour; a short dim line when there is nothing to show. */
+.isle-pane { spacing: 2px; }
+.isle-pane-row { spacing: 10px; padding: 6px 2px; }
+.isle-pane-action { padding: 0; border: 0; border-radius: 8px; background-color: transparent; }
+.isle-pane-action:hover, .isle-pane-action:focus { background-color: rgba(255, 255, 255, 0.1); }
+.isle-pane-icon { color: rgba(255, 255, 255, 0.7); }
+.isle-pane-label { font-size: 12.5px; color: rgba(255, 255, 255, 0.6); }
+.isle-pane-value { font-size: 13px; font-weight: 600; font-feature-settings: "tnum"; color: rgba(255, 255, 255, 0.9); }
+.isle-pane-empty { font-size: 12.5px; color: rgba(255, 255, 255, 0.45); padding: 10px 2px; }
+.isle-pane-clock-time { font-size: 30px; font-weight: 300; letter-spacing: 0.5px; padding-top: 6px; }
+.isle-pane-clock-date { font-size: 13px; color: rgba(255, 255, 255, 0.65); padding-top: 4px; }
+
+/* The Quick Settings page (quickSettings.js): a header (the battery, the system buttons), tiles and slider rows built
+ * by Isle that mirror GNOME's own toggles, and a detail view holding a toggle's menu. Heights and widths are set there,
+ * from quickSettingsRules.js, whose GAP (8px) is every gap here: between the header and the tiles, the rows, the tiles
+ * in a row, and the sliders. A tile is a rounded card, white when its toggle is on, with its menu's chevron on its
+ * right; its icon and a slider's sit 12px in from the start, a chevron's 12px in from the end. */
+.isle-quick-page { padding-bottom: 8px; }
+.isle-quick-header { padding-bottom: 32px; }
+.isle-quick-battery { spacing: 6px; color: #ffffff; }
+.isle-quick-battery-percent { font-size: 13px; font-weight: 600; font-feature-settings: "tnum"; }
+.isle-quick-header-buttons { spacing: 12px; }
+.isle-quick-content { spacing: 12px; }
+.isle-quick-row { spacing: 12px; }
+.isle-quick-tile { border-radius: 14px; background-color: rgba(255, 255, 255, 0.07); }
+.isle-quick-tile:checked { background-color: #ffffff; }
+.isle-quick-tile-main { border-radius: 14px; padding: 0 8px 0 12px; }
+.isle-quick-tile-main:hover { background-color: rgba(255, 255, 255, 0.08); }
+.isle-quick-tile:checked .isle-quick-tile-main:hover { background-color: rgba(0, 0, 0, 0.06); }
+.isle-quick-tile-body { spacing: 10px; }
+.isle-quick-icon { color: #ffffff; }
+.isle-quick-tile:checked .isle-quick-icon { color: #000000; }
+.isle-quick-tile-texts { spacing: 0; }
+.isle-quick-tile-title { font-size: 12.5px; font-weight: 600; color: #ffffff; }
+.isle-quick-tile-subtitle { font-size: 11px; color: rgba(255, 255, 255, 0.55); }
+.isle-quick-tile:checked .isle-quick-tile-title { color: #000000; }
+.isle-quick-tile:checked .isle-quick-tile-subtitle { color: rgba(0, 0, 0, 0.6); }
+.isle-quick-tile-chevron { padding: 0 12px 0 6px; border-radius: 14px; color: rgba(255, 255, 255, 0.6); }
+.isle-quick-tile-chevron:hover { background-color: transparent; }
+.isle-quick-tile:checked .isle-quick-tile-chevron { color: rgba(0, 0, 0, 0.6); }
+.isle-quick-tile:checked .isle-quick-tile-chevron:hover { background-color: transparent; }
+.isle-quick-slider-row { spacing: 12px; }
+.isle-quick-slider { spacing: 10px; padding: 0 8px; }
+.isle-quick-slider-icon { padding: 4px; border-radius: 12px; }
+.isle-quick-slider .isle-quick-tile-chevron { padding: 0 4px; }
+/* The knob is centred on the value, so at either end half of it hangs past the track: room for it. */
+.isle-quick-slider .isle-slider { margin: 0 6px; }
+.isle-quick-slider-icon:hover { background-color: transparent; }
+.isle-quick-header-button { width: 30px; height: 30px; border-radius: 15px; background-color: rgba(255, 255, 255, 0.07); }
+.isle-quick-header-button:hover { background-color: transparent; }
+.isle-quick-header-button:active { background-color: rgba(255, 255, 255, 0.24); }
+.isle-quick-scroll { -st-vfade-offset: 16px; }
+.isle-quick-detail-header { spacing: 6px; padding-bottom: 6px; }
+.isle-quick-detail-title { font-size: 14px; font-weight: 600; color: #ffffff; }
+/* The menu keeps GNOME's live controls and actions, while its popup frame and rows use Isle's surfaces. */
+.isle-quick-detail-panel { border-radius: 14px; padding: 4px; background-color: #1c1c1e; }
+.isle-quick-detail-body { padding: 0; spacing: 2px; }
+.isle-quick-detail-body .quick-toggle-menu-container,
+.isle-quick-detail-body .quick-toggle-menu-container:hover,
+.isle-quick-detail-body .quick-toggle-menu,
+.isle-quick-detail-body .quick-toggle-menu:hover,
+.isle-quick-detail-body .quick-toggle-menu:active,
+.isle-quick-detail-body .quick-toggle-menu:active:hover,
+.isle-quick-detail-body .quick-toggle-menu:active:focus,
+.isle-quick-detail-body .quick-toggle-menu:focus,
+.isle-quick-detail-body .quick-toggle-menu:focus:hover,
+.isle-quick-detail-body .quick-toggle-menu:insensitive {
+  margin: 0 !important; padding: 0 !important; border: none !important; border-radius: 0 !important;
+  background-color: transparent !important; box-shadow: none !important;
+}
+/* No min-height: GNOME's row labels fill the row's height from its top, so any height over theirs would leave the
+ * name above its icon. The padding alone makes the row. */
+.isle-quick-detail-body .popup-menu-item {
+  margin: 1px 0; padding: 9px 12px; spacing: 10px;
+  border: none; border-radius: 11px; color: #ffffff; background-color: transparent; box-shadow: none;
+}
+.isle-quick-detail-body .popup-menu-item:hover,
+.isle-quick-detail-body .popup-menu-item:active,
+.isle-quick-detail-body .popup-menu-item:selected { color: #ffffff; background-color: #2c2c2e; }
+.isle-quick-detail-body .popup-menu-item:insensitive,
+.isle-quick-detail-body .popup-inactive-menu-item { color: rgba(255, 255, 255, 0.48); }
+.isle-quick-detail-body .popup-menu-item .popup-menu-icon { min-width: 20px; icon-size: 16px; color: rgba(255, 255, 255, 0.88); }
+.isle-quick-detail-body .popup-menu-ornament { color: #ffffff; }
+.isle-quick-detail-body .popup-separator-menu-item { min-height: 1px; margin: 5px 10px; }
+.isle-quick-detail-body .popup-separator-menu-item-separator { height: 1px; background-color: rgba(255, 255, 255, 0.12); }
+
 /* Focused (from the keyboard), a button lights up: no ring around it. */
 .isle-pill:focus, .isle-pill-small:focus, .isle-notification-row:focus, .isle-output-button:focus,
-.isle-cal-today:focus, .isle-cal-month-title:focus, .isle-segment:focus, .isle-usage-dot:focus,
+.isle-cal-today:focus, .isle-cal-month-title:focus, .isle-segment:focus, .isle-usage-dot:focus, .isle-cal-list-dot:focus,
 .isle-recording-pill:focus {
   color: #ffffff;
 }
@@ -1298,26 +1489,37 @@
 .isle-page.isle-large .isle-reminder-limit { font-size: 12.5px; }
 .isle-page.isle-large .isle-reminders-empty { font-size: 14.5px; }
 #isleIsland .isle-page.isle-large .isle-reminder-field, #isleIsland .isle-page.isle-large .isle-reminder-field:focus { font-size: 14.5px; }
-.isle-page.isle-large .isle-cal-month-name { font-size: 13.5px; }
-.isle-page.isle-large .isle-cal-year { font-size: 13.5px; }
-.isle-page.isle-large .isle-cal-weekday { font-size: 11px; }
-.isle-page.isle-large .isle-cal-day { font-size: 12.5px; }
-.isle-page.isle-large .isle-cal-tall .isle-cal-day { font-size: 14.5px; }
-.isle-page.isle-large .isle-cal-tall.isle-cal-six-weeks .isle-cal-day { font-size: 13.5px; }
-.isle-page.isle-large .isle-cal-day-name { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-month-name { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-year { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-weekday { font-size: 12.5px; }
+.isle-page.isle-large .isle-cal-day { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-tall .isle-cal-day { font-size: 17px; }
+.isle-page.isle-large .isle-cal-tall.isle-cal-six-weeks .isle-cal-day { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-day-weekday { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-day-name { font-size: 19px; }
 .isle-page.isle-large .isle-cal-today { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-add { font-size: 14.5px; }
 .isle-page.isle-large .isle-cal-preview { font-size: 13.5px; }
 .isle-page.isle-large .isle-cal-target-name { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-target-row-name { font-size: 14.5px; }
 .isle-page.isle-large .isle-cal-target-row-account { font-size: 13.5px; }
-.isle-page.isle-large .isle-cal-event-title { font-size: 14.5px; }
-.isle-page.isle-large .isle-cal-event-time { font-size: 12.5px; }
-.isle-page.isle-large .isle-cal-world-city { font-size: 14.5px; }
-.isle-page.isle-large .isle-cal-world-meta { font-size: 12.5px; }
-.isle-page.isle-large .isle-cal-world-time { font-size: 14.5px; }
+.isle-page.isle-large .isle-cal-event-title { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-event-time { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-world-city { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-world-meta { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-world-time { font-size: 17px; }
 .isle-page.isle-large .isle-cal-world-chip-city { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-world-chip-time { font-size: 12.5px; }
+.isle-page.isle-large .isle-cal-card-title { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-weather-place { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-weather-now-temp { font-size: 29px; }
+.isle-page.isle-large .isle-cal-weather-summary { font-size: 14.5px; }
+.isle-page.isle-large .isle-cal-weather-meta { font-size: 12.5px; }
+.isle-page.isle-large .isle-cal-weather-hour-time { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-weather-hour-temp { font-size: 15.5px; }
+.isle-page.isle-large .isle-cal-weather-day { font-size: 14.5px; }
+.isle-page.isle-large .isle-cal-weather-low { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-weather-high { font-size: 13.5px; }
 .isle-page.isle-large .isle-cal-empty { font-size: 14.5px; }
 .isle-page.isle-large .isle-cal-accounts { font-size: 13.5px; }
 .isle-page.isle-large .isle-notifications-heading { font-size: 15.5px; }
@@ -1369,6 +1571,17 @@
 .isle-page.isle-large .isle-devices-dense .isle-device-name { font-size: 14.5px; }
 .isle-page.isle-large .isle-devices-dense .isle-device-status, .isle-page.isle-large .isle-devices-dense .isle-device-none { font-size: 12.5px; }
 .isle-page.isle-large .isle-devices-dense .isle-device-level { font-size: 13.5px; }
+.isle-page.isle-large .isle-bar-vitals .vitals-panel-label { font-size: 14.5px; }
+.isle-page.isle-large .isle-vitals-text { font-size: 13.5px; }
+.isle-side-open.isle-large .isle-pane-label { font-size: 14px; }
+.isle-side-open.isle-large .isle-pane-value { font-size: 14.5px; }
+.isle-side-open.isle-large .isle-pane-empty { font-size: 14px; }
+.isle-side-open.isle-large .isle-pane-clock-time { font-size: 33.5px; }
+.isle-side-open.isle-large .isle-pane-clock-date { font-size: 14.5px; }
+.isle-page.isle-large .isle-quick-battery-percent { font-size: 14.5px; }
+.isle-page.isle-large .isle-quick-tile-title { font-size: 14px; }
+.isle-page.isle-large .isle-quick-tile-subtitle { font-size: 12.5px; }
+.isle-page.isle-large .isle-quick-detail-title { font-size: 15.5px; }
 /* Large type: end */
 
 /* ── Glass theme ──────────────────────────────────────── */
@@ -1436,6 +1649,9 @@
 #isleIsland.isle-translucent .isle-cal-event-time { color: rgba(255, 255, 255, 0.77); }
 #isleIsland.isle-translucent .isle-compact-date { color: rgba(255, 255, 255, 0.8); }
 #isleIsland.isle-translucent .isle-cal-world-meta,
+#isleIsland.isle-translucent .isle-cal-weather-meta,
+#isleIsland.isle-translucent .isle-cal-weather-hour-time,
+#isleIsland.isle-translucent .isle-cal-weather-low,
 #isleIsland.isle-translucent .isle-cal-world-chip-city,
 #isleIsland.isle-translucent .isle-cal-empty { color: rgba(255, 255, 255, 0.7); }
 #isleIsland.isle-translucent .isle-notifications-heading { color: rgba(255, 255, 255, 0.73); }
@@ -1523,6 +1739,7 @@
 #isleIsland.isle-translucent .isle-notification-row,
 #isleIsland.isle-translucent .isle-cal-event,
 #isleIsland.isle-translucent .isle-cal-world-row,
+#isleIsland.isle-translucent .isle-cal-card,
 #isleIsland.isle-translucent .isle-clip,
 #isleIsland.isle-translucent .isle-output-button.active {
   background-color: rgba(255, 255, 255, 0.08);
@@ -1631,8 +1848,8 @@
 #isleIsland.isle-translucent .isle-cal-dot.on-today { background-color: #ffffff; }
 #isleIsland.isle-translucent .isle-cal-day:hover { background-color: rgba(255, 255, 255, 0.16); }
 #isleIsland.isle-translucent .isle-cal-day.selected { background-color: rgba(255, 255, 255, 0.26); }
-#isleIsland.isle-translucent .isle-cal-day.today { background-color: #ff453a; }
-#isleIsland.isle-translucent .isle-cal-day.today:hover { background-color: #ff5f55; }
+#isleIsland.isle-translucent .isle-cal-day.today { background-color: #3584e4; }
+#isleIsland.isle-translucent .isle-cal-day.today:hover { background-color: #1c71d8; }
 
 /* Signal colours lifted for the lighter grey, so they read without glaring: red, green, orange text and icons, links. */
 #isleIsland.isle-translucent .isle-recording-time,
@@ -1724,6 +1941,7 @@
 #isleIsland.isle-glass-dark .isle-notification-row,
 #isleIsland.isle-glass-dark .isle-cal-event,
 #isleIsland.isle-glass-dark .isle-cal-world-row,
+#isleIsland.isle-glass-dark .isle-cal-card,
 #isleIsland.isle-glass-dark .isle-clip,
 #isleIsland.isle-glass-dark .isle-output-button.active { background-color: rgba(255, 255, 255, 0.1); }
 #isleIsland.isle-glass-dark .isle-notification-row:hover,
@@ -1813,6 +2031,13 @@
 #isleIsland.isle-accent-system .isle-cal-world-toggle:checked,
 #isleIsland.isle-accent-system .isle-dnd-toggle:checked,
 #isleIsland.isle-accent-system .isle-slider-fill { color: -st-accent-fg-color; background-color: -st-accent-color; }
+#isleIsland.isle-accent-system .isle-cal-day.today { color: -st-accent-fg-color; background-color: -st-accent-color; }
+#isleIsland.isle-accent-system .isle-cal-day.today:hover { background-color: st-lighten(-st-accent-color, 5%); }
+#isleIsland.isle-accent-system .isle-quick-tile:checked { background-color: -st-accent-color; }
+#isleIsland.isle-accent-system .isle-quick-tile:checked .isle-quick-icon,
+#isleIsland.isle-accent-system .isle-quick-tile:checked .isle-quick-tile-title,
+#isleIsland.isle-accent-system .isle-quick-tile:checked .isle-quick-tile-subtitle,
+#isleIsland.isle-accent-system .isle-quick-tile:checked .isle-quick-tile-chevron { color: -st-accent-fg-color; }
 /* The seekbar with its wave on (media.js): white on every look and accent, as the wave itself. */
 #isleIsland .isle-slider.isle-slider-white .isle-slider-fill { background-color: #ffffff; }
 #isleIsland.isle-accent-system .isle-pill-accent:hover,
@@ -1841,3 +2066,7 @@
 #isleIsland.isle-glass-dark .isle-call-control:checked,
 #isleIsland.isle-glass-dark .isle-cal-world-toggle:checked,
 #isleIsland.isle-glass-dark .isle-dnd-toggle:checked { box-shadow: none; }
+
+/* A side container: a pill of its own beside the closed island. */
+.isle-side-container { background-color: rgba(0, 0, 0, 1); border-radius: 999px; padding: 0 12px; height: 28px; }
+.isle-side-container-row { spacing: 8px; }
