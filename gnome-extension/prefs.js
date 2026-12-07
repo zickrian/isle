@@ -386,6 +386,7 @@ export default class IslePreferences extends ExtensionPreferences {
         const system = new Adw.PreferencesGroup({title: 'System'});
         system.add(switchRow(settings, 'replace-osd', 'Volume and brightness', 'Show them in the island instead of the centre of the screen'));
         system.add(switchRow(settings, 'alert-power', 'Charging and battery', 'Plugged in, unplugged, full and low'));
+        system.add(switchRow(settings, 'alert-power-mode', 'Power mode', 'Switching to Power Saver, Balanced or Performance'));
         system.add(switchRow(settings, 'alert-network', 'Network', 'When the connection drops'));
         system.add(switchRow(settings, 'alert-bluetooth', 'Bluetooth', 'Devices connecting, with their battery'));
         system.add(switchRow(settings, 'alert-bluetooth-battery', 'Bluetooth battery',

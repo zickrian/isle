@@ -217,6 +217,11 @@
       <summary>Alert when a Bluetooth device's battery is low</summary>
       <description>At 20, 10 and 5 percent, once per level on the way down, for each connected device that reports its battery; again once it has charged more than 5 points above that level. Like the laptop's low battery, it shows during Do Not Disturb.</description>
     </key>
+    <key name="alert-power-mode" type="b">
+      <default>true</default>
+      <summary>Show power mode alerts</summary>
+      <description>When the power mode switches between Power Saver, Balanced and Performance.</description>
+    </key>
     <key name="alert-caps-lock" type="b">
       <default>true</default>
       <summary>Show Caps Lock alerts</summary>

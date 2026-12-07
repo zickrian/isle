@@ -34,6 +34,7 @@ import {refreshClocks} from './wallClock.js';
 import {NotificationCenter} from './notifications.js';
 import {PrivacyMonitor} from './privacy.js';
 import {PeekView} from './peek.js';
+import {PowerProfile} from './powerProfile.js';
 import {pageOrder} from './pageOrder.js';
 import * as Playback from './playback.js';
 import {KeyboardWatcher, OsdHook, REACH_PX, TopBar, windowAtTop} from './shell.js';
@@ -424,6 +425,13 @@ export class Controller {
         this._connectSignals();
         this._keyboard = new KeyboardWatcher();
         this._keyboard.connect('caps-lock', (_watcher, on) => this._postSystemAlert(Alerts.capsLock(on), 'caps-lock'));
+        // Only a switch is shown: the first reading (and the daemon coming or going) is not one.
+        this._powerProfile = new PowerProfile(() => {
+            const mode = this._powerProfile?.active ?? null;
+            if (mode && this._powerMode && mode !== this._powerMode)
+                this._postSystemAlert(Alerts.powerMode(mode), 'power-mode');
+            this._powerMode = mode;
+        });
         this._osd = new OsdHook((icon, label, level, maxLevel, displays) => this._showOsd(icon, label, level, maxLevel, displays));
         this._watchIdle();
         this._installedApps = new InstalledApps();
@@ -2445,7 +2453,7 @@ export class Controller {
         this._showAlert(alert);
     }
 
-    /** A system alert of `category` (power, network, bluetooth, caps-lock), if wanted; only a low battery gets
+    /** A system alert of `category` (power, power-mode, network, bluetooth, caps-lock), if wanted; only a low battery gets
      * through Do Not Disturb. */
     _postSystemAlert(alert, category, urgent = false) {
         if (!alert || !this._settings.get_boolean(`alert-${category}`))
@@ -3597,7 +3605,7 @@ export class Controller {
         if (this._monitorsChanged)
             Main.layoutManager.disconnect(this._monitorsChanged);
         this._releaseScanout();
-        for (const part of [this._osd, this._keyboard, this._reminders, this._installedApps])
+        for (const part of [this._osd, this._powerProfile, this._keyboard, this._reminders, this._installedApps])
             part?.destroy();
         this._shelfHelper?.destroy();
         // No island to answer agents' asks: they ask in their terminals.

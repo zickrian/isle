@@ -90,6 +90,21 @@ export function osd(gicon, text, level, maxLevel) {
     };
 }
 
+const POWER_MODES = {
+    'power-saver': {icon: 'power-profile-power-saver-symbolic', status: 'Power Saver'},
+    'balanced': {icon: 'power-profile-balanced-symbolic', status: 'Balanced'},
+    'performance': {icon: 'power-profile-performance-symbolic', status: 'Performance'},
+};
+
+/** The power mode switched to `name` ("performance"), or null for one this does not know. */
+export function powerMode(name) {
+    const mode = Object.hasOwn(POWER_MODES, name) ? POWER_MODES[name] : null;
+    if (!mode)
+        return null;
+    return {key: 'power-mode', priority: 'instant', transient: true, icon: mode.icon, title: 'Power mode',
+        status: mode.status, tone: 'neutral', duration: OSD_DURATION};
+}
+
 /** Caps Lock turned on or off; it rises only when on. */
 export function capsLock(on) {
     return {
