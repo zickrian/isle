@@ -825,22 +825,18 @@
 .isle-cal-day.today:hover { background-color: #1c71d8; }
 /* Six weeks in a month have 17 px rows: smaller days, still round. */
 .isle-cal-six-weeks .isle-cal-day { width: 16px; height: 16px; border-radius: 8px; }
-/* A taller page (Settings → Size: Large): larger days, as many weeks in its rows. */
-.isle-cal-tall .isle-cal-day { width: 36px; height: 36px; border-radius: 18px; font-size: 17px; }
-.isle-cal-tall.isle-cal-six-weeks .isle-cal-day { width: 32px; height: 32px; border-radius: 16px; font-size: 16px; }
-/* Its dot kept in the circle's bottom edge, the rows taller than the days: (row − day) / 2 above the row's bottom. */
-.isle-cal-tall .isle-cal-dot { margin-bottom: 12px; }
-.isle-cal-tall.isle-cal-six-weeks .isle-cal-dot { margin-bottom: 12px; }
+/* A taller grid sizes its days and dots from its rows, in code (`dayStyle` in pages/calendar.js). */
 
-/* A day with events: a dot inside its circle, below the number. */
+/* A day with events: a dot inside its circle, below the number, quiet enough that a month of busy days reads as
+ * days first; on today's blue it is white. */
 .isle-cal-dot {
   width: 3px;
   height: 3px;
   margin-bottom: 4px;
   border-radius: 2px;
-  background-color: #ffffff;
+  background-color: rgba(255, 255, 255, 0.38);
 }
-.isle-cal-dot.on-today { background-color: #ffffff; }
+.isle-cal-dot.on-today { background-color: rgba(255, 255, 255, 0.9); }
 
 /* The day's events. */
 .isle-cal-agenda { spacing: 9px; }
@@ -1376,8 +1372,6 @@
 .isle-page.isle-large .isle-cal-year { font-size: 15.5px; }
 .isle-page.isle-large .isle-cal-weekday { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-day { font-size: 13.5px; }
-.isle-page.isle-large .isle-cal-tall .isle-cal-day { font-size: 17px; }
-.isle-page.isle-large .isle-cal-tall.isle-cal-six-weeks .isle-cal-day { font-size: 15.5px; }
 .isle-page.isle-large .isle-cal-day-weekday { font-size: 13.5px; }
 .isle-page.isle-large .isle-cal-day-name { font-size: 19px; }
 .isle-page.isle-large .isle-cal-today { font-size: 12.5px; }
@@ -1714,8 +1708,8 @@
 #isleIsland.isle-translucent .isle-usage-dot { background-color: rgba(255, 255, 255, 0.3); }
 #isleIsland.isle-translucent .isle-usage-dot:hover { background-color: rgba(255, 255, 255, 0.55); }
 #isleIsland.isle-translucent .isle-usage-dot.shown { background-color: #ffffff; }
-#isleIsland.isle-translucent .isle-cal-dot { background-color: #ffffff; }
-#isleIsland.isle-translucent .isle-cal-dot.on-today { background-color: #ffffff; }
+#isleIsland.isle-translucent .isle-cal-dot { background-color: rgba(255, 255, 255, 0.5); }
+#isleIsland.isle-translucent .isle-cal-dot.on-today { background-color: rgba(255, 255, 255, 0.9); }
 #isleIsland.isle-translucent .isle-cal-day:hover { background-color: rgba(255, 255, 255, 0.16); }
 #isleIsland.isle-translucent .isle-cal-day.selected { background-color: rgba(255, 255, 255, 0.26); }
 #isleIsland.isle-translucent .isle-cal-day.today { background-color: #3584e4; }

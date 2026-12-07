@@ -15,7 +15,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {REMINDER_LATE_MS, occurrenceKey, parseReminderId, spanOf, standsInFor} from '../calendarRules.js';
-import {VERTICAL, iconSize, onUiScale, px, uiScale} from '../compat.js';
+import {VERTICAL, cssLength, iconSize, onUiScale, px, uiScale} from '../compat.js';
 import * as Format from '../format.js';
 import {icon, iconButton, label, underGear} from '../widgets.js';
 import {WeatherService, temperatureUnit} from '../weather.js';
@@ -35,6 +35,18 @@ const STANDARD_PAGE_HEIGHT = 150;
 /** `.isle-page`'s padding above the page's content, in CSS pixels. */
 const PAGE_TOP = 6;
 const TALL_ROW_HEIGHT = 52;
+/** A tall grid's day circle and busy dot for rows `row` CSS pixels high: the circle a little air short of the row
+ * (at most 36 px), its number in proportion, the dot inside the circle's lower edge. */
+function dayStyle(row, large) {
+    const size = Math.max(20, Math.min(36, row - 5));
+    const font = Math.round(size * 0.46) + (large ? 1 : 0);
+    const dotFromBottom = (row - size) / 2 + Math.round(size * 0.11);
+    return {
+        day: `width: ${cssLength(size)}; height: ${cssLength(size)}; border-radius: ${cssLength(size / 2)}; font-size: ${cssLength(font)};`,
+        dot: `margin-bottom: ${cssLength(dotFromBottom)};`,
+    };
+}
+
 /** Events of a desktop calendar with no colour of its own (blue), and Isle's own (orange), as RGB. */
 const SYSTEM_COLOR = [10, 132, 255];
 const OWN_COLOR = [255, 159, 10];
@@ -970,7 +982,11 @@ export const CalendarPage = GObject.registerClass({
         const lead = (month.getDay() - this._weekStart + 7) % 7;
         const rows = Math.ceil((lead + daysInMonth) / 7);
         const tall = this._gridHeight > GRID_HEIGHT;
-        const rowHeight = px(Math.min(tall ? TALL_ROW_HEIGHT : MAX_ROW_HEIGHT, Math.floor(this._gridHeight / rows)));
+        const rowCss = Math.min(tall ? TALL_ROW_HEIGHT : MAX_ROW_HEIGHT, Math.floor(this._gridHeight / rows));
+        const rowHeight = px(rowCss);
+        // Taller rows take larger days, but sized from the row they get: the forecast under the month can leave
+        // the grid only a little over the standard, and fixed 36 px days in 36 px rows touched and hid their dots.
+        this._dayStyle = tall ? dayStyle(rowCss, this.has_style_class_name('isle-large')) : null;
 
         this._grid.destroy_all_children();
         this._grid.set_style_class_name(['isle-cal-grid', rows > 5 && 'isle-cal-six-weeks', tall && 'isle-cal-tall']
@@ -1006,6 +1022,7 @@ export const CalendarPage = GObject.registerClass({
         const cell = new St.Widget({layout_manager: new Clutter.BinLayout(), style_class: 'isle-cal-cell'});
         const button = new St.Button({
             style_class: this._dayClass(day),
+            style: this._dayStyle?.day ?? null,
             label: String(day.getDate()),
             can_focus: true,
             accessible_name: dateTime(day).format('%A %-d %B'),
@@ -1020,6 +1037,7 @@ export const CalendarPage = GObject.registerClass({
             // Inside the circle's lower edge, centered under the number.
             cell.add_child(new St.Widget({
                 style_class: `isle-cal-dot${today ? ' on-today' : ''}`,
+                style: this._dayStyle?.dot ?? null,
                 x_expand: true,
                 y_expand: true,
                 x_align: Clutter.ActorAlign.CENTER,
