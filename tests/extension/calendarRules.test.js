@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {REMINDER_LATE_MS, occurrenceKey, parseReminderId, spanOf, standsInFor} from '../../gnome-extension/src/calendarRules.js';
+import {REMINDER_LATE_MS, agendaHeight, occurrenceKey, pageHeightFor, parseReminderId, spanOf, standsInFor} from '../../gnome-extension/src/calendarRules.js';
 
 const MINUTE = 60 * 1000;
 const NOW = new Date(2026, 9, 28, 8, 45).getTime();
@@ -93,4 +93,18 @@ test('a recurring event\'s reminder is matched to its own occurrence', () => {
     // Without a recurrence line, the event as a whole.
     const whole = parseReminderId(`work\nstandup\n${seconds(at(8, 45))}`);
     assert.equal(standsInFor(whole, [today, tomorrow], state()), true);
+});
+
+test('agendaHeight stacks the sections with their spacing', () => {
+    assert.equal(agendaHeight([], 9), 0);
+    assert.equal(agendaHeight([40], 9), 40);
+    assert.equal(agendaHeight([40, 30, 100, 20], 9), 217);
+});
+
+test('pageHeightFor fits the content within the room, never under the base', () => {
+    assert.equal(pageHeightFor({base: 150, room: 400, content: 100}), 150);
+    assert.equal(pageHeightFor({base: 150, room: 400, content: 250.2}), 251);
+    assert.equal(pageHeightFor({base: 150, room: 400, content: 900}), 400);
+    assert.equal(pageHeightFor({base: 150, room: null, content: 900}), 900);
+    assert.equal(pageHeightFor({base: 210, room: 180, content: 900}), 210);
 });

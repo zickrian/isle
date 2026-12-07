@@ -26,6 +26,8 @@ export const Page = GObject.registerClass({
         'news-changed': {},
         // `available` changed.
         'availability-changed': {},
+        // The page's own height, which it picks from its content (`heightFor`), is not what it is now.
+        'height-wanted': {},
         // Changed out of sight: worth laying out before it is next shown (see `markCold`).
         'cold': {},
     },

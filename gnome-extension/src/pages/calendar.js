@@ -14,9 +14,12 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {REMINDER_LATE_MS, occurrenceKey, parseReminderId, spanOf, standsInFor} from '../calendarRules.js';
-import {VERTICAL, iconSize, onUiScale, px} from '../compat.js';
+import {VERTICAL, iconSize, onUiScale, px, uiScale} from '../compat.js';
 import * as Format from '../format.js';
 import {icon, iconButton, label, underGear} from '../widgets.js';
+import {WeatherService, temperatureUnit} from '../weather.js';
+import * as WeatherRules from '../weatherRules.js';
+import {agendaHeight, pageHeightFor} from '../calendarRules.js';
 import * as WorldClocks from '../worldClocks.js';
 import {Page} from './page.js';
 import {onHover} from './tasks.js';
@@ -28,7 +31,11 @@ import {onHover} from './tasks.js';
 const GRID_HEIGHT = 105;
 const MAX_ROW_HEIGHT = 21;
 const STANDARD_PAGE_HEIGHT = 150;
-const TALL_ROW_HEIGHT = 32;
+/** `.isle-page`'s padding above the page's content, in CSS pixels. */
+const PAGE_TOP = 6;
+const CALENDAR_WIDTH = 680;
+const LARGE_CALENDAR_WIDTH = 720;
+const TALL_ROW_HEIGHT = 52;
 /** Events of a desktop calendar with no colour of its own (blue), and Isle's own (orange), as RGB. */
 const SYSTEM_COLOR = [10, 132, 255];
 const OWN_COLOR = [255, 159, 10];
@@ -173,6 +180,18 @@ export const CalendarPage = GObject.registerClass({
         this._worldChanged = this._worldSettings?.connect('changed::locations', () => this._syncWorld()) ?? 0;
         this.connect('destroy', () => this._worldChanged && this._worldSettings.disconnect(this._worldChanged));
 
+        /** Weather forecast rendered after the day's events in the same scroll list. */
+        this._weather = new WeatherService();
+        this._weatherChanged = this._weather.connect('changed', () => this._syncWeather());
+        this._weatherKeys = ['weather-in-calendar', 'weather-unit'].map(key =>
+            settings.connect(`changed::${key}`, () => this._syncWeatherSettings()));
+        this.connect('destroy', () => {
+            this._weather.disconnect(this._weatherChanged);
+            this._weather.destroy();
+            this._weatherKeys.forEach(id => settings.disconnect(id));
+        });
+        this._syncWeatherSettings();
+
         this.watch(['events'], () => {
             this._refresh();
             this._scheduleAlarm();
@@ -185,6 +204,9 @@ export const CalendarPage = GObject.registerClass({
         onUiScale(this, () => {
             this._shownMonth = this._shownAgenda = null;
             this._refresh();
+            this._wantHeight();
+            if (this._weather.enabled)
+                this._renderWeather();
         }, {now: false});
     }
 
@@ -203,6 +225,10 @@ export const CalendarPage = GObject.registerClass({
         this._scheduleAlarm();
         // Each new day (and month) asked for, opened or not.
         this._scheduleMidnight();
+    }
+
+    get preferredWidth() {
+        return px(this._gridHeight > GRID_HEIGHT ? LARGE_CALENDAR_WIDTH : CALENDAR_WIDTH);
     }
 
     /** Asks the desktop's calendars for the month shown, the day picked, and today and tomorrow for the alarms,
@@ -296,20 +322,19 @@ export const CalendarPage = GObject.registerClass({
     _buildMonth() {
         const column = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-month', y_align: Clutter.ActorAlign.CENTER});
 
-        // "OCTOBER 2026" in red; click it for today.
+        // "OCTOBER 2026" between the arrows; click it for today.
         const header = new St.BoxLayout({style_class: 'isle-cal-month-header'});
         const title = new St.BoxLayout({style_class: 'isle-cal-month-title-box'});
         this._monthName = label('', 'isle-cal-month-name');
         this._year = label('', 'isle-cal-year');
         title.add_child(this._monthName);
         title.add_child(this._year);
-        const titleButton = new St.Button({style_class: 'isle-cal-month-title', child: title, can_focus: true, accessible_name: 'Go to today', x_expand: true, x_align: Clutter.ActorAlign.START});
+        const titleButton = new St.Button({style_class: 'isle-cal-month-title', child: title, can_focus: true, accessible_name: 'Go to today', x_expand: true, x_align: Clutter.ActorAlign.CENTER});
         titleButton.connect('clicked', () => this._goToToday());
-        // Its text on the page's edge, as the other pages' titles; the pill it lights on hover reaches past it.
-        onUiScale(titleButton, scale => (titleButton.translation_x = -4 * scale));
-        header.add_child(titleButton);
+        // The name between the arrows, as GNOME's own calendar sets it.
         header.add_child(iconButton('isle-chevron-left-symbolic', 'isle-button-flat isle-cal-arrow',
             () => this._moveMonth(-1), {size: 11, accessibleName: 'Previous month'}));
+        header.add_child(titleButton);
         header.add_child(iconButton('isle-chevron-right-symbolic', 'isle-button-flat isle-cal-arrow',
             () => this._moveMonth(1), {size: 11, accessibleName: 'Next month'}));
         column.add_child(header);
@@ -338,11 +363,17 @@ export const CalendarPage = GObject.registerClass({
     /** Day header, the add field, the event list with its empty state, and the world clocks. */
     _buildAgenda() {
         const column = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-agenda', x_expand: true, y_expand: true});
+        this._agenda = column;
 
         const header = new St.BoxLayout({style_class: 'isle-cal-day-header'});
-        this._dayName = label('', 'isle-cal-day-name', {x_expand: true});
+        // The weekday small and dim over the date, large; the weekday is hidden where the title is words.
+        const heading = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-day-heading', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        this._dayWeekday = label('', 'isle-cal-day-weekday');
+        this._dayName = label('', 'isle-cal-day-name');
         this._dayName.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        header.add_child(this._dayName);
+        heading.add_child(this._dayWeekday);
+        heading.add_child(this._dayName);
+        header.add_child(heading);
         this._todayButton = new St.Button({style_class: 'isle-cal-today', label: 'Today', can_focus: true, y_align: Clutter.ActorAlign.CENTER});
         this._todayButton.connect('clicked', () => this._goToToday());
         header.add_child(this._todayButton);
@@ -398,8 +429,19 @@ export const CalendarPage = GObject.registerClass({
         });
         column.add_child(this._entry);
 
-        const listArea = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
-        this._list = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-events'});
+        const listArea = this._listArea = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
+        this._list = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-list', x_expand: true});
+        this._noEventsInline = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-empty-inline', visible: false});
+        this._noEventsInline.add_child(label('No events', 'isle-cal-empty'));
+        this._noAccountsInline = new St.Button({style_class: 'isle-cal-accounts', label: 'Add calendars in Online Accounts',
+            can_focus: true, visible: false});
+        this._noAccountsInline.connect('clicked', () => this._openOnlineAccounts());
+        this._noEventsInline.add_child(this._noAccountsInline);
+        this._list.add_child(this._noEventsInline);
+        this._eventRows = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-event-list', x_expand: true});
+        this._list.add_child(this._eventRows);
+        this._weatherList = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-events isle-cal-weather', x_expand: true, visible: false});
+        this._list.add_child(this._weatherList);
         this._scroll = new St.ScrollView({
             style_class: 'isle-cal-scroll',
             hscrollbar_policy: St.PolicyType.NEVER,
@@ -409,17 +451,21 @@ export const CalendarPage = GObject.registerClass({
             y_expand: true,
         });
         this._scroll.set_child(this._list);
-        listArea.add_child(this._scroll);
+        const listViewport = new St.BoxLayout({style_class: 'isle-cal-list-viewport', x_expand: true, y_expand: true});
+        listViewport.add_child(this._scroll);
+        this._eventDots = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-list-dots', y_align: Clutter.ActorAlign.CENTER});
+        listViewport.add_child(this._eventDots);
+        listArea.add_child(listViewport);
+        const adjustment = this._scroll.vadjustment;
+        for (const property of ['value', 'upper', 'page-size'])
+            adjustment.connect(`notify::${property}`, () => this._syncEventDots());
         this._noEvents = new St.BoxLayout({...VERTICAL, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER,
             x_expand: true, y_expand: true});
         this._noEvents.add_child(label('No events', 'isle-cal-empty', {x_align: Clutter.ActorAlign.CENTER}));
         // With no calendar account at all, where to add one.
         this._noAccounts = new St.Button({style_class: 'isle-cal-accounts', label: 'Add calendars in Online Accounts',
             can_focus: true, x_align: Clutter.ActorAlign.CENTER, visible: false});
-        this._noAccounts.connect('clicked', () => {
-            GLib.spawn_async(null, ['gnome-control-center', 'online-accounts'], null, GLib.SpawnFlags.SEARCH_PATH, null);
-            this.emit('request-close');
-        });
+        this._noAccounts.connect('clicked', () => this._openOnlineAccounts());
         this._noEvents.add_child(this._noAccounts);
         listArea.add_child(this._noEvents);
         this._worldList = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-events isle-cal-world', x_expand: true});
@@ -451,23 +497,24 @@ export const CalendarPage = GObject.registerClass({
         this._worldButton.visible = this._cities.length > 0;
         if (!this._cities.length && this._showingWorld)
             this._setShowingWorld(false);
-        this._worldStrip.visible = this._cities.length > 0 && !this._showingWorld;
+        this._syncStrip();
         this._buildWorld();
         this.markCold();
     }
 
     /** Swaps the events for the world clocks, or back; the globe button follows. */
     _setShowingWorld(showing) {
-        if (showing)
+        if (showing) {
             this._setPicking(false);
+        }
         this._showingWorld = showing;
         this._worldButton.checked = showing;
         this._worldButton.child.opacity = showing ? 255 : 150;
         if (showing)
             this._stopAdding();
-        this._entry.visible = !showing;
+        this._syncEntry();
         this._worldScroll.visible = showing;
-        this._worldStrip.visible = !showing && this._cities.length > 0;
+        this._syncStrip();
         this._tickWorld();
         this._renderDayHeader();
         this._refresh();
@@ -533,6 +580,112 @@ export const CalendarPage = GObject.registerClass({
         }
         if (this.active)
             this.later('world', (60 - now.get_seconds()) * 1000 + 50, () => this._tickWorld());
+    }
+
+    // Weather
+
+    /** The field is for events: not while the world clocks or calendars to pick from are shown. */
+    _syncEntry() {
+        this._entry.visible = !this._showingWorld && !this._picking;
+        this._wantHeight();
+    }
+
+    /** The cities' strip sits under the events and forecast in the regular calendar view. */
+    _syncStrip() {
+        this._worldStrip.visible = this._cities.length > 0 && !this._showingWorld && !this._picking;
+        this._wantHeight();
+    }
+
+    /** Settings → Calendar → Weather, and its unit: the service asks for nothing while it is off. */
+    _syncWeatherSettings() {
+        this._unit = temperatureUnit(this._settings.get_string('weather-unit'));
+        this._weather.enabled = this._settings.get_boolean('weather-in-calendar');
+        this._syncWeather();
+    }
+
+    /** The forecast at the bottom of the calendar, from what the service has now. */
+    _syncWeather() {
+        const view = this._weather.view;
+        this._weatherList.visible = view.status !== 'off';
+        if (this._weatherList.visible)
+            this._renderWeather();
+        this._noEventsInline.visible = (this._eventCount ?? 0) === 0 && this._weatherList.visible;
+        this._syncListShown();
+        this.markCold();
+    }
+
+    /** "2:00" or "14:00": the hour a slot begins. */
+    _hourText(ms) {
+        return WeatherRules.hourLabel(ms, Format.uses12Hour());
+    }
+
+    /** The full view: the place's weather now, the next hours, then the days; or a line saying why not. */
+    _renderWeather() {
+        const view = this._weather.view;
+        const list = this._weatherList;
+        list.destroy_all_children();
+        if (view.status !== 'ready') {
+            const hint = view.status === 'no-location' ? 'No place yet. Add one in GNOME Weather.' : 'Loading the weather…';
+            list.add_child(label(hint, 'isle-cal-empty', {x_align: Clutter.ActorAlign.CENTER}));
+            return;
+        }
+        const unit = this._unit;
+        const temp = celsius => WeatherRules.formatTemp(celsius, unit);
+        const {current} = view;
+
+        // One card: "Weather" and the place, the sky now, the next hours, then the days.
+        const card = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-card isle-cal-weather-card', x_expand: true});
+        const title = new St.BoxLayout({style_class: 'isle-cal-weather-title'});
+        title.add_child(label('Weather', 'isle-cal-card-title', {x_expand: true}));
+        const place = label(view.name ?? '', 'isle-cal-weather-place');
+        place.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        title.add_child(place);
+        card.add_child(title);
+
+        const now = new St.BoxLayout({style_class: 'isle-cal-weather-now'});
+        now.add_child(new St.Icon({gicon: icon(WeatherRules.iconFor(current.icon)), icon_size: iconSize(30),
+            style_class: 'isle-cal-weather-now-icon', y_align: Clutter.ActorAlign.CENTER}));
+        now.add_child(label(temp(current.temp), 'isle-cal-weather-now-temp'));
+        const details = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-weather-details', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        const summary = label(current.summary || 'Weather', 'isle-cal-weather-summary');
+        summary.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        details.add_child(summary);
+        const today = view.daily[0];
+        const more = [current.apparent !== null ? `Feels like ${temp(current.apparent)}` : '',
+            today ? `H ${temp(today.max)}  L ${temp(today.min)}` : ''].filter(Boolean).join(' · ');
+        if (more) {
+            const line = label(more, 'isle-cal-weather-meta');
+            line.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            details.add_child(line);
+        }
+        now.add_child(details);
+        card.add_child(now);
+
+        if (view.hourly.length) {
+            const hours = new St.BoxLayout({style_class: 'isle-cal-weather-hours'});
+            for (const slot of view.hourly) {
+                const column = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-weather-hour', x_expand: true});
+                column.add_child(label(this._hourText(slot.time), 'isle-cal-weather-hour-time', {x_align: Clutter.ActorAlign.CENTER}));
+                column.add_child(new St.Icon({gicon: icon(WeatherRules.iconFor(slot.icon)), icon_size: iconSize(16),
+                    style_class: 'isle-cal-weather-hour-icon', x_align: Clutter.ActorAlign.CENTER}));
+                column.add_child(label(temp(slot.temp), 'isle-cal-weather-hour-temp', {x_align: Clutter.ActorAlign.CENTER}));
+                hours.add_child(column);
+            }
+            card.add_child(hours);
+        }
+
+        for (const [i, day] of view.daily.entries()) {
+            const row = new St.BoxLayout({style_class: 'isle-cal-weather-row'});
+            row.add_child(label(i === 0 ? 'Today' : dateTime(day.date).format('%A'), 'isle-cal-weather-day', {x_expand: true}));
+            row.add_child(new St.Icon({gicon: icon(day.icon), icon_size: iconSize(16), style_class: 'isle-cal-weather-day-icon',
+                y_align: Clutter.ActorAlign.CENTER}));
+            row.add_child(label(temp(day.min), 'isle-cal-weather-low'));
+            row.add_child(label(temp(day.max), 'isle-cal-weather-high'));
+            card.add_child(row);
+        }
+        list.add_child(card);
+        if (view.old !== null)
+            list.add_child(label(`Updated ${timeText(new Date(view.old))}`, 'isle-cal-weather-meta'));
     }
 
     // The desktop's calendars
@@ -679,10 +832,49 @@ export const CalendarPage = GObject.registerClass({
         return true;
     }
 
+    /** The page as tall as the right column needs (heading, field, forecast, strip), not less than Size gives it and
+     * within the room of the display; the month keeps the height Size gives it (`base`), not the column's. */
+    heightFor(base, room) {
+        this._base = base;
+        this._room = room;
+        return pageHeightFor({base, room, content: this._contentHeight()});
+    }
+
+    /** What the right column needs in CSS pixels, its list whole: the events and forecast, the clocks or the calendars
+     * to pick from, whichever is shown. Measured, as the forecast's rows and the events' count vary. */
+    _contentHeight() {
+        const scale = uiScale();
+        const column = this._agenda;
+        const list = this._showingWorld ? this._worldList : this._picking ? this._targetList
+            : this._scroll.visible ? this._list : this._noEvents;
+        const heights = column.get_children().filter(child => child.visible)
+            .map(child => (child === this._listArea ? list : child).get_preferred_height(-1)[1] / scale);
+        const spacing = column.get_theme_node().get_length('spacing') / scale;
+        return PAGE_TOP + agendaHeight(heights, spacing);
+    }
+
+    /** The column grew or shrank (the forecast came, an event was added, the clocks were toggled): the island is
+     * told, once the change is laid out, if the page is not the height it now asks for. */
+    _wantHeight() {
+        if (this._base === undefined)
+            return;
+        this.later('height', 0, () => {
+            if (pageHeightFor({base: this._base, room: this._room, content: this._contentHeight()}) !== this.pageHeight)
+                this.emit('height-wanted');
+        });
+    }
+
     /** Taller or back (Settings → Size): the month drawn again for its new room. */
     onPageHeight(height) {
-        this._gridHeight = GRID_HEIGHT + Math.max(0, height - STANDARD_PAGE_HEIGHT);
+        const previousWidth = this.preferredWidth;
+        // Let the month use the same vertical room as the agenda. Keep its heading and weekdays above the grid.
+        const gridHeight = Math.max(GRID_HEIGHT, height - 42);
+        if (gridHeight === this._gridHeight)
+            return;
+        this._gridHeight = gridHeight;
         this._grid.height = px(this._gridHeight);
+        if (this.preferredWidth !== previousWidth)
+            this.emit('width-changed');
         this._shownMonth = null;
         this._refresh();
         this.markCold();
@@ -804,9 +996,10 @@ export const CalendarPage = GObject.registerClass({
     _renderDayHeader() {
         const day = this._selected;
         const offset = Math.round((day - this._today) / DAY_MS);
-        const name = {'-1': 'Yesterday', 0: 'Today', 1: 'Tomorrow'}[offset] ?? dateTime(day).format('%A');
-        this._dayName.text = this._picking ? 'New events go to'
-            : this._showingWorld ? 'World Clocks' : `${name}, ${dateTime(day).format('%-d %B')}`;
+        const words = this._picking ? 'New events go to' : this._showingWorld ? 'World Clocks' : '';
+        this._dayWeekday.visible = !words;
+        this._dayWeekday.text = dateTime(day).format('%A');
+        this._dayName.text = words || dateTime(day).format('%B %-d %Y');
         this._todayButton.visible = !this._showingWorld && !this._picking && (offset !== 0 || this._month.getMonth() !== this._today.getMonth() ||
             this._month.getFullYear() !== this._today.getFullYear());
         // "8:00 PM" or "20:00", as the clock is set; written the way Isle reads it, not the locale's "8:00 p. m.".
@@ -826,7 +1019,9 @@ export const CalendarPage = GObject.registerClass({
     /** Rebuilds the list for the picked day. */
     _renderAgenda(events) {
         const day = this._selected;
-        this._list.destroy_all_children();
+        this._eventRows.destroy_all_children();
+        this._eventCount = events.length;
+        this._noEventsInline.visible = events.length === 0 && this._weatherList.visible;
         // Another day's list starts at its top.
         if (day.getTime() !== this._listedDay?.getTime())
             this._scroll.vadjustment.value = 0;
@@ -839,7 +1034,7 @@ export const CalendarPage = GObject.registerClass({
             events.find(event => !event.pending && sameEvent(event, this._reveal)));
         for (const event of events) {
             const row = this._eventRow(event, now, removable);
-            this._list.add_child(row);
+            this._eventRows.add_child(row);
             if (event === reveal) {
                 this._reveal = null;
                 // Drawn again meanwhile (its calendar answered), the row is gone: nothing to scroll to.
@@ -848,12 +1043,14 @@ export const CalendarPage = GObject.registerClass({
                 this.later('reveal', 40, () => !gone && this._scrollTo(row));
             }
         }
+        this._syncEventDots();
+        this._syncWeather();
         this._syncListShown(events.length);
     }
 
     /** Scrolls the list just enough to show `row` whole. */
     _scrollTo(row) {
-        if (row.get_parent() !== this._list)
+        if (row.get_parent() !== this._eventRows)
             return;
         const adjustment = this._scroll.vadjustment;
         const top = row.y, bottom = row.y + row.height;
@@ -862,11 +1059,44 @@ export const CalendarPage = GObject.registerClass({
             adjustment.ease(value, {duration: 200, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
     }
 
-    /** Either the day's events (or "No events"), the world clocks, or where new events go. */
+    /** A dot per event, like AI Usage's provider pills: each jumps to its row and the visible row stays lit. */
+    _syncEventDots() {
+        if (!this._eventDots)
+            return;
+        const rows = this._eventRows.get_children();
+        const adjustment = this._scroll.vadjustment;
+        const canScroll = adjustment.upper > adjustment.page_size + 1;
+        if (rows.length !== this._eventDots.get_n_children()) {
+            this._eventDots.destroy_all_children();
+            rows.forEach((row, index) => {
+                const dot = new St.Button({style_class: 'isle-cal-list-dot', can_focus: true,
+                    accessible_name: `Event ${index + 1} of ${rows.length}`});
+                dot.connect('clicked', () => this._scrollTo(row));
+                this._eventDots.add_child(dot);
+            });
+        }
+        this._eventDots.visible = canScroll && rows.length > 1 && this._scroll.visible;
+        const top = adjustment.value;
+        const active = rows.findIndex(row => row.y + row.height > top + 1);
+        this._eventDots.get_children().forEach((dot, index) =>
+            dot.set_style_class_name(`isle-cal-list-dot${index === active ? ' shown' : ''}`));
+    }
+
+    /** Events and forecast scroll together; world clocks and calendar selection use the same space. */
     _syncListShown(count = this._list.get_n_children()) {
         const events = !this._showingWorld && !this._picking;
-        this._noEvents.visible = events && count === 0;
-        this._scroll.visible = events && count > 0;
+        const eventCount = count === this._list.get_n_children() ? (this._eventCount ?? 0) : count;
+        this._noEvents.visible = events && eventCount === 0 && !this._weatherList.visible;
+        this._noEventsInline.visible = events && eventCount === 0 && this._weatherList.visible;
+        this._noAccountsInline.visible = this._noEventsInline.visible && this._noAccounts.visible;
+        this._scroll.visible = events && (eventCount > 0 || this._weatherList.visible);
+        this._syncEventDots();
+        this._wantHeight();
+    }
+
+    _openOnlineAccounts() {
+        GLib.spawn_async(null, ['gnome-control-center', 'online-accounts'], null, GLib.SpawnFlags.SEARCH_PATH, null);
+        this.emit('request-close');
     }
 
     // Where new events go
@@ -958,9 +1188,9 @@ export const CalendarPage = GObject.registerClass({
             this._target.remove_style_pseudo_class('checked');
         this._targetScroll.visible = picking;
         // The list takes the field's room too, so more calendars show at once.
-        this._entry.visible = !picking && !this._showingWorld;
+        this._syncEntry();
         this._doneButton.visible = picking;
-        this._worldStrip.visible = !picking && this._cities.length > 0;
+        this._syncStrip();
         this._renderDayHeader();
         this._syncListShown();
     }
@@ -1002,7 +1232,7 @@ export const CalendarPage = GObject.registerClass({
     /** A row: its calendar's colour as a dot, title, time, and × for Isle's own. */
     _eventRow(event, now, removable) {
         // Only Isle's own events take the pointer (for ×); the desktop's calendars' are to read, not open.
-        const row = new St.BoxLayout({style_class: 'isle-cal-event', reactive: event.ownId !== null});
+        const row = new St.BoxLayout({style_class: 'isle-cal-event', reactive: event.ownId !== null, x_expand: true});
         // Finished ones recede; one just added is faint until its calendar has it.
         const over = !event.allDay && (event.end ?? event.start) < now;
         if (event.pending)
@@ -1013,9 +1243,12 @@ export const CalendarPage = GObject.registerClass({
         row.add_child(new St.Widget({style_class: `isle-cal-event-dot${event.waiting ? ' waiting' : ''}`,
             style: `${event.waiting ? 'border-color' : 'background-color'}: ${cssColor(event.color)};`,
             y_align: Clutter.ActorAlign.CENTER}));
+        // The title in bold, its time dim under it.
+        const text = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-event-text', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         const title = label(event.title, 'isle-cal-event-title', {x_expand: true});
         title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        row.add_child(title);
+        text.add_child(title);
+        row.add_child(text);
 
         let when = 'All day';
         if (!event.allDay) {
@@ -1025,7 +1258,7 @@ export const CalendarPage = GObject.registerClass({
             if (startsToday && event.end && event.end > event.start && event.end < addDays(startOfDay(this._selected), 1))
                 when = rangeText(event.start, event.end);
         }
-        row.add_child(label(when, 'isle-cal-event-time'));
+        text.add_child(label(when, 'isle-cal-event-time', {x_expand: true}));
 
         if (event.ownId !== null) {
             // × while the pointer is on the row, as on the Tasks page; once, as there.
@@ -1193,6 +1426,8 @@ export const CalendarPage = GObject.registerClass({
 
     /** Catches up on a new day and starts the clocks. */
     onActivate() {
+        this._weather.refreshIfDue();
+        this._syncWeather();
         this._bindSource();
         this._loadCalendars();
         this._tickWorld();

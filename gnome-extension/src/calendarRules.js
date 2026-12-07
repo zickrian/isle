@@ -51,3 +51,14 @@ export function standsInFor(reminder, events, {leadMs, now, alarmed, shown}) {
         return shown.has(key) || (!alarmed.has(key) && event.start.getTime() > now);
     });
 }
+
+/** The right column's height: its sections' `heights` stacked with `spacing` between them. */
+export function agendaHeight(heights, spacing) {
+    return heights.reduce((sum, height) => sum + height, 0) + spacing * Math.max(0, heights.length - 1);
+}
+
+/** The page's height in CSS pixels: what its column needs (`content`), never less than `base` (Size's) and, when
+ * the display has `room` (null: no limit), no more than that, unless `base` is already more. */
+export function pageHeightFor({base, room, content}) {
+    return Math.max(base, Math.min(Math.ceil(content), room ?? Infinity));
+}
