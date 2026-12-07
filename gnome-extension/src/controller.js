@@ -1308,8 +1308,10 @@ export class Controller {
      * most (see `tallPageHeight`); copies of the island never open, so only its own display counts. */
     _syncNotificationsRoom() {
         const scale = uiScale();
-        this._expanded.notificationsRoom = this._settings.get_boolean('tall-notifications') && this._monitor
-            ? (this._monitor.height / 2 - this._expandedHeader()) / scale - BOTTOM_PADDING : null;
+        const room = this._monitor ? (this._monitor.height / 2 - this._expandedHeader()) / scale - BOTTOM_PADDING : null;
+        this._expanded.notificationsRoom = this._settings.get_boolean('tall-notifications') ? room : null;
+        // A page that sizes itself to its content (Calendar) grows in the same room, whatever that setting says.
+        this._expanded.pageRoom = room;
     }
 
     /** How tall the open island is above its page, in stage px: the top bar, or a header of its own (a pill's below

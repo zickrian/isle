@@ -110,6 +110,9 @@ export const ExpandedView = GObject.registerClass({
         this._width = px(EXPANDED_WIDTH);
         /** With Settings → Alerts → Taller page, the room the Notifications page grows into (see `notificationsRoom`). */
         this._notificationsRoom = null;
+        /** The room below the header down to the middle of the display (CSS px), or null: the most a page that sizes
+         * itself to its content (`heightFor`) grows to (see `pageRoom`). */
+        this._pageRoom = null;
         /** Set once smooth scrolling is seen; its click-style copies are then dropped. */
         this._smoothScrolling = false;
         this._lastFlip = 0;
@@ -139,6 +142,10 @@ export const ExpandedView = GObject.registerClass({
         });
 
         for (const page of pages) {
+            page.connect('height-wanted', () => {
+                this._syncPageHeights();
+                this.syncHeight();
+            });
             page.connect('width-changed', () => {
                 if (page === this.page)
                     this._syncWidth();
@@ -451,12 +458,25 @@ export const ExpandedView = GObject.registerClass({
         this.syncHeight();
     }
 
-    /** Each page as tall as Size says, the Notifications page taller with Taller page on. */
+    /** The room a page that sizes itself to its content may grow into (CSS px, as `notificationsRoom`), or null. */
+    set pageRoom(room) {
+        if (room === this._pageRoom)
+            return;
+        this._pageRoom = room;
+        this._syncPageHeights();
+        this.syncHeight();
+    }
+
+    /** Each page as tall as Size says, the Notifications page taller with Taller page on, and a page with a `heightFor`
+     * (Calendar) as tall as its content needs, within the room of the display. */
     _syncPageHeights() {
         const height = this._large ? LARGE_PAGE_HEIGHT : PAGE_HEIGHT;
         for (const page of this._pages) {
-            page.pageHeight = page.name === 'notifications' && this._notificationsRoom !== null
-                ? tallPageHeight(height, this._notificationsRoom, this._large) : height;
+            if (page.heightFor)
+                page.pageHeight = page.heightFor(height, this._pageRoom);
+            else
+                page.pageHeight = page.name === 'notifications' && this._notificationsRoom !== null
+                    ? tallPageHeight(height, this._notificationsRoom, this._large) : height;
         }
     }
 
@@ -729,6 +749,8 @@ export const ExpandedView = GObject.registerClass({
         // Compare with the width we set, not `this.width`: reading that makes
         // St style the actor, which fails before it is on the stage.
         const width = this.preferredWidth;
+        // The page lays out for the island's real width, which the header may make wider than the page asked.
+        this.page.onIslandWidth?.(width / uiScale());
         if (width === this._width)
             return;
         this._width = width;
