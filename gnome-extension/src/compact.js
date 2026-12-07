@@ -167,8 +167,9 @@ export const CompactView = GObject.registerClass({
         times.add_child(this._clock);
         times.add_child(this._elapsed);
         times.add_child(this._song);
-        // Current conditions beside the clock when the calendar weather setting is enabled.
-        this._weatherIcon = new St.Icon({icon_size: iconSize(14), style_class: 'isle-compact-weather-icon',
+        // Current conditions beside the clock when the calendar weather setting is enabled: the filled glyphs, as the moon
+        // and the island's other signs are, since the outlined ones thin to hairlines at this size.
+        this._weatherIcon = new St.Icon({icon_size: iconSize(16), style_class: 'isle-compact-weather-icon',
             y_align: Clutter.ActorAlign.CENTER});
         this._weatherTemp = new St.Label({style_class: 'isle-compact-weather-temp', y_align: Clutter.ActorAlign.CENTER});
         this._weatherBox = new St.BoxLayout({style_class: 'isle-compact-weather', y_align: Clutter.ActorAlign.CENTER,
@@ -302,7 +303,7 @@ export const CompactView = GObject.registerClass({
         const before = this._centerRow ? this.preferredWidth : 0;
         this._weatherBox.visible = Boolean(ready);
         if (ready) {
-            this._weatherIcon.gicon = icon(WeatherRules.iconFor(view.current.icon));
+            this._weatherIcon.gicon = icon(`${WeatherRules.iconFor(view.current.icon)}-fill`);
             this._weatherTemp.text = WeatherRules.formatTemp(view.current.temp,
                 temperatureUnit(this._settings.get_string('weather-unit')));
         }
