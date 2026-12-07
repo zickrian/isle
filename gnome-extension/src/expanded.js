@@ -120,6 +120,8 @@ export const ExpandedView = GObject.registerClass({
         this._gesture = {dx: 0, dy: 0, flipped: false, at: 0};
         // Before any page sees them (Usage steps through its providers by scrolls).
         this.connect('captured-event', (_actor, event) => this._dropScrollCopies(event));
+        // A sideways swipe anywhere over the open island turns the page, before a list under it takes it.
+        this.connect('captured-event', (_actor, event) => this._flipFromSideways(event));
 
         this._header = this._buildHeader();
         // The open tab's name is only measured right once on the stage. Measured as soon as it is on one,
@@ -868,8 +870,8 @@ export const ExpandedView = GObject.registerClass({
 
     /** A scroll over the tabs or the status beside them: down or right is the next page, up or left the one before. */
     _flipFromScroll(event) {
-        // Click-style copies of smooth scrolls were dropped already (`_dropScrollCopies`).
-        this._trackGesture(event);
+        // Click-style copies of smooth scrolls were dropped already (`_dropScrollCopies`); the gesture tracked
+        // already (`_flipFromSideways`).
         const gesture = this._gesture;
         const now = GLib.get_monotonic_time() / 1000;
         let step = 0;
@@ -910,6 +912,31 @@ export const ExpandedView = GObject.registerClass({
         if (index !== null)
             this.showPage(index);
         return Clutter.EVENT_STOP;
+    }
+
+    /** Tracks every scroll's gesture; a sideways one turns the page wherever it is, unless over a row that
+     * scrolls sideways itself (the Shelf's cards, while they overflow). */
+    _flipFromSideways(event) {
+        if (event.type() !== Clutter.EventType.SCROLL)
+            return Clutter.EVENT_PROPAGATE;
+        this._trackGesture(event);
+        const direction = event.get_scroll_direction();
+        const sideways = direction === Clutter.ScrollDirection.LEFT || direction === Clutter.ScrollDirection.RIGHT ||
+            (direction === Clutter.ScrollDirection.SMOOTH && Math.abs(this._gesture.dx) > Math.abs(this._gesture.dy));
+        if (!sideways || this._overSidewaysRow(event))
+            return Clutter.EVENT_PROPAGATE;
+        return this._flipFromScroll(event);
+    }
+
+    /** Whether `event` is over a row that scrolls sideways and has more to show. */
+    _overSidewaysRow(event) {
+        let actor = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, ...event.get_coords());
+        for (; actor && actor !== this; actor = actor.get_parent()) {
+            if (actor instanceof St.ScrollView && actor.hscrollbar_policy !== St.PolicyType.NEVER &&
+                actor.hadjustment.upper > actor.hadjustment.page_size)
+                return true;
+        }
+        return false;
     }
 
     /** Adds `event` to the header's gesture in progress, or starts a new one. */
