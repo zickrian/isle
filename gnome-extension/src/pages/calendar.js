@@ -664,14 +664,15 @@ export const CalendarPage = GObject.registerClass({
         if (view.hourly.length) {
             const card = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-card isle-cal-hourly-card', x_expand: true});
             const title = new St.BoxLayout({style_class: 'isle-cal-weather-title'});
-            title.add_child(label('Hourly', 'isle-cal-card-title', {x_expand: true}));
+            title.add_child(label('Weather', 'isle-cal-card-title', {x_expand: true}));
             title.add_child(label(view.name ?? '', 'isle-cal-weather-place'));
             card.add_child(title);
             const hours = new St.BoxLayout({style_class: 'isle-cal-weather-hours'});
             for (const slot of view.hourly.slice(0, 6)) {
                 const column = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-weather-hour', x_expand: true});
                 column.add_child(label(this._hourText(slot.time), 'isle-cal-weather-hour-time', {x_align: Clutter.ActorAlign.CENTER}));
-                column.add_child(new St.Icon({gicon: icon(WeatherRules.iconFor(slot.icon)), icon_size: iconSize(16),
+                // The filled glyphs, large, as GNOME's own forecast draws its hours: the sky reads before the number.
+                column.add_child(new St.Icon({gicon: icon(`${WeatherRules.iconFor(slot.icon)}-fill`), icon_size: iconSize(24),
                     style_class: 'isle-cal-weather-hour-icon', x_align: Clutter.ActorAlign.CENTER}));
                 column.add_child(label(temp(slot.temp), 'isle-cal-weather-hour-temp', {x_align: Clutter.ActorAlign.CENTER}));
                 hours.add_child(column);
@@ -682,6 +683,14 @@ export const CalendarPage = GObject.registerClass({
         if (view.old !== null)
             this._monthWeather.add_child(label(`Updated ${timeText(new Date(view.old))}`, 'isle-cal-weather-meta'));
         this._monthWeather.visible = this._monthWeather.get_n_children() > 0;
+        this._fitGrid();
+    }
+
+    /** The forecast under the month came, went or changed height: the grid gives it the room, as the page's
+     * height may not change to make it (the display's room is used up, or the agenda already asked for as much). */
+    _fitGrid() {
+        if (this.pageHeight)
+            this.later('fit-grid', 0, () => this.onPageHeight(this.pageHeight), {keep: true});
     }
 
     // The desktop's calendars
@@ -871,7 +880,8 @@ export const CalendarPage = GObject.registerClass({
         const scale = uiScale();
         const monthHeight = this._monthColumn.get_preferred_height(-1)[1] / scale;
         const monthOverhead = monthHeight - this._gridHeight;
-        const gridHeight = Math.max(GRID_HEIGHT, height - monthOverhead);
+        // The column sits under the page's top padding, as `_contentHeight` counts it.
+        const gridHeight = Math.max(GRID_HEIGHT, height - PAGE_TOP - monthOverhead);
         if (gridHeight === this._gridHeight)
             return;
         this._gridHeight = gridHeight;

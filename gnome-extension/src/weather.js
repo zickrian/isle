@@ -2,7 +2,7 @@
 // Copyright (C) 2026 zickrian
 
 // Weather for the Calendar page, from GWeather (the library GNOME Weather uses) for the place GNOME Weather lists
-// first. GWeather asks the public weather services itself (Met.no, NWS, METAR), so this is the one place Isle
+// first. GWeather asks the public weather services itself (Met.no, METAR), so this is the one place Isle
 // reaches the network for weather: nothing is created, and nothing asked, until `enabled` is set.
 
 import GLib from 'gi://GLib';
@@ -150,7 +150,9 @@ export const WeatherService = GObject.registerClass({
                 location,
                 application_id: APPLICATION_ID,
                 contact_info: CONTACT_INFO,
-                enabled_providers: GWeather.Provider.METAR | GWeather.Provider.MET_NO | GWeather.Provider.NWS,
+                // As GNOME Shell asks: met.no forecasts everywhere. NWS (weather.gov) answers 404 outside the US, and
+                // its failure leaves the forecast list empty, so the hourly card never showed there.
+                enabled_providers: GWeather.Provider.METAR | GWeather.Provider.MET_NO,
             });
             this._updated = info.connect('updated', () => this._read(info));
             this._refresh();

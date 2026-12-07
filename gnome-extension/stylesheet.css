@@ -940,7 +940,7 @@
 .isle-cal-weather { spacing: 8px; }
 .isle-cal-weather-card { spacing: 8px; }
 .isle-cal-month-weather { spacing: 8px; margin-top: 8px; }
-.isle-cal-hourly-card { padding: 9px 8px; spacing: 8px; }
+.isle-cal-hourly-card { padding: 10px 8px 11px; spacing: 10px; }
 .isle-cal-inline-weather { spacing: 5px; }
 .isle-cal-inline-weather-temp { font-size: 13px; font-weight: 700; font-feature-settings: "tnum"; }
 .isle-cal-weather-title { spacing: 8px; }
@@ -953,8 +953,8 @@
 .isle-cal-weather-summary { font-size: 13px; font-weight: 600; }
 .isle-cal-weather-meta { font-size: 11px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
 .isle-cal-weather-hours { padding: 0; spacing: 2px; }
-.isle-cal-weather-hour { spacing: 4px; }
-.isle-cal-weather-hour-time { font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
+.isle-cal-weather-hour { spacing: 7px; }
+.isle-cal-weather-hour-time { font-size: 12px; font-weight: 500; font-feature-settings: "tnum"; color: rgba(255, 255, 255, 0.55); }
 .isle-cal-weather-hour-icon { color: rgba(255, 255, 255, 0.9); }
 .isle-cal-weather-hour-temp { font-size: 14px; font-weight: 700; font-feature-settings: "tnum"; }
 .isle-cal-weather-row {
