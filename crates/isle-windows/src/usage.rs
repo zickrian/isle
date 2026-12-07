@@ -837,10 +837,29 @@ pub struct GrokSignIn {
     pub expires_ms: i64,
 }
 
-/// The newest sign-in in Grok's `auth.json` (several accounts: the one that lasts longest; grok.rs).
+/// Whether `origin` is on x.ai or grok.com: `auth.json` can hold third-party sessions (such as
+/// `cursor::session` with `oidc_issuer: "https://cursor.com"`) whose tokens Grok's billing proxy
+/// rejects with 401.
+fn is_xai_origin(origin: &str) -> bool {
+    let Some(rest) = origin.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest
+        .split(['/', ':', '?'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    host == "x.ai" || host.ends_with(".x.ai") || host == "grok.com" || host.ends_with(".grok.com")
+}
+
+/// The newest xAI sign-in in Grok's `auth.json` (several accounts: the one that lasts longest; grok.rs).
 pub fn grok_sign_in(auth: &Value) -> Option<GrokSignIn> {
     let mut best: Option<GrokSignIn> = None;
-    for entry in auth.as_object()?.values() {
+    for (key, entry) in auth.as_object()? {
+        let origin = entry["oidc_issuer"].as_str().unwrap_or(key);
+        if !is_xai_origin(origin) {
+            continue;
+        }
         let Some(token) = entry["key"].as_str().filter(|token| !token.is_empty()) else {
             continue;
         };
@@ -2094,13 +2113,22 @@ mod tests {
         let free = grok_live(&json!({"config": {}}), 0, String::new());
         assert!(free.windows.is_empty() && !free.empty.is_empty());
         let auth = json!({
-            "a": {"key": "old", "user_id": "a", "expires_at": "2026-01-01T00:00:00Z"},
-            "b": {"key": "new", "user_id": "b", "expires_at": "2027-01-01T00:00:00Z"},
-            "c": {"key": "", "user_id": "c"}});
+            "https://auth.x.ai::a": {"key": "old", "user_id": "a", "expires_at": "2026-01-01T00:00:00Z"},
+            "https://auth.x.ai::b": {"key": "new", "user_id": "b", "expires_at": "2027-01-01T00:00:00Z"},
+            "https://auth.x.ai::c": {"key": "", "user_id": "c"},
+            "cursor::session": {"key": "cursor-tok", "user_id": "grok|user_1",
+                "oidc_issuer": "https://cursor.com", "expires_at": "2028-01-01T00:00:00Z"}});
         let sign_in = grok_sign_in(&auth).unwrap();
         assert_eq!(
             (sign_in.token.as_str(), sign_in.user_id.as_str()),
             ("new", "b")
+        );
+        assert!(
+            grok_sign_in(&json!({
+                "cursor::session": {"key": "cursor-tok", "user_id": "grok|user_1",
+                    "oidc_issuer": "https://cursor.com", "expires_at": "2028-01-01T00:00:00Z"}
+            }))
+            .is_none()
         );
         assert_eq!(
             grok_plan(
