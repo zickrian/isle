@@ -991,20 +991,23 @@
 .isle-dnd-toggle:checked:hover { background-color: #1c71d8; }
 .isle-notifications-dnd-note { spacing: 8px; padding: 0 0 8px 0; }
 .isle-notifications-dnd-text { font-size: 12px; color: rgba(255, 255, 255, 0.64); }
-.isle-notification-list { spacing: 8px; padding-bottom: 8px; }
+.isle-notification-list { spacing: 10px; padding-bottom: 8px; }
 
 .isle-notification-group { spacing: 0; }
-.isle-notification-group-header {
-  border-radius: 10px;
-  background-color: rgba(255, 255, 255, 0.07);
-  padding: 8px 12px;
-}
-.isle-notification-group-header:hover,
-.isle-notification-group-header:checked { background-color: rgba(255, 255, 255, 0.11); }
-.isle-notification-group-heading { spacing: 10px; }
-.isle-notification-group-title { font-size: 13px; font-weight: 600; }
-.isle-notification-group-chevron { font-size: 14px; color: rgba(255, 255, 255, 0.55); padding-left: 8px; }
-.isle-notification-group-rows { spacing: 4px; padding: 8px 8px 0; }
+/* One stack: the app's name and what is folded away over its cards. */
+.isle-notification-group-header { spacing: 8px; padding: 0 4px 4px 10px; }
+.isle-notification-group-title { font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.58); }
+.isle-notification-group-toggle { padding: 2px 6px; border-radius: 6px; }
+.isle-notification-group-toggle:hover,
+.isle-notification-group-toggle:focus { background-color: rgba(255, 255, 255, 0.08); }
+.isle-notification-group-toggle-content { spacing: 4px; }
+.isle-notification-group-more { font-size: 12px; color: rgba(255, 255, 255, 0.58); }
+.isle-notification-group-chevron { color: rgba(255, 255, 255, 0.58); }
+.isle-notification-group-rows { spacing: 4px; }
+/* Sheets peeking under a folded stack, each narrower and fainter than the one above. */
+.isle-notification-sheet { height: 5px; min-height: 5px; border-radius: 0 0 5px 5px; }
+.isle-notification-sheet-1 { margin: 0 8px; background-color: rgba(255, 255, 255, 0.04); }
+.isle-notification-sheet-2 { margin: 0 16px; background-color: rgba(255, 255, 255, 0.025); }
 
 /* A card each, apart from the next: the app's icon, who in white and what in grey under it, then when;
  * its buttons under them. */
@@ -1015,7 +1018,6 @@
 }
 
 .isle-notification-row:hover { background-color: rgba(255, 255, 255, 0.09); }
-.isle-notification-group-rows .isle-notification-row { background-color: rgba(255, 255, 255, 0.04); }
 .isle-notification { spacing: 10px; padding: 8px 10px; }
 .isle-notification-texts { spacing: 2px; }
 .isle-notification-title { font-size: 13px; font-weight: 600; }
@@ -1406,6 +1408,8 @@
 .isle-page.isle-large .isle-notifications-heading { font-size: 15.5px; }
 .isle-page.isle-large .isle-notifications-clear { font-size: 13.5px; }
 .isle-page.isle-large .isle-notifications-dnd-text { font-size: 13.5px; }
+.isle-page.isle-large .isle-notification-group-title { font-size: 13.5px; }
+.isle-page.isle-large .isle-notification-group-more { font-size: 13.5px; }
 .isle-page.isle-large .isle-notification-title { font-size: 14.5px; }
 .isle-page.isle-large .isle-notification-body { font-size: 14.5px; }
 .isle-page.isle-large .isle-notification-action { font-size: 12.5px; }
@@ -1525,6 +1529,9 @@
 #isleIsland.isle-translucent .isle-notifications-dnd-text { color: rgba(255, 255, 255, 0.67); }
 #isleIsland.isle-translucent .isle-notification-body { color: rgba(255, 255, 255, 0.7); }
 #isleIsland.isle-translucent .isle-notification-dismiss { color: rgba(255, 255, 255, 0.8); }
+#isleIsland.isle-translucent .isle-notification-group-title,
+#isleIsland.isle-translucent .isle-notification-group-more,
+#isleIsland.isle-translucent .isle-notification-group-chevron { color: rgba(255, 255, 255, 0.66); }
 #isleIsland.isle-translucent .isle-notification-time { color: rgba(255, 255, 255, 0.64); }
 #isleIsland.isle-translucent .isle-segment { color: rgba(255, 255, 255, 0.73); }
 #isleIsland.isle-translucent .isle-segment:hover,
@@ -1645,6 +1652,10 @@
 #isleIsland.isle-translucent .isle-clip-thumb,
 #isleIsland.isle-translucent .isle-shelf-preview.thumbnail { background-color: rgba(255, 255, 255, 0.1); }
 #isleIsland.isle-translucent .isle-shelf-preview.thumbnail.whole { background-color: transparent; }
+#isleIsland.isle-translucent .isle-notification-sheet-1 { background-color: rgba(255, 255, 255, 0.06); }
+#isleIsland.isle-translucent .isle-notification-sheet-2 { background-color: rgba(255, 255, 255, 0.04); }
+#isleIsland.isle-translucent .isle-notification-group-toggle:hover,
+#isleIsland.isle-translucent .isle-notification-group-toggle:focus { background-color: rgba(255, 255, 255, 0.12); }
 #isleIsland.isle-translucent .isle-notification-glyph { background-color: rgba(255, 255, 255, 0.14); }
 #isleIsland.isle-translucent .isle-app-badge { background-color: #16171c; }
 #isleIsland.isle-translucent .isle-clip-feedback { background-color: rgba(20, 20, 26, 0.9); }
@@ -1830,6 +1841,13 @@
 #isleIsland.isle-glass-dark .isle-clip-thumb,
 #isleIsland.isle-glass-dark .isle-shelf-preview.thumbnail,
 #isleIsland.isle-glass-dark .isle-notification-glyph { background-color: rgba(255, 255, 255, 0.08); }
+#isleIsland.isle-glass-dark .isle-notification-group-title,
+#isleIsland.isle-glass-dark .isle-notification-group-more,
+#isleIsland.isle-glass-dark .isle-notification-group-chevron { color: rgba(255, 255, 255, 0.64); }
+#isleIsland.isle-glass-dark .isle-notification-sheet-1 { background-color: rgba(255, 255, 255, 0.07); }
+#isleIsland.isle-glass-dark .isle-notification-sheet-2 { background-color: rgba(255, 255, 255, 0.045); }
+#isleIsland.isle-glass-dark .isle-notification-group-toggle:hover,
+#isleIsland.isle-glass-dark .isle-notification-group-toggle:focus { background-color: rgba(255, 255, 255, 0.14); }
 #isleIsland.isle-glass-dark .isle-shelf-preview.thumbnail.whole { background-color: transparent; }
 #isleIsland.isle-glass-dark .isle-tab:hover,
 #isleIsland.isle-glass-dark .isle-tab:focus { background-color: rgba(255, 255, 255, 0.06); }

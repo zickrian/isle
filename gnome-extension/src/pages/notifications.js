@@ -163,7 +163,17 @@ class NotificationsPage extends Page {
         // Show a stacked, expandable card for each app, newest app activity first.
         if (notifications.length <= ROWS_AT_ONCE)
             this._rowsWanted = ROWS_AT_ONCE;
-        const wanted = notifications.slice(0, this._rowsWanted);
+        // Grouped over them all, so counts are true; cards are built for each front one, then the rest of open stacks.
+        const grouped = new Map();
+        for (const notification of notifications) {
+            const key = notification.source ?? 'Notifications';
+            const name = notification.source?.title || 'Notifications';
+            if (!grouped.has(key)) grouped.set(key, {name, notifications: []});
+            grouped.get(key).notifications.push(notification);
+        }
+        const open = [...grouped].filter(([key, data]) => this._groups.get(key)?.expanded && data.notifications.length > 1);
+        const wanted = [...[...grouped.values()].map(data => data.notifications[0]),
+            ...open.flatMap(([, data]) => data.notifications.slice(1))].slice(0, this._rowsWanted);
         for (const [notification, row] of this._rows) {
             if (!this._shows(row, notification))
                 this._dropRow(notification);
@@ -171,30 +181,30 @@ class NotificationsPage extends Page {
         const {remove, add} = listChanges([...this._rows.keys()], wanted);
         remove.forEach(notification => this._dropRow(notification));
         add.forEach(notification => this._rows.set(notification, this._row(notification)));
-        const grouped = new Map();
-        for (const notification of wanted) {
-            const key = notification.source ?? 'Notifications';
-            const name = notification.source?.title || 'Notifications';
-            if (!grouped.has(key)) grouped.set(key, {name, notifications: []});
-            grouped.get(key).notifications.push(notification);
-        }
         const ordered = [...grouped.entries()];
         const activeKeys = new Set(ordered.map(([key]) => key));
         for (const [key, group] of this._groups) {
-            if (!activeKeys.has(key)) { group.actor.destroy(); this._groups.delete(key); }
+            if (activeKeys.has(key))
+                continue;
+            // Its rows are reused or dropped on their own: not destroyed with it.
+            this._detach(group.body);
+            group.actor.destroy();
+            this._groups.delete(key);
         }
         ordered.forEach(([key, data], index) => {
             let group = this._groups.get(key);
             if (!group) {
-                group = this._group(key, data.name);
+                group = this._group();
                 this._groups.set(key, group);
                 this._list.insert_child_at_index(group.actor, index);
             } else if (this._list.get_child_at_index(index) !== group.actor) {
                 this._list.set_child_at_index(group.actor, index);
             }
-            group.heading.set_text(`${data.name} · ${data.notifications.length}`);
-            group.rows.remove_all_children();
-            data.notifications.forEach(notification => group.rows.add_child(this._rows.get(notification).actor));
+            group.name.set_text(data.name);
+            if (data.notifications.length < 2)
+                group.expanded = false;
+            group.notifications = data.notifications;
+            this._layoutGroup(group);
         });
         this._rows.forEach(({time, datetime}, notification) => {
             if (!wanted.includes(notification)) return;
@@ -210,43 +220,100 @@ class NotificationsPage extends Page {
 
     /** Removes `notification`'s card. */
     _dropRow(notification) {
-        this._rows.get(notification).actor.destroy();
+        const {actor} = this._rows.get(notification);
+        actor.get_parent()?.remove_child(actor);
+        actor.destroy();
         this._rows.delete(notification);
     }
 
-    _group(key, name) {
-        const rows = new St.BoxLayout({...VERTICAL, style_class: 'isle-notification-group-rows', visible: false});
-        const heading = label(name, 'isle-notification-group-title', {x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-        const toggle = new St.Button({style_class: 'isle-notification-group-header', x_expand: true, can_focus: true});
-        const header = new St.BoxLayout({style_class: 'isle-notification-group-heading'});
-        const notification = this._center.notifications.find(n => (n.source ?? 'Notifications') === key);
-        header.add_child(notificationBadge(notificationIcon(notification)));
-        header.add_child(heading);
-        const chevron = label('⌄', 'isle-notification-group-chevron', {y_align: Clutter.ActorAlign.CENTER});
-        header.add_child(chevron);
-        toggle.set_child(header);
-        toggle.connect('clicked', () => {
-            const opening = !rows.visible;
-            rows.remove_transition('opacity');
-            rows.remove_transition('translation-y');
-            rows.visible = true;
-            if (opening) {
-                toggle.add_style_pseudo_class('checked');
-                chevron.text = '⌃';
-                rows.opacity = 0;
-                rows.translation_y = -3;
-                rows.ease({opacity: 255, translation_y: 0, duration: 170, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
-            } else {
-                toggle.remove_style_pseudo_class('checked');
-                chevron.text = '⌄';
-                rows.ease({opacity: 0, translation_y: -2, duration: 130, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                    onComplete: () => { rows.visible = false; rows.translation_y = 0; }});
-            }
+    /** Takes every card out of `box` without destroying them. */
+    _detach(box) {
+        box.get_children().forEach(actor => box.remove_child(actor));
+    }
+
+    /** An app's stack: a header (its name and the toggle) over its cards, and sheets peeking under the front card
+     * while it is folded. Returns `{actor, name, header, toggle, body, sheets, expanded, notifications}`. */
+    _group() {
+        const group = {expanded: false, notifications: []};
+        group.name = label('', 'isle-notification-group-title', {x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        group.name.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        group.more = label('', 'isle-notification-group-more', {y_align: Clutter.ActorAlign.CENTER});
+        group.chevron = new St.Icon({gicon: icon('isle-chevron-down-symbolic'), icon_size: iconSize(10), style_class: 'isle-notification-group-chevron',
+            y_align: Clutter.ActorAlign.CENTER});
+        const toggleContent = new St.BoxLayout({style_class: 'isle-notification-group-toggle-content'});
+        toggleContent.add_child(group.more);
+        toggleContent.add_child(group.chevron);
+        group.toggle = new St.Button({style_class: 'isle-notification-group-toggle', child: toggleContent, can_focus: true});
+        group.toggle.connect('clicked', () => this._setExpanded(group, !group.expanded));
+        group.header = new St.BoxLayout({style_class: 'isle-notification-group-header', visible: false});
+        group.header.add_child(group.name);
+        group.header.add_child(group.toggle);
+
+        group.body = new St.BoxLayout({...VERTICAL, style_class: 'isle-notification-group-rows'});
+        // Two thin sheets, each a little narrower, as the cards behind the front one.
+        group.sheets = new St.BoxLayout({...VERTICAL, visible: false});
+        group.sheets.add_child(new St.Widget({style_class: 'isle-notification-sheet isle-notification-sheet-1'}));
+        group.sheets.add_child(new St.Widget({style_class: 'isle-notification-sheet isle-notification-sheet-2'}));
+
+        group.actor = new St.BoxLayout({...VERTICAL, style_class: 'isle-notification-group', x_expand: true});
+        group.actor.add_child(group.header);
+        group.actor.add_child(group.body);
+        group.actor.add_child(group.sheets);
+        return group;
+    }
+
+    /** Opens or folds `group`; the cards that come in ease in. */
+    _setExpanded(group, expanded) {
+        group.expanded = expanded;
+        // Opened, the cards of the rest are built (see `_update`).
+        this._update({seen: false});
+        if (!expanded)
+            return;
+        group.notifications.slice(1).forEach(notification => {
+            const actor = this._rows.get(notification)?.actor;
+            if (!actor)
+                return;
+            actor.remove_transition('opacity');
+            actor.opacity = 0;
+            actor.translation_y = -3;
+            actor.ease({opacity: 255, translation_y: 0, duration: 170, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
         });
-        const card = new St.BoxLayout({...VERTICAL, style_class: 'isle-notification-group', x_expand: true});
-        card.add_child(toggle);
-        card.add_child(rows);
-        return {actor: card, rows, heading};
+    }
+
+    /** Puts `group`'s cards as its state asks: one alone is a plain card; folded, the newest with sheets under it and
+     * the rest out of the tree; open, all of them. Cards already in place stay (they keep focus and hover). */
+    _layoutGroup(group) {
+        const notifications = group.notifications;
+        const stacked = notifications.length > 1;
+        const open = stacked && group.expanded;
+        const wanted = (open ? notifications : notifications.slice(0, 1)).filter(n => this._rows.has(n))
+            .map(n => this._rows.get(n).actor);
+        group.body.get_children().filter(actor => !wanted.includes(actor)).forEach(actor => group.body.remove_child(actor));
+        wanted.forEach((actor, index) => {
+            if (actor.get_parent() === group.body) {
+                if (group.body.get_child_at_index(index) !== actor)
+                    group.body.set_child_at_index(actor, index);
+                return;
+            }
+            actor.get_parent()?.remove_child(actor);
+            group.body.insert_child_at_index(actor, index);
+        });
+        // Only the front card of a folded stack opens it instead of the notification.
+        notifications.forEach((notification, index) => {
+            const row = this._rows.get(notification);
+            if (row)
+                row.stackClick = stacked && !open && index === 0 ? () => {
+                    this._setExpanded(group, true);
+                    return true;
+                } : null;
+        });
+        const app = group.name.text;
+        group.header.visible = stacked;
+        group.sheets.visible = stacked && !open;
+        group.sheets.get_child_at_index(1).visible = notifications.length > 2;
+        group.more.text = open ? 'Show less' : `${notifications.length - 1} more`;
+        group.toggle.accessible_name = open ? `Show fewer from ${app}` : `Show ${notifications.length - 1} more from ${app}`;
+        group.chevron.gicon = icon(open ? 'isle-chevron-up-symbolic' : 'isle-chevron-down-symbolic');
     }
 
     /** Within a page of the end of the cards built, while more notifications wait for theirs: builds the next ones. */
@@ -304,7 +371,7 @@ class NotificationsPage extends Page {
     }
 
     /** A row: the app's icon, who, what under it on up to three lines, its buttons, and when; × under the pointer.
-     * Returns `{actor, time, datetime, shown}`. */
+     * Returns `{actor, time, datetime, shown, stackClick}`. */
     _row(notification) {
         const content = new St.BoxLayout({style_class: 'isle-notification', x_expand: true});
         const badge = notificationBadge(notificationIcon(notification));
@@ -360,7 +427,11 @@ class NotificationsPage extends Page {
         content.add_child(corner);
 
         const row = new St.Button({style_class: 'isle-notification-row', child: content, x_expand: true, can_focus: true});
+        const entry = {actor: row, time, datetime: notification.datetime, shown: this._shown(notification), stackClick: null};
         row.connect('clicked', () => {
+            // The front card of a folded stack opens the stack (set by its group, see `_layoutGroup`).
+            if (entry.stackClick?.())
+                return;
             notification.activate();
             this.emit('request-close');
         });
@@ -370,7 +441,7 @@ class NotificationsPage extends Page {
                 onComplete: () => (tools.visible = row.hover)});
             time.ease({opacity: row.hover ? 0 : 255, duration: 120});
         });
-        return {actor: row, time, datetime: notification.datetime, shown: this._shown(notification)};
+        return entry;
     }
 
     /** New cards are built ahead while another page is open too. */
@@ -409,5 +480,7 @@ class NotificationsPage extends Page {
     /** Lets go of the notification center's signals. */
     _onDestroy() {
         this._centerHandlers.forEach(id => this._center.disconnect(id));
+        // Cards folded away sit outside the tree, so the destroy doesn't reach them.
+        this._rows.forEach(({actor}) => !actor.get_parent() && actor.destroy());
     }
 });
