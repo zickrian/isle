@@ -4,7 +4,18 @@
 //! The conversation the island shows: what the user said, the commands that ran, and the answers. Only the
 //! current one is kept (chat.json), deleted with the AI's copy at midnight or once quiet as long as Settings says.
 
+use std::collections::HashSet;
+use std::io::Cursor;
+use std::path::PathBuf;
+
+use image::ImageFormat;
+use isle_core::clipboard::content_hash;
 use serde::{Deserialize, Serialize};
+
+/// Largest pasted chat image accepted, in bytes of PNG (matches clipboard.rs).
+const MAX_IMAGE_BYTES: usize = 16 * 1024 * 1024;
+/// Largest pasted chat image accepted, in pixels.
+const MAX_IMAGE_PIXELS: u64 = 40_000_000;
 
 /// The island shows this many of the newest messages; older ones are let go.
 const SHOWN: usize = 50;
@@ -24,9 +35,12 @@ pub struct Item {
     pub role: Role,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
-    /// Said rather than typed (the user's own words).
+    /// Spoken rather than typed (the user's own words).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub spoken: bool,
+    /// Absolute paths to pasted PNG images attached to a user message.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
     /// A command that ran, or was asked for: the command and how it went (done, failed, denied, stopped).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub command: String,
@@ -39,10 +53,16 @@ pub struct Item {
 impl Item {
     /// The user's words, typed or spoken.
     pub fn said(text: &str, spoken: bool, at: i64) -> Self {
+        Self::said_with_images(text, spoken, Vec::new(), at)
+    }
+
+    /// The user's words with attached image paths.
+    pub fn said_with_images(text: &str, spoken: bool, images: Vec<String>, at: i64) -> Self {
         Self {
             role: Role::User,
             text: text.to_owned(),
             spoken,
+            images,
             command: String::new(),
             status: String::new(),
             at,
@@ -55,6 +75,7 @@ impl Item {
             role: Role::Assistant,
             text: text.to_owned(),
             spoken: false,
+            images: Vec::new(),
             command: String::new(),
             status: String::new(),
             at,
@@ -67,6 +88,7 @@ impl Item {
             role: Role::Command,
             text: String::new(),
             spoken: false,
+            images: Vec::new(),
             command: command.to_owned(),
             status: status.to_owned(),
             at,
@@ -142,6 +164,50 @@ impl Chat {
     /// The island's view: the messages as JSON.
     pub fn history(&self) -> String {
         serde_json::to_string(&self.items).unwrap_or_else(|_| "[]".into())
+    }
+}
+
+/// Folder where pasted chat images live until their chat is cleared or expires.
+fn images_dir() -> PathBuf {
+    crate::store::data_dir().join("chat-images")
+}
+
+/// Validates a PNG image and saves it under `chat-images/<hash>.png`.
+pub fn save_image(bytes: &[u8]) -> anyhow::Result<PathBuf> {
+    anyhow::ensure!(!bytes.is_empty(), "empty image");
+    anyhow::ensure!(bytes.len() <= MAX_IMAGE_BYTES, "image is too large");
+    let (width, height) =
+        image::ImageReader::with_format(Cursor::new(bytes), ImageFormat::Png).into_dimensions()?;
+    let pixels = u64::from(width) * u64::from(height);
+    anyhow::ensure!(
+        pixels > 0 && pixels <= MAX_IMAGE_PIXELS,
+        "image dimensions are too large"
+    );
+    let dir = images_dir();
+    crate::store::create_private_dir(&dir)?;
+    let path = dir.join(format!("{}.png", content_hash(bytes)));
+    if !path.is_file() {
+        crate::store::write_private(&path, bytes)?;
+    }
+    Ok(path)
+}
+
+/// Removes any saved chat image not referenced by `chats`.
+pub fn prune_images(chats: &[&Chat]) {
+    let dir = images_dir();
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let active: HashSet<&str> = chats
+        .iter()
+        .flat_map(|chat| chat.items.iter())
+        .flat_map(|item| item.images.iter().map(String::as_str))
+        .collect();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() && !active.contains(path.to_string_lossy().as_ref()) {
+            std::fs::remove_file(path).ok();
+        }
     }
 }
 
@@ -296,5 +362,15 @@ mod tests {
             mask_secrets("ẞ \u{212A}EY Password=x"),
             "ẞ \u{212A}EY Password= [hidden]"
         );
+    }
+
+    #[test]
+    fn serializes_user_images() {
+        let item = Item::said_with_images("what is this?", false, vec!["/tmp/a.png".into()], 42);
+        let json = serde_json::to_value(&item).unwrap();
+        assert_eq!(json["images"], serde_json::json!(["/tmp/a.png"]));
+        let plain = Item::said("hello", false, 43);
+        let plain_json = serde_json::to_value(&plain).unwrap();
+        assert!(plain_json.get("images").is_none());
     }
 }
