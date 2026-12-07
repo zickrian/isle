@@ -4,6 +4,7 @@
 // Calendar as a widget shows it: the month, and the chosen day's events from the desktop's
 // calendars (GNOME Shell's event source) and Isle's own (isled, removable).
 
+import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
@@ -19,7 +20,7 @@ import * as Format from '../format.js';
 import {icon, iconButton, label, underGear} from '../widgets.js';
 import {WeatherService, temperatureUnit} from '../weather.js';
 import * as WeatherRules from '../weatherRules.js';
-import {activeRowIndex, agendaHeight, pageHeightFor, rowScrollTarget} from '../calendarRules.js';
+import {activeRowIndex, agendaHeight, calendarUuid, pageHeightFor, rowScrollTarget} from '../calendarRules.js';
 import * as WorldClocks from '../worldClocks.js';
 import {Page} from './page.js';
 import {onHover} from './tasks.js';
@@ -1143,6 +1144,24 @@ export const CalendarPage = GObject.registerClass({
         this._wantHeight();
     }
 
+    /** GNOME Calendar's app, or null when it isn't installed. */
+    _calendarApp() {
+        return Shell.AppSystem.get_default().lookup_app('org.gnome.Calendar.desktop');
+    }
+
+    /** Opens GNOME Calendar at `event` (by the id GNOME gave it), then closes the island. */
+    _openEvent(event) {
+        const app = this._calendarApp();
+        if (!app)
+            return;
+        try {
+            GLib.spawn_async(null, ['gnome-calendar', '--uuid', calendarUuid(event.id)], null, GLib.SpawnFlags.SEARCH_PATH, null);
+        } catch (e) {
+            app.activate();
+        }
+        this.emit('request-close');
+    }
+
     _openOnlineAccounts() {
         GLib.spawn_async(null, ['gnome-control-center', 'online-accounts'], null, GLib.SpawnFlags.SEARCH_PATH, null);
         this.emit('request-close');
@@ -1280,8 +1299,30 @@ export const CalendarPage = GObject.registerClass({
 
     /** A row: its calendar's colour as a dot, title, time, and × for Isle's own. */
     _eventRow(event, now, removable) {
-        // Only Isle's own events take the pointer (for ×); the desktop's calendars' are to read, not open.
-        const row = new St.BoxLayout({style_class: 'isle-cal-event', reactive: event.ownId !== null, x_expand: true});
+        // Isle's own events take the pointer (for ×); the desktop's calendars' open in GNOME Calendar, if it's installed.
+        const openable = event.ownId === null && !event.pending && !!event.id && !!this._calendarApp();
+        const row = new St.BoxLayout({style_class: `isle-cal-event${openable ? ' isle-cal-event-open' : ''}`,
+            reactive: event.ownId !== null || openable, x_expand: true});
+        if (openable) {
+            row.can_focus = true;
+            row.track_hover = true;
+            row.accessible_role = Atk.Role.PUSH_BUTTON;
+            row.accessible_name = `Open ${event.title} in Calendar`;
+            // A release, as Isle's other clickable rows take it: Clutter.ClickAction is gone from GNOME 51.
+            row.connect('button-release-event', (_actor, buttonEvent) => {
+                if (buttonEvent.get_button() !== Clutter.BUTTON_PRIMARY)
+                    return Clutter.EVENT_PROPAGATE;
+                this._openEvent(event);
+                return Clutter.EVENT_STOP;
+            });
+            row.connect('key-press-event', (_actor, keyEvent) => {
+                const key = keyEvent.get_key_symbol();
+                if (key !== Clutter.KEY_Return && key !== Clutter.KEY_KP_Enter && key !== Clutter.KEY_space)
+                    return Clutter.EVENT_PROPAGATE;
+                this._openEvent(event);
+                return Clutter.EVENT_STOP;
+            });
+        }
         // Finished ones recede; one just added is faint until its calendar has it.
         const over = !event.allDay && (event.end ?? event.start) < now;
         if (event.pending)

@@ -903,6 +903,8 @@
   background-color: transparent;
 }
 
+.isle-cal-event-open:hover, .isle-cal-event-open:focus { background-color: rgba(255, 255, 255, 0.08); }
+
 /* In a 16 px slot, as the world clocks' icons, so every row's title starts at the same place. */
 .isle-cal-event-dot, .isle-cal-target-row .isle-cal-target-dot { width: 7px; height: 7px; border-radius: 4px; margin: 0 5px 0 4px; }
 /* Kept in Isle until its calendar is in reach: a ring of that one's colour. */

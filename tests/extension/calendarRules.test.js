@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {REMINDER_LATE_MS, activeRowIndex, agendaHeight, occurrenceKey, pageHeightFor, parseReminderId, rowScrollTarget, spanOf, standsInFor} from '../../gnome-extension/src/calendarRules.js';
+import {REMINDER_LATE_MS, activeRowIndex, agendaHeight, calendarUuid, occurrenceKey, pageHeightFor, parseReminderId, rowScrollTarget, spanOf, standsInFor} from '../../gnome-extension/src/calendarRules.js';
 
 const MINUTE = 60 * 1000;
 const NOW = new Date(2026, 9, 28, 8, 45).getTime();
@@ -127,3 +127,7 @@ test('activeRowIndex lights the first row showing, and the lowest one at the end
     assert.equal(activeRowIndex([], {...list, value: 0}), -1);
 });
 
+test('an event id from GNOME Shell becomes GNOME Calendar\'s uuid', () => {
+    assert.equal(calendarUuid('work-source\nabc@google.com\n'), 'work-source:abc@google.com');
+    assert.equal(calendarUuid('work-source\nabc\n20261207T090000Z'), 'work-source:abc:20261207T090000Z');
+});

@@ -82,3 +82,8 @@ export function activeRowIndex(rows, {value, pageSize, upper}) {
     return first < 0 ? rows.length - 1 : first;
 }
 
+/** GNOME Calendar's `--uuid` for an event id from GNOME Shell's event source: "source\nuid\nrid" (rid empty unless the
+ * event recurs) becomes "source:uid" or "source:uid:rid". */
+export function calendarUuid(id) {
+    return String(id ?? '').split('\n').filter(Boolean).join(':');
+}
