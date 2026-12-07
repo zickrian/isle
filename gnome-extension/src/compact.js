@@ -25,21 +25,21 @@ import {temperatureUnit} from './weather.js';
 import * as WeatherRules from './weatherRules.js';
 import {Art, Bars, PrivacyDots, RecordingDot, Ring, icon, restsAt} from './widgets.js';
 
-/** Sizes hanging below the top bar, and inside it with smaller text, in CSS pixels. `clock` is the
- * island with nothing beside the clock, and the least it gets beside an activity. */
+/** Sizes hanging below the top bar, and inside it with smaller text, in CSS pixels, at most: a lower island
+ * shrinks them all alike (see `_sizes`). `clock` is the island with nothing beside the clock, and the least it gets
+ * beside an activity. */
 const SIZES = {
-    hanging: {clock: 152, art: 24, artRadius: 6, ring: 20, bars: 16, moon: 14, call: 15, bot: 19.5},
-    // In the bar (34 px with the island in it, see the stylesheet) a sign is 3 px clear of the island above and
-    // below: 24 px in a notch (30 px with the space below it), 22 px in a pill (28 px).
-    inBar: {clock: 140, art: 24, artRadius: 6, ring: 19, bars: 15, moon: 14, call: 15, bot: 19},
-    pillInBar: {clock: 140, art: 22, artRadius: 6, ring: 17, bars: 14, moon: 14, call: 15, bot: 17.5},
+    hanging: {clock: 152, art: 24, artRadius: 6, ring: 20, bars: 16, moon: 14, call: 15, bot: 19.5, weather: 16},
+    // In the bar the cover and the timer's ring keep to the row's other signs (the weather's icon).
+    inBar: {clock: 140, art: 20, artRadius: 5, ring: 16, bars: 15, moon: 14, call: 15, bot: 16.5, weather: 16},
+    pillInBar: {clock: 140, art: 18, artRadius: 5, ring: 15, bars: 14, moon: 14, call: 15, bot: 15, weather: 15},
 };
 /** The same with Settings → Size on Large: the bar 2 px taller again (36 px), every sign and the type larger with
  * it, as clear of the island's edge as on Standard. */
 const LARGE_SIZES = {
-    hanging: {clock: 164, art: 27, artRadius: 7, ring: 22, bars: 18, moon: 15, call: 16, bot: 21.5},
-    inBar: {clock: 152, art: 26, artRadius: 7, ring: 21, bars: 17, moon: 15, call: 16, bot: 20.5},
-    pillInBar: {clock: 152, art: 24, artRadius: 7, ring: 19, bars: 15, moon: 15, call: 16, bot: 19},
+    hanging: {clock: 164, art: 27, artRadius: 7, ring: 22, bars: 18, moon: 15, call: 16, bot: 21.5, weather: 17},
+    inBar: {clock: 152, art: 22, artRadius: 6, ring: 18, bars: 17, moon: 15, call: 16, bot: 18, weather: 17},
+    pillInBar: {clock: 152, art: 20, artRadius: 6, ring: 16, bars: 15, moon: 15, call: 16, bot: 16.5, weather: 16},
 };
 /** The island's height below the top bar, or in it, until it is laid out (see `vfunc_allocate`); and its
  * corners' radius (COMPACT_RADIUS and IN_BAR_RADIUS in controller.js). */
@@ -52,6 +52,9 @@ const LARGE_PILL_CLOCK = {hanging: 134, inBar: 128};
 const CLOCK_SIDE = {hanging: 26, inBar: 24};
 const LARGE_CLOCK_SIDE = {hanging: 28, inBar: 26};
 const CORNER_RADIUS = {hanging: 16, inBar: 10};
+/** The least room above and below the largest sign (the cover), in CSS pixels: a lower island (Settings → Island
+ * height, a smaller top bar) shrinks every sign to keep it. */
+const SIGN_CLEARANCE = 3;
 /** The song's title and artist in the clock's place (Settings) take this much at most, in CSS pixels; past it they
  * are cut short. */
 const SONG_MAX = 200;
@@ -410,7 +413,10 @@ export const CompactView = GObject.registerClass({
         if (height > 0 && Math.abs(height - this._pillHeight) >= 0.5) {
             this._pillHeight = height;
             // Not while being laid out: the island takes another width from it.
-            this._later('inset', 0, () => this._refit());
+            this._later('inset', 0, () => {
+                this._fitSigns();
+                this._refit();
+            });
         }
     }
 
@@ -494,7 +500,14 @@ export const CompactView = GObject.registerClass({
 
     /** The signs' sizes where the island is: below the bar, or in it as a notch or a pill. */
     get _sizes() {
-        return (this._large ? LARGE_SIZES : SIZES)[!this._inBar ? 'hanging' : this._pill ? 'pillInBar' : 'inBar'];
+        const size = (this._large ? LARGE_SIZES : SIZES)[!this._inBar ? 'hanging' : this._pill ? 'pillInBar' : 'inBar'];
+        const pill = this._pillHeight / uiScale() || PILL_HEIGHT[this._inBar ? 'inBar' : 'hanging'];
+        const fit = Math.min(1, (pill - 2 * SIGN_CLEARANCE) / size.art);
+        if (fit >= 1)
+            return size;
+        // Whole half pixels, so a sign keeps one size while the island's height wavers below a pixel.
+        const shrink = value => Math.max(1, Math.floor(value * fit * 2) / 2);
+        return Object.fromEntries(Object.entries(size).map(([key, value]) => [key, key === 'clock' ? value : shrink(value)]));
     }
 
     /** The island's height where the signs sit, in stage pixels, as the controller shapes it: known before it is laid
@@ -503,6 +516,7 @@ export const CompactView = GObject.registerClass({
         if (Math.abs(height - this._pillHeight) < 0.5)
             return;
         this._pillHeight = height;
+        this._fitSigns();
         this._fit();
     }
 
@@ -521,12 +535,23 @@ export const CompactView = GObject.registerClass({
         this._refresh();
     }
 
+    /** The signs sized again when the island's height shrinks or frees them (see `_sizes`); not otherwise, as each
+     * resize lays the row out again. */
+    _fitSigns() {
+        const art = this._sizes.art;
+        if (art !== this._fittedArt) {
+            this._fittedArt = art;
+            this._applySizes();
+        }
+    }
+
     /** Every sign at the size its place asks for. */
     _applySizes() {
         const size = this._sizes;
         this._sizeSigns();
         this._bars.maxHeight = size.bars;
         this._moon.icon_size = iconSize(size.moon);
+        this._weatherIcon.icon_size = iconSize(size.weather);
         this._phone.icon_size = this._micOff.icon_size = this._secondPhone.icon_size = iconSize(size.call);
     }
 
@@ -536,8 +561,10 @@ export const CompactView = GObject.registerClass({
         this._art.resize(size.art, size.artRadius);
         this._secondArt.resize(size.art, size.artRadius);
         this._assistant.resize(size.art, size.bot);
-        this._ring.resize(size.ring);
-        this._secondRing.resize(size.ring);
+        // The stroke keeps to the ring's size, in half pixels: 3 px at 20 px.
+        const lineWidth = Math.max(2, Math.round(size.ring / 6.5 * 2) / 2);
+        this._ring.resize(size.ring, lineWidth);
+        this._secondRing.resize(size.ring, lineWidth);
     }
 
     /** Whether the user is away (no input for a while); the bars rest meanwhile, nobody is watching. */

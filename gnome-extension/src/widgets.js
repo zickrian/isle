@@ -439,9 +439,13 @@ export const Ring = GObject.registerClass({
         onUiScale(this, scale => this.set_size(this._size * scale, this._size * scale));
     }
 
-    /** Makes the ring `size` CSS pixels wide. */
-    resize(size) {
+    /** Makes the ring `size` CSS pixels wide, its stroke `lineWidth` thick (unchanged if left out). */
+    resize(size, lineWidth = this._lineWidth) {
         this._size = size;
+        if (lineWidth !== this._lineWidth) {
+            this._lineWidth = lineWidth;
+            this._area.queue_repaint();
+        }
         this.set_size(px(size), px(size));
     }
 
