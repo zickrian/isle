@@ -2862,8 +2862,13 @@ export class Controller {
     async _ask(text, images = []) {
         this._askedTyped = true;
         // In the conversation, what was sent shows at once, as in Messages; isled's own copy replaces it.
-        if (this._voice.chatOpen)
-            this._voice.setHistory([...this._history, {role: 'user', text, at: Date.now()}]);
+        if (this._voice.chatOpen) {
+            const sent = {role: 'user', text, at: Date.now()};
+            // The daemon has not saved the files yet: draw the pasted bytes until its copy arrives.
+            if (images.length > 0)
+                sent.imageData = images;
+            this._voice.setHistory([...this._history, sent]);
+        }
         const request = ++this._listenRequest;
         this._voice.setState({phase: 'thinking', heard: text || (images.length > 0 ? 'Image' : '')});
         this._render();

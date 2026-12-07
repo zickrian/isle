@@ -7,6 +7,7 @@
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
@@ -673,9 +674,16 @@ export const ChatView = GObject.registerClass({
         if (item.role === 'user') {
             const bubble = new Bubble({style_class: 'isle-chat-user', x_align: Clutter.ActorAlign.END}, BUBBLE_MAX);
             const column = new St.BoxLayout({...VERTICAL, style_class: 'isle-chat-user-body', x_expand: true});
-            if (item.images?.length) {
+            if (item.images?.length || item.imageData?.length) {
                 const strip = new St.BoxLayout({style_class: 'isle-chat-images'});
-                for (const path of item.images) {
+                // Just sent, before isled saved it: the pasted bytes, until its copy with file paths comes.
+                for (const data of item.imageData ?? []) {
+                    const frame = new St.Widget({style_class: 'isle-chat-image', layout_manager: new Clutter.BinLayout()});
+                    frame.add_child(new St.Icon({gicon: Gio.BytesIcon.new(GLib.Bytes.new(data)),
+                        icon_size: iconSize(96)}));
+                    strip.add_child(frame);
+                }
+                for (const path of item.images ?? []) {
                     const frame = new St.Widget({style_class: 'isle-chat-image', layout_manager: new Clutter.BinLayout()});
                     const picture = new Picture(frame);
                     picture.size = 'cover';
