@@ -317,8 +317,9 @@ export const ExpandedView = GObject.registerClass({
                 this._cancelHoverTab();
                 this.showPage(this._pages.indexOf(page));
             });
-            // Hovering fades its icon only: nothing else of the tabs changes, unless hovering opens pages (Settings).
+            // Hovering reveals its name; switching the page itself on hover is optional (Settings).
             tab.connect('notify::hover', () => {
+                this._syncTabs();
                 this._syncTabIcon(entry);
                 this._onTabHover(entry);
             });
@@ -380,8 +381,9 @@ export const ExpandedView = GObject.registerClass({
                 badge.visible = news;
             // Measured once on the stage (styled), then kept: measuring right after the restyle below would
             // style and lay the name out in this frame. Until then the open name keeps its width.
+            const showName = open || tab.hover;
             let width = 0;
-            if (open) {
+            if (showName) {
                 const key = this._pages[index].name;
                 if (!this._nameWidths.has(key) && this.get_stage()) {
                     // In the current style: just after a scale change its text would still be the old size.
@@ -407,10 +409,10 @@ export const ExpandedView = GObject.registerClass({
             name.remove_all_transitions();
             if (animate) {
                 easeTo(nameClip, {width}, SLIDE_DURATION, Clutter.AnimationMode.EASE_OUT_CUBIC);
-                easeTo(name, {opacity: open ? 255 : 0}, SLIDE_DURATION);
+                easeTo(name, {opacity: showName ? 255 : 0}, SLIDE_DURATION);
             } else {
                 nameClip.width = width;
-                name.opacity = open ? 255 : 0;
+                name.opacity = showName ? 255 : 0;
             }
             this._syncTabIcon(entry);
         });

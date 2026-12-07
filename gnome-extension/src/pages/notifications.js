@@ -59,8 +59,9 @@ class NotificationsPage extends Page {
             center.connect('seen-changed', () => this.emit('news-changed')),
             center.connect('dnd-changed', () => this._updateDnd()),
         ];
-        // Built when first warmed up or shown (see `warmUp`): a card per notification, newest first.
+        // Built when first warmed up or shown (see `warmUp`): notifications grouped by app.
         this._rows = new Map();
+        this._groups = new Map();
         this._rowsWanted = ROWS_AT_ONCE;
         this._seenOnUpdate = true;
         this._stale = true;
@@ -159,7 +160,7 @@ class NotificationsPage extends Page {
         this._clearButton.visible = notifications.length > 0;
         this._hangBell();
 
-        // Newest first, a card each, as a list to scroll; a card whose notification changed is made again.
+        // Show a stacked, expandable card for each app, newest app activity first.
         if (notifications.length <= ROWS_AT_ONCE)
             this._rowsWanted = ROWS_AT_ONCE;
         const wanted = notifications.slice(0, this._rowsWanted);
@@ -169,19 +170,35 @@ class NotificationsPage extends Page {
         }
         const {remove, add} = listChanges([...this._rows.keys()], wanted);
         remove.forEach(notification => this._dropRow(notification));
-        const made = new Set(add);
-        wanted.forEach((notification, index) => {
-            if (made.has(notification)) {
-                const row = this._row(notification);
-                this._rows.set(notification, row);
-                this._list.insert_child_at_index(row.actor, index);
-            } else if (this._list.get_child_at_index(index) !== this._rows.get(notification).actor) {
-                this._list.set_child_at_index(this._rows.get(notification).actor, index);
+        add.forEach(notification => this._rows.set(notification, this._row(notification)));
+        const grouped = new Map();
+        for (const notification of wanted) {
+            const key = notification.source ?? 'Notifications';
+            const name = notification.source?.title || 'Notifications';
+            if (!grouped.has(key)) grouped.set(key, {name, notifications: []});
+            grouped.get(key).notifications.push(notification);
+        }
+        const ordered = [...grouped.entries()];
+        const activeKeys = new Set(ordered.map(([key]) => key));
+        for (const [key, group] of this._groups) {
+            if (!activeKeys.has(key)) { group.actor.destroy(); this._groups.delete(key); }
+        }
+        ordered.forEach(([key, data], index) => {
+            let group = this._groups.get(key);
+            if (!group) {
+                group = this._group(key, data.name);
+                this._groups.set(key, group);
+                this._list.insert_child_at_index(group.actor, index);
+            } else if (this._list.get_child_at_index(index) !== group.actor) {
+                this._list.set_child_at_index(group.actor, index);
             }
+            group.heading.set_text(`${data.name} · ${data.notifications.length}`);
+            group.rows.remove_all_children();
+            data.notifications.forEach(notification => group.rows.add_child(this._rows.get(notification).actor));
         });
         this._rows.forEach(({time, datetime}, notification) => {
-            if (!made.has(notification))
-                time.text = Format.ago(datetime);
+            if (!wanted.includes(notification)) return;
+            time.text = Format.ago(datetime);
         });
         this._empty.visible = notifications.length === 0;
         this._scroll.visible = notifications.length > 0;
@@ -195,6 +212,41 @@ class NotificationsPage extends Page {
     _dropRow(notification) {
         this._rows.get(notification).actor.destroy();
         this._rows.delete(notification);
+    }
+
+    _group(key, name) {
+        const rows = new St.BoxLayout({...VERTICAL, style_class: 'isle-notification-group-rows', visible: false});
+        const heading = label(name, 'isle-notification-group-title', {x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        const toggle = new St.Button({style_class: 'isle-notification-group-header', x_expand: true, can_focus: true});
+        const header = new St.BoxLayout({style_class: 'isle-notification-group-heading'});
+        const notification = this._center.notifications.find(n => (n.source ?? 'Notifications') === key);
+        header.add_child(notificationBadge(notificationIcon(notification)));
+        header.add_child(heading);
+        const chevron = label('⌄', 'isle-notification-group-chevron', {y_align: Clutter.ActorAlign.CENTER});
+        header.add_child(chevron);
+        toggle.set_child(header);
+        toggle.connect('clicked', () => {
+            const opening = !rows.visible;
+            rows.remove_transition('opacity');
+            rows.remove_transition('translation-y');
+            rows.visible = true;
+            if (opening) {
+                toggle.add_style_pseudo_class('checked');
+                chevron.text = '⌃';
+                rows.opacity = 0;
+                rows.translation_y = -3;
+                rows.ease({opacity: 255, translation_y: 0, duration: 170, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+            } else {
+                toggle.remove_style_pseudo_class('checked');
+                chevron.text = '⌄';
+                rows.ease({opacity: 0, translation_y: -2, duration: 130, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                    onComplete: () => { rows.visible = false; rows.translation_y = 0; }});
+            }
+        });
+        const card = new St.BoxLayout({...VERTICAL, style_class: 'isle-notification-group', x_expand: true});
+        card.add_child(toggle);
+        card.add_child(rows);
+        return {actor: card, rows, heading};
     }
 
     /** Within a page of the end of the cards built, while more notifications wait for theirs: builds the next ones. */

@@ -59,7 +59,10 @@ const FILL_MS = 500;
 const css = ([r, g, b], alpha = 1) => `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${alpha})`;
 
 /** Each provider's logo (icons/), shown by its name. */
-const LOGOS = {claude: 'isle-claude', codex: 'isle-openai', grok: 'isle-grok', agy: 'isle-agy'};
+const LOGOS = {
+    claude: 'isle-claude', codex: 'isle-openai', grok: 'isle-grok', agy: 'isle-agy',
+    opencode: 'isle-opencode', kiro: 'isle-kiro',
+};
 
 /** The provider's logo, or a dot of its colour for one without. */
 function mark(id, size = 18) {

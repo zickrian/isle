@@ -11,7 +11,7 @@ export const DROP_MS = 3 * 60 * 60 * 1000;
 /** Data older than this (ms) is shown with the time it was fetched. */
 export const OLD_MS = 60 * 60 * 1000;
 
-export const HOURLY_SLOTS = 4;
+export const HOURLY_SLOTS = 5;
 export const DAILY_ROWS = 5;
 /** The hour of day whose sky stands for a whole day in the daily rows. */
 const NOON_HOUR = 14;

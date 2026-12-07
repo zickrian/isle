@@ -139,7 +139,7 @@ export default class IslePreferences extends ExtensionPreferences {
             description: found.length
                 ? 'How much of your plans\' limits is used, on a Usage page in the open island, with a warning ' +
                   'as one nears its end. Found from the apps you are signed in to; nothing else to set up.'
-                : 'Sign in to Claude Code, Codex or Grok and your plan shows up here.',
+                : 'Sign in to a supported AI app or install its CLI and its usage can show up here.',
         });
         const enabled = switchRow(settings, 'usage-enabled', 'Show AI usage', 'The Usage page and its warnings');
         group.add(enabled);
@@ -503,9 +503,9 @@ export default class IslePreferences extends ExtensionPreferences {
         const describe = () => {
             const off = settings.get_strv('hidden-pages').includes('shelf');
             keep.sensitive = !off;
-            const shortcut = superVPage(settings) === 'shelf' && !settings.get_strv('shortcut-shelf').length ? 'Super+V'
-                : settings.get_strv('shortcut-shelf')[0] ? Gtk.accelerator_get_label(...parsedAccelerator(settings.get_strv('shortcut-shelf')[0]))
-                    : null;
+            const [binding] = settings.get_strv('shortcut-shelf');
+            const shortcut = superVPage(settings) === 'shelf' && !binding ? 'Super+V'
+                : binding ? Gtk.accelerator_get_label(...parsedAccelerator(binding)) : null;
             history.description = off ? 'Off while the Shelf tab is off (Tabs page).'
                 : `${shortcut ? `${shortcut} opens it` : 'No shortcut opens it'} (Tabs page, Shortcuts). Everything stays on this computer.`;
         };
@@ -1208,7 +1208,7 @@ function superVPageRow(settings, name, title) {
  * always has a page. */
 function pagesGroup(settings, window) {
     const group = new Adw.PreferencesGroup({title: 'Open island tabs',
-        description: 'The centre island’s tabs, top here is left there. Use the arrows to reorder them and the switches to hide the ones you don’t use.'});
+        description: 'Hover over an icon to see its name; click to open it. Scroll or swipe over the header to switch pages. Use the arrows to reorder tabs and the switches to hide ones you don’t use.'});
     const rows = PAGES.map(([name, title, iconName, subtitle]) => {
         const row = new Adw.SwitchRow({title, subtitle});
         row.add_prefix(new Gtk.Image({icon_name: iconName}));
@@ -2001,15 +2001,17 @@ function signedIn(id) {
         }
     }
     case 'opencode': {
-        // As isled counts them: API keys and OAuth sign-ins, never an empty file.
+        // Usage is available only for OpenCode Go's own key, not arbitrary provider billing.
         try {
             const [, bytes] = GLib.file_get_contents(GLib.build_filenamev([GLib.get_user_data_dir(), 'opencode', 'auth.json']));
             const auth = JSON.parse(new TextDecoder().decode(bytes)) ?? {};
-            return Object.values(auth).some(entry => ['api', 'oauth'].includes(entry?.type));
+            return auth['opencode-go']?.type === 'api' && Boolean(auth['opencode-go']?.key);
         } catch {
             return false;
         }
     }
+    case 'kiro':
+        return findProgram('kiro-cli') !== null;
     case 'pi': {
         // As isled counts it (pi.rs `signed_in`): a sign-in or key it keeps, a provider of your own, an API key.
         const dir = GLib.getenv('PI_CODING_AGENT_DIR') || GLib.build_filenamev([GLib.get_home_dir(), '.pi', 'agent']);
@@ -2088,9 +2090,9 @@ function usageProviders(settings) {
         providers.push({key: 'usage-claude', title: 'Claude', subtitle: 'Signed in with Claude Code'});
     else
         signedOut('usage-claude', 'Claude', 'Claude Code');
-    const signedIn = GLib.file_test(GLib.build_filenamev([codexHome(), 'auth.json']), GLib.FileTest.EXISTS);
+    const codexAuth = GLib.file_test(GLib.build_filenamev([codexHome(), 'auth.json']), GLib.FileTest.EXISTS);
     const sessions = [[codexHome(), 'sessions'], [GLib.get_user_data_dir(), 'isle', 'codex', 'sessions']];
-    if (signedIn || sessions.some(dir => GLib.file_test(GLib.build_filenamev(dir), GLib.FileTest.IS_DIR)))
+    if (codexAuth || sessions.some(dir => GLib.file_test(GLib.build_filenamev(dir), GLib.FileTest.IS_DIR)))
         providers.push({key: 'usage-codex', title: 'ChatGPT', subtitle: 'Signed in with Codex'});
     else
         signedOut('usage-codex', 'ChatGPT', 'Codex');
@@ -2104,6 +2106,14 @@ function usageProviders(settings) {
     } else {
         signedOut('usage-agy', 'Antigravity', 'Antigravity (agy)');
     }
+    if (signedIn('opencode'))
+        providers.push({key: 'usage-opencode', title: 'OpenCode Go', subtitle: 'Usage from OpenCode Go'});
+    else
+        signedOut('usage-opencode', 'OpenCode Go', 'OpenCode Go');
+    if (findProgram('kiro-cli'))
+        providers.push({key: 'usage-kiro', title: 'Kiro', subtitle: 'Usage from Kiro CLI'});
+    else
+        signedOut('usage-kiro', 'Kiro', 'Kiro CLI');
     return providers;
 }
 

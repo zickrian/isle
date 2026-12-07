@@ -690,6 +690,8 @@ class QuickSettingsPage extends Page {
         host.height = -1;
         menu.box.opacity = 255;
         host.show();
+        // Keep the menu panel at its natural height; the scroll view can then size its viewport to the page,
+        // instead of stretching the inner container and clipping GNOME's menu rows inside it.
         this._detailPanel.y_expand = false;
         this._detailScroll.vadjustment.value = 0;
         this._gridView.hide();

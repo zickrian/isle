@@ -27,6 +27,15 @@ function accessibleName(item) {
     }
 }
 
+/** St.Label exposes get_text() consistently across GNOME Shell versions; keep the property as a fallback. */
+function labelText(label) {
+    try {
+        return label.get_text?.() ?? label.text ?? '';
+    } catch {
+        return label.text ?? '';
+    }
+}
+
 /** Waits this long (ms) for Vitals to finish updating its labels before reading them: it sets each in turn. */
 const SETTLE_MS = 80;
 
@@ -164,7 +173,7 @@ export class Vitals extends Signals.EventEmitter {
         if (this._destroyed)
             return;
         const items = this._items();
-        const readings = items.map(({key, label}) => ({key, text: label.text}));
+        const readings = items.map(({key, label}) => ({key, text: labelText(label)}));
         const mode = this._settings.get_string('vitals-in-pill');
         const limits = {percent: this._settings.get_int('vitals-limit-percent'), temp: this._settings.get_int('vitals-limit-temp')};
         const {over, memory, next} = evaluateLimits(readings, this._memory, limits, GLib.get_monotonic_time() / 1000);
@@ -189,12 +198,15 @@ export class Vitals extends Signals.EventEmitter {
         const allEntries = readings.map(({key, text}) => {
             const item = items.find(other => other.key === key);
             return {
-                key, over: over.includes(key), text: compactReading(parseReading(text)) ?? text,
+                key, over: over.includes(key), text,
                 iconName: item.icon?.icon_name ?? null, gicon: item.icon?.gicon ?? null,
                 label: readingLabel(key, accessibleName(item)),
             };
         });
-        const entries = shown.map(({key}) => allEntries.find(entry => entry.key === key));
+        const entries = shown.map(({key}) => {
+            const entry = allEntries.find(item => item.key === key);
+            return {...entry, text: compactReading(parseReading(entry.text)) ?? entry.text};
+        });
         const sameList = (list, other) => list.length === other.length &&
             list.every((entry, at) => entry.key === other[at].key && entry.text === other[at].text &&
                 entry.over === other[at].over && entry.label === other[at].label);

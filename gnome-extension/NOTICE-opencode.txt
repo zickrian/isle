@@ -1,0 +1,1 @@
+The OpenCode logo is a trademark of Anomaly. The mark is adapted from the official OpenCode wordmark in anomalyco/opencode and is used to identify the OpenCode Go integration.

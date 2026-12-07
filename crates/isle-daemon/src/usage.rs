@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -14,6 +15,8 @@ use log::warn;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::Notify;
+use tokio::io::AsyncReadExt;
+use tokio::process::Command;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::{fdo, interface};
 
@@ -108,6 +111,10 @@ struct Config {
     grok: bool,
     /// Antigravity, off unless Settings turn it on.
     agy: bool,
+    #[serde(default = "on")]
+    opencode: bool,
+    #[serde(default = "on")]
+    kiro: bool,
     /// The AI assistant turned on: off, a plan seen here starts no AI to list its models.
     #[serde(default = "on")]
     assistant: bool,
@@ -130,6 +137,8 @@ impl Default for Config {
             codex: true,
             grok: true,
             agy: false,
+            opencode: true,
+            kiro: true,
             assistant: true,
             warn: 80.0,
             critical: 95.0,
@@ -224,6 +233,8 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
     let mut agy_failures = 0;
     // A failed read's one retry: when it is due.
     let mut agy_retry: Option<Instant> = None;
+    let mut opencode: Option<Provider> = None;
+    let mut kiro: Option<Provider> = None;
     // Unlocking wakes the loop, to ask Claude if it came due meanwhile.
     let mut locked = crate::system::locked();
     // Until Settings sends its config, and while usage is off, no timer at all: `None`.
@@ -355,6 +366,34 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
                 codex = back;
                 providers.extend(read);
             }
+        }
+        // These CLIs expose their own usage views. Publish the cards first so the Usage tab is visible
+        // immediately, then read them only when the page opens. No background CLI runs.
+        if config.opencode {
+            if forced {
+                opencode = Some(opencode_reading());
+                let shown = providers.iter().chain(opencode.iter()).cloned().collect();
+                publish(&iface, Usage {providers: shown}).await;
+                opencode = Some(
+                    tokio::task::spawn_blocking(read_opencode_go)
+                        .await
+                        .unwrap_or_else(|_| opencode_unavailable("Could not read OpenCode Go usage")),
+                );
+            }
+            providers.extend(opencode.clone());
+        } else {
+            opencode = None;
+        }
+        if config.kiro {
+            if forced {
+                kiro = Some(kiro_reading());
+                let shown = providers.iter().chain(kiro.iter()).cloned().collect();
+                publish(&iface, Usage {providers: shown}).await;
+                kiro = Some(kiro_usage().await);
+            }
+            providers.extend(kiro.clone());
+        } else {
+            kiro = None;
         }
         // Not on a timer: only on opening the page, at most every 30 minutes, with nobody looking never.
         let agy_from = providers.len();
@@ -498,6 +537,207 @@ fn next_wait(
         .flatten()
         .fold(longest, Duration::min)
         .max(MIN_WAIT)
+}
+
+/// The OpenCode Go allowance, using only the Go credential explicitly saved by OpenCode. Other
+/// OpenCode providers have unrelated billing and are intentionally not guessed at here.
+fn read_opencode_go() -> Provider {
+    let root = dirs::data_dir()
+        .unwrap_or_default()
+        .join("opencode/auth.json");
+    let unavailable = |message: &str| Provider {
+        id: "opencode".into(),
+        name: "OpenCode".into(),
+        plan: "Go".into(),
+        empty: message.into(),
+        ..Provider::default()
+    };
+    let Ok(bytes) = std::fs::read(root) else {
+        return unavailable("Sign in to OpenCode Go to see its limits");
+    };
+    let Ok(auth) = serde_json::from_slice::<Value>(&bytes) else {
+        return unavailable("OpenCode sign-in could not be read");
+    };
+    let entry = &auth["opencode-go"];
+    let Some(token) = entry["key"].as_str().filter(|key| {
+        entry["type"] == "api"
+            && !key.is_empty()
+            && key.len() <= 4096
+            && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+    }) else {
+        return unavailable("No OpenCode Go key is saved in OpenCode");
+    };
+    // The token is kept only in memory and sent only to OpenCode's documented HTTPS usage endpoint.
+    let response: Value = match crate::http::get(
+        "https://opencode.ai/inference/go/v1/usage",
+        CLAUDE_TIMEOUT,
+    )
+    .header("Authorization", &format!("Bearer {token}"))
+    .header("User-Agent", concat!("Isle/", env!("CARGO_PKG_VERSION")))
+    .call()
+    .and_then(|mut reply| reply.body_mut().read_json())
+    {
+        Ok(response) => response,
+        Err(err) => {
+            warn!("could not read OpenCode Go usage: {err}");
+            return unavailable("Could not read OpenCode Go usage");
+        }
+    };
+    let windows = [
+        ("rolling", "5 hours"),
+        ("weekly", "Week"),
+        ("monthly", "Month"),
+    ]
+    .into_iter()
+    .filter_map(|(key, label)| {
+        let meter = &response["usage"][key];
+        Some(Window {
+            label: label.into(),
+            percent: meter["percent"].as_f64()?.clamp(0.0, 100.0),
+            resets_at_ms: meter["resetsAt"].as_str().map_or(0, rfc3339_ms),
+        })
+    })
+    .collect();
+    Provider {
+        id: "opencode".into(),
+        name: "OpenCode".into(),
+        plan: "Go".into(),
+        windows,
+        updated_ms: now_ms(),
+        ..Provider::default()
+    }
+}
+
+fn opencode_unavailable(message: &str) -> Provider {
+    Provider {
+        id: "opencode".into(),
+        name: "OpenCode".into(),
+        plan: "Go".into(),
+        empty: message.into(),
+        ..Provider::default()
+    }
+}
+
+fn opencode_reading() -> Provider {
+    Provider {
+        id: "opencode".into(),
+        name: "OpenCode".into(),
+        plan: "Go".into(),
+        empty: "Reading OpenCode Go usage…".into(),
+        ..Provider::default()
+    }
+}
+
+/// Kiro's documented non-interactive usage view is text, not a stable JSON API. Until it
+/// publishes a machine-readable contract, the page should not turn that text into guessed quotas.
+fn kiro_unavailable() -> Provider {
+    Provider {
+        id: "kiro".into(),
+        name: "Kiro".into(),
+        empty: "Kiro exposes usage in its CLI; structured usage is not available yet".into(),
+        ..Provider::default()
+    }
+}
+
+fn kiro_reading() -> Provider {
+    Provider {
+        id: "kiro".into(),
+        name: "Kiro".into(),
+        empty: "Reading Kiro usage…".into(),
+        ..Provider::default()
+    }
+}
+
+async fn kiro_usage() -> Provider {
+    let Some(program) = kiro_program() else { return kiro_unavailable() };
+    let mut command = Command::new(program);
+    command
+        .args(["chat", "--no-interactive", "/usage"])
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true);
+    let Ok(mut child) = command.spawn() else {
+        return kiro_unavailable();
+    };
+    let Some(mut stdout) = child.stdout.take() else {
+        return kiro_unavailable();
+    };
+    // Bound CLI output and execution time; this fixed slash command is Kiro's documented
+    // non-interactive billing view and does not submit a model prompt.
+    let read = async {
+        let mut bytes = Vec::new();
+        stdout.take(32 * 1024 + 1).read_to_end(&mut bytes).await.ok()?;
+        if bytes.len() > 32 * 1024 {
+            return None;
+        }
+        let status = child.wait().await.ok()?;
+        status.success().then_some(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    let Some(output) = tokio::time::timeout(Duration::from_secs(15), read)
+        .await
+        .ok()
+        .flatten()
+    else {
+        return kiro_unavailable();
+    };
+    let mut windows = Vec::new();
+    for line in output.lines().filter(|line| {
+        let lower = line.to_ascii_lowercase();
+        lower.contains("usage") || lower.contains("credit") || lower.contains("limit")
+    }) {
+        let Some(percent_at) = line.find('%') else { continue };
+        let start = line[..percent_at]
+            .rfind(|ch: char| !(ch.is_ascii_digit() || ch == '.'))
+            .map_or(0, |at| at + 1);
+        let Ok(reported) = line[start..percent_at].trim().parse::<f64>() else { continue };
+        let percent = if line[..percent_at].to_ascii_lowercase().contains("remaining")
+            || line[..percent_at].to_ascii_lowercase().contains("left")
+        {
+            100.0 - reported
+        } else {
+            reported
+        };
+        if (0.0..=100.0).contains(&percent) {
+            let prefix = line[..start].to_ascii_lowercase();
+            let label = if prefix.contains("week") {
+                "Week"
+            } else if prefix.contains("month") {
+                "Month"
+            } else if prefix.contains("hour") || prefix.contains("rolling") || prefix.contains("session") {
+                "Session"
+            } else {
+                "Usage"
+            };
+            windows.push(Window {
+                label: label.into(),
+                percent,
+                resets_at_ms: 0,
+            });
+            if windows.len() == 3 { break; }
+        }
+    }
+    if windows.is_empty() {
+        return kiro_unavailable();
+    }
+    Provider {
+        id: "kiro".into(),
+        name: "Kiro".into(),
+        windows,
+        updated_ms: now_ms(),
+        ..Provider::default()
+    }
+}
+
+fn kiro_program() -> Option<PathBuf> {
+    let home = dirs::home_dir()?;
+    std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
+        .chain(crate::assistant::install_dirs(&home))
+        .map(|dir| dir.join("kiro-cli"))
+        .find(|path| path.is_file())
 }
 
 /// How long until the next window resets, when `settle` starts it over.

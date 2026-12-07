@@ -145,10 +145,26 @@ export class BarItems extends Signals.EventEmitter {
         if (record.menu)
             record.handlers.push([record.menu, record.menu.connect('open-state-changed', (_menu, open) => {
                 this._watchOutside(record, open);
+                if (open)
+                    this._closeOtherMenus(record.menu);
                 this.emit('menu-changed');
             })]);
         this._moved.push(record);
         this._anchorMenu(record);
+    }
+
+    /** A tray popup owns the panel while it is open. Keep its submenu chain, and dismiss unrelated menus. */
+    _closeOtherMenus(openMenu) {
+        const root = menu => menu?._getTopMenu?.() ?? menu?._parentMenu?._getTopMenu?.() ?? menu?._parentMenu ?? menu;
+        const owner = root(openMenu);
+        for (const record of this._moved) {
+            const menu = record.menu;
+            if (menu?.isOpen && root(menu) !== owner)
+                menu.close();
+        }
+        const active = Main.panel.menuManager.activeMenu;
+        if (active?.isOpen && root(active) !== owner)
+            active.close();
     }
 
     /** While the item's menu is open, a press outside it and its button closes it. GNOME's menu manager does this

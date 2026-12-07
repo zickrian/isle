@@ -610,7 +610,7 @@
     <key name="usage-enabled" type="b">
       <default>true</default>
       <summary>Show AI plan usage</summary>
-      <description>A Usage page and warnings for Claude (signed in with Claude Code), ChatGPT (as Codex last saw it) and Grok, when found.</description>
+      <description>A Usage page and warnings for supported AI plans when found.</description>
     </key>
     <key name="usage-claude" type="b">
       <default>true</default>
@@ -628,6 +628,16 @@
     <key name="usage-grok" type="b">
       <default>true</default>
       <summary>Show Grok's usage</summary>
+    </key>
+    <key name="usage-opencode" type="b">
+      <default>true</default>
+      <summary>Show OpenCode Go usage</summary>
+      <description>Reads only the OpenCode Go key stored by OpenCode, and sends it to OpenCode's documented usage endpoint when the Usage page opens.</description>
+    </key>
+    <key name="usage-kiro" type="b">
+      <default>true</default>
+      <summary>Show Kiro usage</summary>
+      <description>Asks the official Kiro CLI for its non-interactive /usage view when the Usage page opens.</description>
     </key>
     <key name="hover-tabs" type="b">
       <default>false</default>
