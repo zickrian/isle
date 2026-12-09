@@ -9,9 +9,7 @@
 use std::io::Write;
 use std::time::Instant;
 
-use isle_core::agents::payload::{
-    self, ANSWER, ANSWERED_EVERY, TIMEOUT, Transcript, ai_of, decision,
-};
+use isle_core::agents::payload::{self, ANSWER, ANSWERED_EVERY, TIMEOUT, Transcript, decision};
 use isle_core::agents::{MAX_PIDS, Request};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{FILE_TYPE_PIPE, GetFileType};
@@ -26,10 +24,12 @@ use crate::agents::{Answer, Said, line};
 /// `args` are what follows `--agent-hook`: the AI, then (Codex's old `notify`) its JSON as the last.
 pub fn run(args: &[String]) {
     let parents = parents();
-    let names: Vec<String> = parents.iter().map(|(_, name)| name.clone()).collect();
-    let pids = || parents.iter().map(|&(pid, _)| pid).collect::<Vec<u32>>();
-    // Grok runs Claude's hooks itself, so a claude hook whose parent is grok is Grok.
-    let ai = ai_of(args.first().map(String::as_str), &names);
+    let pids = || parents.clone();
+    let ai = match args.first().map(String::as_str) {
+        Some("claude") => Some("claude"),
+        Some("codex") => Some("codex"),
+        _ => None,
+    };
     let rest = args.get(1..).unwrap_or_default();
     let Some(payload) = payload::payload_of(ai, rest, || payload::read_payload(std::io::stdin()))
     else {
@@ -83,9 +83,9 @@ fn decide(request: Request, mut transcript: Option<Transcript>) -> Option<String
     }
 }
 
-/// This hook's parent processes, nearest first, with their programs' names: the AI, its shell, and the
-/// terminal or editor whose window it runs in.
-fn parents() -> Vec<(u32, String)> {
+/// This hook's parent processes, nearest first: the AI, its shell, and the terminal or editor whose window it runs
+/// in.
+fn parents() -> Vec<u32> {
     let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
         return Vec::new();
     };
@@ -97,29 +97,24 @@ fn parents() -> Vec<(u32, String)> {
     };
     let mut more = unsafe { Process32FirstW(snapshot.0, &mut entry) }.is_ok();
     while more {
-        let name = &entry.szExeFile;
-        let length = name.iter().position(|&c| c == 0).unwrap_or(name.len());
-        all.push((
-            entry.th32ProcessID,
-            entry.th32ParentProcessID,
-            String::from_utf16_lossy(&name[..length]),
-        ));
+        all.push((entry.th32ProcessID, entry.th32ParentProcessID));
         more = unsafe { Process32NextW(snapshot.0, &mut entry) }.is_ok();
     }
-    let mut chain: Vec<(u32, String)> = Vec::new();
+    let mut chain: Vec<u32> = Vec::new();
     let mut pid = unsafe { GetCurrentProcessId() };
     while chain.len() < MAX_PIDS {
-        let Some(&(_, parent, _)) = all.iter().find(|(each, _, _)| *each == pid) else {
+        let Some(&(_, parent)) = all.iter().find(|(each, _)| *each == pid) else {
             break;
         };
         // The System process (4) and the idle one (0) end it, as would a loop of reused numbers.
-        if parent <= 4 || chain.iter().any(|(seen, _)| *seen == parent) {
+        if parent <= 4 || chain.contains(&parent) {
             break;
         }
-        let Some((_, _, name)) = all.iter().find(|(each, _, _)| *each == parent) else {
+        // A parent already gone is no window's.
+        if !all.iter().any(|(each, _)| *each == parent) {
             break;
-        };
-        chain.push((parent, name.clone()));
+        }
+        chain.push(parent);
         pid = parent;
     }
     chain

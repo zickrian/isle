@@ -31,12 +31,41 @@ pub const BREATH_OPACITY: f64 = 140.0 / 255.0;
 pub const BREATH: Duration = Duration::from_millis(1400);
 pub const BREATHS: u32 = 4;
 
-/// The light's motion: `time` (s) moves it, `level` (0..1) swells it, `work` (0..1) brightens its streaks.
+/// A burst at its height (glow.js's BLOOM): how far up the shape its haze reaches, and how much wider the soft
+/// strokes, fuller the haze and brighter the crisp line are.
+const BLOOM_REACH: f64 = 0.92;
+const BLOOM_STROKE: f64 = 0.6;
+const BLOOM_HAZE: f64 = 1.3;
+const BLOOM_LINE: f64 = 0.3;
+/// A burst at its height: this much more of the light shows halfway up the shape (BLOOM.lift).
+const BLOOM_LIFT: f64 = 0.45;
+
+/// How strong the rising mask is at its knee while a burst `bloom` lifts the light up the shape (glow.js's `rim`).
+pub fn knee(bloom: f64) -> f64 {
+    RISE_AT_KNEE + BLOOM_LIFT * bloom.clamp(0.0, 1.0)
+}
+
+/// What a burst `bloom` (0..1: the assistant opening, a file landing) does to the light of a body `reach` pixels
+/// tall whose haze rests `rest` deep: how many times wider its soft strokes, how deep its haze, how many times
+/// fuller it is, and how much brighter the crisp line (glow.js's `rim`).
+pub fn bloomed(bloom: f64, reach: f64, rest: f64) -> (f64, f64, f64, f64) {
+    let burst = bloom.clamp(0.0, 1.0);
+    (
+        1.0 + BLOOM_STROKE * burst,
+        rest + (reach * BLOOM_REACH - rest).max(0.0) * burst,
+        1.0 + BLOOM_HAZE * burst,
+        BLOOM_LINE * burst,
+    )
+}
+
+/// The light's motion: `time` (s) moves it, `level` (0..1) swells it, `work` (0..1) brightens its streaks, `bloom`
+/// (0..1) sends it up through the shape.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
     pub time: f64,
     pub level: f64,
     pub work: f64,
+    pub bloom: f64,
 }
 
 /// One flow of colour: where it is (`time`), how bright, and the time of its two streaks (none for the faint one).
@@ -63,16 +92,24 @@ pub struct Rim {
 /// glow.js's `rim`, for a body `height` pixels down from the screen's top with its sides from `top`, at `scale`.
 /// On glass the light keeps to the edge: a haze a touch fuller, a brighter rim, finer steps inwards.
 pub fn rim(height: f64, top: f64, motion: Motion, strength: f64, scale: f64, glass: bool) -> Rim {
-    let Motion { time, level, work } = motion;
+    let Motion {
+        time,
+        level,
+        work,
+        bloom,
+    } = motion;
     let (mist, bright) = if glass { (1.05, 1.3) } else { (1.0, 1.0) };
     let steps = if glass { 6 } else { 3 };
+    let reach = (height - top).max(0.0);
+    let rest = (52.0 * scale).min(reach * 0.5) * (0.75 + 0.5 * level);
+    let (wider, rise, fuller, brighter) = bloomed(bloom, reach, rest);
     Rim {
         glass,
         steps,
         work,
-        stroke: (22.0 + 16.0 * level) * scale,
+        stroke: (22.0 + 16.0 * level) * scale * wider,
         line: 2.5 * scale,
-        rise: (52.0 * scale).min((height - top).max(0.0) * 0.5) * (0.75 + 0.5 * level),
+        rise,
         flows: [
             Flow {
                 time,
@@ -81,12 +118,12 @@ pub fn rim(height: f64, top: f64, motion: Motion, strength: f64, scale: f64, gla
             },
             Flow {
                 time: time * 0.8 + 2.0,
-                alpha: (0.32 + 0.24 * level) * strength * mist,
+                alpha: ((0.32 + 0.24 * level) * fuller * strength * mist).min(1.0),
                 streaks: Some(time),
             },
             Flow {
                 time: time * 1.4,
-                alpha: ((0.46 + 0.3 * level + 0.14 * work) * strength * bright).min(1.0),
+                alpha: ((0.46 + 0.3 * level + 0.14 * work + brighter) * strength * bright).min(1.0),
                 streaks: Some(time + 3.0),
             },
         ],
@@ -194,6 +231,7 @@ mod tests {
             time: ALERT_TIME,
             level: ALERT_LEVEL,
             work: 0.0,
+            bloom: 0.0,
         };
         let black = rim(120.0, 0.0, motion, 1.0, 1.0, false);
         assert_eq!(black.steps, 3);
@@ -205,6 +243,24 @@ mod tests {
         assert!(glass.flows[2].alpha <= 1.0);
         // A short alert: the haze half its height at most.
         assert!((rim(40.0, 8.0, motion, 1.0, 1.0, false).rise - 16.0 * 0.9).abs() < 1e-9);
+        // A burst: the haze most of the way up, the strokes wider, nothing brighter than full.
+        let burst = rim(
+            120.0,
+            0.0,
+            Motion {
+                bloom: 1.0,
+                ..motion
+            },
+            1.0,
+            1.0,
+            false,
+        );
+        assert!((burst.rise - 120.0 * 0.92).abs() < 1e-9);
+        assert!((burst.stroke - 26.8 * 1.6).abs() < 1e-9);
+        assert!(burst.flows.iter().all(|flow| flow.alpha <= 1.0));
+        assert_eq!(bloomed(0.0, 120.0, 46.8), (1.0, 46.8, 1.0, 0.0));
+        assert_eq!(knee(0.0), RISE_AT_KNEE);
+        assert!((knee(1.0) - 0.8).abs() < 1e-9);
     }
 
     #[test]

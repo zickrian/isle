@@ -16,7 +16,7 @@ members = [
 default-members = ["crates/isle-assistant", "crates/isle-core", "crates/isle-daemon"]
 
 [workspace.package]
-version = "1.8.2"
+version = "1.8.3"
 edition = "2024"
 # isle-core and isled use let chains (1.88); isle-shelf sets its own, for gtk-rs.
 rust-version = "1.88"
@@ -68,26 +68,26 @@ strip = true
 # The service and the shelf are small and mostly wait: built for size. isle-whisper keeps
 # full speed for transcribing.
 [profile.release.package.isle-daemon]
-opt-level = "s"
+opt-level = "z"
 
 [profile.release.package.isle-core]
-opt-level = "s"
+opt-level = "z"
 
 [profile.release.package.isle-assistant]
-opt-level = "s"
+opt-level = "z"
 
 [profile.release.package.isle-shelf]
-opt-level = "s"
+opt-level = "z"
 
 # Isle for Windows too: its frames are drawn by Windows' own Direct2D, so its own code's speed is not what a frame
 # costs (measured: 1.07 ms a frame either way), and built for size it is a quarter smaller.
 [profile.release.package.isle-windows]
-opt-level = "s"
+opt-level = "z"
 
 # Their libraries too (zbus, tokio, image, ureq...): less code for isled to hold in memory. Not
 # whisper's, which keep full speed.
 [profile.release.package."*"]
-opt-level = "s"
+opt-level = "z"
 
 [profile.release.package.whisper-rs]
 opt-level = 3

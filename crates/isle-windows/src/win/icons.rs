@@ -97,7 +97,6 @@ icons![
     "isle-wifi-symbolic",
     "isle-claude",
     "isle-openai",
-    "isle-grok",
     "isle-agy",
     "isle-speaker-0-symbolic",
     "isle-speaker-1-symbolic",
@@ -181,7 +180,7 @@ fn file(name: &str) -> Option<&'static str> {
 }
 
 /// The AI plans' logos (pages/usage.js's LOGOS), drawn in their own colours, as GNOME shows them.
-const LOGOS: [&str; 4] = ["isle-claude", "isle-openai", "isle-grok", "isle-agy"];
+const LOGOS: [&str; 3] = ["isle-claude", "isle-openai", "isle-agy"];
 
 /// A logo as Direct2D's SVG can draw it: made 16 units square (its viewBox keeps it whole), and what it masks or
 /// blurs left out, Direct2D's SVG having neither: Antigravity's mark is then its shape in its own blue.

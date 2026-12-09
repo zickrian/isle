@@ -17,11 +17,18 @@ export const MORE_CARDS = 3;
 export const CARD_STEP = 59;
 export const LARGE_CARD_STEP = 63;
 
-/** The Notifications page's height (CSS px) with the others `normal` tall: `MORE_CARDS` cards more, fewer when only
- * `room` is left of the display's top half below the open island's header, none when not even one fits. */
-export function tallPageHeight(normal, room, large) {
+/** The page above its first card (its padding and the bar with Clear; CSS px), and on Large. */
+export const ABOVE_CARDS = 38;
+export const LARGE_ABOVE_CARDS = 40;
+
+/** The Notifications page's height (CSS px) with the others `normal` tall and `cards` notifications to show: as
+ * many cards more as they need past `normal`, `MORE_CARDS` at most; fewer when only `room` is left of the display's
+ * top half below the open island's header, none when not even one fits. */
+export function tallPageHeight(normal, room, large, cards = Infinity) {
     const step = large ? LARGE_CARD_STEP : CARD_STEP;
-    return normal + step * Math.max(0, Math.min(MORE_CARDS, Math.floor((room - normal) / step)));
+    const above = large ? LARGE_ABOVE_CARDS : ABOVE_CARDS;
+    const needed = Math.ceil((above + cards * step - normal) / step);
+    return normal + step * Math.max(0, Math.min(MORE_CARDS, needed, Math.floor((room - normal) / step)));
 }
 
 /** `text` cut to `SHOWN_TEXT` UTF-16 units, never between the two halves of one character. */

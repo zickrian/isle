@@ -114,7 +114,9 @@ export class Thumbnails {
             }
         }
         shown.image = preview;
-        shown.color = vividColor(square) ?? shown.color;
+        // A page is mostly white: a document lights in its type's colour (a PDF red, a spreadsheet green).
+        if (!whole)
+            shown.color = vividColor(square) ?? shown.color;
         return shown;
     }
 

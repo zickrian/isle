@@ -9,7 +9,7 @@ GGML_FMA = "ON"
 GGML_F16C = "ON"
 GGML_BMI2 = "ON"
 
-# Isle for Windows carries the C runtime inside isle.exe and isle-whisper.exe: Windows has no vcruntime140.dll
+# Isle for Windows carries the C runtime inside isle.exe: Windows has no vcruntime140.dll
 # of its own, and Isle 1.8.0, which looked for one, did not start on a PC where no other program had brought it.
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "target-feature=+crt-static"]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/OPT:REF", "-C", "link-arg=/OPT:ICF"]

@@ -101,10 +101,10 @@ impl History {
         history
     }
 
-    /// Windows tells `hwnd` of each copy while `on` (history kept, its page in the island), and nothing otherwise.
-    pub fn listen(&mut self, hwnd: HWND, on: bool) {
+    /// Enables or disables Windows clipboard notifications; returns true when newly enabled.
+    pub fn listen(&mut self, hwnd: HWND, on: bool) -> bool {
         if on == self.listening {
-            return;
+            return false;
         }
         self.listening = if on {
             unsafe { AddClipboardFormatListener(hwnd) }.is_ok()
@@ -112,6 +112,7 @@ impl History {
             let _ = unsafe { RemoveClipboardFormatListener(hwnd) };
             false
         };
+        self.listening
     }
 
     /// The clipboard's number after Isle put something there itself.
@@ -136,6 +137,7 @@ impl History {
         let this = saves.1.fetch_add(1, Ordering::AcqRel) + 1;
         let _ = std::thread::Builder::new()
             .name("isle-clipboard-save".into())
+            .stack_size(256 * 1024)
             .spawn(move || {
                 let (writing, newest) = &*saves;
                 let _one = writing.lock().unwrap_or_else(PoisonError::into_inner);
@@ -290,11 +292,14 @@ impl App {
             .cloned()
             .collect();
         let off = !self.clips_on();
-        self.shelf.history.listen(self.island.hwnd, !off);
+        let started = self.shelf.history.listen(self.island.hwnd, !off);
         self.island.shelf.clips.set(items, off);
         self.clips_needs();
         self.island.changed(&self.graphics, &self.settings);
         self.shelf_redraw();
+        if started {
+            self.shelf_clipboard();
+        }
     }
 
     /// Asks for the icons and thumbnails the cards want.

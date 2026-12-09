@@ -20,3 +20,24 @@ export function alongTop({monitor, x, y, overviewOnly = false}) {
 export function centreRoom(island, before, after) {
     return island + Math.abs(before - after);
 }
+
+/** In the bar a sign keeps this clear of the island above and below (CSS px), however short another theme, font or
+ * extension makes the bar (#94: a cover as tall as the island with the space below it), and is never smaller. */
+export const SIGN_CLEAR = 2;
+const SIGN_LEAST = 12;
+
+/** `sizes` with its cover, ring and assistant no taller than `room`, each as much smaller as the cover is. */
+export function fitSigns(sizes, room) {
+    const art = Math.max(SIGN_LEAST, Math.min(sizes.art, Math.floor(room)));
+    if (art === sizes.art)
+        return sizes;
+    const share = art / sizes.art;
+    return {
+        ...sizes,
+        art,
+        artRadius: Math.max(3, Math.round(sizes.artRadius * share)),
+        ring: Math.round(sizes.ring * share),
+        bars: Math.round(sizes.bars * share),
+        bot: Math.round(sizes.bot * share * 2) / 2,
+    };
+}

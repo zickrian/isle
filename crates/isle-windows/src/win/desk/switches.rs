@@ -13,21 +13,23 @@ use windows::Win32::Devices::Display::{
     SDC_APPLY, SDC_TOPOLOGY_CLONE, SDC_TOPOLOGY_EXTEND, SDC_TOPOLOGY_EXTERNAL,
     SDC_TOPOLOGY_INTERNAL, SetDisplayConfig,
 };
-use windows::Win32::Foundation::{ERROR_SUCCESS, HANDLE, LPARAM, WPARAM};
+use windows::Win32::Foundation::{ERROR_SUCCESS, FreeLibrary, HANDLE, HMODULE, LPARAM, WPARAM};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole};
 use windows::Win32::NetworkManagement::WiFi::{
-    WLAN_CONNECTION_PARAMETERS, WLAN_INTERFACE_INFO_LIST, WLAN_PROFILE_INFO_LIST, WlanCloseHandle,
-    WlanConnect, WlanEnumInterfaces, WlanFreeMemory, WlanGetProfileList, WlanOpenHandle,
+    WLAN_CONNECTION_PARAMETERS, WLAN_INTERFACE_INFO_LIST, WLAN_PROFILE_INFO_LIST,
     dot11_BSS_type_any, wlan_connection_mode_profile,
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+use windows::Win32::System::LibraryLoader::{
+    GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+};
 use windows::Win32::System::Power::{ACCESS_SCHEME, PowerEnumerate, PowerSetActiveScheme};
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::UI::WindowsAndMessaging::{
     HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
 };
-use windows::core::{GUID, w};
+use windows::core::{GUID, s, w};
 
 use super::wmi::{self, Wmi};
 use super::{pcwstr, reg, wide};
@@ -161,18 +163,102 @@ pub fn radio(which: Radio, on: bool) -> Outcome {
     ))
 }
 
-/// Joins the Wi-Fi network called `wanted`, one this PC already knows (its password kept by Windows).
+type WlanOpenFn =
+    unsafe extern "system" fn(u32, *const std::ffi::c_void, *mut u32, *mut HANDLE) -> u32;
+type WlanCloseFn = unsafe extern "system" fn(HANDLE, *const std::ffi::c_void) -> u32;
+type WlanEnumFn = unsafe extern "system" fn(
+    HANDLE,
+    *const std::ffi::c_void,
+    *mut *mut WLAN_INTERFACE_INFO_LIST,
+) -> u32;
+type WlanProfilesFn = unsafe extern "system" fn(
+    HANDLE,
+    *const GUID,
+    *const std::ffi::c_void,
+    *mut *mut WLAN_PROFILE_INFO_LIST,
+) -> u32;
+type WlanConnectFn = unsafe extern "system" fn(
+    HANDLE,
+    *const GUID,
+    *const WLAN_CONNECTION_PARAMETERS,
+    *const std::ffi::c_void,
+) -> u32;
+type WlanFreeFn = unsafe extern "system" fn(*mut std::ffi::c_void);
+
+struct WlanApi {
+    module: HMODULE,
+    open: WlanOpenFn,
+    close: WlanCloseFn,
+    enum_ifaces: WlanEnumFn,
+    get_profiles: WlanProfilesFn,
+    connect: WlanConnectFn,
+    free: WlanFreeFn,
+}
+
+impl WlanApi {
+    unsafe fn load() -> Option<Self> {
+        // Only Windows' own copy, never one beside isle.exe (as theme.rs and toasts.rs load theirs).
+        let module =
+            unsafe { LoadLibraryExW(w!("wlanapi.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) }
+                .ok()?;
+        let load = |name| unsafe { GetProcAddress(module, name) };
+        let (
+            Some(open),
+            Some(close),
+            Some(enum_ifaces),
+            Some(get_profiles),
+            Some(connect),
+            Some(free),
+        ) = (
+            load(s!("WlanOpenHandle")),
+            load(s!("WlanCloseHandle")),
+            load(s!("WlanEnumInterfaces")),
+            load(s!("WlanGetProfileList")),
+            load(s!("WlanConnect")),
+            load(s!("WlanFreeMemory")),
+        )
+        else {
+            let _ = unsafe { FreeLibrary(module) };
+            return None;
+        };
+        type RawProc = unsafe extern "system" fn() -> isize;
+        Some(unsafe {
+            Self {
+                module,
+                open: std::mem::transmute::<RawProc, WlanOpenFn>(open),
+                close: std::mem::transmute::<RawProc, WlanCloseFn>(close),
+                enum_ifaces: std::mem::transmute::<RawProc, WlanEnumFn>(enum_ifaces),
+                get_profiles: std::mem::transmute::<RawProc, WlanProfilesFn>(get_profiles),
+                connect: std::mem::transmute::<RawProc, WlanConnectFn>(connect),
+                free: std::mem::transmute::<RawProc, WlanFreeFn>(free),
+            }
+        })
+    }
+}
+
+impl Drop for WlanApi {
+    fn drop(&mut self) {
+        let _ = unsafe { FreeLibrary(self.module) };
+    }
+}
+
+/// Joins a known Wi-Fi network by name.
 pub fn join(wanted: &str) -> Outcome {
     let none = || Outcome::failed("This PC has no Wi-Fi to join a network with.");
     unsafe {
+        let Some(wlan) = WlanApi::load() else {
+            return none();
+        };
         let mut version = 0u32;
         let mut handle = HANDLE::default();
-        if WlanOpenHandle(2, None, &mut version, &mut handle) != ERROR_SUCCESS.0 {
+        if (wlan.open)(2, std::ptr::null(), &mut version, &mut handle) != ERROR_SUCCESS.0 {
             return none();
         }
         let outcome = (|| {
             let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
-            if WlanEnumInterfaces(handle, None, &mut list) != ERROR_SUCCESS.0 || list.is_null() {
+            if (wlan.enum_ifaces)(handle, std::ptr::null(), &mut list) != ERROR_SUCCESS.0
+                || list.is_null()
+            {
                 return none();
             }
             let count = (*list).dwNumberOfItems as usize;
@@ -181,14 +267,15 @@ pub fn join(wanted: &str) -> Outcome {
                     .iter()
                     .map(|interface| interface.InterfaceGuid)
                     .collect();
-            WlanFreeMemory(list.cast());
+            (wlan.free)(list.cast());
             if interfaces.is_empty() {
                 return none();
             }
             let mut known: Vec<String> = Vec::new();
             for interface in &interfaces {
                 let mut profiles: *mut WLAN_PROFILE_INFO_LIST = std::ptr::null_mut();
-                if WlanGetProfileList(handle, interface, None, &mut profiles) != ERROR_SUCCESS.0
+                if (wlan.get_profiles)(handle, interface, std::ptr::null(), &mut profiles)
+                    != ERROR_SUCCESS.0
                     || profiles.is_null()
                 {
                     continue;
@@ -203,7 +290,7 @@ pub fn join(wanted: &str) -> Outcome {
                             String::from_utf16_lossy(&name[..end])
                         })
                         .collect();
-                WlanFreeMemory(profiles.cast());
+                (wlan.free)(profiles.cast());
                 let things: Vec<Vec<&str>> = names.iter().map(|name| vec![name.as_str()]).collect();
                 if let Some(index) = desk::pick(wanted, &things) {
                     let profile = wide(&names[index]);
@@ -215,7 +302,9 @@ pub fn join(wanted: &str) -> Outcome {
                         dot11BssType: dot11_BSS_type_any,
                         dwFlags: 0,
                     };
-                    return if WlanConnect(handle, interface, &parameters, None) == ERROR_SUCCESS.0 {
+                    return if (wlan.connect)(handle, interface, &parameters, std::ptr::null())
+                        == ERROR_SUCCESS.0
+                    {
                         Outcome::done(format!("Asked Windows to join {}.", names[index]))
                     } else {
                         Outcome::failed(format!(
@@ -243,7 +332,7 @@ pub fn join(wanted: &str) -> Outcome {
                 )
             })
         })();
-        let _ = WlanCloseHandle(handle, None);
+        let _ = (wlan.close)(handle, std::ptr::null());
         outcome
     }
 }

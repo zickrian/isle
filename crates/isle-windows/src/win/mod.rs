@@ -35,7 +35,6 @@ mod http;
 mod icons;
 mod identity;
 mod island;
-mod listen;
 mod lyrics;
 mod media;
 mod notifications;
@@ -217,7 +216,6 @@ struct App {
     call: call::Service,
     agents: agents::Agents,
     assistant: assistant::Service,
-    listener: listen::Listener,
     /// The first half of a character typed in two (outside Unicode's first plane).
     high_surrogate: Option<u16>,
     /// The song last told of (its title and artist), so a new one is alerted once.
@@ -503,7 +501,6 @@ unsafe fn start() -> windows::core::Result<App> {
         call,
         agents,
         assistant,
-        listener: listen::Listener::new(),
         high_surrogate: None,
         told_song: None,
         hover_tab: None,
@@ -544,7 +541,7 @@ unsafe fn start() -> windows::core::Result<App> {
     app.devices_settings();
     app.usage_settings();
     app.lyrics_settings();
-    app.voice_shortcut();
+    app.assistant_shortcut();
     // The assistant as it looks in Settings, beside an alert that asks too.
     decision::set_bot_look(&app.settings);
     // A phase that ran out while Isle was off ends now; one still running ends on time.
@@ -757,9 +754,16 @@ fn run_loop() {
         was_moving = moving;
         unsafe {
             if !moving {
-                let handles: Vec<HANDLE> = removed.into_iter().collect();
+                let mut buf = [HANDLE::default(); 1];
+                let handles = match removed {
+                    Some(h) => {
+                        buf[0] = h;
+                        &buf[..1]
+                    }
+                    None => &buf[..0],
+                };
                 let woke = MsgWaitForMultipleObjectsEx(
-                    (!handles.is_empty()).then_some(handles.as_slice()),
+                    (!handles.is_empty()).then_some(handles),
                     INFINITE,
                     QS_ALLINPUT,
                     MWMO_INPUTAVAILABLE,
@@ -1148,14 +1152,6 @@ impl App {
                 self.assistant_timer(wparam.0);
                 done
             }
-            listen::MESSAGE => {
-                self.voice_message(wparam);
-                done
-            }
-            WM_TIMER if listen::TIMERS.contains(&wparam.0) => {
-                self.voice_timer(wparam.0);
-                done
-            }
             WM_HOTKEY
                 if (shortcuts::HOTKEY_BASE..shortcuts::HOTKEY_BASE + shortcuts::PAGES.len())
                     .contains(&wparam.0) =>
@@ -1163,8 +1159,8 @@ impl App {
                 self.page_shortcut(wparam.0);
                 done
             }
-            WM_HOTKEY if wparam.0 == listen::HOTKEY => {
-                self.voice_key();
+            WM_HOTKEY if wparam.0 == assistant::HOTKEY => {
+                self.assistant_hotkey();
                 done
             }
             WM_KEYDOWN | WM_CHAR => {
@@ -1339,7 +1335,20 @@ impl App {
                     let _ = KillTimer(Some(self.island.hwnd), TRIM_TIMER);
                 }
                 if !self.island.moving() && !self.island.animating() {
+                    if self.island.state == State::Closed && self.settings_window.is_none() {
+                        self.island.trim_idle();
+                    }
                     self.graphics.trim();
+                    if self.island.state == State::Closed && self.settings_window.is_none() {
+                        unsafe {
+                            let _ = windows::Win32::System::Memory::SetProcessWorkingSetSizeEx(
+                                windows::Win32::System::Threading::GetCurrentProcess(),
+                                usize::MAX,
+                                usize::MAX,
+                                windows::Win32::System::Memory::SETPROCESSWORKINGSETSIZEEX_FLAGS(0),
+                            );
+                        }
+                    }
                 }
                 done
             }
@@ -2065,7 +2074,7 @@ impl App {
             decision::set_bot_look(&self.settings);
         }
         if shortcut {
-            self.voice_shortcut();
+            self.assistant_shortcut();
         }
         self.save_soon();
         self.shelf_settings();
@@ -2404,10 +2413,10 @@ impl App {
                     );
                 }
             }
-            self.voice_shortcut_away();
+            self.assistant_shortcut_away();
         } else {
             self.page_shortcuts();
-            self.voice_shortcut();
+            self.assistant_shortcut();
         }
     }
 

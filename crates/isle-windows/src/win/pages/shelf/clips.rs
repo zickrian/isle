@@ -178,6 +178,12 @@ pub(super) enum Cut {
 }
 
 impl Words {
+    pub(super) fn trim(&self) {
+        let mut laid = self.laid.borrow_mut();
+        laid.clear();
+        laid.shrink_to_fit();
+    }
+
     fn format(&self, cx: &Cx, size: f64, weight: u16, mono: bool) -> Option<Format> {
         let key = ((size * cx.scale * 100.0).round() as u32, weight, mono);
         if let Some(format) = self.formats.borrow().get(&key) {
@@ -418,6 +424,12 @@ impl ClipsView {
         for image in self.images.borrow_mut().values_mut() {
             image.forget_device();
         }
+    }
+
+    /// Drops cached DirectWrite card layouts and GPU bitmaps while the island is closed and idle.
+    pub fn trim_idle(&self) {
+        self.words.trim();
+        self.forget_device();
     }
 
     /// The history as it is now (pinned first, then newest), and whether it is off.

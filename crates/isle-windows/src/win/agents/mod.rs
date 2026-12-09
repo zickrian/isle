@@ -225,7 +225,7 @@ impl App {
         self.agent_withdrawn(id);
     }
 
-    /// Claude Code, Codex or Grok needs the user, or is done (`_onAgentEvent`).
+    /// Claude Code or Codex needs the user, or is done (`_onAgentEvent`).
     fn agent_event(&mut self, event: Event) {
         if !self.alerts_on(&event.provider) {
             return;
@@ -519,7 +519,7 @@ impl App {
         }
     }
 
-    /// Whether alerts are on for `provider`. Grok runs Claude's hooks, so it follows Claude's switch.
+    /// Whether alerts are on for `provider`.
     fn alerts_on(&self, provider: &str) -> bool {
         match provider {
             "codex" => self.settings.agent_alerts_codex,

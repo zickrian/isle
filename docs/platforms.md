@@ -10,7 +10,7 @@ it moving.
 |---|---|---|
 | `crates/isle-core` | The rules every system shares: timers, reminders, lyrics' timing, calendars, which release is newest. No D-Bus, no window, no network. | All |
 | `crates/isle-daemon` | `isled`, the Linux service: music (MPRIS), AI usage, the assistant, the shelf, phone sharing, on D-Bus. | Linux (GNOME, later KDE) |
-| `crates/isle-shelf`, `crates/isle-whisper` | The Shelf's drag-and-drop window (GTK), and speech recognition (whisper.cpp) for the assistant. | Linux; `isle-whisper` on Windows too |
+| `crates/isle-shelf`, `crates/isle-whisper` | The Shelf's drag-and-drop window (GTK), and speech recognition (whisper.cpp) for the assistant. | Linux |
 | `crates/isle-assistant` | The assistant's rules both systems run: what the AIs answer and how it is read, who they are, Claude Code's arguments. | All |
 | `gnome-extension/` | The island on GNOME Shell (GJS). Talks to `isled` on D-Bus. | GNOME 46 to 51 |
 | `crates/isle-windows` | Isle for Windows 11: the island, drawn by Windows' own compositor, and its work, in one program. Its platform-free parts (the island's shape, springs, sizes, look, clock, settings) build and are tested on Linux too. | Windows 11 |
@@ -135,15 +135,11 @@ newest that is out and has its own package (`isle-core`'s `release::newest`):
   Linux until Windows ships.
 - On Linux, `isle.exe` can be built for trying it out with Zig as the linker (`x86_64-pc-windows-gnullvm`); the
   release is built with Microsoft's toolchain on Windows.
-- `isle-whisper.exe` (speech to text) is built with Microsoft's toolchain only, and needs `CMAKE_C_FLAGS_RELEASE`
-  and `CMAKE_CXX_FLAGS_RELEASE` set to `/MT /O2 /Ob2 /DNDEBUG`: with Visual Studio's generator the cmake crate sets
-  whisper.cpp's Release flags itself and leaves out the optimization (Isle 1.8.0's helper took about 3 minutes for a
-  2-second request). The release workflow sets them, and fails a build that has C's `assert` linked in.
-- Both programs carry the C runtime (`+crt-static` in `.cargo/config.toml`, `/MT` for whisper.cpp): Windows has no
+- `isle.exe` carries the C runtime (`+crt-static` in `.cargo/config.toml`): Windows has no
   Visual C++ runtime of its own, and Isle 1.8.0, built to load it, did not start on a PC where no other program had
   installed it. The release workflow fails a build that asks for `VCRUNTIME140.dll` or `MSVCP140.dll`.
 - **Signing** is ready in the release workflow and off until a provider's secrets are set (the workflow's `windows`
-  job says which): Azure Trusted Signing, or SignPath, free for open source. Signed, `isle.exe`, `isle-whisper.exe`
+  job says which): Azure Trusted Signing, or SignPath, free for open source. Signed, `isle.exe`
   and the setup carry the publisher's name, SmartScreen stops warning once the certificate is known, Isle's identity
   package comes with them (so Isle can read notifications and Windows' calendars: set the variable `ISLE_PUBLISHER`
   to the certificate's subject as well), and Isle's updater then runs only setups from that same publisher.
@@ -172,7 +168,7 @@ newest that is out and has its own package (`isle-core`'s `release::newest`):
 - **Removing.** Settings → Apps → Installed apps → Isle → Uninstall. Isle is closed and everything it added is taken
   away: its files, its Start menu entry, its start at sign-in, its identity package, its hooks in Claude Code's and
   Codex's settings, and the setups it downloaded. It asks whether to remove your settings and what Isle keeps
-  (reminders, Isle's events, clipboard history, lyrics, speech models) too; No keeps them, so Isle is as it was if
+  (reminders, Isle's events, clipboard history, lyrics) too; No keeps them, so Isle is as it was if
   you install it again.
 - **With winget**, once Isle is published there: `winget install zickrian.Isle`, `winget upgrade zickrian.Isle`,
   `winget uninstall zickrian.Isle` (which keeps your settings).
@@ -182,8 +178,7 @@ newest that is out and has its own package (`isle-core`'s `release::newest`):
   (the `.sha256` file; in PowerShell, `Get-FileHash <setup>`), and GitHub records where it was built (`gh
   attestation verify <setup> --repo zickrian/isle`).
 - **If your antivirus flags Isle**, it is mistaken: Isle reads no keys (no keyboard hooks), injects nothing into other
-  programs, and downloads no program but its own updates, from github.com (songs' lyrics and, once you turn speech
-  on, its speech models are words and data, never run). Some of what it does looks like what
+  programs, and downloads no program but its own updates, from github.com (songs' lyrics are words, never run). Some of what it does looks like what
   harmful programs do, so here is each, and why: it starts when you sign in (only if you said so, from Windows' own
   Run list); it runs a downloaded program (its own update, checked first); it reads the clipboard (only for the
   Shelf's clipboard history, while that's on, skipping what password managers mark private); it listens on your
@@ -244,10 +239,10 @@ show over it, while Do Not Disturb turned on by hand or on a schedule (Windows' 
 
 The same pages, alerts and settings as GNOME's, drawn to GNOME's sizes: Music (with synced lyrics, the pin and the
 seekbar's wave), Notifications, Timer, Reminders, Shelf (files, clipboard history, sharing with a phone), Calendar
-(Windows' own calendars and Isle's events, with alerts before them), Apps, Devices, Usage, the Call tab during a
-call, the assistant (the bot, chat, voice), answering Claude Code and Codex, and the alerts for the volume and
-brightness, the battery, Bluetooth, the network and Caps Lock. Where Windows allows less, Isle does the nearest
-honest thing and says so in Settings:
+(Windows' own calendars and Isle's events, with alerts before them), Apps, Devices, Usage (Claude, ChatGPT through
+Codex, and Antigravity), the Call tab during a call, the assistant (the bot, chat), answering Claude Code and Codex,
+and the alerts for the volume and brightness, the battery, Bluetooth, the network and Caps Lock. Where Windows
+allows less, Isle does the nearest honest thing and says so in Settings:
 
 - Windows' own volume and brightness flyout can't be hidden by an app: Isle's shows beside it.
 - Windows' Do not disturb can't be switched by an app: during focus Isle holds back its own alerts instead.
@@ -261,16 +256,16 @@ honest thing and says so in Settings:
 - Shortcuts are Windows' hot keys, set by pressing them; the assistant's is Win+Alt+I, as Win+I is Windows' own.
 - A colour of your own for the assistant and for its glow (Settings → Assistant → Look: Colour's last tile, Glow's
   "Your own colour") is picked in Windows' own colour dialog, as GNOME's is in GTK's.
-- Speech recognition has one model, whisper.cpp's small (265 MB, downloaded once when the assistant is first asked
-  to listen), and no row to choose another as GNOME has: of the smaller ones, base got 44% of the words of spoken
-  Indonesian wrong and tiny 61%, small 21% (25 recordings from FLEURS, the language found by itself).
+- The assistant is typed to, not spoken to: it has no microphone and no speech recognition (to Isle 1.8.2 it had,
+  with whisper.cpp's small model: heavy, and slow to start; an upgrade removes it and its model).
 - Three AIs answer the assistant on Windows: Claude Code, Codex and Antigravity, each driven as isled drives it
   (`crates/isle-windows/src/ai/`, `src/win/assistant/`), found where its own Windows installer puts it and on
   the PATH as Windows has it now (never in a network folder), and offered in Settings only when installed.
   Antigravity keeps its sign-in in Windows' Credential Manager, which Isle does not read: it counts as signed in
   once it has answered or listed its models, until it says it is not. Until then Automatic takes it only when
   it is all there is; picked in Settings it answers at once. Signed in, the order is Claude Code, Codex,
-  Antigravity.
+  Antigravity. The other AIs isled asks are not part of Isle for Windows: one picked in an older Isle's
+  settings.json is Automatic, and their settings in the file are kept as they are.
 - The assistant is there only with an AI to ask: its ✦, its shortcut and its face show while Settings has it on
   and one of the three is installed (signed in or not: the island offers the sign-in), and come by themselves
   once one is installed. GNOME shows them from the setting alone. The AIs are looked for anew at every request,

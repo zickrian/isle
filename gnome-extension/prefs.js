@@ -128,7 +128,7 @@ export default class IslePreferences extends ExtensionPreferences {
             description: found.length
                 ? 'How much of your plans\' limits is used, on a Usage page in the open island, with a warning ' +
                   'as one nears its end. Found from the apps you are signed in to; nothing else to set up.'
-                : 'Sign in to Claude Code, Codex or Grok and your plan shows up here.',
+                : 'Sign in to Claude Code, Codex, Grok, Antigravity, OpenCode or Qwen Code and your plan shows up here.',
         });
         const enabled = switchRow(settings, 'usage-enabled', 'Show AI usage', 'The Usage page and its warnings');
         group.add(enabled);
@@ -340,6 +340,7 @@ export default class IslePreferences extends ExtensionPreferences {
         this._addTimer(page, settings);
         this._addClipboard(page, settings, window);
         page.add(appUsageGroup(settings, window));
+        page.add(systemMonitorGroup(settings));
         page.add(worldClocksGroup(settings, window));
         return page;
     }
@@ -363,7 +364,11 @@ export default class IslePreferences extends ExtensionPreferences {
         notes.add(switchRow(settings, 'alerts-over-fullscreen', 'Over full-screen apps',
             'Alerts show over a video or game, then hide again; off, they wait until it leaves full screen'));
         notes.add(switchRow(settings, 'tall-notifications', 'Taller page',
-            'The Notifications page opens taller than the others, to show more at once'));
+            'The Notifications page opens taller than the others, by up to three notifications'));
+        const fit = switchRow(settings, 'tall-notifications-fit', 'Only as tall as needed',
+            'The taller page grows with the notifications there are; off, it is always at its tallest');
+        settings.bind('tall-notifications', fit, 'sensitive', Gio.SettingsBindFlags.GET);
+        notes.add(fit);
         page.add(notes);
 
         const system = new Adw.PreferencesGroup({title: 'System'});
@@ -991,7 +996,8 @@ const PAGES = [
 /** The pages a shortcut of their own may open from anywhere, as the controller's SHORTCUT_PAGES, with their names. */
 const SHORTCUT_PAGES = [...PAGES.map(([name, title, iconName]) => [name, title, iconName]),
     ['apps', 'Apps', 'view-app-grid-symbolic'], ['devices', 'Devices', 'bluetooth-active-symbolic'],
-    ['usage', 'AI Usage', 'power-profile-performance-symbolic']];
+    ['usage', 'AI Usage', 'power-profile-performance-symbolic'],
+    ['system', 'System Monitor', 'computer-symbolic']];
 
 /** A shortcut per page, none at first: GNOME's own shortcuts keep their keys (see `shortcutRow`). */
 function shortcutsGroup(settings) {
@@ -1109,14 +1115,16 @@ function pagesGroup(settings, window) {
     // Only its switch goes grey: its tab can still be moved meanwhile.
     if (!usageProviders(settings).length) {
         lockSwitch(usage, true);
-        usage.subtitle = 'Sign in to Claude Code, Codex or Grok to see your plan';
+        usage.subtitle = 'Sign in to an AI app (Claude Code, Codex, Grok, OpenCode…) to see your plan';
     }
+    const system = switchRow(settings, 'system-enabled', 'System Monitor', 'Live CPU, GPU, memory and network usage');
+    system.add_prefix(new Gtk.Image({icon_name: 'computer-symbolic'}));
     // Not a page but the ✦ beside the tabs: turning it off is how to use Isle without any AI.
     const assistant = switchRow(settings, 'voice-assistant', 'AI Assistant', 'The ✦ in the open island and its shortcut');
     assistant.add_prefix(new Gtk.Image({icon_name: 'audio-input-microphone-symbolic'}));
 
     // Every page's row by name, each with arrows to move its tab; laid out in the tabs' order, the assistant last.
-    const byName = new Map([...rows, ['apps', apps], ['devices', devices], ['usage', usage]]);
+    const byName = new Map([...rows, ['apps', apps], ['devices', devices], ['usage', usage], ['system', system]]);
     const order = () => pageOrder(settings.get_strv('page-order'));
     const arrows = new Map();
     for (const [name, row] of byName) {
@@ -1235,6 +1243,23 @@ function usageOrderGroup(settings, window, found) {
 function lockSwitch(row, locked) {
     row.activatable_widget.sensitive = !locked;
     row.activatable = !locked;
+}
+
+/** Which numbers the System page shows, and how often it samples them; its switch is with the other pages. */
+function systemMonitorGroup(settings) {
+    const group = new Adw.PreferencesGroup({title: 'System Monitor'});
+    const rows = [
+        switchRow(settings, 'system-cpu', 'CPU', 'Combined use across all processors, and their temperature'),
+        switchRow(settings, 'system-gpu', 'GPU', 'Use as AMD, Intel or NVIDIA graphics report it'),
+        switchRow(settings, 'system-memory', 'Memory', 'Used and total RAM, and its share'),
+        switchRow(settings, 'system-network', 'Network', 'Download and upload speeds'),
+        spinRow(settings, 'system-interval', 'Refresh interval', 'Seconds between samples while the page is open', 1, 10),
+    ];
+    for (const row of rows) {
+        settings.bind('system-enabled', row, 'sensitive', Gio.SettingsBindFlags.GET);
+        group.add(row);
+    }
+    return group;
 }
 
 /** What the Apps page keeps, and a way to forget it; its switch is with the other pages. */
@@ -1659,6 +1684,21 @@ function usageProviders(settings) {
             subtitle: 'Its Gemini, Claude and GPT, and Argon limits, read with agy when the Usage page opens, at most every 30 minutes'});
     } else {
         signedOut('usage-agy', 'Antigravity', 'Antigravity (agy)');
+    }
+    // Found as isled looks (usage/opencode.rs, usage/qwen.rs); whether a plan with a quota is behind it, isled says.
+    const found = (dir, files) => files.some(file => GLib.file_test(GLib.build_filenamev([dir, file]), GLib.FileTest.EXISTS));
+    if (found(GLib.build_filenamev([GLib.get_user_data_dir(), 'opencode']), ['auth.json', 'opencode.db'])) {
+        providers.push({key: 'usage-opencode', title: 'OpenCode',
+            subtitle: 'Shows once opencode is signed in to an OpenCode Go plan: its 5-hour, weekly and monthly limits'});
+    } else {
+        signedOut('usage-opencode', 'OpenCode', 'OpenCode');
+    }
+    const qwenHome = GLib.getenv('QWEN_HOME') || GLib.build_filenamev([GLib.get_home_dir(), '.qwen']);
+    if (found(qwenHome, ['settings.json', 'subscription_credentials.json'])) {
+        providers.push({key: 'usage-qwen', title: 'Qwen Code',
+            subtitle: 'Shows once Qwen Code uses an Alibaba Cloud Token or Coding Plan, read with the Bailian CLI (bl)'});
+    } else {
+        signedOut('usage-qwen', 'Qwen Code', 'Qwen Code');
     }
     return providers;
 }

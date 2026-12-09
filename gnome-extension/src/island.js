@@ -220,7 +220,7 @@ export const Island = GObject.registerClass({
         this._tint = null;
         this._tintStyle = 'wash';
         this._tintStrength = 0;
-        this._motion = {time: 0, level: 0, work: 0};
+        this._motion = {time: 0, level: 0, work: 0, bloom: 0};
         this._breathing = false;
         this._pulse = null;
 
@@ -425,11 +425,13 @@ export const Island = GObject.registerClass({
         });
     }
 
-    /** Moves the 'aura' tint: `time` in seconds, `level` (0..1) swells it, `work` (0..1) brightens its streaks. */
-    setTintMotion(time, level, work = 0) {
+    /** Moves the 'aura' tint: `time` in seconds, `level` (0..1) swells it, `work` (0..1) brightens its streaks,
+     * `bloom` (0..1) sends it up through the island (see glow.js). */
+    setTintMotion(time, level, work = 0, bloom = 0) {
         this._motion.time = time;
         this._motion.level = level;
         this._motion.work = work;
+        this._motion.bloom = bloom;
         this._queueGlow();
     }
 
@@ -539,6 +541,8 @@ export const Island = GObject.registerClass({
         } else if (this._springs.some(spring => !spring.settled)) {
             // Already its size (an alert updating in place): no frame to run.
             this._driver.start();
+        } else if (this._view?.followsRoom) {
+            this._view.syncRoom(Math.ceil(this._width.value), false);
         }
         this._showView(view, growing);
     }
@@ -782,6 +786,12 @@ export const Island = GObject.registerClass({
         // One that keeps its middle still (the closed island's clock) grows at its sides instead.
         if (before === null || !view.mapped || view.keepsMiddle || !St.Settings.get().enable_animations)
             return;
+        // One that rides the island's edges is moved by them each frame, not on a clock of its own.
+        if (view.followsRoom) {
+            slideBy(view, 'x', 0, 0);
+            view.syncRoom(this._stage.width, true);
+            return;
+        }
         const offset = view.translation_x + before - (view.x + this._islandX + this._stageX);
         if (offset === 0)
             return;
@@ -830,6 +840,9 @@ export const Island = GObject.registerClass({
         // Still fading out (shown again within a moment): it comes back from where it is, without a blink.
         const returning = view.visible && view.opacity > 0;
         view.remove_all_transitions();
+        // Left while it rode the island's edges to another width: it comes back where it is laid out.
+        if (view.followsRoom)
+            view.syncRoom(0, false);
         this._placeView(view);
         const from = returning ? view.translation_y : growing ? -shift : shift;
         slideBy(view, 'x', 0, 0);
@@ -875,6 +888,8 @@ export const Island = GObject.registerClass({
         }
         this._backdropShape = {outerWidth, height, margin, width};
         this._placeBackdrop();
+        if (this._view?.followsRoom)
+            this._view.syncRoom(Math.ceil(width), !this._springs.every(spring => spring.settled));
         this._syncShape();
         this._syncViews(room);
         this._queueGlow();

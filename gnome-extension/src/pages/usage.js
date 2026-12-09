@@ -59,7 +59,8 @@ const FILL_MS = 500;
 const css = ([r, g, b], alpha = 1) => `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${alpha})`;
 
 /** Each provider's logo (icons/), shown by its name. */
-const LOGOS = {claude: 'isle-claude', codex: 'isle-openai', grok: 'isle-grok', agy: 'isle-agy'};
+const LOGOS = {claude: 'isle-claude', codex: 'isle-openai', grok: 'isle-grok', agy: 'isle-agy',
+    opencode: 'isle-opencode', qwen: 'isle-qwen'};
 
 /** The provider's logo, or a dot of its colour for one without. */
 function mark(id, size = 18) {
@@ -117,7 +118,7 @@ const Bar = GObject.registerClass({
 export const UsagePage = GObject.registerClass(
 class UsagePage extends Page {
     /** `height` is the expanded island's page height. */
-    _init(daemon, {height}) {
+    _init(daemon, settings, {height}) {
         super._init(daemon, {
             style_class: 'isle-page isle-usage',
             layout_manager: new Clutter.BinLayout(),
@@ -125,6 +126,7 @@ class UsagePage extends Page {
             reactive: true,
         });
         this.name = 'usage';
+        this._settings = settings;
         this._marks = {...MARKS};
         this._order = PROVIDER_ORDER;
         this._layout = 'single';
@@ -149,9 +151,14 @@ class UsagePage extends Page {
 
     /** As isled last read them, in the order Settings gives (one it does not know goes last). */
     _providers() {
-        // Antigravity's pools ("agy-argon") go with it, in the order isled gives them.
+        if (!this._settings.get_boolean('usage-enabled'))
+            return [];
+        // Antigravity's pools ("agy-argon") go with it, in the order isled gives them. OpenCode and Qwen Code go as
+        // soon as their switch is off, before isled reads again.
         const place = id => (this._order.indexOf(own(id)) + 1) || this._order.length + 1;
-        return [...this.daemon.state.usage?.providers ?? []].sort((a, b) => place(a.id) - place(b.id));
+        return (this.daemon.state.usage?.providers ?? [])
+            .filter(({id}) => (id !== 'opencode' && id !== 'qwen') || this._settings.get_boolean(`usage-${id}`))
+            .sort((a, b) => place(a.id) - place(b.id));
     }
 
     /** Whether every provider is on the page at once: asked for in Settings, and with more than one to show. */
@@ -356,8 +363,12 @@ class UsagePage extends Page {
         const limits = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-limits'});
         for (const window of provider.windows.slice(0, 3))
             limits.add_child(this._limit(window, accent));
-        if (provider.windows.length === 0)
-            limits.add_child(label(provider.empty || 'No limits reported yet', 'isle-usage-empty'));
+        if (provider.windows.length === 0) {
+            const empty = label(provider.empty || 'No limits reported yet', 'isle-usage-empty');
+            empty.clutter_text.line_wrap = true;
+            empty.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+            limits.add_child(empty);
+        }
         content.add_child(limits);
         return content;
     }
@@ -371,8 +382,10 @@ class UsagePage extends Page {
     _limitsOf(provider, where, accent) {
         const windows = provider.windows.slice(0, MAX_LIMITS);
         if (!windows.length) {
-            const empty = label(provider.empty || 'No limits reported yet', 'isle-usage-empty', {x_expand: true,
-                y_align: Clutter.ActorAlign.CENTER});
+            // Nothing read and a reason why ("Could not read the OpenCode quota"): the reason, as one card's stamp says.
+            const warning = !provider.empty && provider.note && !provider.note.startsWith('As of');
+            const empty = label(provider.empty || (warning ? provider.note : 'No limits reported yet'),
+                `isle-usage-empty${warning ? ' warning' : ''}`, {x_expand: true, y_align: Clutter.ActorAlign.CENTER});
             empty.clutter_text.ellipsize = Pango.EllipsizeMode.END;
             return [empty];
         }

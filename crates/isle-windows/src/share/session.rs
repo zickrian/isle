@@ -672,12 +672,6 @@ impl Session {
         inner.busy == 0 && inner.last_active.elapsed() >= self.config.limits.idle
     }
 
-    /// How many phones the session keeps a record of.
-    #[cfg(test)]
-    pub fn records(&self) -> usize {
-        self.inner().phones.len()
-    }
-
     /// Phones asking, or allowed (here or away), for the island.
     pub fn phones(&self, status: Status) -> Vec<Phone> {
         self.inner()
