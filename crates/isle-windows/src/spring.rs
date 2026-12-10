@@ -97,6 +97,41 @@ impl Spring {
     }
 }
 
+/// A burst of light (spring.js's `Surge`): it rises fast to the strength it was kicked with, then sinks slowly.
+/// Stepped by its owner's frames; at rest it is 0.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Surge {
+    kick: f64,
+    pub value: f64,
+}
+
+/// How fast (per second) a burst rises and sinks.
+const SURGE_ATTACK: f64 = 16.0;
+const SURGE_RELEASE: f64 = 2.6;
+
+impl Surge {
+    /// Starts a burst `strength` (0..1) high, never lower than one still rising.
+    pub fn kick(&mut self, strength: f64) {
+        self.kick = self.kick.max(strength.clamp(0.0, 1.0));
+    }
+
+    /// Puts it out at once.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Advances by `dt` seconds; returns its value (0..1).
+    pub fn step(&mut self, dt: f64) -> f64 {
+        let seconds = dt.clamp(0.0, MAX_FRAME);
+        self.value += (self.kick - self.value) * (1.0 - (-seconds * SURGE_ATTACK).exp());
+        self.kick *= (-seconds * SURGE_RELEASE).exp();
+        if self.kick < 0.002 && self.value < 0.002 {
+            self.reset();
+        }
+        self.value
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,5 +191,24 @@ mod tests {
             assert!(spring.step(1.0 / 60.0) && spring.value == 10.0);
             assert!(Spring::new(wrong, ISLAND).value.is_finite());
         }
+    }
+
+    #[test]
+    fn a_surge_rises_fast_sinks_slowly_and_rests_at_nothing() {
+        let mut surge = Surge::default();
+        surge.kick(1.0);
+        for _ in 0..9 {
+            surge.step(1.0 / 60.0);
+        }
+        let peak = surge.value;
+        assert!(peak > 0.5 && peak <= 1.0, "{peak}");
+        for _ in 0..60 {
+            surge.step(1.0 / 60.0);
+        }
+        assert!(surge.value < peak / 2.0 && surge.value > 0.0);
+        for _ in 0..240 {
+            surge.step(1.0 / 60.0);
+        }
+        assert_eq!(surge, Surge::default());
     }
 }

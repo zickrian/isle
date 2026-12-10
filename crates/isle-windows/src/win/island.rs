@@ -359,6 +359,14 @@ pub struct Island {
     alert_kept: Option<Alert>,
     lit_kept: Option<Lit>,
     alert_left: Option<Instant>,
+    /// Open and on its way to another width (a wider page, the lyrics): what it shows rides its edges there
+    /// (expanded.js's `syncRoom`), until the springs rest.
+    riding: bool,
+    /// While `riding`, whether the page keeps to the island's left edge: the music page gaining or losing its
+    /// lyrics, the player staying where it is. Another page stays in the middle, where it will be.
+    riding_left: bool,
+    /// Whether the lyrics showed when the island was last sent somewhere.
+    lyrics_shown: bool,
     /// The open page's wash: its strength, eased, and its colour.
     wash: Ease,
     wash_rgb: Option<[f64; 3]>,
@@ -459,6 +467,7 @@ pub struct Island {
     /// The settings last moved by, and the assistant's height then (it refits as what it shows changes).
     last_settings: Settings,
     height_wanted: f64,
+    views_scratch: Vec<(State, f64, f64, bool)>,
 }
 
 impl Island {
@@ -578,6 +587,9 @@ impl Island {
             alert_kept: None,
             lit_kept: None,
             alert_left: None,
+            riding: false,
+            riding_left: false,
+            lyrics_shown: false,
             wash: Ease::at_rest(0.0, Instant::now()),
             wash_rgb: None,
             lift: Lift::down(Instant::now()),
@@ -614,6 +626,7 @@ impl Island {
             song_title: settings.song_title,
             last_settings: settings.clone(),
             height_wanted: 0.0,
+            views_scratch: Vec::with_capacity(4),
         };
         island.place(graphics, settings)?;
         let target = island.target_for(graphics, island.state, settings);
@@ -876,6 +889,16 @@ impl Island {
         Ok(())
     }
 
+    /// Releases cached DirectWrite layouts, per-page GPU bitmaps, and unused buffers while closed and idle.
+    pub fn trim_idle(&mut self) {
+        self.texts.trim();
+        self.shelf.trim_idle();
+        self.apps.forget_device();
+        self.notifications.forget_device();
+        self.call.forget_device();
+        self.targets.borrow_mut().shrink_to_fit();
+    }
+
     /// The graphics device was made anew (graphics.rs's `recover`): what was kept on the old one dropped, and every
     /// surface drawn again (the compositor keeps them, emptied).
     pub fn forget_device(&mut self, graphics: &Graphics) {
@@ -965,6 +988,7 @@ impl Island {
         // `morph`).
         let growing = target.height + target.width > self.height.target + self.width.target;
         self.sizes[slot(state)] = Some(target);
+        let was_open = self.views.shown == State::Open;
         if state == State::Alert {
             self.alert_left = None;
         } else if self.views.shown == State::Alert {
@@ -985,6 +1009,13 @@ impl Island {
             }
             self.animate_until(self.views.end().max(self.lift.end()));
         }
+        self.riding = self.animations
+            && state == State::Open
+            && was_open
+            && (self.riding || (target.width - self.width.target).abs() >= 0.5);
+        let lyrics = state == State::Open && self.page == Kind::Music && self.music.wide();
+        self.riding_left = self.page == Kind::Music && (lyrics || self.lyrics_shown);
+        self.lyrics_shown = lyrics;
         self.width.set_target(target.width);
         self.height.set_target(target.height);
         self.radius.set_target(target.radius);
@@ -1204,6 +1235,9 @@ impl Island {
                     - (crate::voice::ROW_BOTTOM + crate::voice::FACE_SIZE / 2.0) * self.scale,
             );
             self.voice.tick(pointer, face, self.scale);
+            if !self.animations {
+                self.voice.still();
+            }
             self.voice.pointer_on = self.pointer.is_some();
             if self
                 .voice
@@ -1233,6 +1267,9 @@ impl Island {
         .all(|s| s.settled());
         if resting || !self.moving() {
             self.last_frame = None;
+        }
+        if resting {
+            self.riding = false;
         }
         self.draw(graphics)
     }
@@ -1897,15 +1934,12 @@ impl Island {
         let scale = self.scale;
         let (_, _, _, bottom) = outline.bounds();
         let closed_height = self.closed_height();
-        // Each view at its own size, faded and slid (in whole pixels, as widgets.js's `slideBy`), those going
-        // first: the one on show over them.
-        let views: Vec<(State, f64, f64, bool)> = self
-            .views
-            .each(now)
-            .into_iter()
-            .filter(|&(_, alpha, _, current)| current || alpha > 0.0)
-            .map(|(view, alpha, y, current)| (view, alpha, (y * scale).round(), current))
-            .collect();
+        let mut views = std::mem::take(&mut self.views_scratch);
+        self.views.each_into(now, &mut views);
+        views.retain(|&(_, alpha, _, current)| current || alpha > 0.0);
+        for (_, _, y, _) in &mut views {
+            *y = (*y * scale).round();
+        }
         let open_shown = self.views.alpha_of(State::Open, now);
         // The alert on show, kept: its view still shows it fading out once it is gone.
         if self.views.shown == State::Alert
@@ -2017,6 +2051,9 @@ impl Island {
                 for &(view, alpha, shift, current) in &views {
                     let at = self.view_outline(view);
                     let live = current && settled;
+                    if view == State::Voice {
+                        self.voice.draw_light(&cx(alpha, live, 0.0), &outline);
+                    }
                     translated(context, 0.0, shift, || match view {
                         State::Closed => {
                             self.draw_closed(
@@ -2062,8 +2099,29 @@ impl Island {
                             }
                         }
                         State::Open => {
-                            self.draw_header(&cx(alpha, live, shift), &at);
-                            let area = self.page_area(&at);
+                            // On its way to another width the header's sides stay at the island's, so what is in
+                            // it moves as the edges do. The music page with its lyrics coming or going keeps its
+                            // left side at the island's, as wide as it will be; another stays where it will be.
+                            let (header, area) = if self.riding {
+                                let header = crate::shape::Outline {
+                                    left: outline.left,
+                                    right: outline.right,
+                                    ..at
+                                };
+                                let page = if self.riding_left {
+                                    crate::shape::Outline {
+                                        left: outline.left,
+                                        right: outline.left + (at.right - at.left),
+                                        ..at
+                                    }
+                                } else {
+                                    at
+                                };
+                                (header, self.page_area(&page))
+                            } else {
+                                (at, self.page_area(&at))
+                            };
+                            self.draw_header(&cx(alpha, live, shift), &header);
                             match &self.switch {
                                 Some(switch) => {
                                     let t = ease_out(
@@ -2099,6 +2157,7 @@ impl Island {
             });
         });
         drop(island);
+        self.views_scratch = views;
         // The call's live window only while its page was drawn settled, this frame.
         self.call.settle();
         result?;
@@ -2255,6 +2314,7 @@ impl Island {
             time: crate::aura::ALERT_TIME,
             level: crate::aura::level(since, !waits),
             work: 0.0,
+            bloom: 0.0,
         };
         let scale = self.scale;
         let _ = graphics.draw(&self.aura_surface, |context| {
@@ -3460,23 +3520,24 @@ impl Island {
         );
         cx.target(gear, Action::Settings);
         let mut x = gear_x - (HEADER_SPACING + 4.0) * scale;
-        let (time, meridiem) = self.hours.time(self.now);
-        if let Some(meridiem) = (!meridiem.is_empty())
-            .then(|| cx.line(meridiem, Style::HeaderMeridiem))
+        let (time_text, meridiem_text) = self.hours.time(self.now);
+        let time = cx.line(&time_text, Style::HeaderTime);
+        let time_y = time.as_ref().map(|t| middle - t.height / 2.0);
+        if let Some(meridiem) = (!meridiem_text.is_empty())
+            .then(|| cx.line(meridiem_text, Style::HeaderMeridiem))
             .flatten()
         {
+            let y = match (&time, time_y) {
+                (Some(t), Some(ty)) => ty + t.baseline - meridiem.baseline,
+                _ => middle - meridiem.height / 2.0,
+            };
             x -= meridiem.width;
-            let _ = meridiem.draw(
-                cx.context,
-                x,
-                middle - meridiem.height / 2.0,
-                cx.white(0.72),
-            );
+            let _ = meridiem.draw(cx.context, x, y, cx.white(0.72));
             x -= 3.0 * scale;
         }
-        if let Some(time) = cx.line(&time, Style::HeaderTime) {
+        if let (Some(time), Some(ty)) = (time, time_y) {
             x -= time.width;
-            let _ = time.draw(cx.context, x, middle - time.height / 2.0, cx.white(1.0));
+            let _ = time.draw(cx.context, x, ty, cx.white(1.0));
         }
         let day = match fit.day {
             header::Day::Long => Some(clock::long_day(self.now)),

@@ -41,6 +41,8 @@ use super::paint::{self, Format};
 use crate::bot::{self, Bot, Form, Gesture, Icon};
 use crate::settings::Settings;
 use crate::shape::Outline;
+use crate::spring::Surge;
+use crate::text_glow::Reveal;
 use crate::voice::{
     ACTION_SIZE, ANSWER_WIDTH, BUBBLE_MAX, CHAT_FACE, CHAT_MAX_HEIGHT, CHAT_MIN_HEIGHT, Entry,
     FACE_SIZE, IDEAS, Item, KEY_LEVEL, LEVEL_RATE, LISTENING_WIDTH, MAX_DONE_STEPS, MAX_HEIGHT,
@@ -53,18 +55,15 @@ use crate::voice::{
 pub enum Ask {
     /// The ✦ in the open island's header: the assistant, ready to type to.
     Open,
-    /// The face: speak again, or finish speaking; while typing, say it instead.
+    /// The face: the keys come to the field.
     Face,
-    /// The mic in the empty field: say it instead.
-    Speak,
-    /// The keyboard button: type instead.
+    /// The keys come to the field (the shortcut, with the assistant open).
     Type,
     Stop,
     Send,
     /// An idea under the empty field, by its place.
     Idea(usize),
     SignIn,
-    SetUp,
     OpenChat,
     CloseChat,
     NewChat,
@@ -80,7 +79,7 @@ pub enum Ask {
 
 /// Without the pointer moving for this long (s), the eyes wander on their own (POINTER_REST_S).
 const POINTER_REST_S: f64 = 2.5;
-/// The `.isle-pill-small` buttons (Sign in, Set up): 12 px, 5 px above and below, 14 at the sides; Undo's 3 and 10.
+/// The `.isle-pill-small` buttons (Sign in): 12 px, 5 px above and below, 14 at the sides; Undo's 3 and 10.
 const PILL_PADDING: (f64, f64) = (5.0, 14.0);
 const UNDO_PADDING: (f64, f64) = (3.0, 10.0);
 /// The field (`.isle-voice-entry`): 14 px, 500; padded 4 round and 16 at its left; its send inside, a 14 px icon
@@ -142,7 +141,6 @@ enum Part {
     Still(usize),
     Hint(usize),
     SignIn,
-    SetUp,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -159,8 +157,8 @@ enum ChatRow {
 /// New messages rise RISE px into place as they fade in over RISE_LENGTH, eased out cubically, each RISE_STAGGER
 /// after the one before (chat.js's `_sync`); the conversation fades in CHAT_FADE_DELAY after it opens, over
 /// CHAT_FADE (voice.js's `openChat`); the answer and its steps fade in TEXT_FADE_DELAY after they change, over
-/// TEXT_FADE (voice.js's `fadeIn`); send and the microphone pop in from SEND_FROM of their size over SEND_POP as they
-/// take each other's place (ease-out-back).
+/// TEXT_FADE (voice.js's `fadeIn`); send pops from SEND_FROM of its size over SEND_POP as it lights for the first
+/// word and dims with the last (ease-out-back).
 const RISE: f64 = 10.0;
 const RISE_LENGTH: Duration = Duration::from_millis(260);
 const RISE_STAGGER: Duration = Duration::from_millis(60);
@@ -185,14 +183,9 @@ pub struct VoiceView {
     pub entry: Entry,
     pub history: Vec<Item>,
     pub chat_open: bool,
-    /// Shown instead of "Listening…" as it first listens; what it just asked, above, while it listens for a reply.
-    pub greeting: Option<String>,
-    pub follow_up: Option<String>,
     /// The shortcut as set, for hints that name it (`withShortcut`).
     pub shortcut: String,
     pub undo: bool,
-    /// isled is not recording yet: "Getting ready…" instead of "Listening…".
-    pub mic_waiting: bool,
     steps: Vec<String>,
     last_phase: Phase,
     /// This turn's answer streams (`voice::streams`): set as a long answer from its first character to its end.
@@ -217,6 +210,11 @@ pub struct VoiceView {
     boost: f64,
     pub flow: f64,
     pub work: f64,
+    /// The light's burst as the view opens (`setActive`).
+    bloom: Surge,
+    /// How much of the answer in the row still glows (text_glow.rs), and the answer it is of: its turn and words.
+    reveal: Reveal,
+    answer: Option<(u64, String)>,
     pointer: Option<(i32, i32)>,
     pointer_at: f64,
     /// The pointer is on the island (an answer then shows its ×).
@@ -225,8 +223,7 @@ pub struct VoiceView {
     pub twelve: bool,
     fonts: RefCell<Vec<((u64, u32), Format)>>,
     /// The first message new since the conversation was last shown, and since when they rise in; when the
-    /// conversation opened; when the answer last changed (its words fade in); and whether send shows rather than the
-    /// microphone, and since when.
+    /// conversation opened; when the answer last changed (its words fade in); and whether send is lit, and since when.
     rise: Option<(usize, Instant)>,
     chat_at: Option<Instant>,
     text_at: Option<Instant>,
@@ -245,11 +242,8 @@ impl VoiceView {
             entry: Entry::default(),
             history: Vec::new(),
             chat_open: false,
-            greeting: None,
-            follow_up: None,
             shortcut: settings.voice_shortcut.clone(),
             undo: false,
-            mic_waiting: false,
             steps: Vec::new(),
             last_phase: Phase::Listening,
             streamed: false,
@@ -268,6 +262,9 @@ impl VoiceView {
             boost: 0.0,
             flow: 0.0,
             work: 0.0,
+            bloom: Surge::default(),
+            reveal: Reveal::default(),
+            answer: None,
             pointer: None,
             pointer_at: -POINTER_REST_S,
             pointer_on: false,
@@ -353,18 +350,9 @@ impl VoiceView {
         self.phase = report.phase;
         let searching = (report.phase == Phase::Thinking && !report.activity.is_empty())
             || report.phase == Phase::Acting;
-        let not_heard = report.phase == Phase::Error
-            && [
-                "Didn\u{2019}t catch that",
-                "The microphone is muted",
-                "No microphone",
-            ]
-            .iter()
-            .any(|s| report.error.starts_with(s));
         let form = match report.phase {
             _ if searching => Form::Searching,
-            _ if not_heard => Form::Confused,
-            Phase::Transcribing | Phase::Thinking => Form::Thinking,
+            Phase::Thinking => Form::Thinking,
             Phase::Listening => Form::Listening,
             Phase::Reply => Form::Reply,
             Phase::Error => Form::Error,
@@ -373,7 +361,33 @@ impl VoiceView {
         };
         self.bot.set_form(form);
         self.report = report;
+        self.note_answer();
         self.changed();
+    }
+
+    /// The answer in the row, as far as written (`_showAnswer`): what is new since it last showed comes in the
+    /// glow's colours, which the white then follows. Another answer starts over; anything else is as written.
+    fn note_answer(&mut self) {
+        let (main, _, _, markdown) = self.main_line();
+        if !markdown {
+            self.answer = None;
+            self.reveal.finish();
+            return;
+        }
+        let shown: String = crate::voice::markup(&main)
+            .iter()
+            .map(|line| line.iter().map(|run| run.text.as_str()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join(
+                "
+",
+            );
+        let turn = self.report.turn;
+        let fresh = self.answer.as_ref().is_none_or(|(before, words)| {
+            *before != turn || !crate::text_glow::goes_on(words, &shown)
+        });
+        self.reveal.extend(shown.chars().count(), fresh);
+        self.answer = Some((turn, shown));
     }
 
     /// The field, starting with `initial` (`startTyping`).
@@ -392,11 +406,6 @@ impl VoiceView {
     pub fn typed(&mut self) {
         self.mic_target = KEY_LEVEL;
         self.changed();
-    }
-
-    /// The mic's level (0..1).
-    pub fn set_level(&mut self, level: f64) {
-        self.mic_target = level;
     }
 
     /// The conversation so far.
@@ -443,11 +452,20 @@ impl VoiceView {
         self.bot.gesture(gesture);
     }
 
+    /// With animations off nothing bursts and an answer is white as it comes.
+    pub fn still(&mut self) {
+        self.bloom.reset();
+        self.reveal.finish();
+    }
+
     /// Starts its clock over, as the view does when it opens again (`setActive`).
     pub fn restart(&mut self) {
         self.start = Some(Instant::now());
         self.last_tick = 0.0;
         self.streamed = false;
+        // Opening: the light bursts up from the bottom edge, then settles round it.
+        self.bloom.reset();
+        self.bloom.kick(1.0);
         self.bot.restart();
         self.pointer_at = -POINTER_REST_S;
         self.changed();
@@ -458,9 +476,8 @@ impl VoiceView {
         if !self.shortcut.is_empty() && self.shortcut != "None" {
             return text.replace("Super+I", &self.shortcut);
         }
-        text.replace("Press Super+I and speak again.", "Speak again.")
-            .replace("press Super+I", "press the mic in the island")
-            .replace("Press Super+I", "Press the mic in the island")
+        text.replace("press Super+I", "open the assistant")
+            .replace("Press Super+I", "Open the assistant")
     }
 
     /// Each frame: eases the mic and the glow, moves the face (`_tick`). `pointer` is the pointer on the screen,
@@ -483,6 +500,8 @@ impl VoiceView {
         self.level += (target - self.level) * (1.0 - (-dt * LEVEL_RATE).exp());
         let working = self.phase.working();
         self.flow += dt * if working { 1.6 } else { 1.0 };
+        self.bloom.step(dt);
+        self.reveal.step(dt);
         self.work += (f64::from(u8::from(working)) - self.work) * (1.0 - (-dt * 3.0).exp());
         if pointer != self.pointer {
             self.pointer = pointer;
@@ -511,10 +530,7 @@ impl VoiceView {
 
     /// The width it wants, in CSS pixels: narrow while it only listens (`preferredWidth`).
     pub fn width(&self) -> f64 {
-        let short = matches!(self.phase, Phase::Listening | Phase::Transcribing)
-            && self.follow_up.is_none()
-            && !self.chat_open
-            && !self.undo;
+        let short = self.phase == Phase::Listening && !self.chat_open && !self.undo;
         if short { LISTENING_WIDTH } else { ANSWER_WIDTH }
     }
 
@@ -636,17 +652,7 @@ impl VoiceView {
 
     /// The row's main line as the phase has it, its style, and whether it is Markdown.
     fn main_line(&self) -> (String, Spec, bool, bool) {
-        let listening = if self.mic_waiting {
-            "Getting ready\u{2026}".to_owned()
-        } else {
-            self.greeting
-                .clone()
-                .unwrap_or_else(|| "Listening\u{2026}".into())
-        };
-        let (_, main, dim, markdown) =
-            crate::voice::lines(&self.report, self.follow_up.as_deref(), &listening);
-        let dim = dim
-            || (self.phase == Phase::Listening && (self.mic_waiting || self.greeting.is_none()));
+        let (_, main, dim, markdown) = crate::voice::lines(&self.report, None, "");
         let spec = if crate::voice::long_style(&self.report, &main, dim, self.streamed) {
             TEXT_LONG
         } else {
@@ -693,7 +699,7 @@ impl VoiceView {
             let heard = if self.report.heard.is_empty()
                 || matches!(self.phase, Phase::Listening | Phase::Typing)
             {
-                self.follow_up.clone().unwrap_or_default()
+                String::new()
             } else {
                 format!("\u{201c}{}\u{201d}", self.report.heard)
             };
@@ -791,9 +797,6 @@ impl VoiceView {
         let pill = px(10.0 + 12.0 * 1.21 + 2.0 * PILL_PADDING.0);
         if self.phase == Phase::Error && self.report.sign_in {
             add(&mut laid, Part::SignIn, pill, &mut y);
-        }
-        if self.phase == Phase::Error && self.report.set_up {
-            add(&mut laid, Part::SetUp, pill, &mut y);
         }
         laid.natural = y;
         laid.row = (y + px(ROW_TOP + ROW_BOTTOM))
@@ -911,12 +914,25 @@ impl VoiceView {
         true
     }
 
-    /// Draws the view in the island's `body` (its outline's box below its top inset), lighting its edge.
+    /// Lights the island's edge along `shape`, its outline as it is now, so the light keeps to the edge while the
+    /// island springs open. A burst shows at once, not faded in with the view.
+    pub fn draw_light(&self, cx: &Cx, shape: &Outline) {
+        let bloom = self.bloom.value;
+        let strength = cx.alpha + (1.0 - cx.alpha) * bloom.min(1.0);
+        draw_glow(
+            cx,
+            shape,
+            strength,
+            self.glow(),
+            (self.flow, self.level, self.work, bloom),
+        );
+    }
+
+    /// Draws the view in the island's `body` (its outline's box below its top inset).
     pub fn draw(&self, cx: &Cx, outline: &Outline, inset: f64) {
         let scale = cx.scale;
         let px = |v: f64| v * scale;
         let laid = self.lay_out(cx.graphics, scale, cx.glass);
-        draw_glow(cx, outline, self.glow(), self.flow, self.level, self.work);
         let left = outline.left;
         let right = outline.right;
         let top = inset;
@@ -1157,7 +1173,13 @@ impl VoiceView {
                     cx.white(1.0)
                 };
                 draw_code_shading(cx, p, x, y);
-                draw_para(cx.context, p, x, y, ink);
+                let glowing = self.answer.as_ref().filter(|_| self.reveal.lit());
+                if let Some((_, words)) = glowing {
+                    let spans = crate::text_glow::spans(words, self.reveal.head, &self.glow());
+                    draw_para_glowing(cx.context, p, x, y, ink, &spans);
+                } else {
+                    draw_para(cx.context, p, x, y, ink);
+                }
             }
             Part::Steps(first) => {
                 let mut sy = y + px(5.0);
@@ -1198,12 +1220,8 @@ impl VoiceView {
             Part::Hint(i) => {
                 draw_para(cx.context, &laid.paras[i], x, y + px(4.0), quiet(0.5, 0.67))
             }
-            Part::SignIn | Part::SetUp => {
-                let (word, ask) = if part == Part::SignIn {
-                    ("Sign in", Ask::SignIn)
-                } else {
-                    ("Set up", Ask::SetUp)
-                };
+            Part::SignIn => {
+                let (word, ask) = ("Sign in", Ask::SignIn);
                 if let Some(p) =
                     self.para(cx.graphics, cx.scale, SMALL_BOLD, word, width, true, None)
                 {
@@ -1239,7 +1257,7 @@ impl VoiceView {
     }
 
     /// The field: a quiet pill, its words (or "Ask anything…"), the caret while the keys come to it, and inside at
-    /// its end the mic while it is empty, Send once there are words.
+    /// its end Send (an arrow up): quiet while it is empty, lit once there are words.
     fn draw_entry(&self, cx: &Cx, field: Rect) {
         let px = |v: f64| v * cx.scale;
         let fill = match (cx.glass, self.focused) {
@@ -1266,7 +1284,7 @@ impl VoiceView {
             send,
         );
         let words = !self.entry.text.trim().is_empty();
-        // Send and the microphone pop in as they take each other's place (not as the field first shows).
+        // Send pops as it lights and as it dims (not as the field first shows).
         let popped = match self.send.get() {
             Some((was, at)) if was == words => at,
             Some(_) => Some(Instant::now()),
@@ -1316,13 +1334,15 @@ impl VoiceView {
             );
             cx.target(button, Action::Assistant(Ask::Send));
         } else {
-            let rest = if cx.glass { 0.16 } else { 0.14 };
-            let lit = cx.hover(button, Duration::from_millis(150));
-            cx.pill(button, send / 2.0, cx.white(rest + (0.24 - rest) * lit));
+            // Nothing to send yet: the same arrow, quiet.
+            cx.pill(
+                button,
+                send / 2.0,
+                cx.white(if cx.glass { 0.16 } else { 0.14 }),
+            );
             let s = px(SEND_ICON);
             let (mx, my) = button.middle();
-            cx.icon("isle-mic-symbolic", mx - s / 2.0, my - s / 2.0, s, 1.0);
-            cx.target(button, Action::Assistant(Ask::Speak));
+            cx.icon("isle-send-symbolic", mx - s / 2.0, my - s / 2.0, s, 0.55);
         }
         if pop != 1.0 {
             unsafe { cx.context.SetTransform(&before) };
@@ -1630,6 +1650,46 @@ fn draw_para(context: &ID2D1DeviceContext5, p: &Para, x: f64, y: f64, ink: D2D1_
     }
 }
 
+/// `p` with `spans` of it (UTF-16 start and length) each in its own colour, at `ink`'s opacity: an answer's newest
+/// words in the glow's colours. The colours are taken off the layout again, which is kept for the next frame.
+fn draw_para_glowing(
+    context: &ID2D1DeviceContext5,
+    p: &Para,
+    x: f64,
+    y: f64,
+    ink: D2D1_COLOR_F,
+    spans: &[(u32, u32, [f64; 3])],
+) {
+    unsafe {
+        let mut lit = 0;
+        for &(start, length, [r, g, b]) in spans {
+            let colour = D2D1_COLOR_F {
+                r: r as f32,
+                g: g as f32,
+                b: b as f32,
+                a: ink.a,
+            };
+            let range = DWRITE_TEXT_RANGE {
+                startPosition: start,
+                length,
+            };
+            if let Ok(brush) = super::paint::solid(context, colour)
+                && p.layout.SetDrawingEffect(&brush, range).is_ok()
+            {
+                lit = lit.max(start + length);
+            }
+        }
+        draw_para(context, p, x, y, ink);
+        let _ = p.layout.SetDrawingEffect(
+            None::<&windows::core::IUnknown>,
+            DWRITE_TEXT_RANGE {
+                startPosition: 0,
+                length: lit,
+            },
+        );
+    }
+}
+
 /// `code` runs on a faint white, as GNOME's markup shades them (`bgalpha="12%"`).
 fn draw_code_shading(cx: &Cx, p: &Para, x: f64, y: f64) {
     for &(start, length) in &p.code {
@@ -1676,11 +1736,10 @@ fn clipped(context: &ID2D1DeviceContext5, rect: Rect, draw: impl FnOnce()) {
 }
 
 /// How fast the colours flow round (widths per second), and the stops along it (glow.js's FLOW_SPEED, STOPS); where
-/// the rising mask bends and how strong it is there (RISE_KNEE, RISE_AT_KNEE).
+/// the rising mask bends (RISE_KNEE).
 const FLOW_SPEED: f64 = 0.12;
 const STOPS: usize = 24;
 const RISE_KNEE: f64 = 0.55;
-const RISE_AT_KNEE: f64 = 0.35;
 
 /// Where the two streaks are at `time` (s), as fractions of the width: one going right, one left (`streakAt`).
 fn streak_at(time: f64) -> (f64, f64) {
@@ -2036,11 +2095,16 @@ fn fall_off(
 
 /// The assistant's light (glow.js's `paintRim`): rising from the island's edge, brightest along the bottom and gone
 /// by the top of the sides, its colours flowing round; `time` moves it, `level` swells it, `work` brightens its
-/// streaks. Faded with the view.
-fn draw_glow(cx: &Cx, outline: &Outline, colors: [[f64; 3]; 3], time: f64, level: f64, work: f64) {
+/// streaks, `bloom` sends it up through the island. Faded with the view.
+fn draw_glow(
+    cx: &Cx,
+    outline: &Outline,
+    strength: f64,
+    colors: [[f64; 3]; 3],
+    (time, level, work, bloom): (f64, f64, f64, f64),
+) {
     let context = cx.context;
     let scale = cx.scale;
-    let strength = cx.alpha;
     if strength <= 0.001 {
         return;
     }
@@ -2056,21 +2120,23 @@ fn draw_glow(cx: &Cx, outline: &Outline, colors: [[f64; 3]; 3], time: f64, level
     let glass = cx.glass;
     let (mist, bright) = if glass { (1.05, 1.3) } else { (1.0, 1.0) };
     let steps = if glass { 6 } else { 3 };
-    let stroke = (22.0 + 16.0 * level) * scale;
+    let reach = (height - top).max(0.0);
+    let rest = (52.0 * scale).min(reach * 0.5) * (0.75 + 0.5 * level);
+    let (wider, rise, fuller, brighter) = crate::aura::bloomed(bloom, reach, rest);
+    let stroke = (22.0 + 16.0 * level) * scale * wider;
     let line = 2.5 * scale;
-    let rise = (52.0 * scale).min((height - top).max(0.0) * 0.5) * (0.75 + 0.5 * level);
     let faint = (
         time,
         (0.1 + 0.08 * level) * strength * 3.0 / f64::from(steps),
     );
     let haze = (
         time * 0.8 + 2.0,
-        (0.32 + 0.24 * level) * strength * mist,
+        ((0.32 + 0.24 * level) * fuller * strength * mist).min(1.0),
         time,
     );
     let crisp = (
         time * 1.4,
-        ((0.46 + 0.3 * level + 0.14 * work) * strength * bright).min(1.0),
+        ((0.46 + 0.3 * level + 0.14 * work + brighter) * strength * bright).min(1.0),
         time + 3.0,
     );
     // Up both sides and along the bottom, round its corners (`traceSides`).
@@ -2112,7 +2178,11 @@ fn draw_glow(cx: &Cx, outline: &Outline, colors: [[f64; 3]; 3], time: f64, level
         context,
         top,
         height,
-        &[(0.0, 0.0), (RISE_KNEE, RISE_AT_KNEE), (1.0, 1.0)],
+        &[
+            (0.0, 0.0),
+            (RISE_KNEE, crate::aura::knee(bloom)),
+            (1.0, 1.0),
+        ],
     ) else {
         return;
     };

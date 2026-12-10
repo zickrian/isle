@@ -333,6 +333,9 @@ export const CompactView = GObject.registerClass({
             if (!actor.natural_width_set || actor.natural_width !== width)
                 actor.width = width;
         };
+        // The island another height: its signs may fit it at another size.
+        if (size !== this._signsFor)
+            this._sizeSigns();
         // Each end's square as far in as it is from the top and bottom, and the cover's corner no nearer the
         // island's than that (a hanging island's are wider), in CSS pixels (St scales the style).
         const place = this._inBar ? 'inBar' : 'hanging';
@@ -563,6 +566,7 @@ export const CompactView = GObject.registerClass({
     /** Sizes the signs set in stage pixels (cover, assistant, the timer's ring) for the place and the scale. */
     _sizeSigns() {
         const size = this._sizes;
+        this._signsFor = size;
         this._art.resize(size.art, size.artRadius);
         this._secondArt.resize(size.art, size.artRadius);
         this._assistant.resize(size.art, size.bot);

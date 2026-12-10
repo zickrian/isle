@@ -5,9 +5,11 @@
 // Files (dropped files to drag or copy into any app) and, while sharing, Phone (a QR code to scan).
 
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
+import {typeColor} from '../colors.js';
 import {VERTICAL, iconSize, onUiScale} from '../compat.js';
 import {isShelfCopy} from '../downloads.js';
 import {DropLight} from '../dropLight.js';
@@ -87,8 +89,8 @@ export const ShelfPage = GObject.registerClass({
             if (this._light.colors)
                 this._files.glowColors = this._light.colors;
         });
-        this._light.connect('frame', (_light, time, level) => {
-            this.emit('tint-motion', time, level);
+        this._light.connect('frame', (_light, time, level, bloom) => {
+            this.emit('tint-motion', time, level, bloom);
             this._files.light = level;
         });
 
@@ -580,7 +582,8 @@ export const ShelfPage = GObject.registerClass({
             })]);
         if (this._destroyed || !this.active || this._tab !== 'files')
             return;
-        this._light.land(shown?.color);
+        // A preview still being made (a video's takes a while): the light in its type's colour meanwhile.
+        this._light.land(shown?.color ?? typeColor(Gio.content_type_guess(landed, null)[0]));
         this._setAdded(true);
         this.later('added', ADDED_MS, () => this._setAdded(false));
     }

@@ -11,6 +11,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {Controller} from './src/controller.js';
+import {holdBanners} from './src/notifications.js';
 import {applyZoom, wantedZoom} from './src/textSize.js';
 import {releaseIconTheme, setIconDir} from './src/widgets.js';
 
@@ -23,7 +24,15 @@ export default class IsleExtension extends Extension {
         this._desktop = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         this._zoom = wantedZoom(this._settings, this._desktop);
         applyZoom(this, this._zoom);
-        this._controller = new Controller(this);
+        // Turned on through the lock screen too (metadata.json's `session-modes`), where there is no island: it is
+        // taken down as the screen locks and built anew as it unlocks, GNOME's banners kept away meanwhile.
+        this._locked = Main.sessionMode.isLocked;
+        // Turned off and on again while locked (GNOME does so as it turns off an extension turned on before Isle
+        // that stays off on the lock screen): the block `disable` let go is taken again before any banner can show.
+        if (this._locked)
+            holdBanners(true, !this._settings.get_boolean('gnome-banners'));
+        this._controller = this._locked ? null : new Controller(this);
+        this._sessionId = Main.sessionMode.connect('updated', () => this._syncLock());
         // Text Size, a display or Settings → Size changed what fits: at a new zoom the island is built anew, as
         // after unlocking. Icons and what code measures take the size they are built with (compat.js).
         const resize = () => {
@@ -32,9 +41,9 @@ export default class IsleExtension extends Extension {
                 const zoom = wantedZoom(this._settings, this._desktop);
                 if (zoom !== this._zoom) {
                     this._zoom = zoom;
-                    this._controller.destroy();
+                    this._controller?.destroy();
                     applyZoom(this, zoom);
-                    this._controller = new Controller(this);
+                    this._controller = this._locked ? null : new Controller(this);
                 }
                 return GLib.SOURCE_REMOVE;
             });
@@ -46,14 +55,34 @@ export default class IsleExtension extends Extension {
         ];
     }
 
-    /** Takes the island down; GNOME also calls this when the screen locks, and takes the stylesheet off after. */
+    /** The screen locked or unlocked: no island on the lock screen, and the one built as it unlocks finds GNOME's
+     * banners still blocked, so none that waited shows as GNOME's own first (#106). */
+    _syncLock() {
+        const locked = Main.sessionMode.isLocked;
+        if (locked === this._locked)
+            return;
+        this._locked = locked;
+        if (locked) {
+            holdBanners(true);
+            this._controller?.destroy();
+            this._controller = null;
+        } else {
+            // Its notification centre, built a moment later, takes the block over (notifications.js).
+            this._controller ??= new Controller(this);
+        }
+    }
+
+    /** Takes the island down, and takes the stylesheet off after. On the lock screen it stays on (`unlock-dialog`
+     * in metadata.json) only to keep GNOME's banners blocked until the island is back: it shows nothing there. */
     disable() {
+        Main.sessionMode.disconnect(this._sessionId);
         this._resizers.forEach(([source, id]) => source.disconnect(id));
         if (this._rebuild)
             GLib.Source.remove(this._rebuild);
         this._rebuild = 0;
         this._controller?.destroy();
         this._controller = null;
+        holdBanners(false);
         this._settings = this._desktop = null;
         releaseIconTheme();
     }

@@ -233,4 +233,31 @@ mod tests {
         let least = fit(&crowded, 600.0, 600.0);
         assert!(width(&crowded, least.day, least.bars, least.ring, least.name) <= 600.0);
     }
+
+    #[test]
+    fn property_fit_never_exceeds_max_or_drops_below_min() {
+        let mut rng = 0x151E_0007_u64;
+        let mut next = || {
+            rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+            rng
+        };
+        for _ in 0..300 {
+            let tabs = (next() % 10 + 1) as usize;
+            let p = Parts {
+                tabs,
+                longest_name: (next() % 120) as f64,
+                time: 40.0 + (next() % 40) as f64,
+                day_long: 50.0 + (next() % 40) as f64,
+                day_short: 30.0 + (next() % 30) as f64,
+                ring: (next() & 1) == 1,
+                assistant: (next() & 1) == 1,
+                bars: (next() & 1) == 1,
+                dots: (next() % 30) as f64,
+            };
+            let least = 400.0 + (next() % 300) as f64;
+            let most = least + (next() % 800) as f64;
+            let f = fit(&p, least, most);
+            assert!(f.width >= least && f.width <= most);
+        }
+    }
 }

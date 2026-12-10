@@ -74,6 +74,17 @@ class NotificationsPage extends Page {
         return this._center.hasUnseen;
     }
 
+    /** How many cards there are to show, a folded stack as one: the taller page grows by them (see `tallPageHeight`).
+     * shortcut: a stack's header and sheets are not counted; measure the list if the page ends short of them. */
+    get cards() {
+        const counts = new Map();
+        for (const notification of this._center.notifications) {
+            const key = notification.source ?? 'Notifications';
+            counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+        return [...counts].reduce((sum, [key, count]) => sum + (this._groups?.get(key)?.expanded ? count : 1), 0);
+    }
+
     /** Unseen ones put a dot on the tab. */
     get hasNews() {
         return this._center.hasUnseen;
@@ -265,6 +276,7 @@ class NotificationsPage extends Page {
         group.expanded = expanded;
         // Opened, the cards of the rest are built (see `_update`).
         this._update({seen: false});
+        this.emit('height-wanted');
         if (!expanded)
             return;
         group.notifications.slice(1).forEach(notification => {

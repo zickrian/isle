@@ -12,17 +12,17 @@ test('none set is the order the tabs always had', () => {
     assert.deepEqual(pageOrder([]), DEFAULT_ORDER);
     assert.deepEqual(pageOrder(null), DEFAULT_ORDER);
     assert.deepEqual(DEFAULT_ORDER, ['music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar', 'apps',
-        'devices', 'usage']);
+        'devices', 'usage', 'system']);
 });
 
 test('a full order is kept as it is', () => {
-    const order = ['usage', 'devices', 'apps', 'music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar'];
+    const order = ['usage', 'devices', 'apps', 'music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar', 'system'];
     assert.deepEqual(pageOrder(order), order);
 });
 
 test('unknown names and repeats are dropped; the call never moves', () => {
     assert.deepEqual(pageOrder(['calendar', 'call', 'nope', 'calendar', 'music']),
-        ['calendar', 'apps', 'devices', 'usage', 'music', 'notifications', 'focus', 'reminders', 'shelf']);
+        ['calendar', 'apps', 'devices', 'usage', 'system', 'music', 'notifications', 'focus', 'reminders', 'shelf']);
 });
 
 test('a page left out goes after the one it follows by default, or first', () => {
@@ -46,26 +46,26 @@ test('moving swaps with the neighbour and stops at the ends', () => {
 test('the default order is stored as none, so it follows Isle', () => {
     assert.deepEqual(storedOrder(DEFAULT_ORDER), []);
     assert.deepEqual(storedOrder(movePage(DEFAULT_ORDER, 'calendar', 1)),
-        ['music', 'notifications', 'focus', 'reminders', 'shelf', 'apps', 'calendar', 'devices', 'usage']);
+        ['music', 'notifications', 'focus', 'reminders', 'shelf', 'apps', 'calendar', 'devices', 'usage', 'system']);
 });
 
 test('the AI plans on the Usage page take the same rules, in their own order', () => {
-    assert.deepEqual(pageOrder([], PROVIDER_ORDER), ['claude', 'codex', 'grok', 'agy', 'opencode', 'kiro']);
-    assert.deepEqual(pageOrder(['codex'], PROVIDER_ORDER), ['claude', 'codex', 'grok', 'agy', 'opencode', 'kiro']);
-    // Antigravity, new in 1.8.0, after Grok, which it follows in Isle's own order.
-    assert.deepEqual(pageOrder(['grok', 'nope', 'codex'], PROVIDER_ORDER),
-        ['claude', 'grok', 'agy', 'opencode', 'kiro', 'codex']);
+    assert.deepEqual(pageOrder([], PROVIDER_ORDER), ['claude', 'codex', 'grok', 'agy', 'opencode', 'qwen', 'kiro']);
+    assert.deepEqual(pageOrder(['codex'], PROVIDER_ORDER), ['claude', 'codex', 'grok', 'agy', 'opencode', 'qwen', 'kiro']);
+    // Antigravity, new in 1.8.0, after Grok, which it follows in Isle's own order; OpenCode and Qwen Code after it.
+    assert.deepEqual(pageOrder(['grok', 'nope', 'codex'], PROVIDER_ORDER), ['claude', 'grok', 'agy', 'opencode', 'qwen', 'kiro', 'codex']);
     const moved = movePage(pageOrder([], PROVIDER_ORDER), 'codex', -1);
-    assert.deepEqual(storedOrder(moved, PROVIDER_ORDER), ['codex', 'claude', 'grok', 'agy', 'opencode', 'kiro']);
+    assert.deepEqual(storedOrder(moved, PROVIDER_ORDER), ['codex', 'claude', 'grok', 'agy', 'opencode', 'qwen', 'kiro']);
     assert.deepEqual(storedOrder(movePage(moved, 'codex', 1), PROVIDER_ORDER), []);
 });
 
 test('moving a plan listed now keeps the places of the plans not listed now', () => {
     // Antigravity first, signed out now, so not in Settings' list: Codex moved up passes Claude only.
     const order = pageOrder(['agy', 'claude', 'codex'], PROVIDER_ORDER);
-    assert.deepEqual(order, ['agy', 'claude', 'codex', 'grok', 'opencode', 'kiro']);
+    // OpenCode, Qwen Code and Kiro, left out, follow Antigravity, as in Isle's own order.
+    assert.deepEqual(order, ['agy', 'opencode', 'qwen', 'kiro', 'claude', 'codex', 'grok']);
     assert.deepEqual(moveAmong(order, ['claude', 'codex'], 'codex', -1),
-        ['agy', 'codex', 'claude', 'grok', 'opencode', 'kiro']);
+        ['agy', 'opencode', 'qwen', 'kiro', 'codex', 'claude', 'grok']);
     // Past a plan not listed, to the next one listed; at the ends of those listed, nothing moves.
     assert.deepEqual(moveAmong(['claude', 'grok', 'codex', 'agy'], ['claude', 'codex', 'agy'], 'claude', 1),
         ['codex', 'grok', 'claude', 'agy']);

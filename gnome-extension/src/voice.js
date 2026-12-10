@@ -23,6 +23,8 @@ import {isTerminal} from './clipboard.js';
 import {answerPlain} from './format.js';
 import {VERTICAL, eventActor, iconSize, maximize, onUiScale, px, uiScale, unmaximize} from './compat.js';
 import {plainBody} from './notifications.js';
+import {Surge} from './spring.js';
+import {Reveal, glowMarkup, visibleLength} from './textGlow.js';
 import {cornerClose, icon, iconButton, pillButton, revealClose, wrapLines} from './widgets.js';
 
 
@@ -101,6 +103,8 @@ const MIC_FADE = 2;
 const LEVEL_RATE = 8;
 /** The glow's level when animations are off in GNOME: there, but still. */
 const STILL_LEVEL = 0.2;
+/** An answer whose first characters are these many of the last one's goes on from it; else it is another. */
+const ANSWER_SAME = 12;
 /** How much brighter the light is a moment as an answer arrives (see `_boost`). */
 const REPLY_BOOST = 0.7;
 /** Without the pointer moving for this long (s), the eyes wander on their own. */
@@ -216,8 +220,8 @@ export const VoiceView = GObject.registerClass({
         'type-requested': {},
         // A typed request, sent with Enter.
         'typed': {param_types: [GObject.TYPE_STRING]},
-        // Each frame: the animation's time (s) and level, to move the island's edge glow with.
-        'frame': {param_types: [GObject.TYPE_DOUBLE, GObject.TYPE_DOUBLE, GObject.TYPE_DOUBLE]},
+        // Each frame: the animation's time (s), level, work and bloom, to move the island's edge glow with.
+        'frame': {param_types: [GObject.TYPE_DOUBLE, GObject.TYPE_DOUBLE, GObject.TYPE_DOUBLE, GObject.TYPE_DOUBLE]},
         // The + in the conversation, and Undo after it.
         'new-chat': {},
         'undo-new-chat': {},
@@ -407,6 +411,11 @@ export const VoiceView = GObject.registerClass({
         this._start = 0;
         this._lastTick = 0;
         this._flow = 0;
+        /** The answer in the pill ({text, turn, markup, shown}), or null, and how much of it still glows. */
+        this._answer = null;
+        this._reveal = new Reveal();
+        /** The light's burst as it opens (see `setActive`). */
+        this._bloom = new Surge();
         this.connect('destroy', () => this._timeline.stop());
         /** The parts shown at the last `fit`, so ones new since fade in. */
         this._shownParts = new Set();
@@ -454,8 +463,9 @@ export const VoiceView = GObject.registerClass({
         this._lastPhase = state.phase;
         // An answer's light Markdown shows as in the conversation; anything else as written.
         if (markdown) {
-            this._text.clutter_text.set_markup(answerMarkup(main));
+            this._showAnswer(main, state.turn ?? null);
         } else {
+            this._answer = null;
             this._text.clutter_text.use_markup = false;
             this._text.text = main;
         }
@@ -490,6 +500,29 @@ export const VoiceView = GObject.registerClass({
             this._text.visible && this.mapped && St.Settings.get().enable_animations)
             fadeIn(this._text);
         this._lastGroup = group;
+    }
+
+    // Its answer, as far as written: what is new since it last showed comes in its glow's colours, which the white
+    // then follows (see textGlow.js). Another answer starts over; one shown again, or with animations off, is white.
+    _showAnswer(text, turn) {
+        const before = this._answer;
+        const fresh = !before || turn !== before.turn || !text.startsWith(before.text.slice(0, ANSWER_SAME));
+        const markup = answerMarkup(text);
+        this._answer = {text, turn, markup};
+        this._reveal.extend(visibleLength(markup), fresh);
+        if (!this.mapped || !St.Settings.get().enable_animations)
+            this._reveal.finish();
+        this._paintAnswer();
+    }
+
+    /** Sets the answer's text, its newest words in colour while the white has not caught up. */
+    _paintAnswer() {
+        const {markup} = this._answer;
+        const shown = this._reveal.lit ? glowMarkup(markup, this._reveal.head, this._face.bot.palette?.glow) : markup;
+        if (shown === this._answer.shown)
+            return;
+        this._answer.shown = shown;
+        this._text.clutter_text.set_markup(shown);
     }
 
     // The command card as isled has it. Once over, it stays until the next request; in an open
@@ -938,10 +971,13 @@ export const VoiceView = GObject.registerClass({
             this._lastTick = 0;
             this._face.restart();
             if (St.Settings.get().enable_animations) {
+                // Opening: the light bursts up from the bottom edge, then settles round it.
+                this._bloom.reset();
+                this._bloom.kick();
                 this._timeline.start();
             } else {
                 this._face.queue_repaint();
-                this.emit('frame', 0, STILL_LEVEL, 0);
+                this.emit('frame', 0, STILL_LEVEL, 0, 0);
             }
         } else if (!active) {
             this._timeline.stop();
@@ -1004,13 +1040,15 @@ export const VoiceView = GObject.registerClass({
         this._face.step(t);
         this._face.queue_repaint();
         this._card.tick(t);
+        if (this._answer && this._reveal.step(dt))
+            this._paintAnswer();
         this._syncStill();
         // A little faster while it thinks; summed up, so a change of speed never makes the glow jump.
         const speed = WORKING.includes(this._phase) ? 1.6 : 1;
         this._flow += dt * speed;
         // While it works, the light's streaks shine brighter as they run round; eased, so it never jumps.
         this._work = (this._work ?? 0) + ((WORKING.includes(this._phase) ? 1 : 0) - (this._work ?? 0)) * (1 - Math.exp(-dt * 3));
-        this.emit('frame', this._flow, this._level, this._work);
+        this.emit('frame', this._flow, this._level, this._work, this._bloom.step(dt));
     }
 });
 

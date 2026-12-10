@@ -640,9 +640,23 @@ fn minute(when: SystemTime, utc_offset: i64) -> String {
 mod tests {
     use super::*;
 
+    /// Where the made-up users live: the temporary folder, or the build's own when that one lies in AppData (as
+    /// Windows keeps it), which Isle never looks in.
+    fn scratch() -> PathBuf {
+        let temp = std::env::temp_dir();
+        let hidden = temp
+            .components()
+            .any(|part| secret(&part.as_os_str().to_string_lossy()));
+        if hidden {
+            PathBuf::from(env!("OUT_DIR"))
+        } else {
+            temp
+        }
+    }
+
     /// A made-up user's folder of its own for each test, as tests run side by side.
     fn tree(test: &str) -> Places {
-        let home = std::env::temp_dir().join(format!("isle-files-{}-{test}", std::process::id()));
+        let home = scratch().join(format!("isle-files-{}-{test}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
         for path in [
             "Downloads/TTD Ana final.png",

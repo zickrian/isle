@@ -58,3 +58,14 @@ test('items on both sides widen the room by what one side has more', () => {
     assert.equal(centreRoom(154, 40, 100), 214);
     assert.equal(centreRoom(154, 100, 100), 154);
 });
+
+test('a sign in a short bar keeps clear of the island, and is as it was in the bar Isle makes', async () => {
+    const {SIGN_CLEAR, fitSigns} = await import('../../gnome-extension/src/barRules.js');
+    const sizes = {clock: 140, art: 24, artRadius: 6, ring: 19, bars: 15, moon: 14, call: 15, bot: 19};
+    // Isle's 34 px bar with the space below the island: 30 px, the cover as it is.
+    assert.equal(fitSigns(sizes, 30 - 2 * SIGN_CLEAR), sizes);
+    // A 28 px bar with the space: a 24 px island, the cover 20 px and everything with it.
+    assert.deepEqual(fitSigns(sizes, 24 - 2 * SIGN_CLEAR), {...sizes, art: 20, artRadius: 5, ring: 16, bars: 13, bot: 16});
+    // Never smaller than can be made out.
+    assert.equal(fitSigns(sizes, 4).art, 12);
+});

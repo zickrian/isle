@@ -158,7 +158,7 @@
 .isle-compact-weather-temp { font-size: 12.5px; font-weight: 600; font-feature-settings: "tnum"; color: rgba(255, 255, 255, 0.82); }
 /* AM or PM after the time with a 12-hour clock: 80% of its size, a little dimmer, a space's width from it. */
 .isle-compact-clock-row { spacing: 4px; }
-.isle-compact-meridiem { font-size: 13.6px; font-weight: 600; color: rgba(255, 255, 255, 0.72); }
+.isle-compact-meridiem { font-size: 13.6px; font-weight: 600; color: rgba(255, 255, 255, 0.72); padding-bottom: 1px; }
 /* The day before the time (Settings): as large, quieter, a little further from it than AM or PM. */
 .isle-compact-date { font-size: 17px; font-weight: 500; letter-spacing: -0.2px; margin-right: 2px; color: rgba(255, 255, 255, 0.7); }
 
@@ -167,7 +167,7 @@
 .isle-compact-in-bar .isle-compact-end { padding-left: 28px; }
 .isle-compact-in-bar .isle-compact-clock { font-size: 16px; letter-spacing: -0.15px; }
 .isle-compact-in-bar .isle-compact-clock-row { spacing: 3px; }
-.isle-compact-in-bar .isle-compact-meridiem { font-size: 12.8px; }
+.isle-compact-in-bar .isle-compact-meridiem { font-size: 12.8px; padding-bottom: 0; }
 .isle-compact-in-bar .isle-compact-date { font-size: 16px; letter-spacing: -0.15px; }
 
 /* Settings → Size → Large: the type larger and its sides wider, hanging and in the bar (which is taller for it). */
@@ -180,7 +180,7 @@
 .isle-compact-large.isle-compact-in-bar .isle-compact-start { padding-right: 30px; }
 .isle-compact-large.isle-compact-in-bar .isle-compact-end { padding-left: 30px; }
 .isle-compact-large.isle-compact-in-bar .isle-compact-clock, .isle-compact-large.isle-compact-in-bar .isle-compact-date { font-size: 17.5px; letter-spacing: -0.2px; }
-.isle-compact-large.isle-compact-in-bar .isle-compact-meridiem { font-size: 14px; }
+.isle-compact-large.isle-compact-in-bar .isle-compact-meridiem { font-size: 14px; padding-bottom: 1px; }
 .isle-compact-large.isle-compact-in-bar .isle-compact-weather-temp { font-size: 13px; }
 .isle-compact-large.isle-compact-in-bar .isle-compact-song { font-size: 14.5px; }
 
@@ -458,7 +458,7 @@
 .isle-header-date { font-size: 13px; color: rgba(255, 255, 255, 0.9); }
 .isle-header-time { font-size: 13px; font-weight: 600; }
 .isle-header-time-box { spacing: 3px; }
-.isle-header-meridiem { font-size: 10.4px; font-weight: 600; color: rgba(255, 255, 255, 0.72); }
+.isle-header-meridiem { font-size: 10.4px; font-weight: 600; color: rgba(255, 255, 255, 0.72); padding-bottom: 1px; }
 .isle-header-settings { padding: 4px; color: rgba(255, 255, 255, 0.6); }
 .isle-header-settings:hover { color: #ffffff; background-color: rgba(255, 255, 255, 0.1); }
 .isle-header-status { spacing: 10px; }
@@ -1240,7 +1240,7 @@
   background-color: rgba(255, 255, 255, 0.1);
 }
 .isle-usage-stamp { font-size: 11px; color: rgba(255, 255, 255, 0.55); }
-.isle-usage-stamp.warning { color: rgba(255, 255, 255, 0.8); }
+.isle-usage-stamp.warning, .isle-usage-empty.warning { color: rgba(255, 255, 255, 0.8); }
 .isle-usage-limits { spacing: 11px; }
 .isle-usage-limit { spacing: 5px; }
 .isle-usage-line { spacing: 10px; }
@@ -1285,6 +1285,29 @@
 .isle-apps-track { width: 120px; height: 4px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.1); }
 .isle-apps-fill { height: 4px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.8); }
 .isle-apps-time { font-size: 12px; color: rgba(255, 255, 255, 0.6); min-width: 44px; text-align: right; }
+
+/* ── System ───────────────────────────────────────────── */
+
+/* Four steady lines (system.js): a name, a meter and a value; CPU, memory and GPU as a share, network as
+ * two rates with no meter. The list stays at the page's top; the note shows when no metric is selected. */
+.isle-system-list { spacing: 6px; }
+.isle-system-row { height: 30px; spacing: 10px; }
+.isle-system-name { min-width: 70px; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.9); }
+.isle-system-track { height: 5px; border-radius: 3px; background-color: rgba(255, 255, 255, 0.1); }
+.isle-system-fill { height: 5px; border-radius: 3px; background-color: rgba(255, 255, 255, 0.8); }
+.isle-system-fill.warm { background-color: #ffd60a; }
+.isle-system-fill.hot { background-color: #ff453a; }
+.isle-system-value { min-width: 136px; font-size: 13px; font-weight: 600; color: #ffffff; text-align: right; font-feature-settings: "tnum"; }
+.isle-system-value.unavailable { color: rgba(255, 255, 255, 0.55); font-weight: 500; }
+.isle-system-scroll { -st-vfade-offset: 16px; }
+.isle-system-empty { spacing: 4px; padding: 0 12px; }
+.isle-system-empty-title { font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, 0.85); }
+.isle-system-empty-hint { font-size: 12px; color: rgba(255, 255, 255, 0.55); }
+
+#isleIsland.isle-translucent .isle-system-empty-title { color: rgba(255, 255, 255, 0.92); }
+#isleIsland.isle-translucent .isle-system-value.unavailable,
+#isleIsland.isle-translucent .isle-system-empty-hint { color: rgba(255, 255, 255, 0.7); }
+#isleIsland.isle-translucent .isle-system-track { background-color: rgba(255, 255, 255, 0.16); }
 
 /* ── Devices ──────────────────────────────────────────── */
 
@@ -1448,6 +1471,10 @@
 .isle-page.isle-large .isle-apps-total { font-size: 12.5px; }
 .isle-page.isle-large .isle-apps-name { font-size: 14.5px; }
 .isle-page.isle-large .isle-apps-time { font-size: 13.5px; }
+.isle-page.isle-large .isle-system-name { font-size: 14.5px; }
+.isle-page.isle-large .isle-system-value { font-size: 14.5px; }
+.isle-page.isle-large .isle-system-empty-title { font-size: 15.5px; }
+.isle-page.isle-large .isle-system-empty-hint { font-size: 13.5px; }
 .isle-page.isle-large .isle-device-name { font-size: 15.5px; }
 .isle-page.isle-large .isle-device-status { font-size: 13.5px; }
 .isle-page.isle-large .isle-device-none { font-size: 13.5px; }
@@ -1542,7 +1569,8 @@
 #isleIsland.isle-translucent .isle-clip-subtle { color: rgba(255, 255, 255, 0.67); }
 #isleIsland.isle-translucent .isle-usage-plan { color: rgba(255, 255, 255, 0.8); }
 #isleIsland.isle-translucent .isle-usage-stamp { color: rgba(255, 255, 255, 0.7); }
-#isleIsland.isle-translucent .isle-usage-stamp.warning { color: rgba(255, 255, 255, 0.8); }
+#isleIsland.isle-translucent .isle-usage-stamp.warning,
+#isleIsland.isle-translucent .isle-usage-empty.warning { color: rgba(255, 255, 255, 0.8); }
 #isleIsland.isle-translucent .isle-usage-reset,
 #isleIsland.isle-translucent .isle-usage-plan-plain,
 #isleIsland.isle-translucent .isle-usage-empty { color: rgba(255, 255, 255, 0.7); }
@@ -1865,6 +1893,7 @@
 #isleIsland.isle-glass-dark .isle-level { background-color: rgba(255, 255, 255, 0.16); }
 #isleIsland.isle-glass-dark .isle-usage-track,
 #isleIsland.isle-glass-dark .isle-apps-track { background-color: rgba(255, 255, 255, 0.12); }
+#isleIsland.isle-glass-dark .isle-system-track { background-color: rgba(255, 255, 255, 0.12); }
 #isleIsland.isle-glass-dark .isle-reminder-line { background-color: rgba(255, 255, 255, 0.12); }
 #isleIsland.isle-glass-dark .isle-cal-world-strip { border-top-color: rgba(255, 255, 255, 0.12); }
 

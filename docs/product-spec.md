@@ -43,7 +43,7 @@ while Isle runs (Text Size, a display, its scale), the island is built anew at t
 |---|---|---|---|---|
 | Compact | as wide as it shows, at least 140 (the clock alone) × B | 10 | 7 | Clock, centred; one sign each side (first activity left; a second activity's sign or what goes with the first right), privacy dots after it |
 | Compact, hanging | as wide as it shows, at least 152 × (P + 30; Settings 24–40) | 16 | 10 | As above |
-| Peek (alert) | fits its content, up to 380 wide × (P + 50); 50 high off a black bar; 9 px round the badge above, below and on its left; words, the value or a button end 14 px from the right edge, clear of the corner's curve | a third of its height (17 at 50); a pill's 28 | 13 | Badge · title/subtitle (a notification's words on up to two lines) · value, level bar or button, centred |
+| Peek (alert) | fits its content, up to 380 wide × (P + 50); 50 high off a black bar; 9 px round the badge above, below and on its left; words, the value or a button end 14 px from the right edge, clear of the corner's curve | 18, however tall it grows (a command to confirm, a long answer), its glow on the same outline; a pill's 28 | 13 | Badge · title/subtitle (a notification's words on up to two lines) · value, level bar or button, centred |
 | Peek with buttons | fits its words up to 440, its buttons whole up to 560; buttons that don't fit go on to a line below; 16 px round one lit along its edges | 28 | 13 | Badge · title/subtitle · code · small buttons under the words, from the left |
 | Expanded | at least 600 × (P + 170) on every page; wider when its tabs and status need room (about 650 with the usual tabs); 720 for lyrics. With Settings → Island → Size on Large, 720 wide (840 for lyrics) × (P + 230): every page 210 tall, each laid out for the room (the cover and the timer's ring 146 px, the month's days 24 px (22 with six weeks), more rows of notifications and reminders, the call's window copy larger), the type 12% larger (see Size, below) and the clipboard's cards as tall as the page leaves them (170 × 166) | 32 | 22 | Header row (tabs) · page, 20 px in from the sides and the bottom |
 
@@ -497,9 +497,11 @@ on its own as a notification comes or goes, and a title or text longer than
 500 characters is cut before it is laid out. Click a card to open
 it (the island closes). Opening the page marks them seen. Empty: a bell,
 "No notifications · You're all caught up". With Settings → Alerts → Taller page (off by default, #94) the page
-is three cards taller than the others (327; 399 on Large), so it ends on as much of the next card as theirs, the
+is up to three cards taller than the others (327; 399 on Large), so it ends on as much of the next card as theirs, the
 island growing at its bottom as the page comes and back as another opens; never past the middle of its display,
-so on a small one it grows by fewer whole cards (two at 1280 × 720 with the notch in the bar), or none. Each page
+so on a small one it grows by fewer whole cards (two at 1280 × 720 with the notch in the bar), or none. Under it,
+Only as tall as needed (on by default) grows it only by the cards its notifications fill, as tall as the other pages
+with few; off, it is always at its tallest. Each page
 is laid out at its own height from the top as the pages slide: the one coming in (or going out) stays where it rests
 while only the island's shape grows or shrinks round it.
 
@@ -797,12 +799,16 @@ moves that card's fill and number): nothing is asked, polled or timed for the
 page, open or not.
 
 **Usage** (only with an AI plan found): how much of each plan's limits is used (Claude, ChatGPT, Grok,
-Antigravity when turned on, OpenCode Go, and Kiro), in the order of Settings → AI Usage → Order (Isle's own:
-Claude, ChatGPT, Grok, Antigravity, OpenCode Go, Kiro). OpenCode Go uses its documented HTTPS usage API with
-the Go key from OpenCode's auth file only, when the page opens. Kiro is asked through its official CLI's
-documented non-interactive `/usage` command; percentage values are shown only when reported in a recognizable
-form. GitHub Copilot is not included because its documented billing API needs additional GitHub token permission
-and does not report a plan quota. Antigravity (off by default) is a card for each of its pools agy lists for the plan: Gemini,
+Antigravity when turned on, OpenCode Go, Qwen Code's plans and Kiro), in the order of Settings → AI Usage → Order
+(Isle's own: Claude, ChatGPT, Grok, Antigravity, OpenCode, Qwen Code, Kiro). OpenCode shows Go's 5-hour, weekly and
+monthly limits, read with `opencode` or Go's usage API and its key; Qwen Code shows a Token Plan's or Coding Plan's
+5-hour, weekly and monthly quota, read with the Bailian CLI (`bl`) when Qwen Code's settings point at one. Both
+are read every 5 minutes at most, every 15 after a failure. Without `bl`, or signed out of it, Qwen Code's card
+says how to sign in: with `bl auth login --oauth`, the sign-in `bl` renews by itself (one made with `--console`
+runs out after a day). Kiro is asked through its official CLI's documented non-interactive `/usage` command when
+the page opens; percentage values are shown only when reported in a recognizable form. GitHub Copilot is not
+included because its documented billing API needs additional GitHub token permission and does not report a plan
+quota. Antigravity (off by default) is a card for each of its pools agy lists for the plan: Gemini,
 Claude and GPT, and Argon, named so, with "Antigravity" as the plan and its logo; agy says what is left, the
 card what is used, as on every card. It is read with `agy --print /usage` only when the page opens, at most
 every 30 minutes. Turned on but not readable now (signed out, agy not installed, the assistant off), its card
@@ -822,6 +828,16 @@ With every plan on the page a limit is 12 px type over its bar. When it resets s
 "2h 15m") only with room: with two plans, or on a Large island; under the bar in a row, before the share
 in a column. A plan's bars keep its colour and turn red from the second warning's share, as its number does.
 Nothing scrolls, and scrolling over the page does nothing.
+
+**System** (only with its switch on, in Settings → Pages): a line each for CPU, memory, GPU and network, each with its
+own switch there: its name, a bar coloured by its load and a value (CPU, memory and GPU as a share, the CPU with its
+temperature where a sensor tells it, memory with what is used of the total; network as download and upload speeds,
+with no bar). They are read from `/proc/stat`, `/proc/meminfo`, `/proc/net/dev`, the processor's hwmon or thermal
+sensor, and the GPU's own counters: AMD's `gpu_busy_percent`, Intel's sleep counter (rc6) or else its frequency (an
+estimate), or `nvidia-smi` where NVIDIA's driver is loaded. Every 1 to 10 seconds (Settings → Pages → System
+Monitor), only while the page is open, the first reading once the page has slid in; closed, nothing is read, and a
+reopened row keeps its last value until the new one. A GPU no source reads says "Not supported", dimmed; with every
+line off, the page says so.
 
 ## 6. Alerts
 
@@ -1019,7 +1035,9 @@ pointer leaves; a click keeps it open, Esc putting it back.
 
 The island replaces GNOME's banners and its calendar drop-down while the
 extension runs, so nothing shows twice (hovering opens Notifications; Super+V
-opens the island's Calendar page instead of the drop-down). Rules
+opens the island's Calendar page instead of the drop-down). It stays on through the lock screen, showing nothing
+there, so notifications that came while it was locked wait for the island and arrive in its list, not as GNOME's
+own banners at unlocking (#106). Rules
 match GNOME's: low-urgency and already-seen notifications never pop up, and
 apps whose banners are turned off in Settings stay quiet. Do Not Disturb is
 GNOME's own setting, so it stays in sync with Quick Settings; while it is on,

@@ -25,7 +25,7 @@ use super::session::{
 use crate::uri;
 
 /// The page, with `{{NONCE}}` for its script and style.
-const PAGE: &str = include_str!("page.html");
+const PAGE: &str = isle_core::SHARE_PAGE_HTML;
 const COOKIE: &str = "isle";
 /// A connection must start its request within this, and send all its head within `HEAD_WITHIN`.
 const FIRST_BYTE_WITHIN: Duration = Duration::from_secs(3);

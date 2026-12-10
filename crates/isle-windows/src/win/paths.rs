@@ -4,7 +4,7 @@
 //! Isle's two folders, found one way everywhere (Windows' known folders, which follow a folder the user or their
 //! organisation moved, where the environment's variables may not): %APPDATA%\Isle for what is the user's (its
 //! settings, reminders, events, the clipboard's history), roaming with them; %LOCALAPPDATA%\Isle for what this
-//! computer can fetch or make again (lyrics, speech models, downloaded updates, the assistant's workspace). Without
+//! computer can fetch or make again (lyrics, downloaded updates, the assistant's workspace). Without
 //! either, the temporary folder, so Isle still runs.
 
 use std::path::PathBuf;

@@ -201,7 +201,6 @@ pub fn agent_name(provider: &str) -> &'static str {
     match provider {
         "claude" => "Claude",
         "codex" => "Codex",
-        "grok" => "Grok",
         _ => "Your AI",
     }
 }
@@ -211,7 +210,6 @@ pub fn app(provider: &str) -> &'static str {
     match provider {
         "claude" => "Claude Code",
         "codex" => "Codex",
-        "grok" => "Grok",
         _ => "",
     }
 }
@@ -220,7 +218,6 @@ pub fn app(provider: &str) -> &'static str {
 pub fn agent_icon(provider: &str) -> &'static str {
     match provider {
         "codex" => "isle-openai",
-        "grok" => "isle-grok",
         "agy" => "isle-agy",
         _ => "isle-claude",
     }
@@ -230,7 +227,7 @@ pub fn agent_icon(provider: &str) -> &'static str {
 /// unknown, as its icon.
 pub fn agent_tone(provider: &str) -> [f64; 3] {
     match provider {
-        "codex" | "grok" | "agy" => crate::usage::accent(provider),
+        "codex" | "agy" => crate::usage::accent(provider),
         _ => crate::usage::accent("claude"),
     }
 }
@@ -375,16 +372,12 @@ pub fn model_switched_words(
     let name = match provider {
         "claude" => "Claude",
         "codex" => "ChatGPT",
-        "grok" => "Grok",
         "agy" => "Antigravity",
-        "opencode" => "opencode",
-        "pi" => "Pi",
         _ => "Your AI",
     };
     let icon = match provider {
         "claude" => "isle-claude",
         "codex" => "isle-openai",
-        "grok" => "isle-grok",
         "agy" => "isle-agy",
         _ => "isle-sparkle-symbolic",
     };
@@ -783,7 +776,7 @@ mod tests {
         assert_eq!(icon, "isle-openai");
         assert_eq!(switched.title, "ChatGPT Plus doesn’t include o5");
         assert_eq!(
-            model_switched_words("pi", "", "M", "N").1.title,
+            model_switched_words("claude", "", "M", "N").1.title,
             "M isn’t available"
         );
         // Antigravity in its own mark and colour, never Claude's or the sparkle.

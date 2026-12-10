@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! AI plan usage for the island: Claude's, ChatGPT's and Grok's limits, read where each CLI's /usage or
-//! /status reads them (Codex's session logs fill in). Warns once as a limit nears.
+//! AI plan usage for the island (Claude, ChatGPT/Codex, Grok, Antigravity, OpenCode Go, Qwen Code, Kiro).
+
+mod opencode;
+mod qwen;
 
 use std::collections::BTreeMap;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -14,9 +17,9 @@ use std::time::{Duration, Instant};
 use log::warn;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::sync::Notify;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
+use tokio::sync::Notify;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::{fdo, interface};
 
@@ -64,6 +67,9 @@ const CLAUDE_TIMEOUT: Duration = Duration::from_secs(10);
 const CODEX_FILES: usize = 8;
 /// Where Codex's /status reads the plan and its limits.
 const CODEX_USAGE: &str = "https://chatgpt.com/backend-api/wham/usage";
+const QUOTA_EVERY: Duration = Duration::from_secs(5 * 60);
+const QUOTA_AT_MOST: Duration = Duration::from_secs(2 * 60);
+const QUOTA_BACKOFF: Duration = Duration::from_secs(15 * 60);
 
 /// Every plan's limits, as the page draws them.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -100,7 +106,7 @@ pub struct Window {
 }
 
 /// What the extension sends from Settings.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(default)]
 struct Config {
     enabled: bool,
@@ -111,8 +117,8 @@ struct Config {
     grok: bool,
     /// Antigravity, off unless Settings turn it on.
     agy: bool,
-    #[serde(default = "on")]
     opencode: bool,
+    qwen: bool,
     #[serde(default = "on")]
     kiro: bool,
     /// The AI assistant turned on: off, a plan seen here starts no AI to list its models.
@@ -137,7 +143,8 @@ impl Default for Config {
             codex: true,
             grok: true,
             agy: false,
-            opencode: true,
+            opencode: false,
+            qwen: false,
             kiro: true,
             assistant: true,
             warn: 80.0,
@@ -208,6 +215,119 @@ impl UsageService {
 /// The marks already warned about, by "provider/window/reset": 1 the warning, 2 the critical one.
 type Alerted = BTreeMap<String, u8>;
 
+/// Cached quota for a plan queried independently of the other providers.
+#[derive(Default)]
+struct QuotaReader {
+    provider: Option<Provider>,
+    last_read: Option<Instant>,
+    failed: bool,
+}
+
+impl QuotaReader {
+    fn interval(&self) -> Duration {
+        if self.failed {
+            QUOTA_BACKOFF
+        } else if self.provider.is_none() {
+            NOTHING_SIGNED_IN_EVERY
+        } else {
+            QUOTA_EVERY
+        }
+    }
+
+    fn due_in(&self) -> Duration {
+        self.last_read.map_or(Duration::ZERO, |read| {
+            self.interval().saturating_sub(read.elapsed())
+        })
+    }
+
+    async fn refresh(
+        &mut self,
+        enabled: bool,
+        paused: bool,
+        forced: bool,
+        read: fn() -> Option<Result<Provider, &'static str>>,
+        shell: fn() -> Provider,
+    ) {
+        if !enabled {
+            *self = Self::default();
+            return;
+        }
+        let manual = forced
+            && !self.failed
+            && self
+                .last_read
+                .is_some_and(|read| read.elapsed() >= QUOTA_AT_MOST);
+        if paused || (!manual && !self.due_in().is_zero()) {
+            return;
+        }
+
+        match tokio::task::spawn_blocking(read).await {
+            Ok(None) => {
+                self.provider = None;
+                self.failed = false;
+            }
+            Ok(Some(Ok(provider))) => {
+                self.provider = Some(provider);
+                self.failed = false;
+            }
+            outcome => {
+                let note = match outcome {
+                    Ok(Some(Err(note))) => note,
+                    _ => "Could not read the plan's limits",
+                };
+                let mut provider = self.provider.take().unwrap_or_else(shell);
+                provider.note = note.into();
+                self.provider = Some(provider);
+                self.failed = true;
+            }
+        }
+        self.last_read = Some(Instant::now());
+    }
+}
+
+/// Invoked from a blocking quota worker. Bound the wait and output of both read-only CLIs.
+fn run_quota_cli(command: &mut Command) -> io::Result<Output> {
+    const MAX_OUTPUT: u64 = 64 * 1024;
+    const TIMEOUT: Duration = Duration::from_secs(12);
+
+    tokio::runtime::Handle::current().block_on(async {
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = crate::assistant::child::spawn(command)?;
+        let mut stdout = child
+            .stdout
+            .take()
+            .expect("piped stdout")
+            .take(MAX_OUTPUT + 1);
+        let mut stderr = child
+            .stderr
+            .take()
+            .expect("piped stderr")
+            .take(MAX_OUTPUT + 1);
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let (status, out_len, err_len) = tokio::time::timeout(TIMEOUT, async {
+            tokio::try_join!(
+                child.wait(),
+                stdout.read_to_end(&mut out),
+                stderr.read_to_end(&mut err)
+            )
+        })
+        .await
+        .map_err(io::Error::other)??;
+        if out_len as u64 > MAX_OUTPUT || err_len as u64 > MAX_OUTPUT {
+            return Err(io::Error::other("quota CLI response too long"));
+        }
+        Ok(Output {
+            status,
+            stdout: out,
+            stderr: err,
+        })
+    })
+}
+
 /// Reads the usage now and then, publishes it, and warns as limits near.
 pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
     let mut store: Store<Alerted> = Store::new("usage-alerts");
@@ -233,7 +353,8 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
     let mut agy_failures = 0;
     // A failed read's one retry: when it is due.
     let mut agy_retry: Option<Instant> = None;
-    let mut opencode: Option<Provider> = None;
+    let mut opencode = QuotaReader::default();
+    let mut qwen = QuotaReader::default();
     let mut kiro: Option<Provider> = None;
     // Unlocking wakes the loop, to ask Claude if it came due meanwhile.
     let mut locked = crate::system::locked();
@@ -261,6 +382,8 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
         };
         if !config.enabled {
             next = None;
+            opencode = QuotaReader::default();
+            qwen = QuotaReader::default();
             publish(&iface, Usage::default()).await;
             continue;
         }
@@ -367,28 +490,13 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
                 providers.extend(read);
             }
         }
-        // These CLIs expose their own usage views. Publish the cards first so the Usage tab is visible
+        // Kiro's CLI exposes its own usage view. Publish its card first so the Usage tab is visible
         // immediately, then read them only when the page opens. No background CLI runs.
-        if config.opencode {
-            if forced {
-                opencode = Some(opencode_reading());
-                let shown = providers.iter().chain(opencode.iter()).cloned().collect();
-                publish(&iface, Usage {providers: shown}).await;
-                opencode = Some(
-                    tokio::task::spawn_blocking(read_opencode_go)
-                        .await
-                        .unwrap_or_else(|_| opencode_unavailable("Could not read OpenCode Go usage")),
-                );
-            }
-            providers.extend(opencode.clone());
-        } else {
-            opencode = None;
-        }
         if config.kiro {
             if forced {
                 kiro = Some(kiro_reading());
                 let shown = providers.iter().chain(kiro.iter()).cloned().collect();
-                publish(&iface, Usage {providers: shown}).await;
+                publish(&iface, Usage { providers: shown }).await;
                 kiro = Some(kiro_usage().await);
             }
             providers.extend(kiro.clone());
@@ -477,6 +585,25 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
                 ));
             }
         }
+        tokio::join!(
+            opencode.refresh(
+                config.opencode,
+                paused,
+                forced,
+                opencode::read,
+                opencode::shell
+            ),
+            qwen.refresh(config.qwen, paused, forced, qwen::read, qwen::shell),
+        );
+        providers.extend(opencode.provider.clone());
+        providers.extend(qwen.provider.clone());
+
+        // A switch may have changed while a provider was answering. Use the new settings before
+        // publishing or warning; SetConfig has already queued a wake-up for this loop.
+        if iface.get().await.config != config {
+            next = None;
+            continue;
+        }
         for provider in &mut providers {
             settle(provider, now_ms());
         }
@@ -506,10 +633,16 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
         let agy_due_in = agy_retry
             .filter(|_| !paused)
             .map(|at| at.saturating_duration_since(Instant::now()));
-        let remote_due = [claude_due_in, grok_due_in, agy_due_in]
-            .into_iter()
-            .flatten()
-            .min();
+        let remote_due = [
+            claude_due_in,
+            grok_due_in,
+            agy_due_in,
+            (config.opencode && !paused).then(|| opencode.due_in()),
+            (config.qwen && !paused).then(|| qwen.due_in()),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         // Antigravity's resets wake nothing: it is read again only on opening the page.
         next = Some(next_wait(
             config.codex && !paused && codex_signed_in(),
@@ -539,97 +672,6 @@ fn next_wait(
         .max(MIN_WAIT)
 }
 
-/// The OpenCode Go allowance, using only the Go credential explicitly saved by OpenCode. Other
-/// OpenCode providers have unrelated billing and are intentionally not guessed at here.
-fn read_opencode_go() -> Provider {
-    let root = dirs::data_dir()
-        .unwrap_or_default()
-        .join("opencode/auth.json");
-    let unavailable = |message: &str| Provider {
-        id: "opencode".into(),
-        name: "OpenCode".into(),
-        plan: "Go".into(),
-        empty: message.into(),
-        ..Provider::default()
-    };
-    let Ok(bytes) = std::fs::read(root) else {
-        return unavailable("Sign in to OpenCode Go to see its limits");
-    };
-    let Ok(auth) = serde_json::from_slice::<Value>(&bytes) else {
-        return unavailable("OpenCode sign-in could not be read");
-    };
-    let entry = &auth["opencode-go"];
-    let Some(token) = entry["key"].as_str().filter(|key| {
-        entry["type"] == "api"
-            && !key.is_empty()
-            && key.len() <= 4096
-            && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
-    }) else {
-        return unavailable("No OpenCode Go key is saved in OpenCode");
-    };
-    // The token is kept only in memory and sent only to OpenCode's documented HTTPS usage endpoint.
-    let response: Value = match crate::http::get(
-        "https://opencode.ai/inference/go/v1/usage",
-        CLAUDE_TIMEOUT,
-    )
-    .header("Authorization", &format!("Bearer {token}"))
-    .header("User-Agent", concat!("Isle/", env!("CARGO_PKG_VERSION")))
-    .call()
-    .and_then(|mut reply| reply.body_mut().read_json())
-    {
-        Ok(response) => response,
-        Err(err) => {
-            warn!("could not read OpenCode Go usage: {err}");
-            return unavailable("Could not read OpenCode Go usage");
-        }
-    };
-    let windows = [
-        ("rolling", "5 hours"),
-        ("weekly", "Week"),
-        ("monthly", "Month"),
-    ]
-    .into_iter()
-    .filter_map(|(key, label)| {
-        let meter = &response["usage"][key];
-        Some(Window {
-            label: label.into(),
-            percent: meter["percent"].as_f64()?.clamp(0.0, 100.0),
-            resets_at_ms: meter["resetsAt"].as_str().map_or(0, rfc3339_ms),
-        })
-    })
-    .collect();
-    Provider {
-        id: "opencode".into(),
-        name: "OpenCode".into(),
-        plan: "Go".into(),
-        windows,
-        updated_ms: now_ms(),
-        ..Provider::default()
-    }
-}
-
-fn opencode_unavailable(message: &str) -> Provider {
-    Provider {
-        id: "opencode".into(),
-        name: "OpenCode".into(),
-        plan: "Go".into(),
-        empty: message.into(),
-        ..Provider::default()
-    }
-}
-
-fn opencode_reading() -> Provider {
-    Provider {
-        id: "opencode".into(),
-        name: "OpenCode".into(),
-        plan: "Go".into(),
-        empty: "Reading OpenCode Go usage…".into(),
-        ..Provider::default()
-    }
-}
-
-/// Kiro's documented non-interactive usage view is text, not a stable JSON API. Until it
-/// publishes a machine-readable contract, the page should not turn that text into guessed quotas.
 fn kiro_unavailable() -> Provider {
     Provider {
         id: "kiro".into(),
@@ -649,7 +691,9 @@ fn kiro_reading() -> Provider {
 }
 
 async fn kiro_usage() -> Provider {
-    let Some(program) = kiro_program() else { return kiro_unavailable() };
+    let Some(program) = kiro_program() else {
+        return kiro_unavailable();
+    };
     let mut command = Command::new(program);
     command
         .args(["chat", "--no-interactive", "/usage"])
@@ -661,19 +705,25 @@ async fn kiro_usage() -> Provider {
     let Ok(mut child) = command.spawn() else {
         return kiro_unavailable();
     };
-    let Some(mut stdout) = child.stdout.take() else {
+    let Some(stdout) = child.stdout.take() else {
         return kiro_unavailable();
     };
     // Bound CLI output and execution time; this fixed slash command is Kiro's documented
     // non-interactive billing view and does not submit a model prompt.
     let read = async {
         let mut bytes = Vec::new();
-        stdout.take(32 * 1024 + 1).read_to_end(&mut bytes).await.ok()?;
+        stdout
+            .take(32 * 1024 + 1)
+            .read_to_end(&mut bytes)
+            .await
+            .ok()?;
         if bytes.len() > 32 * 1024 {
             return None;
         }
         let status = child.wait().await.ok()?;
-        status.success().then_some(String::from_utf8_lossy(&bytes).into_owned())
+        status
+            .success()
+            .then_some(String::from_utf8_lossy(&bytes).into_owned())
     };
     let Some(output) = tokio::time::timeout(Duration::from_secs(15), read)
         .await
@@ -687,12 +737,18 @@ async fn kiro_usage() -> Provider {
         let lower = line.to_ascii_lowercase();
         lower.contains("usage") || lower.contains("credit") || lower.contains("limit")
     }) {
-        let Some(percent_at) = line.find('%') else { continue };
+        let Some(percent_at) = line.find('%') else {
+            continue;
+        };
         let start = line[..percent_at]
             .rfind(|ch: char| !(ch.is_ascii_digit() || ch == '.'))
             .map_or(0, |at| at + 1);
-        let Ok(reported) = line[start..percent_at].trim().parse::<f64>() else { continue };
-        let percent = if line[..percent_at].to_ascii_lowercase().contains("remaining")
+        let Ok(reported) = line[start..percent_at].trim().parse::<f64>() else {
+            continue;
+        };
+        let percent = if line[..percent_at]
+            .to_ascii_lowercase()
+            .contains("remaining")
             || line[..percent_at].to_ascii_lowercase().contains("left")
         {
             100.0 - reported
@@ -705,7 +761,10 @@ async fn kiro_usage() -> Provider {
                 "Week"
             } else if prefix.contains("month") {
                 "Month"
-            } else if prefix.contains("hour") || prefix.contains("rolling") || prefix.contains("session") {
+            } else if prefix.contains("hour")
+                || prefix.contains("rolling")
+                || prefix.contains("session")
+            {
                 "Session"
             } else {
                 "Usage"
@@ -715,7 +774,9 @@ async fn kiro_usage() -> Provider {
                 percent,
                 resets_at_ms: 0,
             });
-            if windows.len() == 3 { break; }
+            if windows.len() == 3 {
+                break;
+            }
         }
     }
     if windows.is_empty() {

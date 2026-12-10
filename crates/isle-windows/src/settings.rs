@@ -157,12 +157,11 @@ pub struct Settings {
     pub lyrics_online: bool,
     pub lyrics_netease: bool,
     /// The Usage page and its warnings (usage-enabled), which plans it shows (usage-claude, usage-codex,
-    /// usage-grok, usage-agy), how (usage-layout), in what order (usage-order: claude, codex, grok, agy; empty for
-    /// Isle's own), and the shares of a limit that warn (usage-warn, usage-critical).
+    /// usage-agy), how (usage-layout), in what order (usage-order: claude, codex, agy; empty for Isle's own), and
+    /// the shares of a limit that warn (usage-warn, usage-critical).
     pub usage_enabled: bool,
     pub usage_claude: bool,
     pub usage_codex: bool,
-    pub usage_grok: bool,
     pub usage_agy: bool,
     pub usage_layout: UsageLayout,
     pub usage_order: Vec<String>,
@@ -213,9 +212,6 @@ pub struct Settings {
     pub voice_provider: String,
     pub voice_claude_model: String,
     pub voice_codex_model: String,
-    pub voice_grok_model: String,
-    pub voice_opencode_model: String,
-    pub voice_pi_model: String,
     pub voice_agy_model: String,
     pub voice_language: String,
     pub voice_keep_chat: String,
@@ -224,7 +220,8 @@ pub struct Settings {
     pub bot_shape: String,
     pub bot_color: String,
     pub bot_glow: String,
-    /// What a newer Isle saved that this one doesn't know: kept, and written back as it was.
+    /// What another Isle saved that this one doesn't know (a newer one's settings, an older one's AIs Isle on
+    /// Windows no longer asks): kept, and written back as it was.
     #[serde(flatten)]
     pub newer: serde_json::Map<String, serde_json::Value>,
 }
@@ -277,7 +274,6 @@ impl Default for Settings {
             usage_enabled: true,
             usage_claude: true,
             usage_codex: true,
-            usage_grok: true,
             usage_agy: false,
             usage_layout: UsageLayout::Single,
             usage_order: Vec::new(),
@@ -306,9 +302,6 @@ impl Default for Settings {
             voice_provider: "auto".into(),
             voice_claude_model: "sonnet".into(),
             voice_codex_model: String::new(),
-            voice_grok_model: String::new(),
-            voice_opencode_model: String::new(),
-            voice_pi_model: String::new(),
             voice_agy_model: "gemini-3.8-flash-low".into(),
             voice_language: String::new(),
             voice_keep_chat: "day".into(),
@@ -328,9 +321,6 @@ impl Settings {
         match provider {
             "claude" => &self.voice_claude_model,
             "codex" => &self.voice_codex_model,
-            "grok" => &self.voice_grok_model,
-            "opencode" => &self.voice_opencode_model,
-            "pi" => &self.voice_pi_model,
             "agy" => &self.voice_agy_model,
             _ => "",
         }
@@ -348,6 +338,12 @@ impl Settings {
         // 50 to 99 and 50 to 100, the second never before the first (the schema's ranges, prefs.js).
         settings.usage_warn = settings.usage_warn.clamp(50, 99);
         settings.usage_critical = settings.usage_critical.clamp(settings.usage_warn, 100);
+        // One Isle on Windows doesn't ask (an older Isle's pick) is Automatic, as any value this Isle can't read.
+        if !isle_assistant::provider::Provider::from_id(&settings.voice_provider)
+            .is_some_and(crate::ai::runs_here)
+        {
+            settings.voice_provider = "auto".into();
+        }
         settings
     }
 
@@ -676,6 +672,43 @@ mod tests {
             .unwrap();
             assert!(!text.contains(r#""clear""#), "{text}");
         }
+    }
+
+    #[test]
+    fn an_older_isles_other_ais_are_automatic_and_their_keys_kept() {
+        // As 1.8.2 saved them: the plans and models of AIs Isle on Windows doesn't ask, and one of them picked.
+        let dir =
+            std::env::temp_dir().join(format!("isle-windows-older-ais-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        std::fs::create_dir_all(&dir).unwrap();
+        let older = r#"{"usage_grok": false, "voice_provider": "grok", "voice_grok_model": "grok-4",
+            "voice_opencode_model": "opencode/big-pickle", "voice_pi_model": "pi-model", "voice_agy_model": "m"}"#;
+        std::fs::write(&path, older).unwrap();
+        let (settings, may_save) = Settings::load(&path);
+        // Read whole: nothing kept aside, and it may be saved.
+        assert!(may_save && !dir.join("settings.json.unreadable").exists());
+        assert_eq!(settings.voice_provider, "auto");
+        assert_eq!(settings.voice_agy_model, "m");
+        settings.save(&path).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        for (key, value) in [
+            ("usage_grok", serde_json::json!(false)),
+            ("voice_grok_model", "grok-4".into()),
+            ("voice_opencode_model", "opencode/big-pickle".into()),
+            ("voice_pi_model", "pi-model".into()),
+        ] {
+            assert_eq!(saved[key], value, "{key}");
+        }
+        for picked in ["auto", "claude", "codex", "agy"] {
+            let text = format!(r#"{{"voice_provider": "{picked}"}}"#);
+            assert_eq!(Settings::parse(&text).voice_provider, picked);
+        }
+        assert_eq!(
+            Settings::parse(r#"{"voice_provider": ""}"#).voice_provider,
+            "auto"
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -51,18 +51,16 @@ impl Section {
 pub enum Plan {
     Claude,
     Codex,
-    Grok,
     Agy,
 }
 
 impl Plan {
-    const ALL: [Plan; 4] = [Plan::Claude, Plan::Codex, Plan::Grok, Plan::Agy];
+    const ALL: [Plan; 3] = [Plan::Claude, Plan::Codex, Plan::Agy];
 
     pub fn id(self) -> &'static str {
         match self {
             Plan::Claude => "claude",
             Plan::Codex => "codex",
-            Plan::Grok => "grok",
             Plan::Agy => "agy",
         }
     }
@@ -75,7 +73,6 @@ impl Plan {
         match self {
             Plan::Claude => "Claude",
             Plan::Codex => "ChatGPT",
-            Plan::Grok => "Grok",
             Plan::Agy => "Antigravity",
         }
     }
@@ -84,7 +81,6 @@ impl Plan {
         match self {
             Plan::Claude => "Signed in with Claude Code",
             Plan::Codex => "Signed in with Codex",
-            Plan::Grok => "Signed in with Grok",
             Plan::Agy => "Read with agy when the Usage page opens, at most every 30 minutes",
         }
     }
@@ -92,7 +88,7 @@ impl Plan {
 
 /// Each plan's place on the Usage page, as a choice; and the shares of a limit that warn (50 to 99, 50 to 100:
 /// GNOME's spin rows, as a list to pick from).
-const PLACES: [&str; 4] = ["First", "Second", "Third", "Fourth"];
+const PLACES: [&str; 3] = ["First", "Second", "Third"];
 const PERCENTS: [&str; 51] = [
     "50%", "51%", "52%", "53%", "54%", "55%", "56%", "57%", "58%", "59%", "60%", "61%", "62%",
     "63%", "64%", "65%", "66%", "67%", "68%", "69%", "70%", "71%", "72%", "73%", "74%", "75%",
@@ -186,7 +182,6 @@ pub enum Key {
     VoiceProvider,
     /// The model of the AI picked (Claude's when Automatic).
     VoiceModel,
-    VoiceLanguage,
     KeepChat,
     UseSelection,
     ReadNotifications,
@@ -335,18 +330,6 @@ fn provider_names(
     kept.push(made);
     made
 }
-const LANGUAGES: [(&str, &str); 4] = [
-    ("", "Any (detected)"),
-    ("id,en", "Indonesian or English"),
-    ("id", "Indonesian"),
-    ("en", "English"),
-];
-const LANGUAGE_NAMES: [&str; 4] = [
-    "Any (detected)",
-    "Indonesian or English",
-    "Indonesian",
-    "English",
-];
 const KEEP: [(&str, &str); 3] = [
     ("day", "Until midnight"),
     ("idle-2h", "2 hours without a word"),
@@ -591,7 +574,7 @@ fn assistant(settings: &Settings) -> Vec<Group> {
     }
     vec![
         Group {
-            title: "Voice Assistant",
+            title: "Assistant",
             rows: vec![
                 Row {
                     key: Key::VoiceAssistant,
@@ -602,7 +585,7 @@ fn assistant(settings: &Settings) -> Vec<Group> {
                 Row {
                     key: Key::VoiceShortcut,
                     title: "Shortcut",
-                    subtitle: "Opens the assistant and listens",
+                    subtitle: "Opens the assistant, ready to type to",
                     control: Control::Recorder,
                 },
                 Row {
@@ -620,12 +603,6 @@ fn assistant(settings: &Settings) -> Vec<Group> {
                     title: "Model",
                     subtitle: model_about,
                     control: Control::Choice(model_names),
-                },
-                Row {
-                    key: Key::VoiceLanguage,
-                    title: "Language",
-                    subtitle: "The language you speak",
-                    control: Control::Choice(&LANGUAGE_NAMES),
                 },
                 Row {
                     key: Key::KeepChat,
@@ -1644,7 +1621,6 @@ pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value 
         Key::UsagePlan(plan) => Value::On(match plan {
             Plan::Claude => settings.usage_claude,
             Plan::Codex => settings.usage_codex,
-            Plan::Grok => settings.usage_grok,
             Plan::Agy => settings.usage_agy,
         }),
         Key::UsageOrder(plan) => Value::Chosen(usage_place(settings, plan)),
@@ -1676,7 +1652,6 @@ pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value 
             let (provider, row) = model_row(settings);
             Value::Chosen(row.place(provider, settings.model_for(provider.id())))
         }
-        Key::VoiceLanguage => Value::Chosen(place(&LANGUAGES, &settings.voice_language)),
         Key::KeepChat => Value::Chosen(place(&KEEP, &settings.voice_keep_chat)),
         Key::UseSelection => Value::On(settings.voice_use_selection),
         Key::ReadNotifications => Value::On(settings.voice_read_notifications),
@@ -1788,7 +1763,6 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
         (Key::UsagePlan(plan), Value::On(on)) => match plan {
             Plan::Claude => next.usage_claude = on,
             Plan::Codex => next.usage_codex = on,
-            Plan::Grok => next.usage_grok = on,
             Plan::Agy => next.usage_agy = on,
         },
         (Key::UsageOrder(plan), Value::Chosen(i)) => {
@@ -1831,9 +1805,6 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
             if let Some(id) = row.ids.get(i).cloned() {
                 set_model(&mut next, provider, id);
             }
-        }
-        (Key::VoiceLanguage, Value::Chosen(i)) => {
-            next.voice_language = LANGUAGES[i.min(LANGUAGES.len() - 1)].0.into()
         }
         (Key::KeepChat, Value::Chosen(i)) => {
             next.voice_keep_chat = KEEP[i.min(KEEP.len() - 1)].0.into()
@@ -1922,11 +1893,6 @@ mod tests {
         );
         // One picked and since removed is still shown, so the row says what is set.
         assert_eq!(ids(&["claude"], "codex"), ["auto", "claude", "codex"]);
-        // The AIs isled asks and Isle on Windows does not are never offered, installed or picked.
-        assert_eq!(
-            ids(&["grok", "pi", "opencode", "codex"], "grok"),
-            ["auto", "codex"]
-        );
         // The same list is one list, however often it is asked for.
         let once = provider_names(&offered_providers(&["codex"], "auto"), Some("codex"));
         assert!(std::ptr::eq(
@@ -1939,6 +1905,11 @@ mod tests {
         assert_eq!(model_provider(&settings, Some("codex")), "codex");
         settings.voice_provider = "agy".into();
         assert_eq!(model_provider(&settings, Some("codex")), "agy");
+        // An older Isle's pick of an AI Isle on Windows doesn't ask: Automatic, its model row Automatic's.
+        let older = Settings::parse(r#"{"voice_provider": "grok"}"#);
+        let offered = offered_providers(&["codex"], &older.voice_provider);
+        assert_eq!(place(&offered, &older.voice_provider), 0);
+        assert_eq!(model_provider(&older, Some("codex")), "codex");
     }
 
     #[test]
@@ -1957,9 +1928,6 @@ mod tests {
         let picked = choose(&settings, Key::VoiceModel, names, 1);
         assert_eq!(picked.voice_codex_model, "gpt-6-astra");
         assert_eq!(picked.voice_claude_model, settings.voice_claude_model);
-        // Another row's menu is as `set` has it.
-        let spoken = choose(&settings, Key::VoiceLanguage, &LANGUAGE_NAMES, 2);
-        assert_eq!(spoken.voice_language, "id");
     }
 
     #[test]
@@ -2254,8 +2222,8 @@ mod tests {
     }
 
     #[test]
-    fn one_speech_model_and_no_row_to_choose_it() {
-        // Isle 1.8.0 asked which of four; its answer stays in the file, and nothing else in it changes.
+    fn no_rows_for_speech() {
+        // Isle to 1.8.2 listened on Windows: what it kept for that stays in the file, and nothing else in it changes.
         let old = Settings::parse(
             r#"{"shape": "pill", "voice_speech_model": "base", "voice_language": "id"}"#,
         );
@@ -2264,7 +2232,7 @@ mod tests {
             .flat_map(|g| g.rows)
             .map(|r| r.title)
             .collect();
-        assert!(titles.contains(&"Language"), "{titles:?}");
+        assert!(!titles.contains(&"Language"), "{titles:?}");
         assert!(!titles.contains(&"Speech recognition"), "{titles:?}");
         assert_eq!(
             (old.shape, old.voice_language.as_str()),
@@ -2381,7 +2349,7 @@ mod tests {
             ]
         );
         // One plan: nothing to order.
-        assert!(!keys(&on, &["grok"]).contains(&Key::UsageOrder(Plan::Grok)));
+        assert!(!keys(&on, &["claude"]).contains(&Key::UsageOrder(Plan::Claude)));
         // The second warning never before the first.
         let raised = set(&on, Key::UsageWarn, Value::Chosen(48));
         assert_eq!((raised.usage_warn, raised.usage_critical), (98, 98));

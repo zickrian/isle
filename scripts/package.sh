@@ -23,7 +23,7 @@ install -m755 scripts/setup-voice.sh scripts/isle-charge-limit "$OUT/scripts/"
 # Compiled on install, for the GLib there.
 rm -f "$OUT/gnome-extension/schemas/gschemas.compiled"
 
-tar -C dist -czf "dist/$NAME.tar.gz" "$NAME"
+tar -C dist -cf - "$NAME" | gzip -9n > "dist/$NAME.tar.gz"
 (cd dist && sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256")
 rm -rf "$OUT"
 echo "dist/$NAME.tar.gz"

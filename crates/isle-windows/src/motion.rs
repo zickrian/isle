@@ -261,29 +261,31 @@ impl<V: Copy + PartialEq> Views<V> {
             .fold(self.motion.end(), Instant::max)
     }
 
-    /// Each view to draw with its opacity and offset, those going first (under) and the one on show last; whether
-    /// it is the one on show.
-    pub fn each(&self, now: Instant) -> Vec<(V, f64, f64, bool)> {
-        let mut all: Vec<(V, f64, f64, bool)> = self
-            .leaving
-            .iter()
-            .map(|(v, m)| {
-                let (alpha, y) = m.at(now);
-                (*v, alpha, y, false)
-            })
-            .collect();
+    /// Each view to draw with its opacity and offset into `out` (emptied first; nothing is allocated once it has
+    /// room), those going first (under) and the one on show last; whether it is the one on show.
+    pub fn each_into(&self, now: Instant, out: &mut Vec<(V, f64, f64, bool)>) {
+        out.clear();
+        out.extend(self.leaving.iter().map(|(v, m)| {
+            let (alpha, y) = m.at(now);
+            (*v, alpha, y, false)
+        }));
         let (alpha, y) = self.motion.at(now);
-        all.push((self.shown, alpha, y, true));
-        all
+        out.push((self.shown, alpha, y, true));
     }
 
-    /// How much `view` shows at `now`, on show or going.
+    /// Opacity of `view` at `now`, on show or leaving.
     pub fn alpha_of(&self, view: V, now: Instant) -> f64 {
-        self.each(now)
-            .into_iter()
-            .filter(|(v, ..)| *v == view)
-            .map(|(_, alpha, ..)| alpha)
-            .fold(0.0, f64::max)
+        let mut max = if self.shown == view {
+            self.motion.at(now).0
+        } else {
+            0.0
+        };
+        for (v, m) in &self.leaving {
+            if *v == view {
+                max = max.max(m.at(now).0);
+            }
+        }
+        max
     }
 }
 

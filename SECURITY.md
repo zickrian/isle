@@ -51,6 +51,8 @@ connects to the network only for these:
 | ChatGPT plan usage | `chatgpt.com/backend-api/wham/usage` | Codex's own sign-in token and account id, read from Codex's `auth.json`; Isle never signs in or refreshes it. Off when AI usage, or ChatGPT in it, is turned off |
 | Antigravity plan usage, only with Settings → AI Usage → Antigravity (off by default) | Google, by the official `agy` itself (`agy --print /usage`), run in Isle's own home for agy with your agy sign-in | Whatever agy sends to read its own quota; Isle reads only its answer and never your token. Asked only when the Usage page opens, at most every 30 minutes |
 | Grok plan usage | Grok's own billing (`cli-chat-proxy.grok.com/v1`, or the address set in Grok's own config; https only) | Grok's own sign-in token and user id, read from Grok's sign-in; Isle never signs in or refreshes it. Off when AI usage, or Grok in it, is turned off |
+| OpenCode Go plan usage | OpenCode, by the official `opencode` itself (`opencode api experimental.usage.limits`, run without your project's config), or `opencode.ai/inference/go/v1/usage` with the Go API key opencode keeps | Whatever opencode sends to read its own limits; with the Go key, that key alone. Isle never signs in or refreshes it. Every 5 minutes at most while AI usage and OpenCode in it are on |
+| Qwen Code plan usage | Alibaba Cloud Model Studio, by the official Bailian CLI (`bl usage token-plan` or `bl usage coding-plan`), only when Qwen Code is set up for a Token Plan or Coding Plan | Whatever `bl` sends with its own sign-in to read the plan's quota; Isle reads only its answer and never the sign-in. Every 5 minutes at most while AI usage and Qwen Code in it are on |
 | Voice assistant | The AI command-line app you picked (Claude Code, Codex, Antigravity, Grok, opencode or Pi), which sends it to its own service under your plan (opencode and Pi: to the provider of the model picked, under your own key or subscription) | The text of your request (speech is turned into text on this computer), the context it needs (time, open apps and windows, reminders and events, which Linux and package managers this is), the output of the checks and commands it runs for you (with keys, tokens and passwords blanked), the conversation so far and, only if you allow it, the selected text or your notifications |
 | Web search by the assistant | Whatever the AI's own web search and page reading reach; opencode searches with [Exa](https://exa.ai) (`mcp.exa.ai`), as opencode does for its own models, and reads no pages itself | Search words and page addresses the AI chooses for your request |
 | Package checks by the assistant | Your package managers' own servers (npm's registry, Snap and Flatpak stores, dnf's mirrors) | Package names it looks up, when a check like `npm view codex` or `snap find vlc` asks them |
@@ -328,8 +330,8 @@ Areas where a report is especially welcome:
   hidden or private files, or gain root without GNOME's password dialog.
 - The AI agents' hooks: a way for another program to answer an agent's
   permission, or to read what the agents ask.
-- The AI usage page: a sign-in token (Claude Code's, Codex's or Grok's) sent
-  anywhere but its own service, or written anywhere.
+- The AI usage page: a sign-in token (Claude Code's, Codex's, Grok's or an
+  OpenCode Go key) sent anywhere but its own service, or written anywhere.
 - The calendar: an event sent to a calendar you didn't pick, or one you
   deleted in Isle left in your account's calendar.
 - The clipboard history in `~/.local/share/isle`: copies kept from apps on
