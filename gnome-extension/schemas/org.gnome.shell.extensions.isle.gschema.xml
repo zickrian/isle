@@ -249,7 +249,7 @@
     <key name="page-order" type="as">
       <default>[]</default>
       <summary>The order of the open island’s tabs</summary>
-      <description>Page names, left to right: music, notifications, focus, reminders, shelf, calendar, apps, devices, usage. Empty for Isle’s own order (as listed); a page left out goes after the one it follows there. The Call tab always comes first, during a call.</description>
+      <description>Page names, left to right: music, notifications, focus, reminders, shelf, calendar, apps, devices, usage, system. Empty for Isle’s own order (as listed); a page left out goes after the one it follows there. The Call tab always comes first, during a call.</description>
     </key>
     <key name="app-usage" type="b">
       <default>false</default>
@@ -289,7 +289,12 @@
     <key name="tall-notifications" type="b">
       <default>false</default>
       <summary>A taller Notifications page</summary>
-      <description>When on, the island open on its Notifications page is taller than on the others by three cards (327 px with Size on Standard, 399 on Large), so more notifications show at once, and back to their height on another page. Never past the middle of the display: on a small one it grows by fewer cards, or none.</description>
+      <description>When on, the island open on its Notifications page is taller than on the others by up to three cards (327 px with Size on Standard, 399 on Large), so more show at once, and back to their height on another page. Never past the middle of the display: on a small one it grows by fewer cards, or none.</description>
+    </key>
+    <key name="tall-notifications-fit" type="b">
+      <default>true</default>
+      <summary>The taller Notifications page only as tall as needed</summary>
+      <description>With the taller page on: it grows by as many cards as its notifications need, and is as tall as the other pages with few. Off, it is always at its tallest.</description>
     </key>
     <key name="notification-seconds" type="i">
       <range min="4" max="8"/>
@@ -399,6 +404,11 @@
       <default>[]</default>
       <summary>Shortcut to the AI Usage page</summary>
       <description>Opens the island on the AI Usage page from anywhere, holding the keyboard; pressed again, it closes. None at first.</description>
+    </key>
+    <key name="shortcut-system" type="as">
+      <default>[]</default>
+      <summary>Shortcut to the System Monitor page</summary>
+      <description>Opens the island on the System Monitor page from anywhere, holding the keyboard; pressed again, it closes. None at first.</description>
     </key>
     <key name="voice-shortcut" type="as">
       <default><![CDATA[['<Super>i']]]></default>
@@ -515,7 +525,7 @@
     <key name="usage-enabled" type="b">
       <default>true</default>
       <summary>Show AI plan usage</summary>
-      <description>A Usage page and warnings for Claude (signed in with Claude Code), ChatGPT (as Codex last saw it) and Grok, when found.</description>
+      <description>A Usage page and warnings for supported Claude, ChatGPT, Grok, OpenCode and Qwen Code plans.</description>
     </key>
     <key name="usage-claude" type="b">
       <default>true</default>
@@ -557,7 +567,7 @@
     <key name="usage-order" type="as">
       <default>[]</default>
       <summary>The order of the AI plans on the Usage page</summary>
-      <description>Provider names, first to last: claude, codex, grok, agy. Empty for Isle’s own order (as listed); one left out goes after the one it follows there.</description>
+      <description>Provider names, first to last: claude, codex, grok, agy, opencode, qwen. Empty for Isle’s own order (as listed); one left out goes after the one it follows there.</description>
     </key>
     <key name="usage-layout" type="s">
       <choices>
@@ -569,6 +579,14 @@
       <summary>How the AI plans show on the Usage page</summary>
       <description>single: one plan at a time, scrolled through. rows: every plan on the page, a line each, its limits side by side. columns: every plan on the page side by side, each one’s limits below it.</description>
     </key>
+    <key name="usage-opencode" type="b">
+      <default>true</default>
+      <summary>Show OpenCode's usage</summary>
+    </key>
+    <key name="usage-qwen" type="b">
+      <default>true</default>
+      <summary>Show Qwen Code's usage</summary>
+    </key>
     <key name="usage-warn" type="i">
       <range min="50" max="99"/>
       <default>80</default>
@@ -578,6 +596,31 @@
       <range min="50" max="100"/>
       <default>95</default>
       <summary>Warn again at this share of a limit (%)</summary>
+    </key>
+    <key name="system-enabled" type="b">
+      <default>false</default>
+      <summary>Show the System Monitor page</summary>
+    </key>
+    <key name="system-cpu" type="b">
+      <default>true</default>
+      <summary>Show CPU use</summary>
+    </key>
+    <key name="system-gpu" type="b">
+      <default>true</default>
+      <summary>Show GPU use</summary>
+    </key>
+    <key name="system-memory" type="b">
+      <default>true</default>
+      <summary>Show memory use</summary>
+    </key>
+    <key name="system-network" type="b">
+      <default>true</default>
+      <summary>Show network speeds</summary>
+    </key>
+    <key name="system-interval" type="i">
+      <range min="1" max="10"/>
+      <default>2</default>
+      <summary>Seconds between System Monitor samples</summary>
     </key>
     <key name="chimes" type="b">
       <default>true</default>

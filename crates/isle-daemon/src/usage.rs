@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! AI plan usage for the island: Claude's, ChatGPT's and Grok's limits, read where each CLI's /usage or
-//! /status reads them (Codex's session logs fill in). Warns once as a limit nears.
+//! AI plan usage for the island (Claude, ChatGPT/Codex, Grok, Antigravity, OpenCode Go, Qwen Code).
+
+mod opencode;
+mod qwen;
 
 use std::collections::BTreeMap;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::process::{Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -13,6 +17,8 @@ use std::time::{Duration, Instant};
 use log::warn;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::io::AsyncReadExt;
+use tokio::process::Command;
 use tokio::sync::Notify;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::{fdo, interface};
@@ -61,6 +67,9 @@ const CLAUDE_TIMEOUT: Duration = Duration::from_secs(10);
 const CODEX_FILES: usize = 8;
 /// Where Codex's /status reads the plan and its limits.
 const CODEX_USAGE: &str = "https://chatgpt.com/backend-api/wham/usage";
+const QUOTA_EVERY: Duration = Duration::from_secs(5 * 60);
+const QUOTA_AT_MOST: Duration = Duration::from_secs(2 * 60);
+const QUOTA_BACKOFF: Duration = Duration::from_secs(15 * 60);
 
 /// Every plan's limits, as the page draws them.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -97,7 +106,7 @@ pub struct Window {
 }
 
 /// What the extension sends from Settings.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(default)]
 struct Config {
     enabled: bool,
@@ -108,6 +117,8 @@ struct Config {
     grok: bool,
     /// Antigravity, off unless Settings turn it on.
     agy: bool,
+    opencode: bool,
+    qwen: bool,
     /// The AI assistant turned on: off, a plan seen here starts no AI to list its models.
     #[serde(default = "on")]
     assistant: bool,
@@ -130,6 +141,8 @@ impl Default for Config {
             codex: true,
             grok: true,
             agy: false,
+            opencode: false,
+            qwen: false,
             assistant: true,
             warn: 80.0,
             critical: 95.0,
@@ -199,6 +212,119 @@ impl UsageService {
 /// The marks already warned about, by "provider/window/reset": 1 the warning, 2 the critical one.
 type Alerted = BTreeMap<String, u8>;
 
+/// Cached quota for a plan queried independently of the other providers.
+#[derive(Default)]
+struct QuotaReader {
+    provider: Option<Provider>,
+    last_read: Option<Instant>,
+    failed: bool,
+}
+
+impl QuotaReader {
+    fn interval(&self) -> Duration {
+        if self.failed {
+            QUOTA_BACKOFF
+        } else if self.provider.is_none() {
+            NOTHING_SIGNED_IN_EVERY
+        } else {
+            QUOTA_EVERY
+        }
+    }
+
+    fn due_in(&self) -> Duration {
+        self.last_read.map_or(Duration::ZERO, |read| {
+            self.interval().saturating_sub(read.elapsed())
+        })
+    }
+
+    async fn refresh(
+        &mut self,
+        enabled: bool,
+        paused: bool,
+        forced: bool,
+        read: fn() -> Option<Result<Provider, &'static str>>,
+        shell: fn() -> Provider,
+    ) {
+        if !enabled {
+            *self = Self::default();
+            return;
+        }
+        let manual = forced
+            && !self.failed
+            && self
+                .last_read
+                .is_some_and(|read| read.elapsed() >= QUOTA_AT_MOST);
+        if paused || (!manual && !self.due_in().is_zero()) {
+            return;
+        }
+
+        match tokio::task::spawn_blocking(read).await {
+            Ok(None) => {
+                self.provider = None;
+                self.failed = false;
+            }
+            Ok(Some(Ok(provider))) => {
+                self.provider = Some(provider);
+                self.failed = false;
+            }
+            outcome => {
+                let note = match outcome {
+                    Ok(Some(Err(note))) => note,
+                    _ => "Could not read the plan's limits",
+                };
+                let mut provider = self.provider.take().unwrap_or_else(shell);
+                provider.note = note.into();
+                self.provider = Some(provider);
+                self.failed = true;
+            }
+        }
+        self.last_read = Some(Instant::now());
+    }
+}
+
+/// Invoked from a blocking quota worker. Bound the wait and output of both read-only CLIs.
+fn run_quota_cli(command: &mut Command) -> io::Result<Output> {
+    const MAX_OUTPUT: u64 = 64 * 1024;
+    const TIMEOUT: Duration = Duration::from_secs(12);
+
+    tokio::runtime::Handle::current().block_on(async {
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = crate::assistant::child::spawn(command)?;
+        let mut stdout = child
+            .stdout
+            .take()
+            .expect("piped stdout")
+            .take(MAX_OUTPUT + 1);
+        let mut stderr = child
+            .stderr
+            .take()
+            .expect("piped stderr")
+            .take(MAX_OUTPUT + 1);
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let (status, out_len, err_len) = tokio::time::timeout(TIMEOUT, async {
+            tokio::try_join!(
+                child.wait(),
+                stdout.read_to_end(&mut out),
+                stderr.read_to_end(&mut err)
+            )
+        })
+        .await
+        .map_err(io::Error::other)??;
+        if out_len as u64 > MAX_OUTPUT || err_len as u64 > MAX_OUTPUT {
+            return Err(io::Error::other("quota CLI response too long"));
+        }
+        Ok(Output {
+            status,
+            stdout: out,
+            stderr: err,
+        })
+    })
+}
+
 /// Reads the usage now and then, publishes it, and warns as limits near.
 pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
     let mut store: Store<Alerted> = Store::new("usage-alerts");
@@ -224,6 +350,8 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
     let mut agy_failures = 0;
     // A failed read's one retry: when it is due.
     let mut agy_retry: Option<Instant> = None;
+    let mut opencode = QuotaReader::default();
+    let mut qwen = QuotaReader::default();
     // Unlocking wakes the loop, to ask Claude if it came due meanwhile.
     let mut locked = crate::system::locked();
     // Until Settings sends its config, and while usage is off, no timer at all: `None`.
@@ -250,6 +378,8 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
         };
         if !config.enabled {
             next = None;
+            opencode = QuotaReader::default();
+            qwen = QuotaReader::default();
             publish(&iface, Usage::default()).await;
             continue;
         }
@@ -438,6 +568,25 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
                 ));
             }
         }
+        tokio::join!(
+            opencode.refresh(
+                config.opencode,
+                paused,
+                forced,
+                opencode::read,
+                opencode::shell
+            ),
+            qwen.refresh(config.qwen, paused, forced, qwen::read, qwen::shell),
+        );
+        providers.extend(opencode.provider.clone());
+        providers.extend(qwen.provider.clone());
+
+        // A switch may have changed while a provider was answering. Use the new settings before
+        // publishing or warning; SetConfig has already queued a wake-up for this loop.
+        if iface.get().await.config != config {
+            next = None;
+            continue;
+        }
         for provider in &mut providers {
             settle(provider, now_ms());
         }
@@ -467,10 +616,16 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
         let agy_due_in = agy_retry
             .filter(|_| !paused)
             .map(|at| at.saturating_duration_since(Instant::now()));
-        let remote_due = [claude_due_in, grok_due_in, agy_due_in]
-            .into_iter()
-            .flatten()
-            .min();
+        let remote_due = [
+            claude_due_in,
+            grok_due_in,
+            agy_due_in,
+            (config.opencode && !paused).then(|| opencode.due_in()),
+            (config.qwen && !paused).then(|| qwen.due_in()),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         // Antigravity's resets wake nothing: it is read again only on opening the page.
         next = Some(next_wait(
             config.codex && !paused && codex_signed_in(),

@@ -485,7 +485,15 @@ mod tests {
         touch("conversations/old.db", 3);
         touch("brain/old/plan.md", 3);
         // A conversation's folder is as old as what was last written in it.
-        std::fs::File::open(store.join("brain/old"))
+        // Windows opens a folder only when asked to (FILE_FLAG_BACKUP_SEMANTICS) and dates it only if it may write;
+        // elsewhere a folder is opened to read.
+        let mut folder = std::fs::File::options();
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::custom_flags(folder.write(true), 0x0200_0000);
+        #[cfg(not(windows))]
+        folder.read(true);
+        folder
+            .open(store.join("brain/old"))
             .unwrap()
             .set_modified(SystemTime::now() - day * 3)
             .unwrap();

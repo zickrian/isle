@@ -272,8 +272,8 @@ pub fn shim_target(shim: &str) -> Option<PathBuf> {
     None
 }
 
-/// The AIs Isle on Windows asks: Claude Code, Codex and Antigravity. The others isled knows (Grok, opencode, Pi)
-/// are not looked for, offered or started here.
+/// The AIs Isle on Windows asks: Claude Code, Codex and Antigravity. The others isled knows are not looked for,
+/// offered or started here.
 pub fn runs_here(provider: Provider) -> bool {
     matches!(provider, Provider::Claude | Provider::Codex | Provider::Agy)
 }
@@ -289,15 +289,11 @@ pub struct Found {
 /// The AI to ask for `wanted` (`voice-provider`: an id, or "auto"), from what was found: as isled's `pick`, the one
 /// picked if installed; for "auto" the first installed and signed in, else the first installed (Claude Code, then
 /// Codex, Antigravity last: its terms bar third-party tools, so it answers only when it is all there is, or
-/// picked). One Isle on Windows does not ask (set by an older Isle, or by hand) is said so.
+/// picked). One Isle on Windows does not ask is Automatic, as Settings reads it (`Settings::parse`).
 pub fn pick(wanted: &str, found: &[Found]) -> Result<Provider, Failure> {
     let installed = |p: Provider| found.iter().any(|f| f.provider == p && f.installed);
     let signed_in = |p: Provider| found.iter().any(|f| f.provider == p && f.signed_in);
-    match Provider::from_id(wanted) {
-        Some(provider) if !runs_here(provider) => Err(Failure::from((
-            &*format!("{} can\u{2019}t answer on Windows", provider.name()),
-            "Pick Claude Code, Codex or Antigravity in Settings.",
-        ))),
+    match Provider::from_id(wanted).filter(|&provider| runs_here(provider)) {
         Some(provider) if !installed(provider) => Err(Failure::from((
             &*format!("{} isn\u{2019}t installed", provider.name()),
             "Install it, or pick another in Settings.",
@@ -336,7 +332,8 @@ pub fn claude_signed_in(config: &Path, env: impl Fn(&str) -> bool) -> bool {
 /// keeps its sign-in in, in its own folder wherever the environment (`var`) moves it, or an API key in the
 /// environment. Antigravity on Windows keeps its sign-in with Windows (the Credential Manager) rather than in a
 /// file: Isle does not look into that, so there agy counts as signed in only once asked (it says so itself when it
-/// is not, and the island offers the sign-in). The AIs Isle on Windows does not ask are never signed in here.
+/// is not, and the island offers the sign-in). The AIs Isle on Windows does not ask (`runs_here`) are never signed
+/// in here.
 pub fn signed_in(provider: Provider, home: &Path, var: impl Fn(&str) -> Option<String>) -> bool {
     let non_empty = |path: PathBuf| std::fs::metadata(path).is_ok_and(|m| m.len() > 2);
     let set = |name: &str| var(name).is_some_and(|value| !value.is_empty());
@@ -354,7 +351,7 @@ pub fn signed_in(provider: Provider, home: &Path, var: impl Fn(&str) -> Option<S
                 || set("OPENAI_API_KEY")
         }
         Provider::Agy => agy::LOGINS.iter().any(|login| home.join(login).exists()),
-        Provider::Grok | Provider::Opencode | Provider::Pi => false,
+        _ => false,
     }
 }
 
@@ -599,8 +596,7 @@ pub fn instructions(notifications: bool, apps: &[String]) -> String {
         "You are Isle, the assistant built into the top of the user's Windows 11 desktop: as capable as an expert \
          who knows Windows, this computer and the world inside out, and as easy to talk to as a good friend. You can \
          talk things through, research, look through the user's files, keep their to-dos, calendar and reminders, \
-         and do things on the desktop. Typed or spoken (speech recognition may mishear: work out what was meant \
-         from how it sounds, \"spotifai\" is Spotify).\n\
+         and do things on the desktop. Requests are typed.\n\
          Reply in the language of each request, whatever came before: English to English (even two words such as \
          \"open youtube\"), Indonesian to Indonesian, and a mix in the language of most of its words. Be natural, \
          casual and warm, never stiff or robotic; in Indonesian say \"aku\" and \"kamu\". Talk with the user, not at \
@@ -676,7 +672,7 @@ pub fn instructions(notifications: bool, apps: &[String]) -> String {
          what each did, then you take the next step. Send done true (or leave it out) with the answer that \
          finishes the request; its actions run then, and you are told if one failed. Independent actions go \
          together in one answer. The user may close the island meanwhile: carry on until the request is done.\n\
-         Set listen to true only when your answer asks the user a question; Isle then listens for the reply.\n\
+         Set listen to true only when your answer asks the user a question; Isle then waits for the reply.\n\
          Never claim to have done something no action does. You have no shell or file tools of your own: that is on \
          purpose, not a limit; what Isle can do on this computer is exactly the actions and tools above, so never \
          say a look was not allowed, and never tell the user to do themselves what an action can. Take as many \
@@ -784,11 +780,10 @@ mod tests {
             (name == "CODEX_HOME").then(|| codex_home.clone())
         }));
         // An API key is enough for Codex; the AIs Isle on Windows does not ask are never signed in.
-        let key =
-            |name: &str| matches!(name, "OPENAI_API_KEY" | "XAI_API_KEY").then(|| "x".to_owned());
+        let key = |_: &str| Some("x".to_owned());
         assert!(signed_in(Provider::Codex, &home, key));
-        assert!(!signed_in(Provider::Grok, &home, key));
-        assert!(!signed_in(Provider::Pi, &home, key));
+        let others = || Provider::all().into_iter().filter(|&p| !runs_here(p));
+        assert!(others().all(|other| !signed_in(other, &home, key)));
         // Antigravity by its token, as the Usage page finds it.
         assert!(!signed_in(Provider::Agy, &home, none));
         std::fs::create_dir_all(home.join(".gemini/antigravity-cli")).unwrap();
@@ -926,19 +921,28 @@ mod tests {
         let agy = [found(Provider::Agy, true, false)];
         assert_eq!(pick("auto", &agy), Ok(Provider::Agy));
         assert_eq!(pick("auto", &[]).unwrap_err().error, "No AI is set up");
-        assert!(!pick("auto", &[]).unwrap_err().hint.contains("Grok"));
         assert_eq!(
             pick("codex", &[]).unwrap_err().error,
             "Codex isn\u{2019}t installed"
         );
-        // One isled asks and Isle on Windows does not, left in Settings by hand: said so, installed or not.
-        let grok = [found(Provider::Grok, true, true)];
+        // Only the three; one isled asks and Isle on Windows does not is never picked, and picked is Automatic.
         assert_eq!(
-            pick("grok", &grok).unwrap_err().error,
-            "Grok can\u{2019}t answer on Windows"
+            Provider::all()
+                .into_iter()
+                .filter(|&p| runs_here(p))
+                .collect::<Vec<_>>(),
+            [Provider::Claude, Provider::Codex, Provider::Agy]
         );
-        assert_eq!(pick("auto", &grok).unwrap_err().error, "No AI is set up");
-        assert!(runs_here(Provider::Agy) && !runs_here(Provider::Opencode));
+        let others = || Provider::all().into_iter().filter(|&p| !runs_here(p));
+        let elsewhere: Vec<Found> = others().map(|p| found(p, true, true)).collect();
+        assert!(!elsewhere.is_empty());
+        assert_eq!(
+            pick("auto", &elsewhere).unwrap_err().error,
+            "No AI is set up"
+        );
+        for other in others() {
+            assert_eq!(pick(other.id(), &both), Ok(Provider::Codex));
+        }
     }
 
     #[test]

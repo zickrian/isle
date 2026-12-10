@@ -2,7 +2,7 @@
 // Copyright (C) 2026 zickrian
 
 // The shelf's light while a file is dragged in: dark until the file is over the drop zone, it rises from
-// the island's bottom edge, flares in the file's own colour as it lands, then sinks away.
+// the island's bottom edge, bursts up through the island in the file's own colour as it lands, then sinks away.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -10,7 +10,7 @@ import GLib from 'gi://GLib';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 
 import {BLUE, INDIGO, ORANGE, RED, WHITE} from './palette.js';
-import {Spring} from './spring.js';
+import {Spring, Surge} from './spring.js';
 
 const CYAN = [0.39, 0.82, 1];
 const SHELF = [BLUE, CYAN, INDIGO];
@@ -24,8 +24,15 @@ const LOOK = {
     landing: {level: 0.85, breathe: 0, period: 1, speed: 2.2},
     landed: {level: 1, breathe: 0, period: 1, speed: 2.6},
 };
+/** How high the light bursts up the island (0..1): a breath as a file comes over the zone, more as it is let go,
+ * all the way as it lands. */
+const BURST = {over: 0.3, landing: 0.45, landed: 1};
 /** The flare stays this long before it sinks (the island's 'aura' fade-out follows). */
-const FLARE_MS = 450;
+const FLARE_MS = 700;
+/** A landing kicks the swell this hard, and it may swell this far past full: the light a moment wider. */
+const KICK = 9, PEAK = 1.4;
+// The swell's spring counts in thousandths: a spring rests within a quarter of its unit (made for pixels).
+const UNIT = 1000;
 /** A drop let go over the shelf waits this long for the file to show up in isled's list. */
 const LANDING_MS = 1500;
 /** Once its colour is gone, the light keeps moving this long while it fades. */
@@ -36,7 +43,7 @@ const COLOR_EASE = 0.12;
 /** Blends colour `a` towards `b` by `t` (0..1). */
 const mix = (a, b, t) => a.map((value, i) => value + (b[i] - value) * t);
 
-// Signals: `changed` (on or off; see `colors`), `frame` (time in s, level 0..1). While on, `colors`
+// Signals: `changed` (on or off; see `colors`), `frame` (time in s, level 0..1 and past it as a file lands, burst 0..1). While on, `colors`
 // stays the same arrays, eased in place towards new colours, so nothing jumps.
 export class DropLight extends Signals.EventEmitter {
     /** Runs on `actor`'s frame clock, so it stops with the actor. */
@@ -49,6 +56,7 @@ export class DropLight extends Signals.EventEmitter {
         this._fileColors = null;
         this._time = 0;
         this._level = new Spring(0, SWELL);
+        this._burst = new Surge();
         this._timers = new Map();
         this._timeline = new Clutter.Timeline({actor, duration: 1000, repeat_count: -1});
         this._timeline.connect('new-frame', () => this._tick());
@@ -70,7 +78,7 @@ export class DropLight extends Signals.EventEmitter {
         const [first, second, third] = colors ?? [];
         this._fileColors = !first ? null
             : second ? [first, second, third ?? mix(first, WHITE, 0.5)]
-            : [first, mix(first, WHITE, 0.5), mix(first, BLUE, 0.3)];
+            : [first, mix(first, WHITE, 0.5), mix(first, WHITE, 0.2)];
         if (this._state === 'over')
             this._set('over', this._fileColors ?? SHELF);
     }
@@ -94,9 +102,9 @@ export class DropLight extends Signals.EventEmitter {
     /** The file landed: a flare in its colour (RGB 0..1), then the light sinks. */
     land(color) {
         const rgb = color ?? CYAN;
-        this._set('landed', [rgb, mix(rgb, WHITE, 0.55), mix(rgb, BLUE, 0.35)]);
+        this._set('landed', [rgb, mix(rgb, WHITE, 0.55), mix(rgb, WHITE, 0.2)]);
         // A kick, so it overshoots and settles like a drop hitting water.
-        this._level.velocity += 5;
+        this._level.velocity += KICK * UNIT;
         this._after('flare', FLARE_MS, () => this.off());
     }
 
@@ -121,6 +129,8 @@ export class DropLight extends Signals.EventEmitter {
     _set(state, colors) {
         this._clearTimers();
         const wasOn = Boolean(this._state);
+        if (state !== this._state)
+            this._burst.kick(BURST[state] ?? 0);
         this._state = state;
         this._target = colors;
         // Lit afresh, it starts in these colours; already lit, it eases to them.
@@ -141,12 +151,12 @@ export class DropLight extends Signals.EventEmitter {
         this._last = now;
         const look = LOOK[this._state] ?? LOOK.over;
         const breathing = look.breathe * Math.sin(2 * Math.PI * this._time / look.period / look.speed);
-        this._level.setTarget(this._state ? look.level + breathing : 0);
+        this._level.setTarget(this._state ? (look.level + breathing) * UNIT : 0);
         this._level.step(dt);
         this._time += dt * look.speed;
         const k = 1 - Math.exp(-dt / COLOR_EASE);
         this._colors?.forEach((rgb, i) => rgb.forEach((value, j) => (rgb[j] = value + (this._target[i][j] - value) * k)));
-        this.emit('frame', this._time, Math.min(1, Math.max(0, this._level.value)));
+        this.emit('frame', this._time, Math.min(PEAK, Math.max(0, this._level.value / UNIT)), this._burst.step(dt));
     }
 
     /** Named one-shot timers, so a newer one replaces the old. */

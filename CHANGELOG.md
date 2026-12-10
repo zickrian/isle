@@ -6,6 +6,131 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.8.3] - 2026-12-09
+
+Isle is lighter on both systems. On GNOME it gets a System page and OpenCode and Qwen Code quotas, stays on through
+the lock screen so GNOME's banners don't come back after unlocking, and a page opened for the first time no longer
+stutters. On Windows it gives back most of its memory once the island closes, `isle.exe` and the setup are smaller,
+and the assistant is typed to and stays for your reply. On both, a dropped file lights the island in its own colour,
+the assistant's panel and answer glow as they come, the open island's header moves with its edges, and the AM or PM
+sits on the clock's baseline.
+
+### GNOME
+
+#### Added
+
+- **A System page.** CPU, memory, GPU and network at a glance. Off until turned on in Settings → Pages → System
+  Monitor; off, nothing is read. Like the other pages it can have its own shortcut (Settings → Pages →
+  Shortcuts), none at first.
+- **OpenCode and Qwen Code quotas** beside the other providers in AI Usage, each with its own logo and a bar in its
+  colour (cream for OpenCode, purple for Qwen). A row shows only for a plan that is signed in, and Settings says
+  what each needs. (#102, #94)
+- **Only as tall as needed.** Settings → Alerts, under Taller page, on by default: the taller Notifications page
+  is as tall as its notifications need; off, it is always at its full height. (#94)
+- **A dropped file lights the island in its colour**: red for a PDF, green for a spreadsheet, blue for a
+  document, orange for a presentation, brown for an archive, a picture's or video's own colour, and the light
+  swells past full as the file lands before it settles.
+- **The assistant glows as it comes**: light rises along the panel's edge as it opens, and an answer's newest
+  words are written in the glow's colour before they fade to white.
+
+#### Changed
+
+- **Lighter.** isled wakes about a third as often at rest, 50 openings and closings leave nothing behind, the
+  shell relayouts less, and the expanded island leaves other top-bar indicators clickable. Every page is laid out
+  out of sight once the closed island rests, so the first opening of the Shelf (Super+V or a dragged file), the
+  Calendar or the Timer no longer stutters. The System page takes its first reading after the page has slid in,
+  keeps its last values while the next comes, and reads nothing while it is hidden.
+- **The header rides the island's edges.** As the open island widens or narrows (to and from Music's lyrics, or a
+  wider page), its tabs, clock and icons stay with its edges at the spring's pace instead of jumping or gliding on
+  their own.
+- **Crisp corners on a tall alert.** An alert hung from the top keeps 18 px corners however tall it is (a command
+  to confirm, a long answer), as Isle for Windows' does, and its glow follows the same outline. A pill's alert
+  stays a capsule.
+
+#### Fixed
+
+- **GNOME's banners after unlocking.** GNOME turned Isle off on the lock screen, and notifications that waited
+  showed as GNOME's own banners before the island was back. Isle now stays on through the lock screen (showing
+  nothing there) and keeps them until the island returns, also when GNOME turns it off and on again there (as it
+  does for an extension turned on before Isle). (#106)
+- **The cover in a short top bar** keeps its room. (#94)
+- **AM or PM aligned** with the clock, in the closed island and the open one's header.
+- **A plan Isle could not read says so** on the Usage page laid out in rows or columns ("Could not read the
+  OpenCode quota"), where it said "No limits reported yet".
+- **Settings → AI Usage lists only the plans found**, OpenCode and Qwen Code included: with none, it says what to
+  sign in to and the AI Usage switch waits for one, as before.
+- **Grok's usage with another app's sign-in beside it.** Grok's `auth.json` can also hold another app's session
+  (Cursor's, say), which Grok's billing refuses; only x.ai's own sign-in is read now. (#108)
+
+### Windows 11
+
+#### Added
+
+- **A dropped file lights the island in its colour**, as on GNOME: red for a PDF, green for a spreadsheet, blue for
+  a document, orange for a presentation, brown for an archive, a picture's or video's own colour.
+- **The assistant glows as it comes**: light bursts up the island as it opens and as a file lands, and an answer's
+  newest words are written in the glow's colour before they fade to white.
+
+#### Changed
+
+- **The assistant is typed to.** The microphone and speech recognition (`isle-whisper.exe` and its 265 MB model)
+  are gone: they were heavy and slow to start. The field always ends in Send, and upgrading removes the old
+  program and model.
+- **The typed assistant stays for your reply.** An answer, a question back included, opens the conversation with
+  the field ready, where the island closed after a few seconds; after an error, typing brings the field back.
+- **Claude Code, Codex and Antigravity only.** The assistant and AI Usage on Windows know these three and no
+  other; an AI picked by hand in an older Isle's settings reads as Automatic, and the file keeps what it saved.
+- **Less memory.** Closed and idle, Isle trims its working set and drops per-page text layouts and bitmaps, and a
+  frame allocates less.
+- **Smaller installer and `isle.exe`.** Stronger compression and leaner release builds.
+- **The header rides the island's edges** as the open island widens or narrows, at the spring's pace.
+
+#### Fixed
+
+- **Updating from 1.8.2 waits for it to end.** Once its assistant had been opened, 1.8.2 could take up to half a
+  minute to quit, and the setup gave up with "Isle is still running", leaving no Isle running.
+- **Shelf** keeps text copied before Isle opened.
+- **Isle starts without Wireless Networking** installed, and Wi-Fi's library is loaded only from Windows' own
+  folder (System32), never from Isle's.
+- **AM or PM aligned** with the clock in the header.
+
+### Security
+
+- `serde_json` 1.0.157, for RUSTSEC-2026-0649, -0650 and -0659 (JSON Isle reads is from its own files and
+  services, but the fixed version is taken all the same).
+
+### Performance
+
+At 1.8.2's weight on GNOME, lighter on Windows. GNOME: the same headless GNOME 50 session, 1.8.2 and 1.8.3 in turn,
+two runs each (medians). Windows: Windows 11 in a virtual machine without a GPU, one run each.
+
+| GNOME | 1.8.2 | 1.8.3 |
+|---|---|---|
+| At rest: GNOME Shell CPU a minute, isled wakeups a minute | 141 ms, 13 | 131 ms, 5 |
+| Opening the island: CPU, slowest frame | 107 ms, 2.49 ms | 115 ms, 2.59 ms |
+| Closing the island: CPU, slowest frame | 91 ms, 1.69 ms | 105 ms, 1.53 ms |
+| Switching pages: CPU | 54 ms | 56 ms |
+| Lyrics playing, 10 seconds: CPU | 1030 ms | 948 ms |
+| Frames lost to a slow frame, in 66 openings, closings and page switches | 0 | 0 |
+| 50 more openings and closings: actors left behind | 8 | 0 |
+| isled memory | 10.8 MB | 10.7 MB |
+| GNOME Shell memory, the island rested closed (RSS, PSS) | 275 MB, 177 MB | 273 MB, 175 MB |
+| First opening of the Shelf by Super+V: frames missed, longest gap | 25, 368 ms | 1, 31 ms |
+
+Opening and closing differ by run more than between versions (the second runs: 107 and 102 ms opening, 88 and 87
+ms closing).
+
+| Windows | 1.8.2 | 1.8.3 |
+|---|---|---|
+| `isle.exe` (same toolchain) | 4.41 MB | 3.79 MB |
+| Setup (1.8.2 as published, with `isle-whisper.exe`; 1.8.3 built as the row above) | 5.07 MB | 4.18 MB |
+| Memory just started, closed (working set, private) | 63.8 MB, 13.8 MB | 1.5 MB, 13.8 MB |
+| Memory open on Music | 74.5 MB, 21.8 MB | 29.5 MB, 21.7 MB |
+| Memory 2 minutes after closing | 75.4 MB, 20.0 MB | 11.6 MB, 19.1 MB |
+
+The working set is what Windows keeps in RAM for Isle; private memory, what Isle holds, is unchanged: closed, Isle
+gives its pages back to Windows, which reads them in again as it opens.
+
 ## [1.8.2] - 2026-12-05
 
 On GNOME, Isle follows Text Size, a notification's alert can stay longer and the Notifications page can be taller,
@@ -2383,7 +2508,8 @@ The first release.
   dark, vivid ones bright.
 - Text is at least 12 px throughout.
 
-[Unreleased]: https://github.com/zickrian/isle/compare/v1.8.2...HEAD
+[Unreleased]: https://github.com/zickrian/isle/compare/v1.8.3...HEAD
+[1.8.3]: https://github.com/zickrian/isle/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/zickrian/isle/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/zickrian/isle/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/zickrian/isle/compare/v1.7.3...v1.8.0

@@ -242,6 +242,13 @@ impl Texts {
         }
     }
 
+    /// Drops cached DirectWrite text layouts when the island is closed and idle.
+    pub fn trim(&self) {
+        let mut lines = self.lines.borrow_mut();
+        lines.clear();
+        lines.shrink_to_fit();
+    }
+
     fn format(&self, graphics: &Graphics, style: Style) -> Result<Format> {
         if let Some(format) = self.formats.borrow().get(&style) {
             return Ok(format.clone());

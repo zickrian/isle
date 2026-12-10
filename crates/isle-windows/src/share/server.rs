@@ -24,7 +24,7 @@ use super::session::{
 };
 use crate::shelf::path_from_uri;
 
-const PAGE: &str = include_str!("page.html");
+const PAGE: &str = isle_core::SHARE_PAGE_HTML;
 const COOKIE: &str = "isle";
 /// A connection must say something within this, and its request's head within this.
 const FIRST_BYTE_WITHIN: Duration = Duration::from_secs(3);

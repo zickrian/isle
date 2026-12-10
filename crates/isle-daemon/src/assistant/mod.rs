@@ -11,7 +11,7 @@ mod apps;
 mod brain;
 mod chat;
 mod check;
-mod child;
+pub(crate) mod child;
 mod claude;
 mod codex;
 #[cfg(test)]

@@ -544,6 +544,16 @@ impl ShelfPage {
         self.clips.forget_device();
     }
 
+    /// Drops cached DirectWrite filename/card layouts and GPU bitmaps while closed and idle.
+    pub fn trim_idle(&self) {
+        let mut names = self.names.borrow_mut();
+        names.clear();
+        names.shrink_to_fit();
+        drop(names);
+        self.forget_device();
+        self.clips.trim_idle();
+    }
+
     /// The page goes out of sight: its light sinks, its hint forgets the file just added (`onDeactivate`).
     pub fn deactivate(&mut self) {
         let (mut light, now) = self.light();
@@ -616,6 +626,7 @@ impl ShelfPage {
             return;
         }
         let (time, level) = light.motion();
+        let bloom = light.burst();
         let _ = glow::paint(
             context,
             &glow::Box {
@@ -626,8 +637,7 @@ impl ShelfPage {
                 height: bottom,
             },
             &light.shown_colors(),
-            time,
-            level,
+            (time, level, bloom),
             strength,
             glass,
             scale,

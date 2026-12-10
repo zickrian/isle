@@ -59,6 +59,23 @@ test('on a small display it grows by the whole cards that fit above the middle',
     assert.equal(tallPageHeight(150, 326.9, false), 268);
 });
 
+test('the taller page grows only by the cards its notifications need', () => {
+    // None, or one: as tall as the others.
+    assert.equal(tallPageHeight(150, 1000, false, 0), 150);
+    assert.equal(tallPageHeight(150, 1000, false, 1), 150);
+    // The second card ends 6 px past the usual page: one card more shows it whole.
+    assert.equal(tallPageHeight(150, 1000, false, 2), 209);
+    assert.equal(tallPageHeight(150, 1000, false, 3), 268);
+    assert.equal(tallPageHeight(150, 1000, false, 4), 327);
+    assert.equal(tallPageHeight(150, 1000, false, 40), 327);
+    // Large's page already holds two.
+    assert.equal(tallPageHeight(210, 1000, true, 2), 210);
+    assert.equal(tallPageHeight(210, 1000, true, 3), 273);
+    assert.equal(tallPageHeight(210, 1000, true, 9), 399);
+    // Never past the room there is.
+    assert.equal(tallPageHeight(150, 262, false, 9), 209);
+});
+
 test('with no room for a whole card more the page is as tall as the others, never shorter', () => {
     assert.equal(tallPageHeight(150, 208, false), 150);
     assert.equal(tallPageHeight(210, 258, true), 210);

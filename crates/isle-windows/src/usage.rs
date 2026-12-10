@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! AI plan usage: Claude's, ChatGPT's (as Codex sees it), Grok's and Antigravity's limits, read where each CLI's own
+//! AI plan usage: Claude's, ChatGPT's (as Codex sees it) and Antigravity's limits, read where each CLI's own
 //! /usage or /status reads them, and a warning once as a limit nears. These are isled's rules
-//! (crates/isle-daemon/src/usage.rs, with the plan names of assistant/models.rs and the sign-ins of
-//! assistant/grok.rs and assistant/agy.rs), copied so Isle for Windows reads, waits, backs off and warns exactly as
-//! it does; and the Usage page's own (gnome-extension/src/pages/usage.js, alerts.js's `usage`). Nothing here asks
-//! the network or starts a program: that is `Io`'s, on Windows win/usage.rs.
+//! (crates/isle-daemon/src/usage.rs, with the plan names of assistant/models.rs and the sign-in of assistant/agy.rs),
+//! copied so Isle for Windows reads, waits, backs off and warns exactly as it does; and the Usage page's own
+//! (gnome-extension/src/pages/usage.js, alerts.js's `usage`). Nothing here asks the network or starts a program: that
+//! is `Io`'s, on Windows win/usage.rs.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -79,7 +79,7 @@ pub struct Provider {
     pub updated_ms: i64,
     /// Why the numbers may be old ("Open Claude Code to refresh its sign-in"); empty when fresh.
     pub note: String,
-    /// With no limits to show, why ("Grok doesn’t share…"); empty for the page's own words.
+    /// With no limits to show, why ("Install Antigravity (agy)…"); empty for the page's own words.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub empty: String,
 }
@@ -94,14 +94,12 @@ pub struct Window {
     pub resets_at_ms: i64,
 }
 
-/// What Settings say (GNOME's usage-enabled, usage-claude, usage-codex, usage-grok, usage-agy, usage-warn,
-/// usage-critical).
+/// What Settings say (GNOME's usage-enabled, usage-claude, usage-codex, usage-agy, usage-warn, usage-critical).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub enabled: bool,
     pub claude: bool,
     pub codex: bool,
-    pub grok: bool,
     pub agy: bool,
     pub warn: f64,
     pub critical: f64,
@@ -114,7 +112,6 @@ impl Default for Config {
             enabled: false,
             claude: true,
             codex: true,
-            grok: true,
             agy: false,
             warn: 80.0,
             critical: 95.0,
@@ -122,7 +119,7 @@ impl Default for Config {
     }
 }
 
-/// Why Claude's or Grok's limits could not be read (isled's ClaudeError and GrokError, which back off alike).
+/// Why Claude's limits could not be read (isled's ClaudeError).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
     /// The sign-in ran out; the app renews it once opened.
@@ -143,16 +140,6 @@ impl Failure {
             Failure::SignIn => "Sign in again with Claude Code",
             Failure::Offline => "Offline; showing the last numbers",
             Failure::Busy => "Could not reach Claude; showing the last numbers",
-        }
-    }
-
-    /// What Grok's card says, under the last numbers.
-    pub fn grok_note(self) -> &'static str {
-        match self {
-            Failure::NeedsRefresh => "Open Grok to refresh its sign-in",
-            Failure::SignIn => "Sign in again with Grok",
-            Failure::Offline => "Offline; showing the last numbers",
-            Failure::Busy => "Could not reach Grok; showing the last numbers",
         }
     }
 
@@ -195,13 +182,8 @@ pub trait Io {
     fn claude_signed_in(&self) -> bool;
     /// Claude's plan as Claude Code names it, for its card before any limits are read.
     fn claude_plan(&self) -> String;
-    /// Grok's plan as Grok last cached it.
-    fn grok_plan(&self) -> String;
     /// Claude's limits now (`read_claude` in isled).
     fn read_claude(&mut self) -> Result<Provider, Failure>;
-    /// Whether Grok's sign-in file is there.
-    fn grok_signed_in(&self) -> bool;
-    fn read_grok(&mut self) -> Result<Provider, Failure>;
     /// Whether Codex is signed in, so its logs may yet bring limits worth a look each minute.
     fn codex_signed_in(&self) -> bool;
     /// ChatGPT's plan and limits now; `None` when signed out, offline or refused.
@@ -234,11 +216,6 @@ pub struct Reader {
     /// Failures in a row, and how the last ask went wrong (`None`: it did not).
     failures: usize,
     last_error: Option<Failure>,
-    grok: Option<Provider>,
-    asked_grok: Option<Instant>,
-    grok_wait: Duration,
-    grok_failures: usize,
-    grok_last_error: Option<Failure>,
     codex: CodexReader,
     /// Antigravity's last numbers are kept, so its cards show them from the start, as old as they say.
     agy: Vec<Provider>,
@@ -260,11 +237,6 @@ impl Reader {
             claude_wait: CLAUDE_EVERY,
             failures: 0,
             last_error: None,
-            grok: None,
-            asked_grok: None,
-            grok_wait: CLAUDE_EVERY,
-            grok_failures: 0,
-            grok_last_error: None,
             codex: CodexReader {
                 sessions: codex_sessions,
                 ..CodexReader::default()
@@ -328,40 +300,6 @@ impl Reader {
             self.asked_claude = None;
             self.failures = 0;
             self.last_error = None;
-        }
-        if config.grok && io.grok_signed_in() {
-            let asked = self.asked_grok;
-            let due = |every| asked.is_none_or(|at: Instant| at.elapsed() >= every);
-            if (forced && page_wait(self.grok_last_error).is_some_and(due))
-                || (!paused && due(self.grok_wait))
-            {
-                self.asked_grok = Some(Instant::now());
-                let fresh = io.read_grok();
-                self.grok_failures = if fresh.is_ok() {
-                    0
-                } else {
-                    self.grok_failures + 1
-                };
-                self.grok_last_error = fresh.as_ref().err().copied();
-                self.grok_wait = wait_after(Some(fresh.as_ref().map(|_| ())), self.grok_failures);
-                self.grok = match (fresh, self.grok.take()) {
-                    (Ok(fresh), _) => Some(fresh),
-                    (Err(why), Some(last)) => Some(Provider {
-                        note: why.grok_note().into(),
-                        ..last
-                    }),
-                    (Err(why), None) => Some(Provider {
-                        note: why.grok_note().into(),
-                        ..shell("grok", "Grok", io.grok_plan())
-                    }),
-                };
-            }
-            providers.extend(self.grok.clone());
-        } else {
-            self.grok = None;
-            self.asked_grok = None;
-            self.grok_failures = 0;
-            self.grok_last_error = None;
         }
         if config.codex && paused && !forced {
             // Locked, nobody sees them: the last numbers stand until unlocking.
@@ -469,19 +407,11 @@ impl Reader {
             .as_ref()
             .filter(|_| !paused)
             .map(|_| due_in(self.asked_claude, self.claude_wait));
-        let grok_due_in = self
-            .grok
-            .as_ref()
-            .filter(|_| !paused)
-            .map(|_| due_in(self.asked_grok, self.grok_wait));
         let agy_due_in = self
             .agy_retry
             .filter(|_| !paused)
             .map(|at| at.saturating_duration_since(Instant::now()));
-        let remote_due = [claude_due_in, grok_due_in, agy_due_in]
-            .into_iter()
-            .flatten()
-            .min();
+        let remote_due = [claude_due_in, agy_due_in].into_iter().flatten().min();
         // Antigravity's resets wake nothing: it is read again only on opening the page.
         let next = next_wait(
             config.codex && !paused && io.codex_signed_in(),
@@ -496,8 +426,8 @@ impl Reader {
     }
 }
 
-/// How long to sleep: until Claude or Grok is due (`None`: not asked) or a window resets, and at most a minute while
-/// Codex is signed in; otherwise only now and then, for a sign-in to come.
+/// How long to sleep: until Claude or Antigravity's retry is due (`None`: neither) or a window resets, and at most a
+/// minute while Codex is signed in; otherwise only now and then, for a sign-in to come.
 pub fn next_wait(
     codex_signed_in: bool,
     claude_due_in: Option<Duration>,
@@ -525,7 +455,7 @@ pub fn next_reset(providers: &[Provider], now: i64) -> Option<Duration> {
         .min()
 }
 
-/// How long until Claude (or Grok) is asked again after `outcome` (`None` when the read itself broke), the
+/// How long until Claude is asked again after `outcome` (`None` when the read itself broke), the
 /// `failures`th failure in a row.
 pub fn wait_after(outcome: Option<Result<(), &Failure>>, failures: usize) -> Duration {
     match outcome {
@@ -639,7 +569,7 @@ pub fn shell(id: &str, name: &str, plan: String) -> Provider {
 
 // Where each app keeps its sign-in. On Windows as elsewhere they keep their folders in the user's own: Claude Code
 // in %USERPROFILE%\.claude (or CLAUDE_CONFIG_DIR) with its account in .claude.json beside it, Codex in
-// %USERPROFILE%\.codex (CODEX_HOME), Grok in %USERPROFILE%\.grok (GROK_HOME), agy in %USERPROFILE%\.gemini.
+// %USERPROFILE%\.codex (CODEX_HOME), agy in %USERPROFILE%\.gemini.
 
 /// The folders the apps keep their sign-ins in, from the environment (`env`) and the user's own folder (`home`).
 #[derive(Debug, Clone, PartialEq)]
@@ -648,7 +578,6 @@ pub struct Homes {
     /// Claude Code's `.claude.json` (its account: the plan's name).
     pub claude_state: PathBuf,
     pub codex: PathBuf,
-    pub grok: PathBuf,
     pub user: PathBuf,
     /// Whether agy's program is on this computer: on Windows it may keep its sign-in with Windows (its Credential
     /// Manager) rather than in a file, so there the program being installed is what says it is here.
@@ -669,7 +598,6 @@ impl Homes {
                 .unwrap_or_else(|| home.to_path_buf())
                 .join(".claude.json"),
             codex: var("CODEX_HOME").unwrap_or_else(|| home.join(".codex")),
-            grok: var("GROK_HOME").unwrap_or_else(|| home.join(".grok")),
             user: home.to_path_buf(),
             agy_installed: false,
         }
@@ -681,10 +609,6 @@ impl Homes {
 
     pub fn codex_auth(&self) -> PathBuf {
         self.codex.join("auth.json")
-    }
-
-    pub fn grok_auth(&self) -> PathBuf {
-        self.grok.join("auth.json")
     }
 
     /// Whether the user signed in to agy, as either of its versions keeps it (agy.rs's LOGIN and STANDALONE_LOGIN).
@@ -826,179 +750,6 @@ pub fn claude_windows(response: &Value) -> Vec<Window> {
         })
     })
     .collect()
-}
-
-/// A sign-in Grok stored: the session token, the user id the billing call names, and when it runs out (0 when it
-/// did not say).
-#[derive(Debug, Clone, PartialEq)]
-pub struct GrokSignIn {
-    pub token: String,
-    pub user_id: String,
-    pub expires_ms: i64,
-}
-
-/// The newest sign-in in Grok's `auth.json` (several accounts: the one that lasts longest; grok.rs).
-pub fn grok_sign_in(auth: &Value) -> Option<GrokSignIn> {
-    let mut best: Option<GrokSignIn> = None;
-    for entry in auth.as_object()?.values() {
-        let Some(token) = entry["key"].as_str().filter(|token| !token.is_empty()) else {
-            continue;
-        };
-        let Some(user_id) = entry["user_id"].as_str().filter(|id| !id.is_empty()) else {
-            continue;
-        };
-        let expires_ms = entry["expires_at"].as_str().map(rfc3339_ms).unwrap_or(0);
-        if best
-            .as_ref()
-            .is_none_or(|have| expires_ms >= have.expires_ms)
-        {
-            best = Some(GrokSignIn {
-                token: token.to_owned(),
-                user_id: user_id.to_owned(),
-                expires_ms,
-            });
-        }
-    }
-    best
-}
-
-/// The plan a settings cache of Grok's names ("Free", "SuperGrok"); its payload is kept as a JSON string.
-pub fn grok_plan(settings: &Value) -> String {
-    let payload = settings["payload"]
-        .as_str()
-        .and_then(|text| serde_json::from_str::<Value>(text).ok())
-        .unwrap_or_else(|| settings["payload"].clone());
-    payload["settings"]["subscription_tier_display"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned()
-}
-
-/// The installed Grok's version, as it last wrote it (`version.json`), for the billing call that asks.
-pub fn grok_client_version(version: &Value) -> Option<String> {
-    version["version"]
-        .as_str()
-        .filter(|version| !version.is_empty())
-        .map(str::to_owned)
-}
-
-/// Where Grok reads the plan's allowance: `proxy` (GROK_CLI_CHAT_PROXY_BASE_URL), else `[endpoints]` in the user's
-/// `config` (config.toml), else Grok's own proxy. Only over https: the request carries the sign-in's token.
-pub fn grok_billing_url(proxy: Option<&str>, config: Option<&str>) -> String {
-    let base = proxy
-        .map(str::trim)
-        .filter(|url| url.starts_with("https://"))
-        .map(str::to_owned)
-        .or_else(|| config.and_then(grok_proxy_from_config))
-        .unwrap_or_else(|| "https://cli-chat-proxy.grok.com/v1".to_owned());
-    format!(
-        "{}/billing?format=credits",
-        base.trim().trim_end_matches('/')
-    )
-}
-
-/// `cli_chat_proxy_base_url` in the `[endpoints]` table of Grok's config, https only.
-fn grok_proxy_from_config(config: &str) -> Option<String> {
-    let mut in_endpoints = false;
-    for line in config.lines() {
-        let line = line.trim();
-        if let Some(name) = line
-            .strip_prefix('[')
-            .and_then(|rest| rest.strip_suffix(']'))
-        {
-            in_endpoints = name.trim() == "endpoints";
-            continue;
-        }
-        if !in_endpoints {
-            continue;
-        }
-        // Other keys of the table come first too: only this one counts.
-        let Some(value) = line
-            .strip_prefix("cli_chat_proxy_base_url")
-            .and_then(|rest| rest.trim_start().strip_prefix('='))
-        else {
-            continue;
-        };
-        let value = toml_string(value);
-        if value.starts_with("https://") {
-            return Some(value.to_owned());
-        }
-    }
-    None
-}
-
-/// A TOML value as text: what is between its quotes, or up to a comment.
-fn toml_string(value: &str) -> &str {
-    let value = value.trim();
-    match value.chars().next() {
-        Some(quote @ ('"' | '\'')) => value[1..].split(quote).next().unwrap_or_default(),
-        _ => value.split('#').next().unwrap_or_default().trim(),
-    }
-}
-
-/// The allowance Grok's /usage shows: the included share of this period, and on-demand once it is used.
-pub fn grok_live(response: &Value, now: i64, plan: String) -> Provider {
-    let config = &response["config"];
-    let mut windows = Vec::new();
-    let resets = config["currentPeriod"]["end"]
-        .as_str()
-        .or(config["billingPeriodEnd"].as_str())
-        .map(rfc3339_ms)
-        .unwrap_or(0);
-    if let Some(percent) = config["creditUsagePercent"].as_f64() {
-        windows.push(Window {
-            label: grok_period(config["currentPeriod"]["type"].as_str().unwrap_or_default()),
-            percent,
-            resets_at_ms: resets,
-        });
-    } else if let (Some(limit), Some(used)) = (
-        config["monthlyLimit"]["val"]
-            .as_i64()
-            .or(config["monthly_limit"]["val"].as_i64()),
-        config["used"]["val"].as_i64(),
-    ) && limit > 0
-    {
-        windows.push(Window {
-            label: "Month".into(),
-            percent: used as f64 / limit as f64 * 100.0,
-            resets_at_ms: resets,
-        });
-    }
-    let cap = config["onDemandCap"]["val"].as_i64().unwrap_or(0);
-    let extra = config["onDemandUsed"]["val"].as_i64().unwrap_or(0);
-    if cap > 0 && extra > 0 {
-        windows.push(Window {
-            label: "On demand".into(),
-            percent: extra as f64 / cap as f64 * 100.0,
-            resets_at_ms: resets,
-        });
-    }
-    // A Free plan reports its week but no share of it: nothing to draw, so the page says why.
-    let empty = if windows.is_empty() {
-        "Grok doesn’t share how much of this plan is used".into()
-    } else {
-        String::new()
-    };
-    Provider {
-        windows,
-        updated_ms: now,
-        empty,
-        ..shell("grok", "Grok", plan)
-    }
-}
-
-/// Grok's period type ("WEEKLY") as a window label.
-fn grok_period(kind: &str) -> String {
-    let kind = kind.to_ascii_lowercase();
-    if kind.contains("week") {
-        "Week".into()
-    } else if kind.contains("month") {
-        "Month".into()
-    } else if kind.contains("day") {
-        "Day".into()
-    } else {
-        "Limit".into()
-    }
 }
 
 /// ChatGPT's plan as Codex names it ("prolite" is Pro, "pro" Pro (More); models.rs).
@@ -1561,8 +1312,8 @@ fn title_case(text: &str) -> String {
 
 // What the Usage page and its alerts show (pages/usage.js, alerts.js, peek.js).
 
-/// The AI plans in Isle's own order (PROVIDER_ORDER in pageOrder.js).
-pub const PROVIDER_ORDER: [&str; 4] = ["claude", "codex", "grok", "agy"];
+/// The AI plans in Isle's own order (PROVIDER_ORDER in pageOrder.js, those Isle for Windows reads).
+pub const PROVIDER_ORDER: [&str; 3] = ["claude", "codex", "agy"];
 
 /// "rrggbb" as RGB 0..1 (palette.js's `rgb`).
 const fn rgb(hex: u32) -> [f64; 3] {
@@ -1574,40 +1325,27 @@ const fn rgb(hex: u32) -> [f64; 3] {
 }
 
 /// Each AI's own colour, as its mark has it (palette.js's `AI`: Claude's orange and Antigravity's blue from their
-/// logos, OpenAI's green, Grok's white): its plan's bars, and its alerts' ring and badge. Shown as it is on every
+/// logos, OpenAI's green): its plan's bars, and its alerts' ring and badge. Shown as it is on every
 /// look, never lifted towards white as Isle's own signal colours are on glass. One Isle doesn't know, blue
 /// (FALLBACK, palette.js's BLUE).
 pub fn accent(id: &str) -> [f64; 3] {
     match own(id) {
         "claude" => rgb(0xd97757),
         "codex" => rgb(0x10a37f),
-        "grok" => rgb(0xedf0f5),
         "agy" => rgb(0x3186ff),
         _ => rgb(0x0a84ff),
     }
 }
 
 /// Whether `logo` is drawn in its AI's own colour (Claude's, Antigravity's; alerts.js's COLOURED_MARKS): its badge
-/// then stays grey, where the colour reads, while a white mark (OpenAI's, Grok's) stands on a badge of its colour.
+/// then stays grey, where the colour reads, while a white mark (OpenAI's) stands on a badge of its colour.
 pub fn coloured_mark(logo: &str) -> bool {
     matches!(logo, "isle-claude" | "isle-agy")
 }
 
 /// Whether `icon` is an AI's mark (`logo`), drawn in its own colours wherever it shows.
 pub fn is_mark(icon: &str) -> bool {
-    matches!(
-        icon,
-        "isle-claude" | "isle-openai" | "isle-grok" | "isle-agy"
-    )
-}
-
-/// The plans Isle for Windows offers: Claude Code's, Codex's and Antigravity's, the AIs it supports. Grok's is
-/// still read as isled reads it (below), but nothing here lists it or turns it on for now.
-pub const OFFERED: [&str; 3] = ["claude", "codex", "agy"];
-
-/// Whether Isle for Windows offers `id`'s plan (`OFFERED`).
-pub fn offered(id: &str) -> bool {
-    OFFERED.contains(&own(id))
+    matches!(icon, "isle-claude" | "isle-openai" | "isle-agy")
 }
 
 /// A provider's own id for its colour and logo: Antigravity's pools ("agy-argon") are Antigravity's.
@@ -1620,7 +1358,6 @@ pub fn logo(id: &str) -> Option<&'static str> {
     match own(id) {
         "claude" => Some("isle-claude"),
         "codex" => Some("isle-openai"),
-        "grok" => Some("isle-grok"),
         "agy" => Some("isle-agy"),
         _ => None,
     }
@@ -1840,8 +1577,6 @@ pub fn alert_plan(provider: &str) -> Option<&'static str> {
         Some("agy")
     } else if name.contains("claude") {
         Some("claude")
-    } else if name.contains("grok") {
-        Some("grok")
     } else if name.contains("gpt") || name.contains("codex") {
         Some("codex")
     } else {
@@ -1880,7 +1615,7 @@ mod tests {
         assert_eq!(accent("codex"), rgb(0x10a37f));
         // The same table in GNOME's palette.js.
         let palette = include_str!("../../../gnome-extension/src/palette.js");
-        for hex in ["d97757", "10a37f", "edf0f5", "3186ff"] {
+        for hex in ["d97757", "10a37f", "3186ff"] {
             assert!(palette.contains(&format!("rgb('{hex}')")), "{hex}");
         }
         // A mark in its own colour stands on grey; a white one on its AI's colour.
@@ -1890,23 +1625,18 @@ mod tests {
     }
 
     #[test]
-    fn windows_offers_claude_codex_and_antigravity_only() {
-        let home = std::env::temp_dir().join(format!("isle-offered-{}", std::process::id()));
+    fn the_plans_found_are_claude_codex_and_antigravity() {
+        let home = std::env::temp_dir().join(format!("isle-found-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
-        for (folder, file) in [
-            (".claude", ".credentials.json"),
-            (".codex", "auth.json"),
-            (".grok", "auth.json"),
-        ] {
+        for (folder, file) in [(".claude", ".credentials.json"), (".codex", "auth.json")] {
             std::fs::create_dir_all(home.join(folder)).unwrap();
             std::fs::write(home.join(folder).join(file), "{}").unwrap();
         }
         let mut homes = Homes::new(|_| None, &home);
-        // Grok signed in is not listed; Antigravity is once its program is here.
+        // Antigravity is listed once its program is here.
         assert_eq!(homes.found(), ["claude", "codex"]);
         homes.agy_installed = true;
         assert_eq!(homes.found(), ["claude", "codex", "agy"]);
-        assert!(offered("agy-argon") && !offered("grok"));
         let _ = std::fs::remove_dir_all(&home);
     }
 
@@ -2062,68 +1792,6 @@ mod tests {
         assert_eq!(
             codex_token(&json!({"tokens": {"access_token": "t", "account_id": "a"}})),
             Some(("t".into(), Some("a".into())))
-        );
-    }
-
-    #[test]
-    fn reads_groks_allowance_and_sign_in() {
-        let response = json!({"config": {
-            "creditUsagePercent": 51.0,
-            "currentPeriod": {"type": "USAGE_PERIOD_TYPE_WEEKLY", "end": "2026-10-27T09:17:29.281618+00:00"},
-            "onDemandCap": {"val": 10}, "onDemandUsed": {"val": 0}}});
-        let grok = grok_live(&response, 1_000, "SuperGrok".into());
-        assert_eq!(
-            (grok.id.as_str(), grok.plan.as_str()),
-            ("grok", "SuperGrok")
-        );
-        assert_eq!(grok.windows.len(), 1);
-        assert_eq!(grok.windows[0].label, "Week");
-        assert_eq!(
-            grok.windows[0].resets_at_ms,
-            rfc3339_ms("2026-10-27T09:17:29.281Z")
-        );
-        let over = json!({"config": {"creditUsagePercent": 100.0,
-            "currentPeriod": {"type": "USAGE_PERIOD_TYPE_MONTHLY", "end": "2026-11-01T00:00:00Z"},
-            "onDemandCap": {"val": 500}, "onDemandUsed": {"val": 125}}});
-        let labels: Vec<String> = grok_live(&over, 0, String::new())
-            .windows
-            .into_iter()
-            .map(|w| w.label)
-            .collect();
-        assert_eq!(labels, ["Month", "On demand"]);
-        let free = grok_live(&json!({"config": {}}), 0, String::new());
-        assert!(free.windows.is_empty() && !free.empty.is_empty());
-        let auth = json!({
-            "a": {"key": "old", "user_id": "a", "expires_at": "2026-01-01T00:00:00Z"},
-            "b": {"key": "new", "user_id": "b", "expires_at": "2027-01-01T00:00:00Z"},
-            "c": {"key": "", "user_id": "c"}});
-        let sign_in = grok_sign_in(&auth).unwrap();
-        assert_eq!(
-            (sign_in.token.as_str(), sign_in.user_id.as_str()),
-            ("new", "b")
-        );
-        assert_eq!(
-            grok_plan(
-                &json!({"payload": "{\"settings\":{\"subscription_tier_display\":\"SuperGrok\"}}"})
-            ),
-            "SuperGrok"
-        );
-        assert_eq!(
-            grok_billing_url(None, None),
-            "https://cli-chat-proxy.grok.com/v1/billing?format=credits"
-        );
-        assert_eq!(
-            grok_billing_url(
-                Some("http://plain.example"),
-                Some(
-                    "[endpoints]\ncli_chat_proxy_base_url = \"https://proxy.example/v1/\" # mine\n"
-                )
-            ),
-            "https://proxy.example/v1/billing?format=credits"
-        );
-        assert_eq!(
-            grok_client_version(&json!({"version": "0.1.2"})).as_deref(),
-            Some("0.1.2")
         );
     }
 
@@ -2309,7 +1977,6 @@ mod tests {
         );
         assert_eq!(none.claude_state, home.join(".claude.json"));
         assert_eq!(none.codex_auth(), home.join(".codex/auth.json"));
-        assert_eq!(none.grok_auth(), home.join(".grok/auth.json"));
         let set = Homes::new(
             |name| match name {
                 "CLAUDE_CONFIG_DIR" => Some("/elsewhere/claude".into()),
@@ -2368,13 +2035,12 @@ mod tests {
             .iter()
             .map(|s| s.to_string())
             .collect();
-        assert_eq!(provider_order(&wanted), ["codex", "grok", "agy", "claude"]);
-        assert_eq!(provider_order(&["grok".to_owned()]), PROVIDER_ORDER);
+        assert_eq!(provider_order(&wanted), ["codex", "agy", "claude"]);
         let providers: Vec<Provider> = ["agy", "codex", "agy-argon", "claude", "other"]
             .iter()
             .map(|id| shell(id, id, String::new()))
             .collect();
-        let wanted: Vec<String> = ["agy", "claude", "codex", "grok"]
+        let wanted: Vec<String> = ["agy", "claude", "codex"]
             .iter()
             .map(|s| s.to_string())
             .collect();
@@ -2385,16 +2051,13 @@ mod tests {
         assert_eq!(ids, ["agy", "agy-argon", "claude", "codex", "other"]);
         // Moved among those listed; Isle's own order is stored as none.
         let listed = ["claude", "codex"];
-        assert_eq!(
-            moved(&[], &listed, "codex", 0),
-            ["codex", "claude", "grok", "agy"]
-        );
+        assert_eq!(moved(&[], &listed, "codex", 0), ["codex", "claude", "agy"]);
         assert!(moved(&["codex".to_owned()], &listed, "claude", 0).is_empty());
         // A plan not listed now (signed out) keeps the place it was given.
         let wanted = ["agy", "claude", "codex"].map(String::from);
         assert_eq!(
             moved(&wanted, &listed, "codex", 0),
-            ["agy", "codex", "claude", "grok"]
+            ["agy", "codex", "claude"]
         );
     }
 
@@ -2416,18 +2079,9 @@ mod tests {
         fn claude_plan(&self) -> String {
             "Max".into()
         }
-        fn grok_plan(&self) -> String {
-            String::new()
-        }
         fn read_claude(&mut self) -> Result<Provider, Failure> {
             self.asked += 1;
             self.claude.clone()
-        }
-        fn grok_signed_in(&self) -> bool {
-            false
-        }
-        fn read_grok(&mut self) -> Result<Provider, Failure> {
-            Err(Failure::SignIn)
         }
         fn codex_signed_in(&self) -> bool {
             false

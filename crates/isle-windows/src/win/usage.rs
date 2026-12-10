@@ -291,12 +291,6 @@ impl Io for WinIo {
         )
     }
 
-    fn grok_plan(&self) -> String {
-        read_json(&self.homes.grok.join("settings_cache.json"))
-            .map(|settings| usage::grok_plan(&settings))
-            .unwrap_or_default()
-    }
-
     /// Claude's limits now, with Claude Code's sign-in (read, never renewed: that is Claude Code's to do).
     fn read_claude(&mut self) -> Result<Provider, Failure> {
         let text =
@@ -315,36 +309,6 @@ impl Io for WinIo {
             updated_ms: now,
             ..usage::shell("claude", "Claude", self.claude_plan())
         })
-    }
-
-    fn grok_signed_in(&self) -> bool {
-        self.homes.grok_auth().exists()
-    }
-
-    /// Grok's allowance now, as its CLI's /usage asks, with Grok's sign-in (read, never renewed).
-    fn read_grok(&mut self) -> Result<Provider, Failure> {
-        let auth = read_json(&self.homes.grok_auth()).ok_or(Failure::SignIn)?;
-        let sign_in = usage::grok_sign_in(&auth).ok_or(Failure::SignIn)?;
-        let now = now_ms();
-        if sign_in.expires_ms > 0 && sign_in.expires_ms <= now {
-            return Err(Failure::NeedsRefresh);
-        }
-        let proxy = std::env::var("GROK_CLI_CHAT_PROXY_BASE_URL").ok();
-        let config = std::fs::read_to_string(self.homes.grok.join("config.toml")).ok();
-        let url = usage::grok_billing_url(proxy.as_deref(), config.as_deref());
-        let version = read_json(&self.homes.grok.join("version.json"))
-            .and_then(|version| usage::grok_client_version(&version));
-        let bearer = format!("Bearer {}", sign_in.token);
-        let mut headers = vec![
-            ("Authorization", bearer.as_str()),
-            ("X-XAI-Token-Auth", "xai-grok-cli"),
-            ("x-userid", sign_in.user_id.as_str()),
-        ];
-        if let Some(version) = &version {
-            headers.push(("x-grok-client-version", version));
-        }
-        let response = self.ask(&url, &headers)?;
-        Ok(usage::grok_live(&response, now, self.grok_plan()))
     }
 
     fn codex_signed_in(&self) -> bool {
@@ -760,7 +724,6 @@ impl App {
             enabled: s.usage_enabled,
             claude: s.usage_claude,
             codex: s.usage_codex,
-            grok: s.usage_grok && usage::offered("grok"),
             agy: s.usage_agy,
             warn: f64::from(s.usage_warn),
             critical: f64::from(s.usage_critical),

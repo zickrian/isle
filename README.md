@@ -41,6 +41,7 @@ appear in the same place instead of in the middle of the screen.
 - [Voice assistant](#voice-assistant)
   - [The conversation](#the-conversation)
 - [AI usage](#ai-usage)
+- [System Monitor](#system-monitor)
 - [Resource usage](#resource-usage)
 - [Data & network](#data--network)
 - [Troubleshooting](#troubleshooting)
@@ -272,7 +273,7 @@ Click the gear right of the clock in the open island (or Isle's gear in the
     until it leaves; privacy dots; with more than one display,
     the island on the main one, the one you are using, or all of them.
 - **Pages:** the open island's tabs (Music, Notifications, Timer, Reminders,
-  Shelf, Calendar, Apps, Devices, AI Usage) and whether it has the AI assistant
+  Shelf, Calendar, Apps, Devices, AI Usage, System Monitor) and whether it has the AI assistant
   at all. Each tab has a switch to hide it and **arrows to move it left or
   right**; the open island follows at once, and Ctrl+1–9 and Ctrl+Tab go by
   your order. **Reset Order** puts Isle's own order back. Then a shortcut of
@@ -280,11 +281,13 @@ Click the gear right of the clock in the open island (or Isle's gear in the
   or the clipboard history); the timer's session and break lengths, and Do Not
   Disturb while focusing; the clipboard history on or off, clearing it, and
   apps whose copies are never kept (password managers are on the list from the
-  start); clearing app usage; world clocks, and their cities.
+  start); clearing app usage; which numbers the System Monitor shows and how
+  often it samples them; world clocks, and their cities.
 - **Alerts:** apps' notifications in the island (or GNOME's own banners
   instead), how long each stays (4 to 8 seconds; 4 by default, as GNOME's
   banner), over full-screen apps too (off by default), and a taller
-  Notifications page to show more at once (off by default); volume and brightness;
+  Notifications page to show more at once (off by default), only as tall as its
+  notifications need (on by default); volume and brightness;
   charging, network, Bluetooth, a Bluetooth device's low battery and Caps Lock,
   each on its own; new songs; lyrics online, and from
   NetEase too when LRCLIB has none (off by default); the seekbar waving with the
@@ -300,7 +303,7 @@ Click the gear right of the clock in the open island (or Isle's gear in the
   language, and whether it may use the text you selected (off by default) or
   read your notifications; how long a quiet conversation is kept, and clearing
   it now.
-- **AI Usage:** on or off, which plans to show (Antigravity off by default), their order on the Usage page
+- **AI Usage:** on or off, which plans to show (Antigravity off by default; OpenCode and Qwen Code when isled finds them), their order on the Usage page
   (arrows and Reset Order), one at a time or all at once, and when to warn.
 - **About:** the version and whether it is up to date (with how to update, and
   the switch for asking GitHub once a day), help, a bug report to copy
@@ -368,7 +371,7 @@ after 10 minutes, and a command is stopped after 30.
    | [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | `curl -fsSL https://claude.ai/install.sh \| bash` (or `npm i -g @anthropic-ai/claude-code`) | run `claude` | Uses your Claude plan; Sonnet by default; Haiku is the fastest but follows the request's language and tools less reliably |
    | [Codex](https://github.com/openai/codex) (ChatGPT) | `npm i -g @openai/codex` | `codex login` | How Isle uses ChatGPT: your ChatGPT plan (Free works too, with lower limits), with the model your Codex uses |
    | [Grok](https://x.ai/build) | `curl -fsSL https://x.ai/cli/install.sh \| bash` | `grok login` | Uses your Grok plan (Free works too); Isle runs it in its own folder, kept to answering |
-   | [opencode](https://opencode.ai) | `curl -fsSL https://opencode.ai/install \| bash` | `opencode auth login` | Uses the providers you signed in to in opencode (your own API keys or subscriptions), with the model your opencode uses; Isle runs it in its own folders with every tool but web search turned off. No usage page: the providers bill you directly |
+   | [opencode](https://opencode.ai) | `curl -fsSL https://opencode.ai/install \| bash` | `opencode auth login` | Uses the providers you signed in to in opencode (your own API keys or subscriptions), with the model your opencode uses. Isle runs it in its own folders with every tool but web search turned off. The Usage page supports OpenCode Go |
    | [Pi](https://pi.dev) | `npm i -g @earendil-works/pi-coding-agent` | run `pi`, then `/login` (or an API key such as `ANTHROPIC_API_KEY`) | Uses the providers you signed in to in Pi, with the model your Pi uses; Isle runs it with no tools, extensions, skills or context files of yours, its conversations in a folder of its own. It does not search the web. Signed in to ChatGPT in Pi, only the models that account can use are offered (as Codex lists them). No usage page: the providers bill you directly |
    | [Antigravity](https://antigravity.google) | its installer | run `agy` | Its terms bar third-party tools from the service; Isle only runs the official `agy`, at your own risk |
 
@@ -482,6 +485,15 @@ asked only when you open the Usage page and at most every 30 minutes: one
 card for each of its limits (Gemini, Claude and GPT, Argon), showing what is
 used, where agy shows what is left.
 
+**OpenCode** shows the 5-hour, weekly and monthly Go limits, including Go Plus and Go Teams.
+It uses the local OpenCode 2 CLI and Console sign-in, or the [Go usage API](https://opencode.ai/docs/console/go/#usage)
+with a saved Go API key. **Qwen Code** shows supported Alibaba Cloud Token Plan and Coding Plan
+quotas through the [Bailian CLI](https://help.aliyun.com/en/model-studio/cli/usage-quota).
+Sign in to that CLI with `bl auth login --oauth --console-site international` for an
+international plan, or `bl auth login --oauth` for a China plan: that sign-in renews itself,
+where one with `--console` runs out after a day and has to be made again.
+Each provider has its own switch under **Settings → AI Usage**.
+
 **AI agents.** Isle connects to Claude Code and Codex when it finds them,
 also when you install one later, and says so once. It adds its hooks to
 `~/.claude/settings.json` (PermissionRequest, Notification and Stop) and to
@@ -527,7 +539,7 @@ music page shows does Isle ask the player where it is, once a second.
 
 On Windows 11 (version 1.8.0, measured in a virtual machine), Isle takes about
 15 MB of its own memory at rest and under 0.2% of one core; its program is
-4.4 MB, with speech recognition (`isle-whisper.exe`) beside it. The call preview
+4.4 MB (the assistant there is typed to: no speech recognition). The call preview
 reuses the window's picture already on the graphics card, so it costs about
 nothing, and only exists while the Call page is open; Isle never opens the
 camera or the microphone itself.
@@ -594,6 +606,14 @@ data. Please [open an issue](../../issues) and paste it there.
 
 With a .deb, .rpm or AUR package, Isle's commands are in `/usr/bin`: run
 them by name alone (`isled --doctor`, `isled --report`).
+
+## System Monitor
+
+Open **System** in the island to see CPU load, GPU utilization when the driver exposes it,
+RAM use and download and upload speeds. Isle samples while the page is open.
+It is off until you turn **System Monitor** on under **Settings → Pages**, where you can also move its tab.
+The **System Monitor** group on the same settings page controls the individual metrics
+and the refresh interval from 1 to 10 seconds.
 
 ## Uninstalling
 
@@ -698,9 +718,9 @@ for more details.
 
 The bundled [Inter](https://rsms.me/inter/) typeface (`data/fonts`) is under
 the [SIL Open Font License 1.1](data/fonts/Inter-LICENSE.txt). Lyrics come
-from [LRCLIB](https://lrclib.net). The Claude and OpenAI logos on the AI usage page
+from [LRCLIB](https://lrclib.net). The Claude, OpenAI, OpenCode and Qwen logos on the AI usage page
 come from [Simple Icons](https://simpleicons.org) (CC0); they are trademarks of
-Anthropic and OpenAI, shown only to name their plans. The assistant's face
+Anthropic, OpenAI, Anomaly and Alibaba Cloud, shown only to name their plans. The assistant's face
 takes its expressions from [bloub](https://github.com/jeremy-prt/bloub) by
 Jérémy Perret, under the MIT License
 ([notice](gnome-extension/NOTICE-bloub.txt)); its object shapes (a cat, a

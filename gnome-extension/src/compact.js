@@ -15,6 +15,7 @@ import St from 'gi://St';
 import {paletteFor} from './bot.js';
 import {BotIcon} from './botIcon.js';
 import {cssLength, iconSize, onUiScale, px, uiScale} from './compat.js';
+import {SIGN_CLEAR, fitSigns} from './barRules.js';
 import * as Format from './format.js';
 import * as Palette from './palette.js';
 import * as Playback from './playback.js';
@@ -286,6 +287,9 @@ export const CompactView = GObject.registerClass({
             if (!actor.natural_width_set || actor.natural_width !== width)
                 actor.width = width;
         };
+        // The island another height: its signs may fit it at another size.
+        if (size !== this._signsFor)
+            this._sizeSigns();
         // Each end's square as far in as it is from the top and bottom, and the cover's corner no nearer the
         // island's than that (a hanging island's are wider), in CSS pixels (St scales the style).
         const place = this._inBar ? 'inBar' : 'hanging';
@@ -452,7 +456,14 @@ export const CompactView = GObject.registerClass({
 
     /** The signs' sizes where the island is: below the bar, or in it as a notch or a pill. */
     get _sizes() {
-        return (this._large ? LARGE_SIZES : SIZES)[!this._inBar ? 'hanging' : this._pill ? 'pillInBar' : 'inBar'];
+        const sizes = (this._large ? LARGE_SIZES : SIZES)[!this._inBar ? 'hanging' : this._pill ? 'pillInBar' : 'inBar'];
+        if (!this._inBar || !this._pillHeight)
+            return sizes;
+        // A bar shorter than Isle's own: the signs keep clear of the island's edge. One object per fit, kept.
+        const room = Math.floor(this._pillHeight / uiScale() - 2 * SIGN_CLEAR);
+        if (this._fitted?.from !== sizes || this._fitted.room !== room)
+            this._fitted = {from: sizes, room, sizes: fitSigns(sizes, room)};
+        return this._fitted.sizes;
     }
 
     /** The island's height where the signs sit, in stage pixels, as the controller shapes it: known before it is laid
@@ -491,6 +502,7 @@ export const CompactView = GObject.registerClass({
     /** Sizes the signs set in stage pixels (cover, assistant, the timer's ring) for the place and the scale. */
     _sizeSigns() {
         const size = this._sizes;
+        this._signsFor = size;
         this._art.resize(size.art, size.artRadius);
         this._secondArt.resize(size.art, size.artRadius);
         this._assistant.resize(size.art, size.bot);

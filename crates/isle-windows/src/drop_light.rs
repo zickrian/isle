@@ -6,7 +6,7 @@
 //! colours flow round the island's edge as the GNOME island's 'aura' tint (glow.js), which comes and goes over
 //! TINT_FADE's 300 and 500 ms (island.js). Times are milliseconds on a clock that only goes forward.
 
-use crate::spring::{Config, Spring};
+use crate::spring::{Config, Spring, Surge};
 
 /// The system colours it flows in (palette.js), and CYAN.
 const BLUE: [f64; 3] = [0x0a as f64 / 255.0, 0x84 as f64 / 255.0, 1.0];
@@ -26,10 +26,20 @@ const SWELL: Config = Config {
     stiffness: 90.0,
     damping: 11.0,
 };
+/// How high the light bursts up the island (0..1): a breath as a file comes over the zone, more as it is let go,
+/// all the way as it lands (BURST).
+const BURST_OVER: f64 = 0.3;
+const BURST_LANDING: f64 = 0.45;
+const BURST_LANDED: f64 = 1.0;
+/// A landing kicks the swell this hard, and it may swell this far past full: the light a moment wider (KICK, PEAK).
+const KICK: f64 = 9.0;
+const PEAK: f64 = 1.4;
+/// The swell's spring counts in thousandths: a spring rests within a quarter of its unit (made for pixels).
+const UNIT: f64 = 1000.0;
 /// The flare stays this long before it sinks; a drop let go waits this long for the file to land; once its colour
 /// is gone the light keeps moving this long while it fades; new colours flow in over about three times this (s)
 /// (FLARE_MS, LANDING_MS, FADE_MS, COLOR_EASE).
-const FLARE_MS: f64 = 450.0;
+const FLARE_MS: f64 = 700.0;
 const LANDING_MS: f64 = 1500.0;
 const FADE_MS: f64 = 700.0;
 const COLOR_EASE: f64 = 0.12;
@@ -90,6 +100,8 @@ pub struct DropLight {
     /// Seconds it has flowed, and how bright it is.
     time: f64,
     level: Spring,
+    /// Its burst up the island as its state changes.
+    burst: Surge,
     timer: Option<(Timer, f64)>,
     /// Moving, and the last frame's time.
     running: bool,
@@ -107,6 +119,7 @@ impl Default for DropLight {
             file_colors: None,
             time: 0.0,
             level: Spring::new(0.0, SWELL),
+            burst: Surge::default(),
             timer: None,
             running: false,
             last: None,
@@ -132,9 +145,14 @@ impl DropLight {
         self.colors
     }
 
-    /// Seconds it has flowed, and how swollen it is (0..1).
+    /// Seconds it has flowed, and how swollen it is (0..1, and past it as a file lands).
     pub fn motion(&self) -> (f64, f64) {
-        (self.time, self.level.value.clamp(0.0, 1.0))
+        (self.time, (self.level.value / UNIT).clamp(0.0, PEAK))
+    }
+
+    /// How far up the island it bursts now (0..1).
+    pub fn burst(&self) -> f64 {
+        self.burst.value
     }
 
     /// How strong the tint is at `now` (0..1), eased out.
@@ -154,7 +172,7 @@ impl DropLight {
     pub fn set_file_colors(&mut self, colors: &[[f64; 3]]) {
         self.file_colors = match colors {
             [] => None,
-            [first] => Some([*first, mix(*first, WHITE, 0.5), mix(*first, BLUE, 0.3)]),
+            [first] => Some([*first, mix(*first, WHITE, 0.5), mix(*first, WHITE, 0.2)]),
             [first, second] => Some([*first, *second, mix(*first, WHITE, 0.5)]),
             [first, second, third, ..] => Some([*first, *second, *third]),
         };
@@ -191,11 +209,11 @@ impl DropLight {
         let rgb = color.unwrap_or(CYAN);
         self.set(
             State::Landed,
-            [rgb, mix(rgb, WHITE, 0.55), mix(rgb, BLUE, 0.35)],
+            [rgb, mix(rgb, WHITE, 0.55), mix(rgb, WHITE, 0.2)],
             now,
         );
         // A kick, so it overshoots and settles like a drop hitting water.
-        self.level.velocity += 5.0;
+        self.level.velocity += KICK * UNIT;
         self.timer = Some((Timer::Off, now + FLARE_MS));
     }
 
@@ -213,6 +231,14 @@ impl DropLight {
     fn set(&mut self, state: State, colors: [[f64; 3]; 3], now: f64) {
         self.timer = None;
         let was_on = self.state.is_some();
+        if self.state != Some(state) {
+            self.burst.kick(match state {
+                State::Over => BURST_OVER,
+                State::Full => 0.0,
+                State::Landing => BURST_LANDING,
+                State::Landed => BURST_LANDED,
+            });
+        }
         self.state = Some(state);
         self.target = colors;
         // Lit afresh, it starts in these colours; already lit, it eases to them.
@@ -256,11 +282,12 @@ impl DropLight {
         let breathing = look.breathe
             * (2.0 * std::f64::consts::PI * self.time / look.period / look.speed).sin();
         self.level.set_target(if self.state.is_some() {
-            look.level + breathing
+            (look.level + breathing) * UNIT
         } else {
             0.0
         });
         self.level.step(dt);
+        self.burst.step(dt);
         self.time += dt * look.speed;
         let k = 1.0 - (-dt / COLOR_EASE).exp();
         for (shown, target) in self.colors.iter_mut().zip(self.target) {
@@ -297,6 +324,20 @@ mod tests {
     }
 
     #[test]
+    fn it_bursts_up_as_a_file_comes_and_most_as_it_lands() {
+        let mut light = DropLight::default();
+        light.approach(true, false, 0.0);
+        run(&mut light, 0.0, 150.0);
+        let over = light.burst();
+        assert!(over > 0.1 && over <= BURST_OVER, "{over}");
+        run(&mut light, 150.0, 3000.0);
+        assert_eq!(light.burst(), 0.0);
+        light.land(None, 3000.0);
+        run(&mut light, 3000.0, 3150.0);
+        assert!(light.burst() > 0.5, "{}", light.burst());
+    }
+
+    #[test]
     fn a_full_shelf_glows_red_and_dim() {
         let mut light = DropLight::default();
         light.approach(true, true, 0.0);
@@ -316,14 +357,17 @@ mod tests {
         // It lands before the landing gives up.
         light.land(Some([0.1, 0.9, 0.1]), 300.0);
         assert_eq!(light.state(), Some(State::Landed));
-        run(&mut light, 300.0, 700.0);
+        run(&mut light, 300.0, 500.0);
+        // The kick swells it past full for a moment.
+        assert!(light.motion().1 > 1.05, "{}", light.motion().1);
+        run(&mut light, 500.0, 950.0);
         assert!(light.colors().is_some());
-        run(&mut light, 700.0, 800.0);
+        run(&mut light, 950.0, 1050.0);
         assert_eq!(light.colors(), None);
-        assert!(light.busy(900.0));
-        run(&mut light, 800.0, 1600.0);
-        assert!(!light.busy(1600.0));
-        assert!(light.strength(1600.0) < 1e-9);
+        assert!(light.busy(1150.0));
+        run(&mut light, 1050.0, 1850.0);
+        assert!(!light.busy(1850.0));
+        assert!(light.strength(1850.0) < 1e-9);
     }
 
     #[test]

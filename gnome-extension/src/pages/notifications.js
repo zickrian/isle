@@ -73,6 +73,11 @@ class NotificationsPage extends Page {
         return this._center.hasUnseen;
     }
 
+    /** How many notifications there are to show: the taller page grows by them (see `tallPageHeight`). */
+    get cards() {
+        return this._center.notifications.length;
+    }
+
     /** Unseen ones put a dot on the tab. */
     get hasNews() {
         return this._center.hasUnseen;

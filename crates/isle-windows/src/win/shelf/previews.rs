@@ -55,7 +55,7 @@ pub enum Look {
 pub struct Made {
     pub uri: String,
     pub look: Look,
-    /// Its colour for the drop light: its picture's main colour, else its kind's.
+    /// Its colour for the drop light: a picture's or a video's main colour, else its kind's.
     pub color: [f64; 3],
 }
 
@@ -243,8 +243,10 @@ fn make(factory: Option<&IWICImagingFactory>, job: &Job) -> Made {
             });
         let whole = !kind.fills();
         if let Some(pixels) = source.and_then(|s| square(factory, &s, picture, whole)) {
-            let color = sample(factory, &pixels)
-                .and_then(|sample| vivid_color(&sample))
+            // A page is mostly white: a document lights in its kind's colour (a PDF red, a spreadsheet green).
+            let color = (!whole)
+                .then(|| sample(factory, &pixels).and_then(|sample| vivid_color(&sample)))
+                .flatten()
                 .unwrap_or(fallback);
             return Made {
                 uri: job.uri.clone(),

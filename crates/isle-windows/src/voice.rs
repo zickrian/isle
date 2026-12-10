@@ -49,8 +49,6 @@ pub const IDEAS: [(&str, &str, bool); 3] = [
 pub const UNDO_MS: u32 = 5000;
 /// How many done steps show below the current one (MAX_DONE_STEPS).
 pub const MAX_DONE_STEPS: usize = 3;
-/// The greeting it opens with (GREETING).
-pub const GREETING: &str = "How can I help?";
 /// How each key typed lights the edge, as a syllable does (KEY_LEVEL); the light at rest with animations off
 /// (STILL_LEVEL).
 pub const KEY_LEVEL: f64 = 0.32;
@@ -79,7 +77,6 @@ pub const CHAT_FACE: f64 = 18.0;
 pub enum Phase {
     #[default]
     Listening,
-    Transcribing,
     Thinking,
     Acting,
     Reply,
@@ -90,7 +87,7 @@ pub enum Phase {
 impl Phase {
     /// The phases in which a request is being worked on (WORKING).
     pub fn working(self) -> bool {
-        matches!(self, Phase::Transcribing | Phase::Thinking | Phase::Acting)
+        matches!(self, Phase::Thinking | Phase::Acting)
     }
 }
 
@@ -104,11 +101,10 @@ pub struct Report {
     /// While it writes its answer, what it has said so far; while it works, what it is doing now.
     pub draft: String,
     pub activity: String,
-    /// What went wrong, and what to do about it; whether signing in or setting up speech fixes it.
+    /// What went wrong, and what to do about it; whether signing in fixes it.
     pub error: String,
     pub hint: String,
     pub sign_in: bool,
-    pub set_up: bool,
     /// The AI in use ("claude"…), for its sign-in.
     pub provider: String,
     /// The reply asks something back.
@@ -136,7 +132,6 @@ pub fn lines(
     let top = follow_up.unwrap_or_default().to_owned();
     match report.phase {
         Phase::Listening | Phase::Typing => (top, listening.to_owned(), true, false),
-        Phase::Transcribing => (top, "One moment\u{2026}".into(), true, false),
         Phase::Thinking => {
             let draft = clip(&report.draft);
             if !draft.is_empty() {
@@ -164,7 +159,7 @@ pub fn lines(
 /// until `report`; `last`, the phase before it). A new request, a new chat or the assistant opened again begin one.
 pub fn streams(before: bool, report: &Report, last: Phase) -> bool {
     match report.phase {
-        Phase::Listening | Phase::Typing | Phase::Transcribing => false,
+        Phase::Listening | Phase::Typing => false,
         Phase::Thinking if !report.draft.trim().is_empty() => true,
         Phase::Thinking | Phase::Acting => before && last.working(),
         Phase::Reply | Phase::Error => before,
@@ -370,7 +365,6 @@ pub fn level_for(phase: Phase, t: f64, mic: f64) -> f64 {
         Phase::Listening => mic,
         // Each key lights it a little, as a syllable does.
         Phase::Typing => 0.08 + 0.6 * mic,
-        Phase::Transcribing => 0.28 + 0.05 * (t * 2.0).sin(),
         Phase::Thinking | Phase::Acting => 0.32 + 0.08 * (t * 1.8).sin(),
         Phase::Reply => 0.12 + 0.03 * (t * 1.2).sin(),
         Phase::Error => 0.05,
@@ -385,7 +379,7 @@ pub fn close_after(report: &Report) -> u32 {
             let (base, per_char, max) = READ_MS;
             (base + per_char * report.reply.chars().count() as u32).min(max)
         }
-        _ if report.sign_in || report.set_up => READ_MS.2,
+        _ if report.sign_in => READ_MS.2,
         _ => ERROR_MS,
     }
 }
@@ -664,61 +658,6 @@ pub fn shortcut_name(modifiers: u32, key: u32) -> Option<String> {
     Some(parts.join("+"))
 }
 
-/// The one speech model Isle for Windows hears with, with nothing to choose: the smallest that writes down more
-/// than English well. On 25 recordings of spoken Indonesian (FLEURS), its language found by itself, tiny got 61%
-/// of the words wrong, base 44% and small 21%.
-pub const SPEECH_MODEL: &str = "small";
-/// Its file as `isle-setup-voice` downloads it: its name, its published SHA-256 and its size
-/// (scripts/setup-voice.sh), from whisper.cpp's own files.
-pub const SPEECH_FILE: (&str, &str, u64) = (
-    "ggml-small-q8_0.bin",
-    "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f",
-    264_464_607,
-);
-
-/// Where whisper.cpp's models and Silero's voice detector are published (WHISPER_URL, VAD_URL), and the
-/// detector's SHA-256.
-pub const WHISPER_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
-pub const VAD_URL: &str = "https://huggingface.co/ggml-org/whisper-vad/resolve/main";
-pub const VAD_SHA: &str = "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf";
-
-/// isled's words for what can go wrong in listening (assistant/mod.rs): nothing heard, a muted microphone, no
-/// microphone, speech recognition not set up, its model missing, or failing.
-pub const NOTHING_HEARD: (&str, &str) =
-    ("Didn\u{2019}t catch that", "Press Super+I and speak again.");
-pub const MUTED: (&str, &str) = (
-    "The microphone is muted",
-    "Unmute it, then press Super+I again.",
-);
-pub const NO_MIC: (&str, &str) = (
-    "No microphone",
-    "Check that a microphone is connected and not muted.",
-);
-pub const NOT_SET_UP: (&str, &str) = (
-    "Voice isn\u{2019}t set up",
-    "Set up downloads speech recognition, once.",
-);
-pub const MODEL_MISSING: (&str, &str) = (
-    "Speech model not downloaded",
-    "Set up downloads the one chosen in Settings.",
-);
-pub const SPEECH_FAILED: (&str, &str) = (
-    "Speech recognition failed",
-    "Try again. If it keeps failing, Set up puts it right.",
-);
-/// Speech recognition gave up on a request that took too long (Windows only: isled waits for it).
-pub const TOO_SLOW: (&str, &str) = (
-    "Speech recognition took too long",
-    "Try again, or type instead.",
-);
-
-/// It listens by itself at most this many times in a row, a question back shown this long first
-/// (VOICE_MAX_AUTO_LISTENS, VOICE_LISTEN_AGAIN_MS); listening shown this long without recording yet says
-/// "Getting ready…" (MIC_WAIT_MS).
-pub const MAX_AUTO_LISTENS: u32 = 2;
-pub const LISTEN_AGAIN_MS: u32 = 900;
-pub const MIC_WAIT_MS: u32 = 400;
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -785,10 +724,6 @@ mod tests {
         // Shift and a letter is typing; a key Isle can't name is none.
         assert_eq!(shortcut_name(4, 0x41), None);
         assert_eq!(shortcut_name(2, 0x1B), None);
-        assert_eq!(
-            isle_core::speech::model_file(SPEECH_MODEL).as_deref(),
-            Some(SPEECH_FILE.0)
-        );
     }
 
     #[test]
