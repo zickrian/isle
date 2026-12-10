@@ -29,17 +29,18 @@ import {Art, Bars, PrivacyDots, RecordingDot, Ring, icon, restsAt} from './widge
  * shrinks them all alike (see `_sizes`). `clock` is the island with nothing beside the clock, and the least it gets
  * beside an activity. */
 const SIZES = {
-    hanging: {clock: 152, art: 24, artRadius: 6, ring: 20, bars: 16, moon: 14, call: 15, bot: 19.5, weather: 16},
-    // In the bar the cover and the timer's ring keep to the row's other signs (the weather's icon).
-    inBar: {clock: 140, art: 20, artRadius: 5, ring: 16, bars: 15, moon: 14, call: 15, bot: 16.5, weather: 16},
-    pillInBar: {clock: 140, art: 18, artRadius: 5, ring: 15, bars: 14, moon: 14, call: 15, bot: 15, weather: 15},
+    hanging: {clock: 152, art: 26, artRadius: 7, ring: 22, bars: 16, moon: 14, call: 15, bot: 21.5, weather: 19},
+    // In the bar the cover fills the island but SIGN_CLEARANCE, and the timer's ring keeps to the weather's icon. The
+    // weather glyph draws inside ~75% of its box, so its box runs larger than the text beside it.
+    inBar: {clock: 140, art: 22, artRadius: 6, ring: 18, bars: 15, moon: 14, call: 15, bot: 18, weather: 19},
+    pillInBar: {clock: 140, art: 20, artRadius: 6, ring: 17, bars: 14, moon: 14, call: 15, bot: 16.5, weather: 18},
 };
 /** The same with Settings → Size on Large: the bar 2 px taller again (36 px), every sign and the type larger with
  * it, as clear of the island's edge as on Standard. */
 const LARGE_SIZES = {
-    hanging: {clock: 164, art: 27, artRadius: 7, ring: 22, bars: 18, moon: 15, call: 16, bot: 21.5, weather: 17},
-    inBar: {clock: 152, art: 22, artRadius: 6, ring: 18, bars: 17, moon: 15, call: 16, bot: 18, weather: 17},
-    pillInBar: {clock: 152, art: 20, artRadius: 6, ring: 16, bars: 15, moon: 15, call: 16, bot: 16.5, weather: 16},
+    hanging: {clock: 164, art: 28, artRadius: 7, ring: 24, bars: 18, moon: 15, call: 16, bot: 23, weather: 20},
+    inBar: {clock: 152, art: 24, artRadius: 7, ring: 20, bars: 17, moon: 15, call: 16, bot: 19.5, weather: 20},
+    pillInBar: {clock: 152, art: 22, artRadius: 6, ring: 18, bars: 15, moon: 15, call: 16, bot: 18, weather: 19},
 };
 /** The island's height below the top bar, or in it, until it is laid out (see `vfunc_allocate`); and its
  * corners' radius (COMPACT_RADIUS and IN_BAR_RADIUS in controller.js). */
@@ -299,12 +300,14 @@ export const CompactView = GObject.registerClass({
         return Math.max(px(clock), this._clockWidth, this._contentWidth);
     }
 
-    /** Current temperature and sky icon: shared with Calendar, no second weather request. */
+    /** Current temperature and sky icon: shared with Calendar, no second weather request. Gone while music plays
+     * (see `_refresh`), which has the island's room. */
     _syncWeather() {
         const view = this._weather?.view;
         const ready = this._settings.get_boolean('weather-in-calendar') && view?.status === 'ready';
         const before = this._centerRow ? this.preferredWidth : 0;
-        this._weatherBox.visible = Boolean(ready);
+        this._weatherReady = Boolean(ready);
+        this._weatherBox.visible = this._weatherReady && !Playback.isPlaying(this._daemon.state.nowPlaying);
         if (ready) {
             this._weatherIcon.gicon = icon(`${WeatherRules.iconFor(view.current.icon)}-fill`);
             this._weatherTemp.text = WeatherRules.formatTemp(view.current.temp,
@@ -644,6 +647,7 @@ export const CompactView = GObject.registerClass({
         // The title in the clock's place: only while the song plays and leads, so a pause gives the time back.
         this._showsSong = playing && primary === 'music' && !recording && this._settings.get_boolean('compact-song-title');
         // Another song while one shows: the old cover and title fade out first, and what follows waits for that.
+        this._weatherBox.visible = Boolean(this._weatherReady) && !playing;
         if (track && this._track && track !== this._track && this.mapped && St.Settings.get().enable_animations) {
             if (this._nextTrack === null) {
                 for (const actor of [art, this._song])
