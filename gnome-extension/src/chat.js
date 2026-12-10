@@ -16,7 +16,7 @@ import {copiedText, cutMessage} from './actionRules.js';
 import {BotIcon} from './botIcon.js';
 import {VERTICAL, iconSize, onUiScale, px} from './compat.js';
 import * as Format from './format.js';
-import {icon, iconButton, playMotion, slideBy, wrapLines} from './widgets.js';
+import {Marquee, icon, iconButton, playMotion, slideBy, wrapLines} from './widgets.js';
 
 /** The little face beside its answers, in CSS pixels (see `px`). */
 const FACE_SIZE = 18;
@@ -287,11 +287,9 @@ export const CommandCard = GObject.registerClass({
         this._head = head;
         const titles = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         this._title = label('', 'isle-card-title');
-        this._title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         this._subtitle = label('', 'isle-card-subtitle');
-        this._subtitle.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        titles.add_child(this._title);
-        titles.add_child(this._subtitle);
+        titles.add_child(new Marquee(this._title, {hover: head}));
+        titles.add_child(new Marquee(this._subtitle, {hover: head}));
         head.add_child(titles);
         this.add_child(head);
 

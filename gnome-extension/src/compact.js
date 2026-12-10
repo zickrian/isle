@@ -23,7 +23,7 @@ import {watchClock} from './wallClock.js';
 import {leftOf} from './timerRules.js';
 import {temperatureUnit} from './weather.js';
 import * as WeatherRules from './weatherRules.js';
-import {Art, Bars, PrivacyDots, RecordingDot, Ring, icon, restsAt} from './widgets.js';
+import {Art, Bars, Marquee, PrivacyDots, RecordingDot, Ring, icon, restsAt} from './widgets.js';
 
 /** Sizes hanging below the top bar, and inside it with smaller text, in CSS pixels, at most: a lower island
  * shrinks them all alike (see `_sizes`). `clock` is the island with nothing beside the clock, and the least it gets
@@ -160,9 +160,11 @@ export const CompactView = GObject.registerClass({
         // Never "1:0…": the one fading out may be wider than the room left for the one fading in.
         for (const time of [this._clockDate, this._clockTime, this._meridiem, this._elapsed])
             time.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
-        // The playing song's title and artist, in place of the clock (Settings): one label, so it is cut as one.
-        this._song = new St.Label({style_class: 'isle-compact-song', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER, visible: false});
-        this._song.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        // The playing song's title and artist, in place of the clock (Settings): one label, so it is cut as one, and
+        // past SONG_MAX it scrolls round by itself.
+        this._song = new Marquee(new St.Label({style_class: 'isle-compact-song', y_align: Clutter.ActorAlign.CENTER}),
+            {auto: true});
+        this._song.set({x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER, visible: false});
         /** The song shown ("title\nartist"), and the one a fade is making way for (see `_refresh`). */
         this._track = '';
         this._nextTrack = null;
@@ -394,7 +396,7 @@ export const CompactView = GObject.registerClass({
 
     /** The song's label as wide as its words, SONG_MAX at most (cut short past it); that width, in stage pixels. */
     _fitSong() {
-        const text = this._song.clutter_text;
+        const text = this._song.label.clutter_text;
         // Measured only for new words or another size of type, and on a copy laid out with no width: the label's
         // own, once cut short, would answer with the width it was cut to.
         const key = `${this._songMarkup}\n${text.font_name}`;
@@ -645,9 +647,9 @@ export const CompactView = GObject.registerClass({
         const art = primary === 'music' ? this._art : this._secondArt;
         const track = hasTrack ? `${nowPlaying.title}\n${nowPlaying.artist ?? ''}` : '';
         // The title in the clock's place: only while the song plays and leads, so a pause gives the time back.
+        this._weatherBox.visible = Boolean(this._weatherReady) && !playing;
         this._showsSong = playing && primary === 'music' && !recording && this._settings.get_boolean('compact-song-title');
         // Another song while one shows: the old cover and title fade out first, and what follows waits for that.
-        this._weatherBox.visible = Boolean(this._weatherReady) && !playing;
         if (track && this._track && track !== this._track && this.mapped && St.Settings.get().enable_animations) {
             if (this._nextTrack === null) {
                 for (const actor of [art, this._song])
@@ -670,7 +672,7 @@ export const CompactView = GObject.registerClass({
             const markup = `${GLib.markup_escape_text(`${nowPlaying.title}`, -1)}${artist}`;
             if (this._songMarkup !== markup) {
                 this._songMarkup = markup;
-                this._song.clutter_text.set_markup(markup);
+                this._song.setMarkup(markup);
             }
         }
 

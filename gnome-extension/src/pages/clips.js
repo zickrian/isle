@@ -15,7 +15,7 @@ import St from 'gi://St';
 import {CARD_PICTURE, LARGE_PICTURE, thumbSize} from '../clipRules.js';
 import {VERTICAL, iconSize, onUiScale, uiScale} from '../compat.js';
 import * as Format from '../format.js';
-import {Picture, icon, iconButton, label, scrollSideways, wrapLines} from '../widgets.js';
+import {Marquee, Picture, icon, iconButton, label, scrollSideways, wrapLines} from '../widgets.js';
 import {SHELF_CAPACITY} from './files.js';
 
 /** isled keeps 20 recent items and up to 10 pinned ones. */
@@ -533,10 +533,9 @@ export const ClipsView = GObject.registerClass({
             const box = new St.BoxLayout({...VERTICAL, style_class: 'isle-clip-body', x_expand: true, y_expand: true});
             const link = item.preview.trim();
             const host = label(hostOf(link), 'isle-clip-host');
-            host.clutter_text.ellipsize = Pango.EllipsizeMode.END;
             const url = label(link.replace(/^https?:\/\//i, ''), 'isle-clip-url', {y_expand: true, y_align: Clutter.ActorAlign.FILL});
             wrapLines(url, Pango.EllipsizeMode.END);
-            box.add_child(host);
+            box.add_child(new Marquee(host, {hover: box}));
             box.add_child(url);
             return box;
         }

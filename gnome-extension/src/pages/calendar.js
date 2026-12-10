@@ -8,7 +8,6 @@ import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
-import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
@@ -17,7 +16,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {REMINDER_LATE_MS, occurrenceKey, parseReminderId, spanOf, standsInFor} from '../calendarRules.js';
 import {VERTICAL, cssLength, iconSize, onUiScale, px, uiScale} from '../compat.js';
 import * as Format from '../format.js';
-import {icon, iconButton, label, underGear} from '../widgets.js';
+import {Marquee, icon, iconButton, label, underGear} from '../widgets.js';
 import {WeatherService, temperatureUnit} from '../weather.js';
 import * as WeatherRules from '../weatherRules.js';
 import {activeRowIndex, agendaHeight, calendarUuid, pageHeightFor, rowScrollTarget} from '../calendarRules.js';
@@ -45,48 +44,6 @@ function dayStyle(row, large) {
         day: `width: ${cssLength(size)}; height: ${cssLength(size)}; border-radius: ${cssLength(size / 2)}; font-size: ${cssLength(font)};`,
         dot: `margin-bottom: ${cssLength(dotFromBottom)};`,
     };
-}
-
-/** Pixels a cut-off event title moves each second while the pointer is on its row (CSS pixels). */
-const TITLE_SCROLL_SPEED = 32;
-
-/** An event's title, cut off with "…" where it is too long; while the pointer is on `row` it scrolls round and round
- * instead (the title, a gap, the title again: a seamless loop), back to "…" as the pointer leaves. */
-function scrollingTitle(row, text) {
-    // The reel is laid out at its own width and clipped; it takes no width from the row (natural 0).
-    const clip = new St.Widget({clip_to_allocation: true, x_expand: true, min_width: 0, natural_width: 0});
-    const reel = new St.BoxLayout({style_class: 'isle-cal-event-title-reel'});
-    const title = label(text, 'isle-cal-event-title');
-    title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-    const again = label(text, 'isle-cal-event-title', {visible: false});
-    reel.add_child(title);
-    reel.add_child(again);
-    clip.add_child(reel);
-    let scrolling = false;
-    clip.connect('notify::width', () => {
-        if (!scrolling)
-            reel.width = clip.width;
-    });
-    onHover(row, hovered => {
-        if (hovered && !scrolling && title.clutter_text.get_layout().is_ellipsized() &&
-            St.Settings.get().enable_animations) {
-            scrolling = true;
-            title.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
-            again.show();
-            reel.width = -1;
-            const distance = title.get_preferred_width(-1)[1] + reel.get_theme_node().get_length('spacing');
-            reel.ease({translation_x: -distance, duration: Math.round(distance / px(TITLE_SCROLL_SPEED) * 1000),
-                delay: 400, repeatCount: -1, mode: Clutter.AnimationMode.LINEAR});
-        } else if (!hovered && scrolling) {
-            scrolling = false;
-            reel.remove_all_transitions();
-            reel.translation_x = 0;
-            again.hide();
-            title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-            reel.width = clip.width;
-        }
-    });
-    return clip;
 }
 
 /** Events of a desktop calendar with no colour of its own (blue), and Isle's own (orange), as RGB. */
@@ -426,9 +383,8 @@ export const CalendarPage = GObject.registerClass({
         const heading = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-day-heading', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         this._dayWeekday = label('', 'isle-cal-day-weekday');
         this._dayName = label('', 'isle-cal-day-name');
-        this._dayName.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         heading.add_child(this._dayWeekday);
-        heading.add_child(this._dayName);
+        heading.add_child(new Marquee(this._dayName));
         header.add_child(heading);
         this._inlineWeather = new St.BoxLayout({style_class: 'isle-cal-inline-weather', y_align: Clutter.ActorAlign.CENTER,
             visible: false});
@@ -470,9 +426,8 @@ export const CalendarPage = GObject.registerClass({
             y_align: Clutter.ActorAlign.CENTER, accessible_name: 'Calendar for new events', visible: false});
         this._targetDot = new St.Widget({style_class: 'isle-cal-target-dot', y_align: Clutter.ActorAlign.CENTER});
         this._targetName = label('', 'isle-cal-target-name');
-        this._targetName.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         this._target.add_child(this._targetDot);
-        this._target.add_child(this._targetName);
+        this._target.add_child(new Marquee(this._targetName, {hover: this._target}));
         this._target.add_child(new St.Icon({gicon: icon('isle-chevron-down-symbolic'), icon_size: iconSize(10),
             style_class: 'isle-cal-target-arrow', y_align: Clutter.ActorAlign.CENTER}));
         // The end of the field: when the line typed takes place, then the chip (once there is a choice).
@@ -625,9 +580,7 @@ export const CalendarPage = GObject.registerClass({
             const row = new St.BoxLayout({style_class: 'isle-cal-world-row'});
             clock.icon = new St.Icon({style_class: 'isle-cal-world-icon', y_align: Clutter.ActorAlign.CENTER});
             row.add_child(clock.icon);
-            const city = label(name, 'isle-cal-world-city', {x_expand: true});
-            city.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-            row.add_child(city);
+            row.add_child(new Marquee(label(name, 'isle-cal-world-city', {x_expand: true}), {hover: row}));
             clock.meta = label('', 'isle-cal-world-meta');
             row.add_child(clock.meta);
             clock.time = label('', 'isle-cal-world-time');
@@ -1363,13 +1316,9 @@ export const CalendarPage = GObject.registerClass({
         const box = new St.BoxLayout({style_class: 'isle-cal-target-row-box', x_expand: true});
         box.add_child(new St.Widget({style_class: 'isle-cal-target-dot', y_align: Clutter.ActorAlign.CENTER,
             style: `background-color: ${calendar.color || cssColor(SYSTEM_COLOR)};`}));
-        const name = label(calendar.name, 'isle-cal-target-row-name', {x_expand: true});
-        name.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        box.add_child(name);
+        box.add_child(new Marquee(label(calendar.name, 'isle-cal-target-row-name', {x_expand: true}), {hover: box}));
         if (calendar.account && calendar.account !== calendar.name) {
-            const account = label(calendar.account, 'isle-cal-target-row-account');
-            account.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-            box.add_child(account);
+            box.add_child(new Marquee(label(calendar.account, 'isle-cal-target-row-account'), {hover: box}));
         }
         const tick = new St.Icon({gicon: icon('isle-check-symbolic'), icon_size: iconSize(12), style_class: 'isle-cal-target-tick',
             y_align: Clutter.ActorAlign.CENTER, opacity: chosen ? 255 : 0});
@@ -1422,7 +1371,7 @@ export const CalendarPage = GObject.registerClass({
             y_align: Clutter.ActorAlign.CENTER}));
         // The title in bold, its time dim under it.
         const text = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-event-text', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-        text.add_child(scrollingTitle(row, event.title));
+        text.add_child(new Marquee(label(event.title, 'isle-cal-event-title', {x_expand: true}), {hover: row}));
         row.add_child(text);
 
         let when = 'All day';

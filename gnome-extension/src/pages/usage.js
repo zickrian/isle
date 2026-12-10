@@ -15,7 +15,7 @@ import {VERTICAL, iconSize, px} from '../compat.js';
 import * as Format from '../format.js';
 import {PROVIDER_ORDER, pageOrder} from '../pageOrder.js';
 import * as Palette from '../palette.js';
-import {icon, label, slideBy} from '../widgets.js';
+import {Marquee, icon, label, slideBy} from '../widgets.js';
 import {Page} from './page.js';
 
 /** A limit warns (an alert) and then turns red at these shares; Settings may move them (see `setMarks`). */
@@ -441,8 +441,7 @@ class UsagePage extends Page {
         const limit = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-limit', x_expand: true});
         const line = new St.BoxLayout({style_class: 'isle-usage-line'});
         const title = label(name, `isle-usage-window${single ? '' : ' small'}`, {x_expand: true});
-        title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        line.add_child(title);
+        line.add_child(new Marquee(title, {hover: limit}));
         const reset = resetsAt > 0 && where !== 'row' && where !== 'column'
             ? label(resets(resetsAt, !single), 'isle-usage-reset') : null;
         if (reset)

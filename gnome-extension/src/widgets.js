@@ -122,6 +122,134 @@ export function label(text, styleClass, props = {}) {
     return new St.Label({text, style_class: styleClass, y_align: Clutter.ActorAlign.CENTER, ...props});
 }
 
+/** How fast a cut-off line scrolls (CSS pixels a second), the gap between its end and its start coming round again,
+ * and the pause before it moves (ms). */
+const MARQUEE_SPEED = 32;
+const MARQUEE_GAP = 32;
+const MARQUEE_DELAY = {hover: 400, auto: 1500};
+
+/** A one-line label cut off with "…" where it is too long, that scrolls round instead (the text, a gap, the text
+ * again: a seamless loop): always while on screen (`auto`), or while the pointer is on `hover` (default: itself).
+ * Back to "…" when it stops. Takes the label's place and its x_expand/align; reach the label as `.label`. */
+export const Marquee = GObject.registerClass(
+class Marquee extends St.Widget {
+    _init(label, {auto = false, hover = null} = {}) {
+        super._init({clip_to_allocation: true, x_expand: label.x_expand, x_align: label.x_align, y_align: label.y_align});
+        label.x_expand = false;
+        label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this.label = label;
+        this._again = new St.Label({style_class: label.style_class, visible: false});
+        this.add_child(label);
+        this.add_child(this._again);
+        this._auto = auto;
+        this._hovered = false;
+        this._scrolling = false;
+        this._width = 0;
+        this._markup = null;
+        label.connect('notify::text', () => this._restart());
+        this.connect('notify::mapped', () => this._restart());
+        if (!auto) {
+            const target = hover ?? this;
+            target.reactive = true;
+            const enter = target.connect('enter-event', () => {
+                this._hovered = true;
+                this._restart();
+                return Clutter.EVENT_PROPAGATE;
+            });
+            const leave = target.connect('leave-event', (_actor, event) => {
+                const related = event.get_related();
+                if (!related || !target.contains(related)) {
+                    this._hovered = false;
+                    this._restart();
+                }
+                return Clutter.EVENT_PROPAGATE;
+            });
+            if (target !== this)
+                this.connect('destroy', () => [enter, leave].forEach(id => target.disconnect(id)));
+        }
+        this.connect('destroy', () => {
+            if (this._idle)
+                GLib.source_remove(this._idle);
+            this._idle = 0;
+        });
+    }
+
+    /** Pango markup for the label (and the copy that follows it round). */
+    setMarkup(markup) {
+        this._markup = markup;
+        this.label.clutter_text.set_markup(markup);
+    }
+
+    vfunc_get_preferred_width(forHeight) {
+        return [0, this.label.get_preferred_width(forHeight)[1]];
+    }
+
+    vfunc_get_preferred_height(forWidth) {
+        return this.label.get_preferred_height(forWidth);
+    }
+
+    vfunc_allocate(box) {
+        this.set_allocation(box);
+        const width = box.get_width(), height = box.get_height();
+        const [, natural] = this.label.get_preferred_width(-1);
+        const [, tall] = this.label.get_preferred_height(-1);
+        const y = Math.round((height - tall) / 2);
+        const shown = this._scrolling ? natural : Math.min(width, natural);
+        this.label.allocate(new Clutter.ActorBox({x1: 0, y1: y, x2: shown, y2: y + tall}));
+        const x = natural + px(MARQUEE_GAP);
+        this._again.allocate(new Clutter.ActorBox({x1: x, y1: y, x2: x + natural, y2: y + tall}));
+        // Another width may cut it off, or free it: looked at again once laid out (never while being laid out).
+        if (Math.abs(width - this._width) >= 0.5) {
+            this._width = width;
+            this._restart();
+        }
+    }
+
+    /** Stops, then scrolls again if it is still wanted and cut off; once laid out. */
+    _restart() {
+        if (this._idle)
+            return;
+        this._idle = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._idle = 0;
+            this._stop();
+            const wanted = this.mapped && (this._auto || this._hovered) && St.Settings.get().enable_animations;
+            const natural = this.label.get_preferred_width(-1)[1];
+            if (wanted && natural > this._width + 0.5)
+                this._start(natural);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _start(natural) {
+        this._scrolling = true;
+        this.label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+        if (this._markup !== null && this.label.clutter_text.use_markup)
+            this._again.clutter_text.set_markup(this._markup);
+        else
+            this._again.text = this.label.text;
+        this._again.show();
+        this.queue_relayout();
+        const distance = natural + px(MARQUEE_GAP);
+        const ease = {translation_x: -distance, duration: Math.round(distance / px(MARQUEE_SPEED) * 1000),
+            delay: MARQUEE_DELAY[this._auto ? 'auto' : 'hover'], repeatCount: -1, mode: Clutter.AnimationMode.LINEAR};
+        this.label.ease(ease);
+        this._again.ease(ease);
+    }
+
+    _stop() {
+        if (!this._scrolling)
+            return;
+        this._scrolling = false;
+        for (const actor of [this.label, this._again]) {
+            actor.remove_all_transitions();
+            actor.translation_x = 0;
+        }
+        this._again.hide();
+        this.label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this.queue_relayout();
+    }
+});
+
 /** Its wrapping, ellipsizing label (aligned FILL) no taller than `lines` lines: given that height, Pango ends the last
  * in "…". */
 export const Lines = GObject.registerClass(

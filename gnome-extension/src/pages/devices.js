@@ -10,11 +10,10 @@
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
-import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {VERTICAL, px} from '../compat.js';
-import {LOW_BATTERY, deviceIcon, icon, label} from '../widgets.js';
+import {LOW_BATTERY, Marquee, deviceIcon, icon, label} from '../widgets.js';
 import {Page} from './page.js';
 
 /** Sizes in CSS pixels (see `px`): the room between cards, and the page's own top padding (`.isle-page`). */
@@ -135,12 +134,11 @@ class DeviceCard extends St.BoxLayout {
         const texts = new St.BoxLayout({...VERTICAL, style_class: 'isle-device-texts', x_expand: true,
             y_align: Clutter.ActorAlign.CENTER});
         this._name = label('', 'isle-device-name');
-        this._name.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         const status = new St.BoxLayout({style_class: 'isle-device-status'});
         status.add_child(new St.Widget({style_class: 'isle-device-dot', y_align: Clutter.ActorAlign.CENTER}));
         this._status = label('Connected', 'isle-device-connected');
         status.add_child(this._status);
-        texts.add_child(this._name);
+        texts.add_child(new Marquee(this._name, {hover: this}));
         texts.add_child(status);
 
         const power = new St.BoxLayout({style_class: 'isle-device-power', y_align: Clutter.ActorAlign.CENTER});

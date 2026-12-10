@@ -13,7 +13,7 @@ import {VERTICAL, iconSize, px} from '../compat.js';
 import * as Format from '../format.js';
 import {ROWS_AT_ONCE, listChanges, shownText} from '../notificationRules.js';
 import {notificationIcon, plainBody} from '../notifications.js';
-import {Lines, WrapLayout, icon, iconButton, isSymbolic, label, ownIcon, pillButton, setButtonIcon, wrapLines, underGear} from '../widgets.js';
+import {Lines, Marquee, WrapLayout, icon, iconButton, isSymbolic, label, ownIcon, pillButton, setButtonIcon, wrapLines, underGear} from '../widgets.js';
 import {Page} from './page.js';
 
 /** A card offers at most this many of its notification's buttons ("Mark as read", "Accept"). */
@@ -103,8 +103,7 @@ class NotificationsPage extends Page {
         this._dndNote.add_child(new St.Icon({gicon: icon('isle-moon'), icon_size: iconSize(10), opacity: 130, y_align: Clutter.ActorAlign.CENTER}));
         const text = label('Do Not Disturb: new ones wait here; urgent ones still show', 'isle-notifications-dnd-text',
             {x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-        text.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        this._dndNote.add_child(text);
+        this._dndNote.add_child(new Marquee(text, {hover: this._dndNote}));
         return this._dndNote;
     }
 
@@ -236,7 +235,6 @@ class NotificationsPage extends Page {
     _group() {
         const group = {expanded: false, notifications: []};
         group.name = label('', 'isle-notification-group-title', {x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-        group.name.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         group.more = label('', 'isle-notification-group-more', {y_align: Clutter.ActorAlign.CENTER});
         group.chevron = new St.Icon({gicon: icon('isle-chevron-down-symbolic'), icon_size: iconSize(10), style_class: 'isle-notification-group-chevron',
             y_align: Clutter.ActorAlign.CENTER});
@@ -246,7 +244,7 @@ class NotificationsPage extends Page {
         group.toggle = new St.Button({style_class: 'isle-notification-group-toggle', child: toggleContent, can_focus: true});
         group.toggle.connect('clicked', () => this._setExpanded(group, !group.expanded));
         group.header = new St.BoxLayout({style_class: 'isle-notification-group-header', visible: false});
-        group.header.add_child(group.name);
+        group.header.add_child(new Marquee(group.name, {hover: group.header}));
         group.header.add_child(group.toggle);
 
         group.body = new St.BoxLayout({...VERTICAL, style_class: 'isle-notification-group-rows'});
@@ -380,10 +378,9 @@ class NotificationsPage extends Page {
         // On one line: a title may hold line breaks too.
         const title = label(shownText((notification.title || notification.source?.title || '').replace(/\s+/g, ' ').trim()),
             'isle-notification-title');
-        title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         const texts = new St.BoxLayout({...VERTICAL, style_class: 'isle-notification-texts', x_expand: true,
             y_align: Clutter.ActorAlign.CENTER});
-        texts.add_child(title);
+        texts.add_child(new Marquee(title, {hover: content}));
         // While the screen is shared, only who wrote, not what.
         const text = this._bodyText(notification);
         if (text) {

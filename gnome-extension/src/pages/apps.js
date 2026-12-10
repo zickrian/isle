@@ -6,13 +6,12 @@
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
-import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import {VERTICAL, iconSize} from '../compat.js';
 import * as Format from '../format.js';
-import {icon, label} from '../widgets.js';
+import {Marquee, icon, label} from '../widgets.js';
 import {Page} from './page.js';
 
 const PERIODS = [
@@ -180,8 +179,7 @@ class AppsPage extends Page {
         }));
 
         const name = label(shellApp?.get_name() ?? app.name ?? app.id, 'isle-apps-name', {x_expand: true});
-        name.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        row.add_child(name);
+        row.add_child(new Marquee(name, {hover: row}));
         const bar = new Bar(Math.max(0, app.ms) / most);
         row.add_child(bar);
         const time = label(Format.hoursMinutes(app.ms), 'isle-apps-time');

@@ -6,7 +6,6 @@
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
-import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {CavaSource, cavaInstalled} from '../cava.js';
@@ -15,7 +14,7 @@ import {VERTICAL, iconSize, onUiScale, px} from '../compat.js';
 import {EXPANDED_WIDTH, LARGE_WIDTH, PAGE_HEIGHT} from '../expanded.js';
 import * as Format from '../format.js';
 import * as Playback from '../playback.js';
-import {Art, Bars, Slider, fence, icon, iconButton, label, ownIcon, restsAt, setButtonIcon, setEnabled, smallCover, coverKey, underGear} from '../widgets.js';
+import {Art, Bars, Marquee, Slider, fence, icon, iconButton, label, ownIcon, restsAt, setButtonIcon, setEnabled, smallCover, coverKey, underGear} from '../widgets.js';
 import {LyricsPane} from './lyrics.js';
 import {Page} from './page.js';
 
@@ -191,15 +190,13 @@ export const MediaPage = GObject.registerClass({
         return box;
     }
 
-    /** Title over artist, each cut short with an ellipsis. */
+    /** Title over artist, each cut short with an ellipsis, scrolling while the pointer is on the page. */
     _texts(titleClass, artistClass) {
         const box = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style_class: 'isle-player-texts'});
         const title = label('', titleClass);
         const artist = label('', artistClass);
-        for (const text of [title, artist]) {
-            text.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-            box.add_child(text);
-        }
+        for (const text of [title, artist])
+            box.add_child(new Marquee(text, {hover: this}));
         this._titles.push(title);
         this._artists.push(artist);
         return box;
@@ -309,7 +306,7 @@ export const MediaPage = GObject.registerClass({
         this._pin = iconButton('isle-pin', 'isle-button-flat isle-mode-toggle isle-lyrics-pin', () => (this.pinned = !this._pinned),
             {size: 13, accessibleName: 'Keep the lyrics open'});
         this._pin.set({x_expand: false, y_align: Clutter.ActorAlign.CENTER});
-        const title = this._titles[this._titles.length - 1];
+        const title = this._titles[this._titles.length - 1].get_parent();
         texts.remove_child(title);
         title.x_expand = true;
         const titleLine = new St.BoxLayout({style_class: 'isle-lyrics-title-line'});

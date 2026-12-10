@@ -8,7 +8,6 @@ import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
-import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {VERTICAL, iconSize, onUiScale, px, uiScale} from '../compat.js';
@@ -16,7 +15,7 @@ import {PAGE_HEIGHT} from '../expanded.js';
 import * as Format from '../format.js';
 import {roundCorners} from '../glass.js';
 import * as Theme from '../theme.js';
-import {icon, label, setEnabled} from '../widgets.js';
+import {Marquee, icon, label, setEnabled} from '../widgets.js';
 import {Page} from './page.js';
 
 /** Sizes in CSS pixels (see `px`). */
@@ -251,9 +250,8 @@ class CallPage extends Page {
         const head = new St.BoxLayout({style_class: 'isle-call-head'});
         this._appIcon = new St.Icon({icon_size: iconSize(20), y_align: Clutter.ActorAlign.CENTER});
         this._name = label('', 'isle-call-name');
-        this._name.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         head.add_child(this._appIcon);
-        head.add_child(this._name);
+        head.add_child(new Marquee(this._name, {hover: side}));
         side.add_child(head);
 
         // "Video call · 12:34", the time in green as in the closed island.
