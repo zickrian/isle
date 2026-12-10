@@ -960,7 +960,7 @@ colour.
 | State | Text | End button |
 |---|---|---|
 | Listening | "How can I help?" (a follow-up: what it asked) | keyboard (type instead) |
-| Typing | a pill field, Send inside it (dim until there is text) | – |
+| Typing | a pill field, Send inside it (dim until there is text or an image) | – |
 | Working | what was heard, the step now, done steps ticked below | Stop (a white square) |
 | Answer | what was heard, the answer | keyboard (follow up) |
 | Error | what went wrong, what to do, and Sign in or Set up when that fixes it | keyboard |
@@ -1007,9 +1007,14 @@ with + and a chevron to close; a time between messages more than 5 minutes
 apart; your messages as right-aligned bubbles; answers on the left after a
 small bot; commands that ran as one-line terminals with how they went. The
 field stays at the bottom, with the mic in it until there are words, then
-Send. Text can be selected and is copied as the selection settles; a click
-on a command copies it. Only the newest messages are laid out, older ones
-as the list is scrolled up to them, and a message of more than 8,000
+Send. Ctrl+V in the field pastes a PNG from the clipboard as an attachment
+(up to four, above the field, each with × to remove); a request can be
+images alone or images with text. A sent bubble shows the thumbnails above
+its text, as soon as it is sent. Images are sent to Claude Code, Codex and
+opencode; Grok, Pi and Antigravity answer that pasted images are not
+supported yet. Text can be selected and is copied as the selection settles;
+a click on a command copies it. Only the newest messages are laid out, older
+ones as the list is scrolled up to them, and a message of more than 8,000
 characters shows cut; closing the assistant lets its rows go (the
 conversation itself is isled's). + shows "Started a new chat · Undo" for 5 s.
 

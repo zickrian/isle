@@ -5,6 +5,8 @@
 //! answer, what its events say it does, its answer, and which of the user's settings say how they sign in. Starting
 //! it and reading its output are each system's own (isled's tokio, Isle for Windows' threads).
 
+use std::path::PathBuf;
+
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -53,6 +55,53 @@ pub fn message(prompt: &str) -> String {
     let message =
         serde_json::json!({"type": "user", "message": {"role": "user", "content": prompt}});
     format!("{message}\n")
+}
+
+/// A request with attached PNG images as Claude Code reads it on its stdin: one line of JSON.
+pub fn message_with_images(prompt: &str, images: &[PathBuf]) -> std::io::Result<String> {
+    if images.is_empty() {
+        return Ok(message(prompt));
+    }
+    let mut content = Vec::with_capacity(images.len() + 1);
+    for path in images {
+        let bytes = std::fs::read(path)?;
+        content.push(serde_json::json!({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": encode_base64(&bytes),
+            }
+        }));
+    }
+    content.push(serde_json::json!({"type": "text", "text": prompt}));
+    let message =
+        serde_json::json!({"type": "user", "message": {"role": "user", "content": content}});
+    Ok(format!("{message}\n"))
+}
+
+fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = chunk.get(1).copied().map_or(0, u32::from);
+        let b2 = chunk.get(2).copied().map_or(0, u32::from);
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
 }
 
 /// The events worth parsing (each with its quotes): its first event and its answer carry the conversation's id;
@@ -187,5 +236,22 @@ mod tests {
         assert!(line.ends_with('\n'));
         let sent: Value = serde_json::from_str(&line).unwrap();
         assert_eq!(sent["message"]["content"], "hi");
+    }
+
+    #[test]
+    fn encodes_images_in_claude_message() {
+        let dir = std::env::temp_dir().join(format!("isle-claude-img-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("test.png");
+        std::fs::write(&path, b"PNG!").unwrap();
+        let line = message_with_images("look", std::slice::from_ref(&path)).unwrap();
+        let sent: Value = serde_json::from_str(&line).unwrap();
+        let content = sent["message"]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[0]["type"], "image");
+        assert_eq!(content[0]["source"]["data"], "UE5HIQ==");
+        assert_eq!(content[1]["type"], "text");
+        assert_eq!(content[1]["text"], "look");
+        std::fs::remove_dir_all(dir).ok();
     }
 }

@@ -30,6 +30,7 @@ mod tasks;
 mod whisper;
 
 use std::collections::{HashSet, VecDeque};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use jiff::civil::Date;
@@ -235,6 +236,7 @@ pub enum Command {
     Warm(Box<Context>),
     Listen(Box<Context>),
     Ask(String, Box<Context>),
+    AskWithImages(String, Vec<PathBuf>, Box<Context>),
     Stop,
     End,
     /// What the actions handed out as `step` did, as JSON `[{type, ok, detail}]`.
@@ -340,6 +342,30 @@ impl AssistantService {
         self.free_for(true)?;
         self.send(Command::Ask(
             text.to_owned(),
+            Box::new(context(context_json)?),
+        ))
+    }
+
+    /// Answers a typed request with attached PNG images.
+    async fn ask_with_images(
+        &self,
+        text: &str,
+        images: Vec<Vec<u8>>,
+        context_json: &str,
+        #[zbus(connection)] connection: &Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<()> {
+        crate::caller::shell_only(connection, &header).await?;
+        self.free_for(true)?;
+        let mut paths = Vec::with_capacity(images.len());
+        for bytes in images {
+            let path = chat::save_image(&bytes)
+                .map_err(|err| fdo::Error::InvalidArgs(format!("invalid image: {err}")))?;
+            paths.push(path);
+        }
+        self.send(Command::AskWithImages(
+            text.to_owned(),
+            paths,
             Box::new(context(context_json)?),
         ))
     }
@@ -946,10 +972,20 @@ impl Talk {
             store.remove();
             chat = Chat::default();
         }
-        Self {
+        let talk = Self {
             chat,
             store,
             undo: None,
+        };
+        talk.prune_images();
+        talk
+    }
+
+    /// Deletes chat image files no longer referenced by the current or undo chat.
+    fn prune_images(&self) {
+        match &self.undo {
+            Some((old, _)) => chat::prune_images(&[&self.chat, old]),
+            None => chat::prune_images(&[&self.chat]),
         }
     }
 
@@ -971,6 +1007,7 @@ impl Talk {
         } else {
             self.store.save(&self.chat);
         }
+        self.prune_images();
     }
 
     /// Ends the conversation: the island's, the saved one and the AI's are all deleted.
@@ -978,6 +1015,7 @@ impl Talk {
         session.drop_conversation();
         self.chat = Chat::default();
         self.store.remove();
+        self.prune_images();
     }
 
     /// Ends it if it is over (see `Chat::expired`); true if it was.
@@ -1143,12 +1181,33 @@ pub async fn run(iface: InterfaceRef<AssistantService>, data: Sources, mut comma
                     &data,
                     &mut session,
                     &mut talk,
-                    Some(text),
+                    Some((text, Vec::new())),
                     &mut commands,
                     &mut later,
                 )
                 .await;
                 // A command it ran and stopped following (Cancel, or out of time) is followed on.
+                look_after_tasks(&iface, &mut following).await;
+                interrupted
+            }
+            Command::AskWithImages(text, images, context) => {
+                keep = Keep::parse(&context.keep_chat);
+                if talk.end_if_over(&mut session, keep) {
+                    show_history(&iface, &talk.chat).await;
+                }
+                session.resume(today());
+                session.adopt(*context);
+                session.open = true;
+                let interrupted = turn(
+                    &iface,
+                    &data,
+                    &mut session,
+                    &mut talk,
+                    Some((text, images)),
+                    &mut commands,
+                    &mut later,
+                )
+                .await;
                 look_after_tasks(&iface, &mut following).await;
                 interrupted
             }
@@ -1164,6 +1223,7 @@ pub async fn run(iface: InterfaceRef<AssistantService>, data: Sources, mut comma
                 {
                     Talk::delete(&older);
                 }
+                talk.prune_images();
                 session.brain = None;
                 session.sent_data = None;
                 session.day = None;
@@ -1272,13 +1332,13 @@ async fn turn(
     data: &Sources,
     session: &mut Session,
     talk: &mut Talk,
-    typed: Option<String>,
+    typed: Option<(String, Vec<PathBuf>)>,
     commands: &mut Commands,
     later: &mut VecDeque<Command>,
 ) -> Option<Command> {
     let spoken = typed.is_none();
-    let text = match typed {
-        Some(text) => text,
+    let (text, images) = match typed {
+        Some((text, images)) => (text, images),
         None => {
             let model = or(&session.context.whisper_model, "small").to_owned();
             if !whisper::installed() {
@@ -1343,7 +1403,7 @@ async fn turn(
             // Done with it: the speech model quits, its memory freed while the AI works.
             session.whisper = None;
             match transcribed {
-                Ok(Ok(Ok(text))) => text,
+                Ok(Ok(Ok(text))) => (text, Vec::new()),
                 Ok(Ok(Err(err))) => {
                     warn!("speech recognition failed: {err:#}");
                     let missing = format!("{err:#}").contains("not downloaded");
@@ -1366,7 +1426,7 @@ async fn turn(
         }
     };
     let text = text.trim().to_owned();
-    if text.is_empty() {
+    if text.is_empty() && images.is_empty() {
         return fail(iface, NOTHING_HEARD).await;
     }
 
@@ -1399,7 +1459,12 @@ async fn turn(
         .await
         .unwrap_or_default();
     let data = format!("{facts}\n{}", data.summary().await);
-    let mut prompt = session.prompt(&text, &data);
+    let ai_text = if text.is_empty() {
+        "Look at the attached image."
+    } else {
+        &text
+    };
+    let mut prompt = session.prompt(ai_text, &data);
     let provider = session.brain.as_ref().expect("started above").provider();
     // A conversation this request begins (none to resume): a refused model starts it afresh.
     let began_here = session.conversation.is_none();
@@ -1415,7 +1480,10 @@ async fn turn(
     let mut retried = false;
     let result = loop {
         let brain = session.brain.as_mut().expect("started above");
-        let asked = tokio::time::timeout(RUN_TIMEOUT, agent::think(brain, &prompt, &out, &desk));
+        let asked = tokio::time::timeout(
+            RUN_TIMEOUT,
+            agent::think_with_images(brain, &prompt, &images, &out, &desk),
+        );
         let result = drive(
             asked,
             commands,
@@ -1447,7 +1515,7 @@ async fn turn(
         // an older one (restored too) goes on.
         if began_here {
             session.drop_conversation();
-            prompt = session.prompt(&text, &data);
+            prompt = session.prompt(ai_text, &data);
         } else {
             session.brain = None;
         }
@@ -1468,7 +1536,11 @@ async fn turn(
             session.answered(data, today());
             // Into the conversation: what was said, then the answer.
             let now = chat::now_ms();
-            talk.chat.push(Item::said(&text, spoken, now));
+            let image_paths: Vec<String> = images
+                .iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect();
+            talk.chat.push(Item::said(&text, spoken, image_paths, now));
             for (command, status) in &answer.ran {
                 talk.chat.push(Item::command(command, status, now));
             }
@@ -1717,7 +1789,7 @@ async fn record(
                 }
                 Some(Command::End | Command::Cancel) | None => return Err(Command::End),
                 // Typed instead: the recording gives way to it.
-                Some(ask @ Command::Ask(..)) => return Err(ask),
+                Some(ask @ (Command::Ask(..) | Command::AskWithImages(..))) => return Err(ask),
                 Some(command) => hold(command, later),
             },
         }
@@ -1820,7 +1892,7 @@ async fn until_cancelled<T>(
                 Some(Command::End) => *open = false,
                 Some(Command::Cancel) | None => return Err(Command::End),
                 // Typed while what was said is turned into text: the typed request goes first.
-                Some(ask @ Command::Ask(..)) => return Err(ask),
+                Some(ask @ (Command::Ask(..) | Command::AskWithImages(..))) => return Err(ask),
                 Some(command) => hold(command, later),
             },
         }

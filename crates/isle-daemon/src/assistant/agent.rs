@@ -285,6 +285,20 @@ pub trait Ask {
         activity: &UnboundedSender<String>,
         draft: &UnboundedSender<String>,
     ) -> anyhow::Result<Answer>;
+
+    /// One answer to `prompt` with attached image files.
+    async fn ask_with_images(
+        &mut self,
+        prompt: &str,
+        images: &[PathBuf],
+        activity: &UnboundedSender<String>,
+        draft: &UnboundedSender<String>,
+    ) -> anyhow::Result<Answer> {
+        if !images.is_empty() {
+            anyhow::bail!("images are not supported by this AI");
+        }
+        self.ask(prompt, activity, draft).await
+    }
 }
 
 impl Ask for Brain {
@@ -295,7 +309,17 @@ impl Ask for Brain {
         activity: &UnboundedSender<String>,
         draft: &UnboundedSender<String>,
     ) -> anyhow::Result<Answer> {
-        Brain::ask(self, prompt, Some(activity), Some(draft)).await
+        Brain::ask(self, prompt, &[], Some(activity), Some(draft)).await
+    }
+
+    async fn ask_with_images(
+        &mut self,
+        prompt: &str,
+        images: &[PathBuf],
+        activity: &UnboundedSender<String>,
+        draft: &UnboundedSender<String>,
+    ) -> anyhow::Result<Answer> {
+        Brain::ask(self, prompt, images, Some(activity), Some(draft)).await
     }
 }
 
@@ -310,9 +334,21 @@ pub struct Out<'a> {
 /// Asks once within `ASK_TIMEOUT`, keeps at most `MAX_ACTIONS` of its actions, and strips any `spawn` or `stop` the AI
 /// wrote itself.
 async fn ask_in_time(brain: &mut impl Ask, prompt: &str, out: &Out<'_>) -> anyhow::Result<Answer> {
-    let mut answer = tokio::time::timeout(ASK_TIMEOUT, brain.ask(prompt, out.activity, out.draft))
-        .await
-        .map_err(|_| anyhow::Error::new(TooLong))??;
+    ask_in_time_with_images(brain, prompt, &[], out).await
+}
+
+async fn ask_in_time_with_images(
+    brain: &mut impl Ask,
+    prompt: &str,
+    images: &[PathBuf],
+    out: &Out<'_>,
+) -> anyhow::Result<Answer> {
+    let mut answer = tokio::time::timeout(
+        ASK_TIMEOUT,
+        brain.ask_with_images(prompt, images, out.activity, out.draft),
+    )
+    .await
+    .map_err(|_| anyhow::Error::new(TooLong))??;
     answer.at_most();
     // What starts or stops a command is isled's to say (see `run_command`), never the AI's.
     for action in &mut answer.actions {
@@ -327,14 +363,27 @@ async fn ask_in_time(brain: &mut impl Ask, prompt: &str, out: &Out<'_>) -> anyho
 
 /// Asks the AI and runs each step until it answers; the answer's own actions run too, bar those for after the island
 /// closes (`checked` once all worked; a failure goes back). `activity` hears each step; empty means thinking.
+/// Tests and the eval ask this way; the daemon always has a list of images, empty or not.
+#[cfg(test)]
 pub async fn think(
     brain: &mut impl Ask,
     prompt: &str,
     out: &Out<'_>,
     desk: &Desk,
 ) -> anyhow::Result<Answer> {
+    think_with_images(brain, prompt, &[], out, desk).await
+}
+
+/// `think` with attached image files on the initial user turn.
+pub async fn think_with_images(
+    brain: &mut impl Ask,
+    prompt: &str,
+    images: &[PathBuf],
+    out: &Out<'_>,
+    desk: &Desk,
+) -> anyhow::Result<Answer> {
     let activity = out.activity;
-    let mut answer = ask_in_time(brain, prompt, out).await?;
+    let mut answer = ask_in_time_with_images(brain, prompt, images, out).await?;
     let mut used = Vec::new();
     let mut checks = Vec::new();
     let mut ran = Vec::new();

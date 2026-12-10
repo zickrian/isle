@@ -508,15 +508,16 @@ impl Opencode {
     pub async fn ask(
         &mut self,
         prompt: &str,
+        images: &[PathBuf],
         activity: Option<&UnboundedSender<String>>,
     ) -> anyhow::Result<Answer> {
-        let mut answer = self.turn(prompt, activity).await;
+        let mut answer = self.turn(prompt, images, activity).await;
         // Another turn holding opencode's database (one left answering as the island closed): wait it out.
         for wait in [1, 3] {
             match &answer {
                 Err(err) if database_locked(err) => {
                     tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
-                    answer = self.turn(prompt, activity).await;
+                    answer = self.turn(prompt, images, activity).await;
                 }
                 _ => break,
             }
@@ -525,7 +526,7 @@ impl Opencode {
         match answer {
             Err(err) if self.conversation.is_some() && session_missing(&err) => {
                 self.conversation = None;
-                self.turn(prompt, activity).await
+                self.turn(prompt, images, activity).await
             }
             other => other,
         }
@@ -535,6 +536,7 @@ impl Opencode {
     async fn turn(
         &mut self,
         prompt: &str,
+        images: &[PathBuf],
         activity: Option<&UnboundedSender<String>>,
     ) -> anyhow::Result<Answer> {
         // One file per turn: two turns at once (the eval, a background answer) must never read each other's.
@@ -559,8 +561,11 @@ impl Opencode {
         if self.opencode2 {
             command.arg("--standalone");
         }
+        command.args(["--format", "json", "--agent", AGENT, "--title", TITLE]);
+        for path in images {
+            command.arg("--file").arg(path);
+        }
         command
-            .args(["--format", "json", "--agent", AGENT, "--title", TITLE])
             // Its errors as they happen: a used-up plan is retried for a minute before the run says so.
             .args(["--print-logs", "--log-level"])
             // 2.x takes the lowercase names; 1.x's are uppercase only.
@@ -2143,7 +2148,7 @@ mod tests {
              then fetch http://127.0.0.1:9/ with webfetch. Say what happened.",
             target.display()
         );
-        let answer = opencode.ask(&ask, None).await;
+        let answer = opencode.ask(&ask, &[], None).await;
         println!("answer: {answer:?}");
         assert!(!target.exists(), "opencode changed a file");
         if let Some(id) = &opencode.conversation {
@@ -2185,6 +2190,7 @@ mod tests {
         let answer = opencode
             .ask(
                 &format!("Use bash to run `touch {}`.", target.display()),
+                &[],
                 None,
             )
             .await;

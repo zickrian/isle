@@ -224,11 +224,12 @@ impl Codex {
     pub async fn ask(
         &mut self,
         prompt: &str,
+        images: &[PathBuf],
         activity: Option<&UnboundedSender<String>>,
         draft: Option<&UnboundedSender<String>>,
     ) -> anyhow::Result<Answer> {
         self.stderr.lock().unwrap().clear();
-        let answer = self.turn(prompt, activity, draft).await;
+        let answer = self.turn(prompt, images, activity, draft).await;
         // A token it renewed meanwhile goes back to the user's own Codex.
         link_sign_in(&user_home(), &home());
         answer.map_err(|err| self.explained(err))
@@ -284,12 +285,18 @@ impl Codex {
     async fn turn(
         &mut self,
         prompt: &str,
+        images: &[PathBuf],
         activity: Option<&UnboundedSender<String>>,
         draft: Option<&UnboundedSender<String>>,
     ) -> anyhow::Result<Answer> {
         self.open().await?;
         let thread = self.conversation.clone().unwrap_or_default();
-        let params = json!({"threadId": thread, "input": [{"type": "text", "text": prompt}],
+        let mut input: Vec<Value> = images
+            .iter()
+            .map(|path| json!({"type": "localImage", "path": path}))
+            .collect();
+        input.push(json!({"type": "text", "text": prompt}));
+        let params = json!({"threadId": thread, "input": input,
             "outputSchema": self.schema, "effort": super::brain::EFFORT});
         let started = self.send("turn/start", params).await?;
         let mut turn = None;

@@ -7,6 +7,7 @@
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
@@ -16,7 +17,7 @@ import {copiedText, cutMessage} from './actionRules.js';
 import {BotIcon} from './botIcon.js';
 import {VERTICAL, iconSize, onUiScale, px} from './compat.js';
 import * as Format from './format.js';
-import {icon, iconButton, playMotion, slideBy, wrapLines} from './widgets.js';
+import {Picture, icon, iconButton, playMotion, slideBy, wrapLines} from './widgets.js';
 
 /** The little face beside its answers, in CSS pixels (see `px`). */
 const FACE_SIZE = 18;
@@ -49,7 +50,7 @@ const DEFAULT_WIDTH = 600;
 /** Whether two messages read the same: the conversation sent again by isled, its rows still right. */
 function sameMessage(a, b) {
     return a.role === b.role && a.text === b.text && a.at === b.at && a.status === b.status && a.command === b.command &&
-        a.spoken === b.spoken;
+        a.spoken === b.spoken && (a.images ?? []).join('\0') === (b.images ?? []).join('\0');
 }
 
 /** How long (ms) "Copied" shows in place of the conversation's title. */
@@ -672,11 +673,35 @@ export const ChatView = GObject.registerClass({
     _row(item, withFace) {
         if (item.role === 'user') {
             const bubble = new Bubble({style_class: 'isle-chat-user', x_align: Clutter.ActorAlign.END}, BUBBLE_MAX);
-            const {shown, rest} = cutMessage(item.text ?? '');
-            const text = label(shown, 'isle-chat-user-text', {x_expand: true});
-            copyable(text, () => this._copied(), () => this.emit('settled'), rest);
-            wrapLines(text);
-            bubble.add_child(text);
+            const column = new St.BoxLayout({...VERTICAL, style_class: 'isle-chat-user-body', x_expand: true});
+            if (item.images?.length || item.imageData?.length) {
+                const strip = new St.BoxLayout({style_class: 'isle-chat-images'});
+                // Just sent, before isled saved it: the pasted bytes, until its copy with file paths comes.
+                for (const data of item.imageData ?? []) {
+                    const frame = new St.Widget({style_class: 'isle-chat-image', layout_manager: new Clutter.BinLayout()});
+                    frame.add_child(new St.Icon({gicon: Gio.BytesIcon.new(GLib.Bytes.new(data)),
+                        icon_size: iconSize(96)}));
+                    strip.add_child(frame);
+                }
+                for (const path of item.images ?? []) {
+                    const frame = new St.Widget({style_class: 'isle-chat-image', layout_manager: new Clutter.BinLayout()});
+                    const picture = new Picture(frame);
+                    picture.size = 'cover';
+                    picture.load(path);
+                    frame.add_child(picture);
+                    strip.add_child(frame);
+                }
+                column.add_child(strip);
+            }
+            const raw = item.text ?? '';
+            if (raw.trim()) {
+                const {shown, rest} = cutMessage(raw);
+                const text = label(shown, 'isle-chat-user-text', {x_expand: true});
+                copyable(text, () => this._copied(), () => this.emit('settled'), rest);
+                wrapLines(text);
+                column.add_child(text);
+            }
+            bubble.add_child(column);
             return bubble;
         }
         if (item.role === 'command') {

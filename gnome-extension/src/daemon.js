@@ -158,6 +158,7 @@ const INTERFACES = {
             <method name="Warm"><arg name="context" type="s" direction="in"/></method>
             <method name="Listen"><arg name="context" type="s" direction="in"/></method>
             <method name="Ask"><arg name="text" type="s" direction="in"/><arg name="context" type="s" direction="in"/></method>
+            <method name="AskWithImages"><arg name="text" type="s" direction="in"/><arg name="images" type="aay" direction="in"/><arg name="context" type="s" direction="in"/></method>
             <method name="Stop"/>
             <method name="End"/>
             <method name="Results"><arg name="step" type="t" direction="in"/><arg name="results" type="s" direction="in"/></method>
