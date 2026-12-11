@@ -13,10 +13,14 @@ import {
     frequencyBusy,
     idleBusy,
     loadLevel,
+    meterDuration,
+    networkLevel,
+    networkPeak,
     parseCounter,
     parseNvidiaSmi,
     parseTemperature,
     pickCpuSensor,
+    temperatureLevel,
     formatRate,
     isVirtualInterface,
     networkRate,
@@ -176,6 +180,31 @@ check('calm', loadLevel(0.69), 'calm');
 check('warm', loadLevel(0.7), 'warm');
 check('hot', loadLevel(0.9), 'hot');
 check('no level', loadLevel(NaN), 'calm');
+
+// The meter's glide: quick for a nudge, settled for a swing, capped however far it travels.
+check('no move', meterDuration(0.4, 0.4), 120);
+check('a nudge', meterDuration(0.5, 0.6), 158);
+check('a swing down', meterDuration(0.9, 0.1), 424);
+check('a full swing', meterDuration(0, 1), 500);
+check('past full', meterDuration(0, 2), 500);
+check('a nonsense share', meterDuration(NaN, 1), 500);
+
+// The temperature's colour.
+check('cool cpu', temperatureLevel(56), 'calm');
+check('warm cpu', temperatureLevel(80), 'warm');
+check('hot cpu', temperatureLevel(95), 'hot');
+check('no temperature', temperatureLevel(NaN), 'calm');
+
+// The network meters scale to the busiest recent sample.
+check('no samples', networkPeak([]), 0);
+check('the busiest', networkPeak([5, 20, 3]), 20);
+check('nonsense samples', networkPeak([NaN, 4, -1]), 4);
+check('half the peak', networkLevel(50, 100), 0.5);
+check('at the peak', networkLevel(100, 100), 1);
+check('past the peak', networkLevel(150, 100), 1);
+check('idle', networkLevel(0, 100), 0);
+check('no peak yet', networkLevel(10, 0), 0);
+check('an unknown rate', networkLevel(NaN, 100), 0);
 check('used of total', formatBytesOf(4.9 * 1024 ** 3, 15.5 * 1024 ** 3), '4.9 / 15.5 GB');
 check('used of total, small', formatBytesOf(512 * 1024 ** 2, 2 * 1024 ** 3), '0.5 / 2.0 GB');
 check('used of nonsense', formatBytesOf(1, NaN), '—');

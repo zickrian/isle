@@ -233,6 +233,39 @@ export function loadLevel(share) {
     return share >= 0.9 ? 'hot' : 'warm';
 }
 
+/** How long (ms) a meter glides from one share to another: a nudge is quick, a full swing settles, and neither
+ * waits out a long sample interval — the bar arrives, then holds until the next sample. */
+export function meterDuration(from, to) {
+    const delta = Math.abs((Number.isFinite(to) ? to : 0) - (Number.isFinite(from) ? from : 0));
+    return Math.round(120 + 380 * Math.min(1, delta));
+}
+
+/** How hot a CPU temperature (°C) is, for its colour: 'calm' below 80, 'warm' from 80, 'hot' from 95 (near where
+ * processors throttle). The temperature has no meter of its own, so this is its only warning. */
+export function temperatureLevel(degrees) {
+    if (!(degrees >= 80))
+        return 'calm';
+    return degrees >= 95 ? 'hot' : 'warm';
+}
+
+/** The busiest rate in a rolling window of samples (0 when none is usable). */
+export function networkPeak(samples) {
+    let peak = 0;
+    for (const sample of samples) {
+        if (Number.isFinite(sample) && sample > peak)
+            peak = sample;
+    }
+    return peak;
+}
+
+/** A rate as a share of the window's peak (0..1): the network meters are relative to recent traffic, which has
+ * no fixed maximum to measure against; the figures beside them stay absolute. */
+export function networkLevel(rate, peak) {
+    if (!Number.isFinite(rate) || !Number.isFinite(peak) || !(peak > 0) || !(rate > 0))
+        return 0;
+    return Math.min(1, rate / peak);
+}
+
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 
 /** A byte count as "512 B", "1.5 KB" or "7.4 GB". */
