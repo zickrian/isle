@@ -818,8 +818,11 @@ Nothing scrolls, and scrolling over the page does nothing.
 
 **System** (only with its switch on, in Settings → Pages): a line each for CPU, memory, GPU and network, each with its
 own switch there: its name, a bar coloured by its load and a value (CPU, memory and GPU as a share, the CPU with its
-temperature where a sensor tells it, memory with what is used of the total; network as download and upload speeds,
-with no bar). They are read from `/proc/stat`, `/proc/meminfo`, `/proc/net/dev`, the processor's hwmon or thermal
+temperature where a sensor tells it, memory with what is used of the total; network as a graph of download and upload
+speeds — download filled, upload a dimmer line over it — against the busiest of the last thirty samples either way,
+sliding left as each arrives). The figure leads each value, what goes with it dimmer beside it (the temperature amber
+from 80°C and red from 95°C), and a bar glides to each new sample rather than jumping to it. They are read from
+`/proc/stat`, `/proc/meminfo`, `/proc/net/dev`, the processor's hwmon or thermal
 sensor, and the GPU's own counters: AMD's `gpu_busy_percent`, Intel's sleep counter (rc6) or else its frequency (an
 estimate), or `nvidia-smi` where NVIDIA's driver is loaded. Every 1 to 10 seconds (Settings → Pages → System
 Monitor), only while the page is open, the first reading once the page has slid in; closed, nothing is read, and a

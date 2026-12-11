@@ -1215,8 +1215,10 @@
 
 /* ── System ───────────────────────────────────────────── */
 
-/* Four steady lines (system.js): a name, a meter and a value; CPU, memory and GPU as a share, network as
- * two rates with no meter. The list stays at the page's top; the note shows when no metric is selected. */
+/* Four steady lines (system.js): a name, a meter and a value — the figure itself in white, any quieter detail
+ * (an amount, a temperature) dimmer beside it. Network instead has a graph (download filled, upload a dimmer
+ * line, both scaled to the busiest recent sample) and its two rates. The list stays at the page's top; the
+ * note shows when no metric is selected. */
 .isle-system-list { spacing: 6px; }
 .isle-system-row { height: 30px; spacing: 10px; }
 .isle-system-name { min-width: 70px; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.9); }
@@ -1224,8 +1226,17 @@
 .isle-system-fill { height: 5px; border-radius: 3px; background-color: rgba(255, 255, 255, 0.8); }
 .isle-system-fill.warm { background-color: #ffd60a; }
 .isle-system-fill.hot { background-color: #ff453a; }
-.isle-system-value { min-width: 136px; font-size: 13px; font-weight: 600; color: #ffffff; text-align: right; font-feature-settings: "tnum"; }
+.isle-system-values { min-width: 136px; spacing: 6px; }
+.isle-system-value { font-size: 13px; font-weight: 600; color: #ffffff; text-align: right; font-feature-settings: "tnum"; }
 .isle-system-value.unavailable { color: rgba(255, 255, 255, 0.55); font-weight: 500; }
+.isle-system-detail { font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.55); font-feature-settings: "tnum"; }
+.isle-system-detail.warm { color: #ffd60a; }
+.isle-system-detail.hot { color: #ff453a; }
+.isle-system-graph { height: 24px; }
+.isle-system-net-value { spacing: 5px; }
+.isle-system-arrow { font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.55); }
+.isle-system-rate { min-width: 64px; font-size: 13px; font-weight: 600; color: #ffffff; text-align: right; font-feature-settings: "tnum"; }
+.isle-system-rate.unavailable { color: rgba(255, 255, 255, 0.55); font-weight: 500; }
 .isle-system-scroll { -st-vfade-offset: 16px; }
 .isle-system-empty { spacing: 4px; padding: 0 12px; }
 .isle-system-empty-title { font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, 0.85); }
@@ -1233,7 +1244,12 @@
 
 #isleIsland.isle-translucent .isle-system-empty-title { color: rgba(255, 255, 255, 0.92); }
 #isleIsland.isle-translucent .isle-system-value.unavailable,
+#isleIsland.isle-translucent .isle-system-rate.unavailable,
+#isleIsland.isle-translucent .isle-system-detail,
+#isleIsland.isle-translucent .isle-system-arrow,
 #isleIsland.isle-translucent .isle-system-empty-hint { color: rgba(255, 255, 255, 0.7); }
+#isleIsland.isle-translucent .isle-system-detail.warm { color: #ffd60a; }
+#isleIsland.isle-translucent .isle-system-detail.hot { color: #ff453a; }
 #isleIsland.isle-translucent .isle-system-track { background-color: rgba(255, 255, 255, 0.16); }
 
 /* ── Devices ──────────────────────────────────────────── */
@@ -1387,6 +1403,9 @@
 .isle-page.isle-large .isle-apps-time { font-size: 13.5px; }
 .isle-page.isle-large .isle-system-name { font-size: 14.5px; }
 .isle-page.isle-large .isle-system-value { font-size: 14.5px; }
+.isle-page.isle-large .isle-system-detail { font-size: 13.5px; }
+.isle-page.isle-large .isle-system-arrow { font-size: 13.5px; }
+.isle-page.isle-large .isle-system-rate { font-size: 14.5px; }
 .isle-page.isle-large .isle-system-empty-title { font-size: 15.5px; }
 .isle-page.isle-large .isle-system-empty-hint { font-size: 13.5px; }
 .isle-page.isle-large .isle-device-name { font-size: 15.5px; }

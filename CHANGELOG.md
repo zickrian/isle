@@ -6,6 +6,15 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### GNOME
+
+#### Changed
+
+- **The System page settles instead of jumping.** Its bars glide to each reading and take their colour as they
+  cross into it, the figure leads each value with its temperature or amount dimmer beside it (the temperature amber
+  from 80°C, red from 95°C), and the network line draws download and upload as a sliding graph in the space its
+  rates had, against the busiest of the last thirty samples either way.
+
 ## [1.8.3] - 2026-12-09
 
 Isle is lighter on both systems. On GNOME it gets a System page and OpenCode and Qwen Code quotas, stays on through

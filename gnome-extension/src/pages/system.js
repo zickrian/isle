@@ -12,7 +12,7 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
-import {VERTICAL} from '../compat.js';
+import {VERTICAL, px} from '../compat.js';
 import {label} from '../widgets.js';
 import * as Monitor from '../systemMonitor.js';
 import {Page} from './page.js';
@@ -24,26 +24,62 @@ const FIRST_GAP_MS = 500;
 /** The first sample waits (ms) for the page to slide in: a value arriving in those frames is restyled and laid out
  * in them, and they stutter. */
 const SETTLE_MS = 300;
+/** Samples in the network graph's window (about a minute at the usual interval); its busiest sets the scale. */
+const NET_WINDOW = 30;
+/** How long (ms) the graph slides left when a new sample arrives. */
+const NET_SLIDE_MS = 400;
 
 // A horizontal meter: the fill is `level` (0..1) of its width, amber when loaded and red when nearly full.
+// A new sample glides the fill to it (widgets.js LevelBar's pattern) instead of teleporting: the width is eased
+// while on screen, set at once off screen or with animations off.
 const Meter = GObject.registerClass(
 class Meter extends St.Widget {
     _init() {
         super._init({style_class: 'isle-system-track', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-        this._fill = new St.Widget({style_class: 'isle-system-fill'});
+        this._fill = new St.Widget({style_class: 'isle-system-fill', width: 0});
         this.add_child(this._fill);
         this._level = 0;
         this._load = null;
+        /** The track's last allocated size (stage px, from `vfunc_allocate`). */
+        this._trackWidth = 0;
+        this._trackHeight = 0;
+        // The colour follows the bar as it glides across the thresholds, not the target it is heading for.
+        this._fill.connect('notify::width', () => this._syncLoad());
     }
 
-    /** 0..1. */
+    /** 0..1: glides there from wherever the fill is now. */
     set level(value) {
         const level = Math.min(1, Math.max(0, value || 0));
         if (Math.abs(level - this._level) < 0.001)
             return;
+        const from = this._displayed();
         this._level = level;
-        this.queue_relayout();
-        const load = Monitor.loadLevel(level);
+        const target = this._filledFor(level);
+        this._fill.remove_transition('width');
+        if (!this._trackWidth || !this.mapped || !St.Settings.get().enable_animations || target === this._fill.width) {
+            this._fill.width = target;
+            this._syncLoad();
+            return;
+        }
+        this._fill.ease({width: target, duration: Monitor.meterDuration(from, level), mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        this._syncLoad();
+    }
+
+    /** The fill's width for `level` at the track's current size, with a visible sliver so a nearly idle gauge
+     * still shows its colour. */
+    _filledFor(level) {
+        if (!(level > 0) || !this._trackWidth)
+            return 0;
+        return Math.max(this._trackHeight, Math.round(this._trackWidth * level));
+    }
+
+    /** The share on screen now: the easing fill over the track. */
+    _displayed() {
+        return this._trackWidth > 0 ? this._fill.width / this._trackWidth : this._level;
+    }
+
+    _syncLoad() {
+        const load = Monitor.loadLevel(this._displayed());
         if (load === this._load)
             return;
         if (this._load)
@@ -55,53 +91,231 @@ class Meter extends St.Widget {
     vfunc_allocate(box) {
         this.set_allocation(box);
         const [width, height] = box.get_size();
-        // A visible sliver, so a nearly idle gauge still shows its colour.
-        const filled = this._level > 0 ? Math.max(height, Math.round(width * this._level)) : 0;
+        const previous = this._trackWidth;
+        this._trackWidth = width;
+        this._trackHeight = height;
+        let filled;
+        if (this._fill.get_transition('width')) {
+            // Mid-glide the fill's width is the easing value; rescale it if the track changed size under it.
+            filled = previous > 0 && width !== previous ? Math.round(this._fill.width * width / previous) : this._fill.width;
+            if (this._level > 0 && filled > 0)
+                filled = Math.max(height, filled);
+        } else {
+            filled = this._filledFor(this._level);
+        }
         this._fill.allocate(Clutter.ActorBox.new(0, 0, filled, height));
+        this._syncLoad();
     }
 });
 
-// One metric line: its name, a meter and a value. The network line has no meter: its value takes the room.
+// The network line's graph: download as a filled area and upload as a dimmer line over it, both scaled to the
+// window's busiest sample either way, newest at the right edge. Each new sample slides the line left by one
+// point (the `shift` property, eased like the island's tint) instead of stepping it. Painted with Cairo on
+// repaint, as the seekbar's wave is (widgets.js). It takes the meters' old place: the same column, 24 px tall
+// centred in the 30 px row.
+const NetGraph = GObject.registerClass({
+    Properties: {
+        // How far (in samples) the series sits right of rest, gliding back to 0 as a new sample arrives.
+        'shift': GObject.ParamSpec.double('shift', null, null, GObject.ParamFlags.READWRITE, 0, 1, 0),
+    },
+}, class NetGraph extends St.DrawingArea {
+    _init() {
+        super._init({style_class: 'isle-system-graph', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        /** Plotted shares (0..1), oldest first; the page scales both series to one shared peak. */
+        this._down = [];
+        this._up = [];
+        this._shift = 0;
+        this.connect('repaint', area => this._paint(area));
+    }
+
+    get shift() {
+        return this._shift;
+    }
+
+    set shift(value) {
+        this._shift = value;
+        this.notify('shift');
+        this.queue_repaint();
+    }
+
+    /** Plots new `down`/`up` shares, sliding them in from one sample to the right (at once when there is
+     * nothing yet, off screen, or animations are off). */
+    setSeries(down, up) {
+        const had = this._down.length > 0;
+        this._down = down;
+        this._up = up;
+        this.remove_transition('shift');
+        if (!had || !this.mapped || !St.Settings.get().enable_animations) {
+            this._shift = 0;
+            this.queue_repaint();
+            return;
+        }
+        this._shift = 1;
+        this.ease_property('shift', 0, {duration: NET_SLIDE_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+    }
+
+    /** Nothing to plot (no reading): the baseline alone. */
+    clear() {
+        this._down = [];
+        this._up = [];
+        this.remove_transition('shift');
+        this._shift = 0;
+        this.queue_repaint();
+    }
+
+    _paint(area) {
+        const cr = area.get_context();
+        const [width, height] = area.get_surface_size();
+        if (width > 0 && height > 0) {
+            const color = area.get_theme_node().get_foreground_color();
+            const rgba = alpha => cr.setSourceRGBA(color.red / 255, color.green / 255, color.blue / 255, alpha);
+            const base = height - px(1);
+            // The zero line, so idle traffic reads as a flat line along the bottom, not an empty graph.
+            rgba(0.12);
+            cr.setLineWidth(px(1));
+            cr.moveTo(0, base - px(0.5));
+            cr.lineTo(width, base - px(0.5));
+            cr.stroke();
+            const step = width / (NET_WINDOW - 1);
+            const padX = px(2);
+            const head = height - px(3);
+            const pointsOf = samples => samples.map((share, index) => {
+                const x = width - padX - (samples.length - 1 - index) * step + this._shift * step;
+                return [x, base - Math.min(1, Math.max(0, share)) * head];
+            });
+            const pathOf = points => {
+                cr.moveTo(points[0][0], points[0][1]);
+                for (const [x, y] of points.slice(1))
+                    cr.lineTo(x, y);
+            };
+            const line = px(1.5);
+            cr.setLineCap(1); // round
+            cr.setLineJoin(1); // round
+            cr.setLineWidth(line);
+            // Download: the area under its line, then the line itself.
+            const down = pointsOf(this._down);
+            if (down.length > 1) {
+                pathOf(down);
+                cr.lineTo(down.at(-1)[0], base);
+                cr.lineTo(down[0][0], base);
+                cr.closePath();
+                rgba(0.18);
+                cr.fill();
+                pathOf(down);
+                rgba(0.85);
+                cr.stroke();
+            }
+            // Upload: a dimmer line only, so the two stay told apart where they overlap.
+            const up = pointsOf(this._up);
+            if (up.length > 1) {
+                pathOf(up);
+                rgba(0.5);
+                cr.stroke();
+            }
+            // A dot on each series' newest point: where it is now.
+            for (const [points, alpha] of [[down, 0.85], [up, 0.5]]) {
+                if (!points.length)
+                    continue;
+                rgba(alpha);
+                cr.arc(points.at(-1)[0], points.at(-1)[1], px(1.8), 0, Math.PI * 2);
+                cr.fill();
+            }
+        }
+        cr.$dispose();
+    }
+});
+
+// One metric line: its name, a meter and a value — the figure itself, with any quieter detail (an amount, a
+// temperature) dimmer beside it. The network line instead has the graph and the two rates as its value,
+// arrows dimmed.
 const SystemRow = GObject.registerClass(
 class SystemRow extends St.BoxLayout {
-    /** `meter`: false for the network line. */
-    _init(name, {meter = true} = {}) {
+    /** `network`: the two-meter line. */
+    _init(name, {network = false} = {}) {
         super._init({style_class: 'isle-system-row'});
         this.add_child(label(name, 'isle-system-name'));
-        this._meter = meter ? new Meter() : null;
-        if (this._meter)
-            this.add_child(this._meter);
-        this._value = label('—', 'isle-system-value');
-        this._value.x_expand = !meter;
         this._unavailable = false;
         /** Whether it has shown a reading: on the page's next showing it stays until the new one, not a dash. */
         this.live = false;
-        this.add_child(this._value);
+        if (network) {
+            this._meter = null;
+            this._graph = new NetGraph();
+            this.add_child(this._graph);
+            this._value = null;
+            this._detail = null;
+            this._detailLevel = null;
+            this._downArrow = label('↓', 'isle-system-arrow');
+            this._downRate = label('—', 'isle-system-rate');
+            this._upArrow = label('↑', 'isle-system-arrow');
+            this._upRate = label('', 'isle-system-rate');
+            const values = new St.BoxLayout({style_class: 'isle-system-net-value', y_align: Clutter.ActorAlign.CENTER});
+            for (const actor of [this._downArrow, this._downRate, this._upArrow, this._upRate])
+                values.add_child(actor);
+            this.add_child(values);
+            return;
+        }
+        this._meter = new Meter();
+        this.add_child(this._meter);
+        this._value = label('—', 'isle-system-value', {x_expand: true});
+        this._detail = label('', 'isle-system-detail');
+        this._detail.visible = false;
+        this._detailLevel = null;
+        this._graph = null;
+        const values = new St.BoxLayout({style_class: 'isle-system-values'});
+        values.add_child(this._value);
+        values.add_child(this._detail);
+        this.add_child(values);
     }
 
-    /** Shows `share` (0..1) and `text`; `unavailable` dims the text. */
-    setLevel(share, text, {unavailable = false} = {}) {
-        if (this._meter)
-            this._meter.level = share;
+    /** Shows `share` (0..1), `text` and any quieter `detail` (in `detailLevel`'s colour when given);
+     * `unavailable` dims the figure. */
+    setLevel(share, text, {detail = '', detailLevel = null, unavailable = false} = {}) {
+        this._meter.level = share;
         this.live = !unavailable;
-        this._setText(text, unavailable);
-    }
-
-    /** Shows `text` alone (the network line). */
-    setText(text, {unavailable = false} = {}) {
-        this.setLevel(0, text, {unavailable});
-    }
-
-    _setText(text, unavailable) {
         if (this._value.text !== text)
             this._value.text = text;
+        this._setDetail(detail, detailLevel);
+        this._dim([this._value], unavailable);
+    }
+
+    /** The network line: the graph's series and the rates; `unavailable` dims the rates and hides the arrows. */
+    setNetwork(down, up, downText, upText, {unavailable = false} = {}) {
+        if (unavailable)
+            this._graph.clear();
+        else
+            this._graph.setSeries(down, up);
+        this.live = !unavailable;
+        if (this._downRate.text !== downText)
+            this._downRate.text = downText;
+        if (this._upRate.text !== upText)
+            this._upRate.text = upText;
+        this._downArrow.visible = this._upArrow.visible = !unavailable && downText !== '';
+        this._dim([this._downRate, this._upRate], unavailable);
+    }
+
+    _setDetail(text, level) {
+        if (this._detail.text !== text)
+            this._detail.text = text;
+        this._detail.visible = text !== '';
+        if (level === this._detailLevel)
+            return;
+        if (this._detailLevel)
+            this._detail.remove_style_class_name(this._detailLevel);
+        this._detailLevel = level;
+        if (level)
+            this._detail.add_style_class_name(level);
+    }
+
+    _dim(actors, unavailable) {
         if (unavailable === this._unavailable)
             return;
         this._unavailable = unavailable;
-        if (unavailable)
-            this._value.add_style_class_name('unavailable');
-        else
-            this._value.remove_style_class_name('unavailable');
+        for (const actor of actors) {
+            if (unavailable)
+                actor.add_style_class_name('unavailable');
+            else
+                actor.remove_style_class_name('unavailable');
+        }
     }
 });
 
@@ -121,6 +335,8 @@ class SystemPage extends Page {
         this._running = false;
         /** Last successful CPU and network samples, and the clocks they were taken at. */
         this._previous = {cpu: null, net: null, gpuIdle: null, mono: null, wall: null};
+        /** Recent network rates, plotted in the network graph (see `NET_WINDOW`). */
+        this._netHistory = {down: [], up: []};
         /** How the GPU's use is read, once found (see `_probeGpu`); `probed` stops rescanning once nothing is. */
         this._gpu = {source: null, probed: false};
         /** The processor's temperature file, once found; `probed` likewise. */
@@ -152,7 +368,7 @@ class SystemPage extends Page {
             cpu: new SystemRow('CPU'),
             memory: new SystemRow('Memory'),
             gpu: new SystemRow('GPU'),
-            network: new SystemRow('Network', {meter: false}),
+            network: new SystemRow('Network', {network: true}),
         };
         this._list = new St.BoxLayout({...VERTICAL, style_class: 'isle-system-list', x_expand: true});
         for (const row of Object.values(this._rows))
@@ -252,6 +468,7 @@ class SystemPage extends Page {
         this._session++;
         this._running = true;
         this._previous = {cpu: null, net: null, gpuIdle: null, mono: null, wall: null};
+        this._netHistory = {down: [], up: []};
         // What was not found last time may be there now (a driver loaded, a card plugged in).
         if (!this._gpu.source)
             this._gpu.probed = false;
@@ -328,18 +545,19 @@ class SystemPage extends Page {
                     usage = Monitor.cpuUsage(previous.cpu, cpu);
                 this._previous.cpu = cpu;
             }
-            const heat = degrees ? ` · ${degrees}°C` : '';
+            const heat = degrees ? `${degrees}°C` : '';
+            const heatLevel = degrees ? Monitor.temperatureLevel(degrees) : null;
             if (usage !== null)
-                this._rows.cpu.setLevel(usage / 100, `${Math.round(usage)}%${heat}`);
+                this._rows.cpu.setLevel(usage / 100, `${Math.round(usage)}%`, {detail: heat, detailLevel: heatLevel});
             else if (!cpu || !keeps(this._rows.cpu))
-                this._rows.cpu.setLevel(0, cpu ? `—${heat}` : 'Unavailable', {unavailable: true});
+                this._rows.cpu.setLevel(0, cpu ? '—' : 'Unavailable', {detail: cpu ? heat : '', detailLevel: cpu ? heatLevel : null, unavailable: true});
         }
 
         if (flags.memory) {
             const memory = Monitor.parseMeminfo(memText);
             if (memory) {
                 const amount = Monitor.formatBytesOf(memory.usedKb * 1024, memory.totalKb * 1024);
-                this._rows.memory.setLevel(memory.share, `${amount} · ${Math.round(memory.share * 100)}%`);
+                this._rows.memory.setLevel(memory.share, `${Math.round(memory.share * 100)}%`, {detail: amount});
             } else {
                 this._rows.memory.setLevel(0, 'Unavailable', {unavailable: true});
             }
@@ -364,10 +582,23 @@ class SystemPage extends Page {
             } else {
                 this._previous.net = null;
             }
-            if (rate)
-                this._rows.network.setText(`↓ ${Monitor.formatRate(rate.rx)}   ↑ ${Monitor.formatRate(rate.tx)}`);
-            else if (interfaces.size === 0 || !keeps(this._rows.network))
-                this._rows.network.setText(interfaces.size > 0 ? '—' : 'Unavailable', {unavailable: true});
+            if (rate) {
+                const history = this._netHistory;
+                history.down.push(rate.rx);
+                history.up.push(rate.tx);
+                while (history.down.length > NET_WINDOW)
+                    history.down.shift();
+                while (history.up.length > NET_WINDOW)
+                    history.up.shift();
+                // One scale for both directions: the busiest sample in the window, either way.
+                const peak = Monitor.networkPeak([...history.down, ...history.up]);
+                this._rows.network.setNetwork(
+                    history.down.map(sample => Monitor.networkLevel(sample, peak)),
+                    history.up.map(sample => Monitor.networkLevel(sample, peak)),
+                    Monitor.formatRate(rate.rx), Monitor.formatRate(rate.tx));
+            } else if (interfaces.size === 0 || !keeps(this._rows.network)) {
+                this._rows.network.setNetwork([], [], interfaces.size > 0 ? '—' : 'Unavailable', '', {unavailable: true});
+            }
         }
 
         this._previous.mono = startedMono;
