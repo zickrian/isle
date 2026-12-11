@@ -560,7 +560,10 @@ with a phone.
   Clear all (asks once more; pinned items are kept). Opened with Super+V, the search
   field has the keyboard: ← → ↑ ↓ choose a card (white outline), among those
   the search shows, Enter pastes it into the window in front (Ctrl+Shift+V in
-  terminals).
+  terminals). While the screen is shared or recorded the cards stay hidden
+  ("Hidden while you share your screen"), unless Settings → Pages →
+  Clipboard → Hide clipboard history while sharing is off, which lets them
+  show for whoever is watching.
 - **Files**: at most 6 files, all in view with no scrolling; a seventh is
   refused until one is removed. Each file is a tile of one size: a 52 px
   square preview, as Files shows the file (a picture cut to a square; a

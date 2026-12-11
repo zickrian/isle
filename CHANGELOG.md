@@ -6,6 +6,14 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### GNOME
+
+#### Added
+
+- **Clipboard while you share the screen.** Settings → Pages → Clipboard → Hide clipboard history while sharing
+  (on by default) keeps what was copied out of sight while the screen is shared or recorded; off, the history
+  stays in the island, visible to whoever is watching. (#119)
+
 ## [1.8.3] - 2026-12-09
 
 Isle is lighter on both systems. On GNOME it gets a System page and OpenCode and Qwen Code quotas, stays on through

@@ -134,10 +134,11 @@ export const ShelfPage = GObject.registerClass({
                 this._syncRefusal();
         });
         this.watch(['share'], () => this._syncShare());
-        this._settingsChanged = settings.connect('changed::clipboard-history', () => this._refresh('clips'));
+        this._settingsChanged = ['clipboard-history', 'hide-clipboard-while-sharing']
+            .map(key => settings.connect(`changed::${key}`, () => this._refresh('clips')));
         this.connect('destroy', () => {
             this._destroyed = true;
-            settings.disconnect(this._settingsChanged);
+            this._settingsChanged.forEach(id => settings.disconnect(id));
             this._thumbnails.destroy();
             this._light.destroy();
         });
@@ -603,10 +604,11 @@ export const ShelfPage = GObject.registerClass({
         this.markCold();
     }
 
-    /** Redraws the cards: none while history is off or the screen is shared. */
+    /** Redraws the cards: none while history is off, or while sharing and hiding it is on. */
     _updateClips() {
         const off = !this._settings.get_boolean('clipboard-history');
-        this._clips.update({off, hidden: Boolean(this._sharing)});
+        const hidden = Boolean(this._sharing) && this._settings.get_boolean('hide-clipboard-while-sharing');
+        this._clips.update({off, hidden});
         const unpinned = (this.daemon.state.clipboard ?? []).some(item => !item.pinned);
         setEnabled(this._clear, unpinned);
     }

@@ -350,6 +350,11 @@
       <summary>Keep a history of what you copy</summary>
       <description>Text, links, images and files, stored only on this computer.</description>
     </key>
+    <key name="hide-clipboard-while-sharing" type="b">
+      <default>true</default>
+      <summary>Hide the clipboard history while sharing</summary>
+      <description>While the screen is shared or recorded, what was copied stays out of the island. Off, the clipboard history stays visible to whoever is watching.</description>
+    </key>
     <key name="clipboard-ignored-apps" type="as">
       <default>['org.keepassxc.KeePassXC.desktop', 'com.bitwarden.desktop.desktop', 'bitwarden.desktop', '1password.desktop', 'org.gnome.World.Secrets.desktop', 'org.gnome.seahorse.Application.desktop', 'proton-pass.desktop']</default>
       <summary>Apps whose copies are never kept</summary>

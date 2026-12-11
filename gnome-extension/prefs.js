@@ -445,17 +445,21 @@ export default class IslePreferences extends ExtensionPreferences {
         const keep = switchRow(settings, 'clipboard-history', 'Keep clipboard history',
             'Text, links, images and files you copy. Passwords from password managers are never kept.');
         history.add(keep);
+        const hiding = switchRow(settings, 'hide-clipboard-while-sharing', 'Hide clipboard history while sharing',
+            'While you share or record your screen, nothing copied shows in the island. Off, it stays visible; anyone watching can see it.');
+        history.add(hiding);
         // Its shortcut is set with the others' (Shortcuts, above), so a page never has two: said here.
         const describe = () => {
             const off = settings.get_strv('hidden-pages').includes('shelf');
             keep.sensitive = !off;
+            hiding.sensitive = !off && settings.get_boolean('clipboard-history');
             const shortcut = superVPage(settings) === 'shelf' && !settings.get_strv('shortcut-shelf').length ? 'Super+V'
                 : settings.get_strv('shortcut-shelf')[0] ? Gtk.accelerator_get_label(...parsedAccelerator(settings.get_strv('shortcut-shelf')[0]))
                     : null;
             history.description = off ? 'Off while the Shelf page is off (Tabs, above).'
                 : `${shortcut ? `${shortcut} opens it` : 'No shortcut opens it'} (Shortcuts, above). Everything stays on this computer.`;
         };
-        const described = ['hidden-pages', 'super-v', 'shortcut-shelf'].map(key => settings.connect(`changed::${key}`, describe));
+        const described = ['hidden-pages', 'super-v', 'shortcut-shelf', 'clipboard-history'].map(key => settings.connect(`changed::${key}`, describe));
         window.connect('close-request', () => {
             described.forEach(id => settings.disconnect(id));
             return false;
