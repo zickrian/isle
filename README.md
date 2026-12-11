@@ -238,7 +238,8 @@ alerts, notifications and reminders wait and show once it is gone, and
 a burst of notifications comes as one ("6 new notifications"), each still
 unread in the list. A reminder stays until you are back at the computer.
 While you share or record the screen, alerts leave out what notifications
-say, and the clipboard history stays hidden. If Isle's background service
+say, and the clipboard history stays hidden (Settings → Pages → Clipboard
+can let it show while sharing). If Isle's background service
 stops, a warning shows in the closed island; click it to start it again.
 
 ## Settings
@@ -279,10 +280,11 @@ Click the gear right of the clock in the open island (or Isle's gear in the
   your order. **Reset Order** puts Isle's own order back. Then a shortcut of
   your own for each page (none at first) and what Super+V opens (the Calendar
   or the clipboard history); the timer's session and break lengths, and Do Not
-  Disturb while focusing; the clipboard history on or off, clearing it, and
-  apps whose copies are never kept (password managers are on the list from the
-  start); clearing app usage; which numbers the System Monitor shows and how
-  often it samples them; world clocks, and their cities.
+  Disturb while focusing; the clipboard history on or off, hiding it while
+  you share the screen, clearing it, and apps whose copies are never kept
+  (password managers are on the list from the start); clearing app usage;
+  which numbers the System Monitor shows and how often it samples them; world
+  clocks, and their cities.
 - **Alerts:** apps' notifications in the island (or GNOME's own banners
   instead), how long each stays (4 to 8 seconds; 4 by default, as GNOME's
   banner), over full-screen apps too (off by default), and a taller
