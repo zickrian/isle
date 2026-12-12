@@ -6,6 +6,15 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### GNOME
+
+#### Fixed
+
+- **No black block above the island while the top bar is away.** With a black top bar, the island kept the bar's
+  black band above it with no bar there: over a full-screen app (an alert, the open island, a push at the top edge)
+  and while another extension hides the bar (Hide Top Bar). It now hangs from the screen's top edge, as on a
+  display without the bar, until the bar is back.
+
 ## [1.8.4] - 2026-12-13
 
 Isle opens on Home: a row of compact cards for the pages you pick, the same on GNOME and Windows. Calendar events can

@@ -267,7 +267,9 @@ with the wheel or touchpad and never show a scrollbar.
   another extension moves the bar off its top (to the bottom of the screen, say), or keeps it for the
   overview alone (Just Perfection with the panel off); Isle then leaves the bar's colour and height as that
   extension has them. A bar slid away for a moment (Hide Top Bar) is still the top bar: the island keeps its
-  place in it. Where the bar is drawn counts, so a bar inside another extension's panel (Dash to Panel at
+  place in it. While the bar is away, slid out or under a full-screen app, the island has no black bar to grow
+  out of and hangs from the screen's top edge, with no band above its shoulders, until the bar is back.
+  Where the bar is drawn counts, so a bar inside another extension's panel (Dash to Panel at
   the top) holds the island, drawn over that panel, and one at the bottom of the screen does not.
 - Other items another extension puts in the bar's centre (Vitals, Top Bar Organizer) line up beside the
   island, clear of it and its shoulders: the room Isle keeps there grows on the side with fewer items, so the

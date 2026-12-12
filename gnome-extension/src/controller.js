@@ -411,9 +411,11 @@ export class Controller {
         // A window that may now cover the island's display, or no longer: see `_syncScanout`. Again once its
         // animation (minimizing, say) is over, as some signals come as it starts.
         const sync = () => {
+            this._syncBand();
             this._syncScanout();
             this._syncAutoHide();
             this._later('scanout', SCANOUT_SETTLE_MS, () => {
+                this._syncBand();
                 this._syncScanout();
                 this._syncAutoHide();
             });
@@ -430,6 +432,7 @@ export class Controller {
         // show in it, or go (see `_fullscreenOn`); shown or hidden, the island syncs auto-hide and scanout again.
         this._scanoutWatches.push(...['notify::mapped', 'notify::y', 'notify::translation-y'].map(signal =>
             [Main.layoutManager.panelBox, Main.layoutManager.panelBox.connect(signal, () => this._syncBarOverFullscreen())]));
+        this._syncBand();
         this._syncScanout();
         // Once GNOME has placed it, which it does right after this; another extension's panel once the bar is in it.
         this._panelAdded = Main.layoutManager.uiGroup.connect('child-added',
@@ -915,7 +918,7 @@ export class Controller {
         this._monitor = this._wantedMonitor();
         // On a black bar the island grows out of it, its shoulders below the
         // bar; on any other it hangs from the top of the screen like a notch.
-        this._island.topInset = this._blendsIn ? this._topBar.height : 0;
+        this._island.topInset = this._bandOn(this._onBar);
         this._island.monitor = this._monitor;
         this._syncExpandedRoom();
         // Without a top bar (another display) the open island's header is its own; in the bar, the bar's height
@@ -930,7 +933,7 @@ export class Controller {
             compact.split = this._settings.get_boolean('split-pills');
         }
         for (const mirror of this._mirrors) {
-            mirror.island.topInset = this._blendsInOn(this._isOnBar(mirror.monitor)) ? this._topBar.height : 0;
+            mirror.island.topInset = this._bandOn(this._isOnBar(mirror.monitor));
             mirror.shown = mirror.monitor !== this._monitor;
         }
         this._syncNotificationsRoom();
@@ -1354,9 +1357,32 @@ export class Controller {
     }
 
     /** Whether the island grows out of a black top bar on a display with the bar (`onBar`): never a pill, which
-     * floats. */
+     * floats, nor while the bar is away (under a full-screen app, say). */
     _blendsInOn(onBar) {
-        return onBar && this._topBar.blendsIn && !this._pill;
+        return onBar && this._topBar.blendsIn && !this._pill && !this._barHidden(Main.layoutManager.primaryMonitor);
+    }
+
+    /** The band above the island's shoulders on a display with the bar (`onBar`), in stage px: the black bar it grows
+     * out of, else none. */
+    _bandOn(onBar) {
+        return this._blendsInOn(onBar) ? this._topBar.height : 0;
+    }
+
+    /** The bar went away or came back, and with it the band of the island and of its copies (over a full-screen app it
+     * stayed as a black block). Only redrawn: an alert on show keeps its display (see `_syncMonitor`). */
+    _syncBand() {
+        if (this._destroying)
+            return;
+        let changed = false;
+        for (const {island, monitor} of [{island: this._island, monitor: this._monitor}, ...this._mirrors]) {
+            const band = this._bandOn(this._isOnBar(monitor));
+            if (island.topInset === band)
+                continue;
+            island.topInset = band;
+            changed = true;
+        }
+        if (changed)
+            this._render();
     }
 
     /** Whether the closed island's contents take the bar's size (a 15 px clock), notch or pill alike; hanging below
@@ -1850,7 +1876,7 @@ export class Controller {
             peek.remove_style_class_name('isle-peek-large');
         // Off a black bar its room above counts from the screen's top, as much as below; a pill's from where it floats.
         const gap = this._pillOpenGapOn(onBar);
-        const inset = gap ?? (this._blendsInOn(onBar) ? this._topBar.height : 0);
+        const inset = gap ?? this._bandOn(onBar);
         const radius = (gap === null ? PEEK_NOTCH_RADIUS : PEEK_RADIUS) * scale;
         const size = {width: peek.preferredWidth, height: inset + peek.preferredHeight, radius,
             shoulder: gap === null ? PEEK_SHOULDER * scale : 0, gap: gap ?? undefined};
