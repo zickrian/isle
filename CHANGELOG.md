@@ -6,6 +6,14 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### GNOME
+
+#### Fixed
+
+- **The island's height after logging in.** In a session that starts on the desktop instead of in the overview
+  (an option of Dash to Dock, Just Perfection and Simple Taskbar), the closed island could come up about 100 px
+  tall, a black block below the top bar, and stay so.
+
 ## [1.8.3] - 2026-12-09
 
 Isle is lighter on both systems. On GNOME it gets a System page and OpenCode and Qwen Code quotas, stays on through

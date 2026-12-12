@@ -6,6 +6,7 @@
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
+import Graphene from 'gi://Graphene';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
@@ -187,8 +188,10 @@ export class TopBar extends Signals.EventEmitter {
      * is laid out or mapped: where it is drawn is known once the stage is laid out, which this may do first. Never
      * laid out where it is (kept for the overview alone), where its box is and the height it asks. */
     _readBar() {
-        const monitor = Main.layoutManager.primaryMonitor;
-        let [x, y] = Main.panel.get_transformed_position();
+        const {primaryMonitor: monitor, uiGroup} = Main.layoutManager;
+        // Its place in GNOME's UI group, not on the stage: a session that starts on the desktop grows that whole group,
+        // the island in it, from 75%, and a bar read meanwhile was taken to be as far down as it was drawn just then.
+        let {x, y} = Main.panel.apply_relative_transform_to_point(uiGroup, new Graphene.Point3D());
         let height = Main.panel.get_allocation_box().get_height();
         if (!Number.isFinite(y))
             ({x, y} = Main.layoutManager.panelBox);
