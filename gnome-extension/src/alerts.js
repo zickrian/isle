@@ -442,12 +442,14 @@ function meetingService(link) {
  * `onShown` once it is on screen. */
 export function meeting(event, link, join, onShown) {
     const start = new Date(event.start_ms);
-    const minutes = Math.max(0, Math.round((event.start_ms - Date.now()) / 60000));
+    const minutes = event.phase === 'advance' ? Math.max(1, Math.round((event.start_ms - Date.now()) / 60000)) : 0;
     const at = date => Format.timeOfDay(GLib.DateTime.new_from_unix_local(Math.floor(date.getTime() / 1000)));
     const span = event.end_ms ? `${at(start)} – ${at(new Date(event.end_ms))}` : at(start);
     const service = link ? meetingService(link) : null;
+    const expires = event.phase === 'advance' ? event.start_ms
+        : event.end_ms > event.start_ms ? event.end_ms : event.start_ms + 3600e3;
     const alert = {
-        key: `meeting:${event.id ?? event.title}:${event.start_ms}`,
+        key: `meeting:${event.ownId ?? event.id ?? event.title}:${event.start_ms}:${event.phase}`,
         icon: link ? 'isle-video-symbolic' : 'isle-calendar',
         motion: 'bounce',
         title: minutes > 0 ? `${event.title} in ${minutes} min` : `${event.title} now`,
@@ -460,7 +462,7 @@ export function meeting(event, link, join, onShown) {
         onShown,
         // When its turn comes: the minutes left then, and gone once the event is over (an hour without an end).
         fresh: () => {
-            if (Date.now() >= (event.end_ms || event.start_ms + 3600e3))
+            if (Date.now() >= expires)
                 return null;
             const redone = meeting(event, link, join, onShown);
             if (redone.title === alert.title)

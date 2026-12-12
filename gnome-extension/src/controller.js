@@ -1261,7 +1261,7 @@ export class Controller {
 
     /** The calendar alarms, as Settings say (see `CalendarPage.alarmLead`). */
     _syncEventAlerts() {
-        const minutes = this._settings.get_boolean('event-alerts') ? this._settings.get_int('event-alert-minutes') : 0;
+        const minutes = this._settings.get_boolean('event-alerts') ? this._settings.get_int('event-alert-minutes') : null;
         this._expanded.pageNamed('calendar').alarmLead = minutes;
     }
 
@@ -1370,25 +1370,39 @@ export class Controller {
             !this._settings.get_strv('hidden-pages').includes('music'));
     }
 
-    /** An event starts soon: an alert, with Join when the event has a meeting link. Not in Do Not Disturb. */
+    /** A timed event is due for an alert, with Join when it has a meeting link. */
     async _onEventSoon(event) {
         if (this._notifications.dnd)
             return;
-        let link = '';
-        // GNOME's id: the calendar, the event and its recurrence, a line each.
-        const [source, uid] = event.id?.split('\n') ?? [];
-        if (source && uid)
-            link = (await this._daemon.call('calendar', 'MeetingLink', source, uid))?.[0] ?? '';
-        // Isle turned off, or Do Not Disturb on, while the link was looked for.
-        if (this._destroying || this._notifications.dnd)
-            return;
-        this._post(Alerts.meeting(event, link, () => {
+        const alertFor = link => Alerts.meeting(event, link, () => {
             try {
                 Gio.AppInfo.launch_default_for_uri(link, global.create_app_launch_context(0, -1));
             } catch (e) {
                 console.warn(`Isle: could not open the meeting: ${e.message}`);
             }
-        }, () => this._expanded?.pageNamed('calendar')?.alertShown(event)));
+        }, () => this._expanded?.pageNamed('calendar')?.alertShown(event));
+        const alert = alertFor('');
+        this._post(alert);
+
+        // GNOME's id: the calendar, the event and its recurrence, a line each.
+        const [source, uid] = event.id?.split('\n') ?? [];
+        if (!source || !uid)
+            return;
+        const link = (await this._daemon.call('calendar', 'MeetingLink', source, uid))?.[0];
+        if (!link || this._destroying || this._notifications.dnd || !this._settings.get_boolean('event-alerts'))
+            return;
+        // Add Join when EDS answers, as long as this alert is still on screen or waiting to be shown.
+        const withLink = alertFor(link).fresh();
+        if (!withLink)
+            return;
+        if (this._alert?.key === alert.key) {
+            withLink.shown = this._alert.shown;
+            this._showAlert(withLink, {inPlace: true});
+        } else {
+            const index = this._queue.findIndex(queued => queued.key === alert.key);
+            if (index >= 0)
+                this._queue[index] = withLink;
+        }
     }
 
     /** The hooks as Settings say, once isled is there: a switch left on comes back after a reinstall, and one

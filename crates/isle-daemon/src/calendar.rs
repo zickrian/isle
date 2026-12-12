@@ -39,6 +39,7 @@ pub struct CalendarService {
     links: MeetingLinks,
     /// Told when an event starts waiting for its calendar: `send_waiting` sleeps on it while none waits.
     waiting: Arc<Notify>,
+    desktop_edit: tokio::sync::Mutex<()>,
 }
 
 impl CalendarService {
@@ -54,6 +55,7 @@ impl CalendarService {
             store,
             links: MeetingLinks::default(),
             waiting: Arc::default(),
+            desktop_edit: tokio::sync::Mutex::default(),
         }
     }
 
@@ -68,22 +70,19 @@ impl CalendarService {
         self.events_changed(emitter).await
     }
 
-    /// Adds an event (see `add`), waiting to be sent where `send` says, if anywhere.
+    /// Adds an event, waiting to be sent where `send` says, if anywhere.
     async fn keep(
         &self,
         date: &str,
-        text: &str,
+        parsed: Parsed,
         send: Option<Send>,
         emitter: &SignalEmitter<'_>,
     ) -> fdo::Result<u64> {
         let id = {
             let mut calendar = self.calendar();
-            let id = calendar.add(date, text).map_err(|err| {
-                fdo::Error::InvalidArgs(match err {
-                    AddError::BadDate => format!("`{date}` is not a date (YYYY-MM-DD)"),
-                    AddError::NoTitle => "an event needs a title".into(),
-                })
-            })?;
+            let id = calendar
+                .add_parsed(date, parsed)
+                .map_err(|error| invalid_event(error, date))?;
             if send.is_some() {
                 calendar.set_send(id, send);
                 self.waiting.notify_one();
@@ -94,37 +93,24 @@ impl CalendarService {
         self.changed(emitter).await?;
         Ok(id)
     }
-}
 
-#[interface(name = "io.github.zickrian.isle.Calendar1")]
-impl CalendarService {
-    /// Adds an event on `date` ("YYYY-MM-DD") from a line of text such as
-    /// "Lunch 12:30" or "Standup 9:00-9:15"; returns its id.
-    async fn add(
-        &self,
-        date: &str,
-        text: &str,
-        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
-    ) -> fdo::Result<u64> {
-        self.keep(date, text, None, &emitter).await
-    }
-
-    /// Adds an event to `calendar` ("isle" for Isle's own, "" for the first that takes it), else keeps it in
-    /// Isle's own, waiting to be sent if its calendar is out of reach. Returns the calendar's uid, or "".
-    async fn add_to(
+    async fn place_event(
         &self,
         calendar: &str,
         date: &str,
-        text: &str,
-        #[zbus(connection)] connection: &zbus::Connection,
+        parsed: Parsed,
+        connection: &zbus::Connection,
+        emitter: &SignalEmitter<'_>,
     ) -> fdo::Result<String> {
+        if calendar == OWN {
+            self.keep(date, parsed, None, emitter).await?;
+            return Ok(String::new());
+        }
         if calendar.len() > MAX_UID {
             return Err(fdo::Error::InvalidArgs("no such calendar".into()));
         }
         let day = Date::strptime("%Y-%m-%d", date)
             .map_err(|_| fdo::Error::InvalidArgs(format!("`{date}` is not a date (YYYY-MM-DD)")))?;
-        let parsed =
-            parse(text).ok_or_else(|| fdo::Error::InvalidArgs("an event needs a title".into()))?;
         // One iCalendar uid for every calendar tried, and every later try: it never lands twice.
         let uid = new_uid(Timestamp::now());
         // None for a time that day doesn't have (a daylight saving gap): kept in Isle's own.
@@ -136,13 +122,9 @@ impl CalendarService {
         let attempt = async {
             // Not waiting on whether each is read only: the one picked is tried, and turns it down if so;
             // among the rest, one already known to (a holiday calendar) is passed over.
-            let mut targets = if calendar == OWN {
-                Vec::new()
-            } else {
-                eds::accounts_calendars(connection)
-                    .await
-                    .unwrap_or_default()
-            };
+            let mut targets = eds::accounts_calendars(connection)
+                .await
+                .unwrap_or_default();
             if let Some(picked) = targets.iter().position(|target| target.uid == calendar) {
                 targets = vec![targets.swap_remove(picked)];
             } else {
@@ -181,22 +163,132 @@ impl CalendarService {
                 Err(send) => send,
             },
         };
-        // Kept in Isle's own, once this call lets go: it waited on EDS without holding up the calendar.
-        let (bus, date, text) = (connection.clone(), date.to_owned(), text.to_owned());
-        tokio::spawn(async move {
-            let added = async {
-                let own = bus
-                    .object_server()
-                    .interface::<_, CalendarService>(crate::OBJECT_PATH)
-                    .await?;
-                let emitter = own.signal_emitter().clone();
-                own.get().await.keep(&date, &text, send, &emitter).await
-            };
-            if let Err(err) = added.await {
-                warn!("could not keep the event in Isle's own calendar: {err}");
-            }
-        });
+        self.keep(date, parsed, send, emitter).await?;
         Ok(String::new())
+    }
+}
+
+fn invalid_event(error: AddError, date: &str) -> fdo::Error {
+    fdo::Error::InvalidArgs(match error {
+        AddError::BadDate => format!("`{date}` is not a date (YYYY-MM-DD)"),
+        AddError::NoTitle => "an event needs a title".into(),
+        AddError::BadTime => "use HH:MM and put the end after the start".into(),
+    })
+}
+
+#[interface(name = "io.github.zickrian.isle.Calendar1")]
+impl CalendarService {
+    /// Adds an event on `date` ("YYYY-MM-DD") from a line of text such as
+    /// "Lunch 12:30" or "Standup 9:00-9:15"; returns its id.
+    async fn add(
+        &self,
+        date: &str,
+        text: &str,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<u64> {
+        let parsed = parse(text).ok_or_else(|| invalid_event(AddError::NoTitle, date))?;
+        self.keep(date, parsed, None, &emitter).await
+    }
+
+    /// Adds an event to `calendar` ("isle" for Isle's own, "" for the first that takes it), else keeps it in
+    /// Isle's own, waiting to be sent if its calendar is out of reach. Returns the calendar's uid, or "".
+    async fn add_to(
+        &self,
+        calendar: &str,
+        date: &str,
+        text: &str,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<String> {
+        let parsed = parse(text).ok_or_else(|| invalid_event(AddError::NoTitle, date))?;
+        self.place_event(calendar, date, parsed, connection, &emitter)
+            .await
+    }
+
+    /// Adds an event with a title and explicitly selected times.
+    async fn add_details(
+        &self,
+        calendar: &str,
+        date: &str,
+        title: &str,
+        start: &str,
+        end: &str,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<String> {
+        let parsed =
+            Parsed::from_fields(title, start, end).map_err(|error| invalid_event(error, date))?;
+        self.place_event(calendar, date, parsed, connection, &emitter)
+            .await
+    }
+
+    /// Updates a local event, keeping its id.
+    async fn update(
+        &self,
+        id: u64,
+        date: &str,
+        title: &str,
+        start: &str,
+        end: &str,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<()> {
+        let parsed =
+            Parsed::from_fields(title, start, end).map_err(|error| invalid_event(error, date))?;
+        if !self
+            .calendar()
+            .update(id, date, parsed)
+            .map_err(|error| invalid_event(error, date))?
+        {
+            return Err(fdo::Error::InvalidArgs(
+                "event is no longer editable".into(),
+            ));
+        }
+        Ok(self.changed(&emitter).await?)
+    }
+
+    /// Updates an existing desktop event through EDS. An empty date preserves its original timing.
+    async fn edit_desktop(
+        &self,
+        source: &str,
+        uid: &str,
+        title: &str,
+        date: &str,
+        start: &str,
+        end: &str,
+        #[zbus(connection)] connection: &zbus::Connection,
+    ) -> fdo::Result<()> {
+        if [source, uid]
+            .iter()
+            .any(|id| id.is_empty() || id.len() > MAX_UID)
+        {
+            return Err(fdo::Error::InvalidArgs(
+                "A calendar and event are required".into(),
+            ));
+        }
+        let parsed =
+            Parsed::from_fields(title, start, end).map_err(|error| invalid_event(error, date))?;
+        let schedule = if date.is_empty() {
+            None
+        } else {
+            let day = Date::strptime("%Y-%m-%d", date)
+                .map_err(|_| invalid_event(AddError::BadDate, date))?;
+            Some(
+                ical_schedule(day, &parsed, &crate::clock::zone()).ok_or_else(|| {
+                    fdo::Error::InvalidArgs("That time does not exist on this date".into())
+                })?,
+            )
+        };
+        let _edit = self.desktop_edit.lock().await;
+        eds::edit_event(connection, source, uid, |object| {
+            edit_ical(object, &parsed.title, schedule.as_deref())
+        })
+        .await
+        .map_err(|error| {
+            fdo::Error::Failed(match error {
+                zbus::Error::Failure(message) => message,
+                _ => "Calendar could not save this event. Check access and try again.".into(),
+            })
+        })
     }
 
     /// JSON `[{uid, name, account, color}]` of the calendars that take new events, by account and name.
@@ -444,6 +536,15 @@ fn ical_event(
     now: Timestamp,
     uid: &str,
 ) -> Option<String> {
+    let when = ical_schedule(day, event, zone)?;
+    Some(format!(
+        "BEGIN:VEVENT\r\nUID:{uid}\r\nDTSTAMP:{}\r\n{when}\r\nSUMMARY:{}\r\nEND:VEVENT\r\n",
+        now.strftime("%Y%m%dT%H%M%SZ"),
+        escape(&event.title)
+    ))
+}
+
+fn ical_schedule(day: Date, event: &Parsed, zone: &TimeZone) -> Option<String> {
     let stamp = |at: Timestamp| at.strftime("%Y%m%dT%H%M%SZ").to_string();
     let at = |minutes: u32| {
         let hour = i8::try_from(minutes / 60).ok()?;
@@ -456,7 +557,7 @@ fn ical_event(
         }
         ambiguous.earlier().ok()
     };
-    let when = match event.start {
+    Some(match event.start {
         Some(start) => {
             let from = at(start)?;
             let to = event
@@ -470,12 +571,73 @@ fn ical_event(
             day.strftime("%Y%m%d"),
             day.tomorrow().ok()?.strftime("%Y%m%d")
         ),
-    };
-    Some(format!(
-        "BEGIN:VEVENT\r\nUID:{uid}\r\nDTSTAMP:{}\r\n{when}\r\nSUMMARY:{}\r\nEND:VEVENT\r\n",
-        stamp(now),
-        escape(&event.title)
-    ))
+    })
+}
+
+/// Replaces top-level event fields while keeping alarms, attendees, meeting links and other extensions.
+fn edit_ical(object: &str, title: &str, schedule: Option<&str>) -> zbus::Result<String> {
+    let mut output = String::new();
+    let mut event_depth = None;
+    let mut depth = 0;
+    let mut events = 0;
+    let mut skip_fold = false;
+    for line in object.lines() {
+        if line.starts_with([' ', '\t']) {
+            if !skip_fold {
+                output.push_str(line);
+                output.push_str("\r\n");
+            }
+            continue;
+        }
+        let property = line
+            .split([':', ';'])
+            .next()
+            .unwrap_or("")
+            .to_ascii_uppercase();
+        let top_level = event_depth == Some(depth);
+        if line.eq_ignore_ascii_case("BEGIN:VEVENT") {
+            events += 1;
+            event_depth = Some(depth + 1);
+        }
+        if top_level
+            && matches!(
+                property.as_str(),
+                "RRULE" | "RDATE" | "RECURRENCE-ID" | "EXRULE" | "EXDATE"
+            )
+        {
+            return Err(zbus::Error::Failure(
+                "Open your calendar app to edit a repeating event".into(),
+            ));
+        }
+        skip_fold = top_level
+            && (property == "SUMMARY"
+                || (schedule.is_some()
+                    && matches!(property.as_str(), "DTSTART" | "DTEND" | "DURATION")));
+        if skip_fold {
+            continue;
+        }
+        if top_level && line.eq_ignore_ascii_case("END:VEVENT") {
+            output.push_str(&format!("SUMMARY:{}\r\n", escape(title)));
+            if let Some(schedule) = schedule {
+                output.push_str(schedule);
+                output.push_str("\r\n");
+            }
+            event_depth = None;
+        }
+        if property == "BEGIN" {
+            depth += 1;
+        } else if property == "END" {
+            depth -= 1;
+        }
+        output.push_str(line);
+        output.push_str("\r\n");
+    }
+    if events != 1 || depth != 0 || event_depth.is_some() {
+        return Err(zbus::Error::Failure(
+            "Calendar returned an invalid event".into(),
+        ));
+    }
+    Ok(output)
 }
 
 /// Text as an iCalendar value: backslashes, commas, semicolons and line breaks escaped.
@@ -491,6 +653,37 @@ mod tests {
     use jiff::tz::Offset;
 
     use super::*;
+
+    #[test]
+    fn editing_desktop_events_keeps_the_uid_and_nested_metadata() {
+        let original = concat!(
+            "BEGIN:VEVENT\r\nUID:shared-1\r\nSUMMARY;LANGUAGE=en:Original\r\n title\r\n",
+            "DTSTART;TZID=Europe/Paris:20261212T120000\r\nDURATION:PT1H\r\n",
+            "ATTENDEE;CN=Ada:mailto:ada@example.test\r\nURL:https://example.test/agenda\r\n",
+            "BEGIN:VALARM\r\nSUMMARY:Reminder\r\nTRIGGER:-PT30M\r\nEND:VALARM\r\nEND:VEVENT\r\n"
+        );
+        let title_only = edit_ical(original, "New, title", None).unwrap();
+        assert!(title_only.contains("SUMMARY:New\\, title\r\n"));
+        assert!(title_only.contains("DTSTART;TZID=Europe/Paris:20261212T120000\r\nDURATION:PT1H"));
+
+        let times = "DTSTART:20261213T130000Z\r\nDTEND:20261213T140000Z";
+        let updated = edit_ical(original, "New title", Some(times)).unwrap();
+        for retained in [
+            "UID:shared-1",
+            "ATTENDEE;CN=Ada",
+            "URL:https://example.test/agenda",
+            "SUMMARY:Reminder",
+            "TRIGGER:-PT30M",
+            times,
+        ] {
+            assert!(updated.contains(retained), "missing {retained}");
+        }
+        for replaced in ["LANGUAGE=en", "\r\n title\r\n", "DURATION:", "TZID="] {
+            assert!(!updated.contains(replaced), "retained {replaced}");
+        }
+        let repeating = original.replace("DURATION:PT1H", "RRULE:FREQ=DAILY");
+        assert!(edit_ical(&repeating, "New title", Some(times)).is_err());
+    }
 
     #[test]
     fn out_of_time_an_event_is_kept_unless_its_server_had_it() {

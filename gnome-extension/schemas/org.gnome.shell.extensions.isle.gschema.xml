@@ -195,6 +195,16 @@
       <default>true</default>
       <summary>Show volume and brightness in the island</summary>
     </key>
+    <key name="player-volume-position" type="s">
+      <choices>
+        <choice value="center"/>
+        <choice value="left"/>
+        <choice value="right"/>
+      </choices>
+      <default>'center'</default>
+      <summary>Player volume bar position</summary>
+      <description>Position of the small volume slider inside the Music player.</description>
+    </key>
     <key name="system-alerts" type="b">
       <default>true</default>
       <summary>Show battery, network, Bluetooth and Caps Lock alerts</summary>
@@ -223,13 +233,13 @@
     </key>
     <key name="event-alerts" type="b">
       <default>true</default>
-      <summary>Alert before calendar events</summary>
-      <description>An alert before each event with a time, with a Join button when it has a meeting link.</description>
+      <summary>Alert for calendar events</summary>
+      <description>An alert at the start of each timed event and optionally before it, with a Join button when it has a meeting link.</description>
     </key>
     <key name="event-alert-minutes" type="i">
-      <range min="1" max="60"/>
-      <default>5</default>
-      <summary>Minutes before an event its alert shows</summary>
+      <range min="0" max="60"/>
+      <default>0</default>
+      <summary>Minutes before an event its advance alert shows (0 for start only)</summary>
     </key>
     <key name="event-calendar" type="s">
       <default>''</default>

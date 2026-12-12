@@ -91,6 +91,7 @@ export const MediaPage = GObject.registerClass({
         this._scrubbers = [];
         this._playButtons = [];
         this._transports = [];
+        this._volumeControls = [];
 
         this._player = this._buildPlayer();
         this._lyricsLayout = this._buildLyricsLayout();
@@ -287,6 +288,7 @@ export const MediaPage = GObject.registerClass({
         const transport = this._transport();
         transport.x_align = Clutter.ActorAlign.CENTER;
         column.add_child(transport);
+        column.add_child(this._buildVolumeRow(true));
         player.add_child(column);
         return player;
     }
@@ -327,6 +329,7 @@ export const MediaPage = GObject.registerClass({
         controls.add_child(transport);
         controls.add_child(this._modeButton('audio', 'isle-output', 'Volume and output', false));
         side.add_child(controls);
+        side.add_child(this._buildVolumeRow(true));
 
         this._lyricsPane = new LyricsPane(this);
         layout.add_child(side);
@@ -336,24 +339,52 @@ export const MediaPage = GObject.registerClass({
         return box;
     }
 
+    _buildVolumeRow(compact = false) {
+        const row = new St.BoxLayout({style_class: compact ? 'isle-player-volume' : 'isle-volume-row',
+            x_align: compact ? Clutter.ActorAlign.CENTER : Clutter.ActorAlign.FILL});
+        if (compact) {
+            const syncPosition = () => {
+                const position = this._settings.get_string('player-volume-position');
+                const rtl = row.get_text_direction() === Clutter.TextDirection.RTL;
+                if (position === 'center')
+                    row.x_align = Clutter.ActorAlign.CENTER;
+                else
+                    row.x_align = (position === 'left') !== rtl ? Clutter.ActorAlign.START : Clutter.ActorAlign.END;
+            };
+            const changed = this._settings.connect('changed::player-volume-position', syncPosition);
+            row.connect('notify::text-direction', syncPosition);
+            row.connect('destroy', () => this._settings.disconnect(changed));
+            syncPosition();
+        }
+        const mute = iconButton('audio-volume-high-symbolic', 'isle-button-flat',
+            () => this._audio.toggleMuted(), {size: compact ? 14 : 18, accessibleName: 'Mute output'});
+        const slider = new Slider({scrollStep: 0.05});
+        slider.set({can_focus: true, accessible_name: 'Output volume'});
+        const change = value => {
+            // Keep output boost when the slider is already full.
+            if (value < 1 || this._audio.volume <= 1)
+                this._audio.volume = value;
+        };
+        slider.connect('value-changed', (_slider, value) => change(value));
+        slider.connect('key-press-event', (_slider, event) => {
+            const key = event.get_key_symbol();
+            if (key !== Clutter.KEY_Left && key !== Clutter.KEY_Right)
+                return Clutter.EVENT_PROPAGATE;
+            change(slider.value + (key === Clutter.KEY_Right ? 0.05 : -0.05));
+            return Clutter.EVENT_STOP;
+        });
+        const percent = label('', 'isle-volume-text');
+        row.add_child(mute);
+        row.add_child(slider);
+        row.add_child(percent);
+        this._volumeControls.push({row, mute, slider, percent, compact});
+        return row;
+    }
+
     /** Volume, then the outputs to choose from. */
     _buildAudioLayout() {
         const layout = new St.BoxLayout({...VERTICAL, style_class: 'isle-audio-layout', x_expand: true, y_expand: true, visible: false});
-
-        const volume = new St.BoxLayout({style_class: 'isle-volume-row'});
-        this._muteButton = iconButton('audio-volume-high-symbolic', 'isle-button-flat',
-            () => this._audio.toggleMuted(), {size: 18, accessibleName: 'Mute'});
-        this._volumeSlider = new Slider({scrollStep: 0.05});
-        this._volumeSlider.connect('value-changed', (_slider, value) => {
-            // Over 100% (boosted in Settings) the slider stays full: its end leaves the boost be.
-            if (value >= 1 && this._audio.volume > 1)
-                return;
-            this._audio.volume = value;
-        });
-        this._volumeText = label('', 'isle-volume-text');
-        volume.add_child(this._muteButton);
-        volume.add_child(this._volumeSlider);
-        volume.add_child(this._volumeText);
+        const volume = this._buildVolumeRow();
         const back = this._modeButton('audio', 'isle-output', 'Back to the player', true);
         underGear(back);
         volume.add_child(back);
@@ -564,9 +595,16 @@ export const MediaPage = GObject.registerClass({
     /** Mute icon, slider and percentage, from the default output. */
     _updateVolume() {
         const audio = this._audio;
-        setButtonIcon(this._muteButton, audio.iconName);
-        this._volumeSlider.value = audio.muted ? 0 : audio.volume;
-        this._volumeText.text = audio.muted ? 'Muted' : `${Math.round(audio.volume * 100)}%`;
+        for (const {row, mute, slider, percent, compact} of this._volumeControls) {
+            setButtonIcon(mute, audio.iconName);
+            mute.accessible_name = audio.muted ? 'Unmute output' : 'Mute output';
+            setEnabled(mute, audio.hasOutput);
+            slider.can_focus = slider.reactive = audio.hasOutput;
+            slider.value = audio.muted ? 0 : audio.volume;
+            percent.text = audio.muted ? 'Muted' : `${Math.round(audio.volume * 100)}%`;
+            if (compact)
+                row.visible = audio.hasOutput;
+        }
     }
 
     /** One row per output, the current one checked; a click switches to it. */

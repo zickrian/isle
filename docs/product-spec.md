@@ -424,7 +424,8 @@ When the call ends the tab goes and an open island moves to the next page.
 (Spotify, Chrome, …; found by name when the player gives no desktop entry).
 Beside it: title and artist — album (or the app's name) with the lyrics and
 output buttons small at the right, the scrubber with elapsed / remaining
-time, and previous · play/pause · next centred under them. An app's logo
+time, and previous · play/pause · next centred under them, with a mute button
+and a slider for the current output below playback. An app's logo
 sent in place of a cover is shown whole, without the badge. With Settings → Alerts → Seekbar moves with
 the music (off by default; greyed out until [cava](https://github.com/karlstav/cava) is installed) the
 played part of the scrubber, in the player and beside the lyrics, keeps its lower edge still while its
@@ -717,13 +718,14 @@ midnight.
 **Calendar** (title "Calendar"), as a calendar widget. Left: the
 month in red capitals with the year (click: back to today) and ‹ › to move
 between months; the week's day letters (from the locale's first weekday,
-weekends dimmer); the days, today in a red circle, the chosen day in a grey
-one, a dot under days with events; the weeks share 105 px, 21 px each for
+weekends dimmer); the chosen day in a circle, red when it is today and grey
+otherwise, and a dot under days with events. The weeks share 105 px, 21 px each for
 five, while a six-week month takes 17 px rows and days so it fits the page. Right: the chosen day ("Today, 20
 October"; "Tomorrow", "Yesterday", or its weekday), a **Today** pill when
-away from it, a field to add an event in one line (the hint says "e.g.
-Dinner 8:00 pm"; also "Standup 9:00-9:15", "Gym at 7pm", "Dinner 1930" (four
-digits last, not a year such as 2015); without a time it is all day), then the
+away from it, a field to add an event in one line (for example,
+"Dinner 8:00 pm", "Standup 9:00-9:15", "Gym at 7pm", "Dinner 1930" (four
+digits last, not a year such as 2015); without a time it is all day), a clock
+button for choosing the time visually, then the
 day's events as grey rows with a dot of their calendar's colour: title, and
 "All day" or the time on the right ("9:00 – 10:00 AM" on a 12-hour clock). As
 a line is typed, the field shows, grey, before the chip, when it takes place as
@@ -735,9 +737,12 @@ Isle with a ring of that calendar's colour for its dot, the field says
 "Offline · syncs once online" a moment, and `isled` sends it there once in
 reach (then the ring gives way to the calendar's own event). Events come
 from the desktop's calendars (Evolution, and accounts added in Settings →
-Online Accounts such as Google; in each calendar's own colour; to read, not to
-click) and Isle's own (orange; × on hover to remove), kept by `isled` and
-forgotten after 400 days. New events go to an account's calendar: a chip in
+Online Accounts such as Google, in each calendar's own colour) and Isle's
+own (orange), kept by `isled` and forgotten after 400 days. Use **Accounts** in
+the header to connect or disconnect Google in Online Accounts. **Edit** opens
+a form for Isle events and non-repeating events on writable connected calendars.
+Multi-day events have a title field. Isle's own events also have a × to remove them.
+New events go to an account's calendar: a chip in
 the add field (its colour, its name, ⌄) shows which; clicking it lists every
 calendar that takes events (not a subscribed one, such as holidays) in the
 field's place (the header says "New events go
@@ -863,7 +868,7 @@ banner does. Right-clicking an alert puts it away without opening it.
 | Saving it failed | warning, red | Couldn't save to Downloads / why | – | 4 s |
 | Newer Isle (once per version) | update | Isle 0.x is out | How | 8 s |
 | AI plan nearly used up | the plan's logo in a ring of its colour (Claude coral, ChatGPT green; red when nearly gone) | Claude / Weekly limit · resets Sat 09:30 | 86% | 8 s |
-| Event about to start (Settings: 1–60 min before, 5 by default) | video camera when it has a meeting link, else calendar | Weekly sync in 5 min / 17:30 – 18:00 · Google Meet | Join (blue), with a Meet, Zoom, Teams or Webex link | sticky |
+| Timed event (at start, plus 1–60 min before when configured) | video camera when it has a meeting link, else calendar | Weekly sync in 5 min / 17:30 – 18:00 · Google Meet | Join (blue), with a Meet, Zoom, Teams or Webex link | sticky |
 | Claude Code needs the user (off by default) | Claude's logo | Claude needs your OK / project · Allow Bash? (or "is waiting for you") | Show (its window) | sticky |
 | Claude Code or Codex is done (off by default) | its logo | Codex is done / project · the gist of its last message | Show | 8 s |
 | An AI's alerts could not be turned on | its logo | Couldn't turn on Codex alerts / why | – | 8 s |
@@ -876,9 +881,9 @@ lighter under the pointer.
 
 While the event alert is on, GNOME's own calendar reminder (Evolution's
 `org.gnome.Evolution-alarm-notify`, which opens a window of its own when
-clicked) of an event Isle alerts of is taken away as it comes: one reminder
-per event, Isle's. It is matched by its calendar and event ids, for an event
-with a time from 15 minutes gone to 30 minutes before Isle's own alert.
+clicked) of an event Isle alerts of is matched by its calendar, event and
+occurrence ids. Isle can replace a matching advance reminder or a matching
+start reminder independently.
 Reminders Isle doesn't give stay GNOME's: an all-day event, a task, one an
 hour or a day ahead, a calendar GNOME doesn't show, and any while Do Not
 Disturb is on (Isle alerts of nothing then).
@@ -902,13 +907,12 @@ once warn for the lowest. A device's first reading after it connects is no
 way down; one that goes and comes back starts afresh. `isled` decides, from
 the levels BlueZ already sends: nothing more is watched or asked.
 
-**Events.** The reminder before an event comes from the same calendars as
-the Calendar page (GNOME Shell's, which reads Evolution Data Server), opened
-or not: Isle asks for this month and tomorrow, and plans one alarm for the
-next event with a time (all-day ones never alert). Its meeting link is read
+**Events.** Event alerts use the same calendars as the Calendar page, even
+while it is closed. Isle schedules an alert at each timed event's start and
+an optional advance alert. Its meeting link is read
 from the event itself, through Evolution Data Server, on this computer:
 Google's conference data first, then the URL, location and description. An
-alarm the computer slept through is dropped once the event has started.
+advance alarm the computer slept through is dropped once the event has started.
 
 **AI agents.** Claude Code and Codex are connected as soon as Isle finds
 them (installed later too), once announced by an alert; Settings → AI Usage

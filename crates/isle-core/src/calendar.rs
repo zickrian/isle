@@ -46,11 +46,12 @@ pub struct Calendar {
     next_id: u64,
 }
 
-/// Why an event was not added: a day that does not exist, or nothing left but a time.
+/// Invalid event details.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AddError {
     BadDate,
     NoTitle,
+    BadTime,
 }
 
 impl Calendar {
@@ -62,8 +63,13 @@ impl Calendar {
     /// Adds an event on `date` ("YYYY-MM-DD") from a line of text, taking
     /// its time from the text (see [`parse`]). Returns the new id.
     pub fn add(&mut self, date: &str, text: &str) -> Result<u64, AddError> {
-        let day = Day::parse(date).ok_or(AddError::BadDate)?;
         let parsed = parse(text).ok_or(AddError::NoTitle)?;
+        self.add_parsed(date, parsed)
+    }
+
+    /// Adds an event whose title and times have already been read.
+    pub fn add_parsed(&mut self, date: &str, parsed: Parsed) -> Result<u64, AddError> {
+        let day = Day::parse(date).ok_or(AddError::BadDate)?;
         self.next_id += 1;
         self.events.push(Event {
             id: self.next_id,
@@ -78,6 +84,24 @@ impl Calendar {
             self.events.drain(..self.events.len() - CAPACITY);
         }
         Ok(self.next_id)
+    }
+
+    /// Updates a local event in place. An event awaiting desktop sync keeps its original payload.
+    pub fn update(&mut self, id: u64, date: &str, parsed: Parsed) -> Result<bool, AddError> {
+        let date = Day::parse(date).ok_or(AddError::BadDate)?.to_string();
+        let Some(event) = self
+            .events
+            .iter_mut()
+            .find(|event| event.id == id && event.send.is_none())
+        else {
+            return Ok(false);
+        };
+        event.title = parsed.title;
+        event.date = date;
+        event.start = parsed.start.map(format_time);
+        event.end = parsed.end.map(format_time);
+        self.sort();
+        Ok(true)
     }
 
     /// Sets (or, with `None`, drops) where an event waits to be sent; returns whether it is there.
@@ -179,6 +203,46 @@ pub struct Parsed {
     pub title: String,
     pub start: Option<u32>,
     pub end: Option<u32>,
+}
+
+impl Parsed {
+    /// Reads explicit fields without interpreting times in the title. Empty times mean no start or end.
+    pub fn from_fields(title: &str, start: &str, end: &str) -> Result<Self, AddError> {
+        fn time(value: &str) -> Result<Option<u32>, AddError> {
+            if value.is_empty() {
+                return Ok(None);
+            }
+            let (hour, minute) = value.split_once(':').ok_or(AddError::BadTime)?;
+            let pair = |part: &str| {
+                (part.len() == 2 && part.bytes().all(|digit| digit.is_ascii_digit()))
+                    .then(|| part.parse::<u32>().ok())
+                    .flatten()
+            };
+            let hour = pair(hour)
+                .filter(|&hour| hour < 24)
+                .ok_or(AddError::BadTime)?;
+            let minute = pair(minute)
+                .filter(|&minute| minute < 60)
+                .ok_or(AddError::BadTime)?;
+            Ok(Some(hour * 60 + minute))
+        }
+
+        let title: String = title
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(MAX_TITLE_CHARS)
+            .collect();
+        if title.is_empty() {
+            return Err(AddError::NoTitle);
+        }
+        let (start, end) = (time(start)?, time(end)?);
+        if end.is_some_and(|end| start.is_none_or(|start| end <= start)) {
+            return Err(AddError::BadTime);
+        }
+        Ok(Self { title, start, end })
+    }
 }
 
 /// Words that may come before a time ("at 9", "jam 14.00") and are dropped
@@ -512,6 +576,35 @@ mod tests {
         let loaded: Calendar = serde_json::from_str(saved).unwrap();
         assert_eq!(loaded.events()[0].send, None);
         assert!(!serde_json::to_string(&loaded).unwrap().contains("send"));
+    }
+
+    #[test]
+    fn edits_keep_the_event_id_and_the_literal_title() {
+        let mut calendar: Calendar = serde_json::from_str(
+            r#"{"events":[{"id":1,"title":"Dinner","date":"2026-12-07","start":"19:00","end":null}],"next_id":1}"#,
+        )
+        .unwrap();
+        calendar.add("2026-12-08", "Holiday").unwrap();
+        let details = Parsed::from_fields("Review the 8:00 PM agenda", "14:30", "15:00").unwrap();
+        assert!(calendar.update(1, "2026-12-09", details.clone()).unwrap());
+        let updated = &calendar.events()[1];
+        assert_eq!(updated.id, 1);
+        assert_eq!(updated.title, "Review the 8:00 PM agenda");
+        assert_eq!(updated.start.as_deref(), Some("14:30"));
+        assert_eq!(updated.end.as_deref(), Some("15:00"));
+        assert_eq!(
+            calendar.update(1, "2026-02-29", details),
+            Err(AddError::BadDate)
+        );
+        assert_eq!(calendar.events()[1].date, "2026-12-09");
+        assert_eq!(
+            Parsed::from_fields("Dinner", "24:00", ""),
+            Err(AddError::BadTime)
+        );
+        assert_eq!(
+            Parsed::from_fields("Dinner", "20:00", "19:00"),
+            Err(AddError::BadTime)
+        );
     }
 
     #[test]

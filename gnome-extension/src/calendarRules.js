@@ -6,6 +6,7 @@
 /** A desktop reminder Isle's alert stands in for comes at most this long before the alert, or after the start. */
 export const REMINDER_EARLY_MS = 30 * 60 * 1000;
 export const REMINDER_LATE_MS = 15 * 60 * 1000;
+const START_GRACE_MS = 60 * 1000;
 
 /** One [begin, end) holding each of `ranges` ([begin, end) Dates, or null); null when there are none. */
 export function spanOf(ranges) {
@@ -17,7 +18,32 @@ export function spanOf(ranges) {
 
 /** An event's occurrence as the alarms know it: GNOME's id (or the title) and its start in ms. */
 export function occurrenceKey(event) {
-    return `${event.id ?? event.title}@${event.start.getTime()}`;
+    const identity = event.ownId == null ? event.id ?? event.title : `isle:${event.ownId}`;
+    return `${identity}@${event.start.getTime()}`;
+}
+
+export function alarmKey(event, phase) {
+    return `${phase}:${occurrenceKey(event)}`;
+}
+
+/** The first outstanding alarm by due time. A short grace keeps a clock wakeup past the start valid. */
+export function nextEventAlarm(events, leadMs, now, alarmed) {
+    let next = null;
+    for (const event of events) {
+        if (event.allDay || event.pending)
+            continue;
+        const start = event.start.getTime();
+        const phases = leadMs > 0 && start > now ? ['advance', 'start'] : ['start'];
+        for (const phase of phases) {
+            const at = phase === 'advance' ? start - leadMs : start;
+            const key = alarmKey(event, phase);
+            if (start + START_GRACE_MS <= now || alarmed.has(key))
+                continue;
+            if (!next || at < next.at)
+                next = {event, phase, at, key};
+        }
+    }
+    return next;
 }
 
 /** A calendar reminder's id ("calendar\nevent\n[recurrence\n]alarm time": Evolution's, or since GNOME 51 the shell's)
@@ -34,7 +60,7 @@ export function parseReminderId(id) {
 /** Whether Isle's own alert stands in for `reminder` (see `parseReminderId`), among the `events` of today and
  * tomorrow: the same occurrence, a reminder about when its alert goes, and that alert still to come or shown. */
 export function standsInFor(reminder, events, {leadMs, now, alarmed, shown}) {
-    if (!reminder || !leadMs)
+    if (!reminder || leadMs === null)
         return false;
     return events.some(event => {
         // GNOME's id: the calendar, the event and its recurrence (empty for a single one), a line each.
@@ -44,10 +70,10 @@ export function standsInFor(reminder, events, {leadMs, now, alarmed, shown}) {
             return false;
         // An earlier heads-up (an hour, a day before) or one long after the start is the desktop's own.
         const ahead = event.start.getTime() - (reminder.alarmMs ?? now);
-        if (ahead > leadMs + REMINDER_EARLY_MS || ahead <= -REMINDER_LATE_MS)
+        if (ahead > (leadMs > 0 ? leadMs + REMINDER_EARLY_MS : 0) || ahead <= -REMINDER_LATE_MS)
             return false;
         // Not alerted (begun before Isle looked, or Do Not Disturb then): the desktop's reminder stays.
-        const key = occurrenceKey(event);
-        return shown.has(key) || (!alarmed.has(key) && event.start.getTime() > now);
+        const key = alarmKey(event, ahead > 0 ? 'advance' : 'start');
+        return shown.has(key) || (!alarmed.has(key) && event.start.getTime() >= now);
     });
 }

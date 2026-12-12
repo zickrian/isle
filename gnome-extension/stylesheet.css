@@ -518,6 +518,15 @@
 
 .isle-audio-layout { spacing: 8px; padding-top: 2px; }
 /* Its speaker over the outputs' icons, the slider from where their names start (.isle-output-button). */
+.isle-player-volume {
+  spacing: 6px;
+  width: 208px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.06);
+}
+.isle-player-volume .isle-button { padding: 3px; }
+.isle-player-volume .isle-slider:focus { background-color: rgba(255, 255, 255, 0.12); border-radius: 6px; }
 .isle-volume-row { spacing: 6px; padding-left: 6px; }
 .isle-volume-text { font-size: 12px; font-weight: 600; min-width: 46px; text-align: right; color: rgba(255, 255, 255, 0.85); }
 .isle-output-list { spacing: 4px; }
@@ -818,6 +827,7 @@
 .isle-cal-day:focus { background-color: rgba(255, 255, 255, 0.1); color: #ffffff; }
 .isle-cal-day.weekend { color: rgba(255, 255, 255, 0.55); }
 .isle-cal-day.selected { background-color: rgba(255, 255, 255, 0.22); }
+.isle-cal-day.current-day { color: #ff6961; font-weight: 700; }
 .isle-cal-day.today { background-color: #ff453a; font-weight: 700; }
 .isle-cal-day.today:hover { background-color: #ff5f55; }
 /* Six weeks in a month have 17 px rows: smaller days, still round. */
@@ -857,6 +867,39 @@
 /* Its + over the rows' dots and icons, its text where their titles start (.isle-cal-event-dot). */
 /* 30 px however its text measures, its text centred in it (as the Shelf's search field). */
 .isle-cal-add { height: 30px; min-height: 0; padding: 0 12px 0 11px; font-size: 13px; }
+.isle-cal-controls { spacing: 5px; }
+.isle-cal-form { spacing: 5px; }
+.isle-cal-action {
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.88);
+  background-color: rgba(255, 255, 255, 0.09);
+}
+.isle-cal-action-content { spacing: 5px; }
+.isle-cal-action:hover, .isle-cal-action:focus, .isle-cal-action:checked {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+.isle-cal-primary {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background-color: #1657a1;
+  color: #ffffff;
+}
+.isle-cal-primary:hover, .isle-cal-primary:focus { background-color: #226fc5; }
+.isle-cal-field { spacing: 2px; }
+.isle-cal-field-label { font-size: 11px; color: rgba(255, 255, 255, 0.72); }
+.isle-cal-time-editor {
+  spacing: 4px;
+  padding: 5px 7px;
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.05);
+}
+.isle-cal-form-entry, .isle-cal-time-entry { min-height: 0; padding: 3px 6px; font-size: 12px; }
+.isle-cal-time-entry { width: 54px; font-weight: 600; font-feature-settings: "tnum"; }
+.isle-cal-duration { padding: 4px 5px; }
+.isle-cal-time-error { font-size: 11px; color: #ff9f92; }
 /* Where a new event goes, inside the field: the calendar's colour, its name and a chevron. */
 /* The end of the add field: when the line takes place, then the calendar chip. */
 .isle-cal-field-end { spacing: 8px; }
@@ -1330,6 +1373,10 @@
 .isle-page.isle-large .isle-cal-day-name { font-size: 15.5px; }
 .isle-page.isle-large .isle-cal-today { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-add { font-size: 14.5px; }
+.isle-page.isle-large .isle-cal-action { font-size: 12.5px; }
+.isle-page.isle-large .isle-cal-field-label { font-size: 12.5px; }
+.isle-page.isle-large .isle-cal-form-entry, .isle-page.isle-large .isle-cal-time-entry { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-time-error { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-preview { font-size: 13.5px; }
 .isle-page.isle-large .isle-cal-target-name { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-target-row-name { font-size: 14.5px; }

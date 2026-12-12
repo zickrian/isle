@@ -292,8 +292,8 @@ Click the gear right of the clock in the open island (or Isle's gear in the
   each on its own; new songs; lyrics online, and from
   NetEase too when LRCLIB has none (off by default); the seekbar waving with the
   music (off by default; needs [cava](https://github.com/karlstav/cava)
-  installed, and runs it only while the player is open and a song plays); a reminder before calendar
-  events, and how many minutes before; sounds; calls in the island, and the
+  installed, and runs it only while the player is open and a song plays); calendar
+  reminders at the event start and optionally up to 60 minutes before; sounds; calls in the island, and the
   live preview of the call; and under **AI Agents**, a switch for each of
   Claude Code and Codex that is installed (on by default). Alerts other than a
   low battery are not shown while Do Not Disturb is on.
@@ -543,6 +543,19 @@ On Windows 11 (version 1.8.0, measured in a virtual machine), Isle takes about
 reuses the window's picture already on the graphics card, so it costs about
 nothing, and only exists while the Call page is open; Isle never opens the
 camera or the microphone itself.
+
+## Calendar on GNOME
+
+Pick a day to see its events. Type a title and time in quick-add, or use **Time**
+to choose a time visually. Choose **Edit** to update an Isle event or a
+non-repeating event on a connected calendar you can edit. For multi-day events,
+the editor can change the title. In Isle's alert settings, set **Minutes before
+an event** to 0 for a start-time alert only.
+
+Use **Accounts** in the Calendar header to open GNOME Online Accounts.
+Add a Google account and enable its Calendar service. GNOME syncs the account,
+and its events appear alongside Isle's local events. To disconnect it, open
+Online Accounts again and turn off Calendar for that account or remove the account.
 
 ## Data & network
 

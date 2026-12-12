@@ -400,6 +400,7 @@ impl App {
             .map_err(|why| match why {
                 AddError::BadDate => "date must be a real day written YYYY-MM-DD",
                 AddError::NoTitle => "text must name the event, not only its time",
+                AddError::BadTime => "use HH:MM and put the end after the start",
             })?;
         page.own.forget_old(&today.key());
         self.calendar.save(&self.island.calendar.own);

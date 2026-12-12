@@ -227,6 +227,37 @@ pub async fn remove_event(bus: &Connection, source: &str, uid: &str) {
     }
 }
 
+/// Reads and updates an event in its original calendar. The transform retains its provider metadata.
+pub async fn edit_event(
+    bus: &Connection,
+    source: &str,
+    uid: &str,
+    edit: impl FnOnce(&str) -> zbus::Result<String>,
+) -> zbus::Result<()> {
+    let (path, name) = timed(open_calendar(bus, source)).await?;
+    let (path, name) = (path.as_str(), name.as_str());
+    let calendar = Some(CALENDAR);
+    let result = async {
+        timed(bus.call_method(Some(name), path, calendar, "Open", &())).await?;
+        if !flag(bus, name, path, "Writable").await? {
+            return Err(zbus::Error::Failure("This calendar is read-only".into()));
+        }
+        let object: String =
+            timed(bus.call_method(Some(name), path, calendar, "GetObject", &(uid, "")))
+                .await?
+                .body()
+                .deserialize()?;
+        let updated = edit(&object)?;
+        // Ask EDS to fail on conflicts and leave invitations alone.
+        let args = (vec![updated], "this", 1u32 | 16);
+        timed(bus.call_method(Some(name), path, calendar, "ModifyObjects", &args)).await?;
+        Ok(())
+    }
+    .await;
+    close_calendar(bus, path, name, source).await;
+    result
+}
+
 /// Calendar errors isled tells apart (`E_CAL_CLIENT_ERROR`'s codes).
 #[derive(Clone, Copy)]
 enum CalError {

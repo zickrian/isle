@@ -382,6 +382,9 @@ export default class IslePreferences extends ExtensionPreferences {
         page.add(system);
 
         const music = new Adw.PreferencesGroup({title: 'Music'});
+        music.add(choiceRow(settings, 'player-volume-position', 'Player volume bar position',
+            'Move the volume slider inside the Music player',
+            [['center', 'Center'], ['left', 'Left'], ['right', 'Right']]));
         music.add(switchRow(settings, 'track-peek', 'New song', 'Briefly show the song when the track changes'));
         music.add(switchRow(settings, 'lyrics-online', 'Lyrics', 'Look up the playing song’s lyrics on LRCLIB'));
         const netease = switchRow(settings, 'lyrics-netease', 'Lyrics from NetEase too',
@@ -393,8 +396,8 @@ export default class IslePreferences extends ExtensionPreferences {
 
         const calendar = new Adw.PreferencesGroup({title: 'Calendar and Timer'});
         calendar.add(switchRow(settings, 'event-alerts', 'Calendar events',
-            'Before each event with a time, with Join for a Meet, Zoom or Teams link'));
-        const eventMinutes = spinRow(settings, 'event-alert-minutes', 'Minutes before an event', null, 1, 60);
+            'At the start of timed events, with Join for a Meet, Zoom or Teams link'));
+        const eventMinutes = spinRow(settings, 'event-alert-minutes', 'Minutes before an event', '0 for a start-time alert only', 0, 60);
         settings.bind('event-alerts', eventMinutes, 'sensitive', Gio.SettingsBindFlags.GET);
         calendar.add(eventMinutes);
         calendar.add(switchRow(settings, 'chimes', 'Sounds', 'Chime when a focus session or break ends, and for reminders'));
