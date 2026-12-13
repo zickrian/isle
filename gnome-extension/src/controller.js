@@ -669,6 +669,8 @@ export class Controller {
         this._fullscreenChanged = global.display.connect('in-fullscreen-changed', () => {
             this._syncMonitor();
             this._syncFullscreen();
+            // A copy's display taken or let go mid-alert: the alert goes from it, or comes back.
+            this._renderMirrors();
         });
         // The overview over a full-screen app shows the island and its alerts, and takes them back as it closes.
         this._windowsShown = global.window_group.connect('notify::visible', () => this._syncFullscreen());
@@ -1169,8 +1171,8 @@ export class Controller {
         const revealInFullscreen = this._revealsOverFullscreen(monitor);
         const when = autoHide({
             mode, fullscreen, revealInFullscreen,
-            // A copy shows the island's alert, or else the closed island.
-            presentation: !mirror || this._presentation === 'peek' ? this._presentation : 'compact',
+            // A copy shows the island's alert (see `_mirrorShowsAlert`), or else the closed island.
+            presentation: !mirror ? this._presentation : this._mirrorShowsAlert(mirror) ? 'peek' : 'compact',
             visible: island.visible,
             hovered: island.hovered || this._pushed.has(island),
             barHidden: mode === 'top-bar' && this._barHidden(monitor),
@@ -1329,7 +1331,9 @@ export class Controller {
     _syncExpandedRoom() {
         if (!this._monitor)
             return;
-        const width = box => box.visible ? box.width : 0;
+        // What the items want, not what the panel leaves them: once open the island takes the bar's centre and
+        // squeezes them, which read back as room would widen it again (and again) as it opens.
+        const width = box => box.visible ? box.get_preferred_width(-1)[1] : 0;
         const widest = this._onBar && Main.panel.visible
             ? Math.max(width(Main.panel._leftBox), width(Main.panel._rightBox)) / displayScale() : 0;
         this._expanded.room = {monitor: this._monitor.width / displayScale(),
@@ -1865,11 +1869,18 @@ export class Controller {
             this._renderMirror(mirror);
     }
 
+    /** Whether the copy on `mirror`'s display shows the island's alert: not over a full-screen app there unless
+     * Settings show alerts over them; else it rests there for a push alone, as the island does over one. */
+    _mirrorShowsAlert(mirror) {
+        return this._presentation === 'peek' &&
+            (this._settings.get_boolean('alerts-over-fullscreen') || !this._fullscreenOn(mirror.monitor));
+    }
+
     _renderMirror(mirror) {
         if (this._destroying)
             return;
         const onBar = this._isOnBar(mirror.monitor);
-        const alert = this._presentation === 'peek';
+        const alert = this._mirrorShowsAlert(mirror);
         const view = alert ? mirror.peek : mirror.compact;
         mirror.compact.inBar = this._compactInBar(onBar);
         mirror.island.pillGap = this._pillGapOn(onBar);
@@ -2433,6 +2444,8 @@ export class Controller {
         // Closed once it is open, a command still waiting for Run or Deny waits its turn as an alert.
         if (this._voiceOpen)
             this._closeVoice();
+        // A squeezed box (the island open over it) grows without a new width: measured again as the island opens.
+        this._syncExpandedRoom();
         this._render();
     }
 

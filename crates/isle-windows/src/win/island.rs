@@ -688,40 +688,13 @@ impl Island {
             f64::from(rect.right - rect.left),
             f64::from(rect.bottom - rect.top),
         );
-        let scale = dpi * layout::fit(width / dpi, height / dpi);
-        // Larger with Windows' Text size, as far as the display holds it (`layout::zoom`).
-        let (w, h) = layout::room(settings);
         let text = super::theme::text_scale();
-        let scale = scale * layout::zoom(text, width / scale, height / scale, (w, h));
+        let scale = layout::scale(dpi, (width, height), text, layout::room(settings));
         self.display = rect;
-        // An even width: the island's middle on a whole pixel, and the window centred on the display exactly. With
-        // Home on, as wide as Home can grow with the cards Settings lets it show (`crate::home::window`), made once
-        // for them, whichever come and go.
-        // As tall as the rows Home may take with them, within the display's top half.
-        let (w, h) = if settings.hidden_pages.iter().any(|page| page == "home") {
-            (w, h)
-        } else {
-            let shoulder = match settings.shape {
-                Shape::Pill => 0.0,
-                Shape::Notch => layout::OPEN_SHOULDER,
-            };
-            let cards = home_cards(settings);
-            let open = layout::target(State::Open, settings, 0.0).height;
-            let most = crate::home::most_rows(height / scale / 2.0 - open, layout::PAGE_HEIGHT);
-            let widest = crate::home::widest(width / scale, shoulder);
-            let rows = crate::home::rows(&cards, 0.0, widest, most).1.len();
-            let tall = (open + crate::home::rows_height(rows, layout::PAGE_HEIGHT))
-                * layout::OVERSHOOT
-                + 2.0;
-            (
-                w.max(crate::home::window(&cards, width / scale, shoulder)),
-                h.max(tall),
-            )
-        };
-        let room = (
-            2 * (w * scale / 2.0).ceil() as i32,
-            (h * scale).ceil() as i32,
-        );
+        let home = (!settings.hidden_pages.iter().any(|page| page == "home"))
+            .then(|| home_cards(settings));
+        let (w, h) = layout::window(settings, (width / scale, height / scale), home.as_deref());
+        let room = layout::pixels((w, h), scale, (width, height));
         let x = rect.left + ((rect.right - rect.left) - room.0) / 2;
         unsafe {
             let _ = SetWindowPos(

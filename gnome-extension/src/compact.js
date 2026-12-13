@@ -513,7 +513,8 @@ export const CompactView = GObject.registerClass({
             this._songKey = key;
             const layout = text.get_layout().copy();
             layout.set_width(-1);
-            this._songWidth = Math.min(layout.get_pixel_size()[0], Math.round(px(SONG_MAX)));
+            // The layout is made at the display's own scale (a 200% display Mutter scales, St at 1): in stage px.
+            this._songWidth = Math.min(Math.ceil(layout.get_pixel_size()[0] / text.get_resource_scale()), Math.round(px(SONG_MAX)));
         }
         if (!this._song.natural_width_set || this._song.natural_width !== this._songWidth)
             this._song.width = this._songWidth;

@@ -76,7 +76,7 @@ pub struct Fit {
 }
 
 /// The header's width with `day`, and the bars, the ring and the open tab's name or not.
-fn width(parts: &Parts, day: Day, bars: bool, ring: bool, name: bool) -> f64 {
+pub(crate) fn width(parts: &Parts, day: Day, bars: bool, ring: bool, name: bool) -> f64 {
     let tabs = parts.tabs as f64;
     let mut left = tabs * (2.0 * TAB_PADDING + TAB_ICON) + (tabs - 1.0).max(0.0) * TAB_SPACING;
     if name && !parts.icon_only && parts.longest_name > 0.0 {

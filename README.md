@@ -231,8 +231,8 @@ cd isle
 The island reopens on the page you picked last (for five minutes), or on
 what is urgent (a call, unseen notifications), else on Home. Click a Home card to open its page; its buttons
 (play, the timer's start, a reminder's tick) work right on the card. Home's cards follow the tabs' order, and the
-island grows as wide as they need, in one row, wrapping into balanced rows only on a display too narrow for them; in the top bar it always keeps 8 px clear
-of the bar's own items.
+island grows as wide as they need, in one row, wrapping into balanced rows only on a display too narrow for them; in the top bar it keeps 8 px clear
+of the bar's own items where it fits beside them, and opens over them where another extension makes a side of the bar too wide.
 Settings → Pages → Home picks which cards show (Notifications, Timer, Reminders and Calendar at first; a card needs its tab
 on). Settings → Island → Icon-only tabs (off by default) leaves the tabs' names out for a clean, simple island with
 many pages on. Shelf has no Home card, Music only

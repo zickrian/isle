@@ -66,7 +66,7 @@ const DOT: f64 = 3.0;
 const DOT_BOTTOM: f64 = 2.0;
 
 /// The day's column: its parts 5 px apart (`.isle-cal-agenda`), its header's 8 (`.isle-cal-day-header`).
-const AGENDA_SPACING: f64 = 5.0;
+const AGENDA_SPACING: f64 = crate::calendar::AGENDA_SPACING;
 const HEADER_SPACING: f64 = 8.0;
 /// Today: 2 px above and below its word, 9 at its sides (`.isle-cal-today`).
 const TODAY_PADDING: (f64, f64) = (2.0, 9.0);

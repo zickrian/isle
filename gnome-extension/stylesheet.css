@@ -374,7 +374,7 @@
 
 /* The conversation, above the pill. */
 .isle-chat { padding: 10px 16px 0 16px; spacing: 8px; }
-.isle-chat-header { spacing: 6px; }
+.isle-chat-header { spacing: 8px; }
 .isle-chat-title { font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.46); }
 .isle-chat-copied, .isle-card-copied { color: #30d158; }
 .isle-chat-new { padding: 5px; color: rgba(255, 255, 255, 0.75); background-color: rgba(255, 255, 255, 0.08); }

@@ -6,6 +6,38 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.8.5] - 2026-12-14
+
+A fix release. On GNOME the open island no longer squeezes beside a top bar that another extension makes wide, and
+every page was checked on every display size, scale and Text Size, with Icon-only tabs on and off: what didn't fit is
+fixed. On Windows the Calendar page is never cut at its bottom.
+
+### Windows
+
+#### Fixed
+
+- **The Calendar page is never cut at its bottom.** With the assistant and the Taller Notifications page off, opening an
+  event's time row or edit form grew the island past its window and cut its bottom flat. The window now leaves room
+  for the Calendar at its tallest.
+- The island's window is never wider than the display when Home fills it at some scales and Text sizes.
+
+### GNOME
+
+#### Fixed
+
+- **The open island no longer squeezes beside a wide top bar.** With another extension filling one side of the bar (a
+  taskbar, many indicators), the island opened as narrow as the room left between them, its tabs over the clock and
+  Home's cards stacked. Where it doesn't fit beside the bar's items, it opens over them again. (#130)
+- **The open island doesn't grow again as it opens beside a wide bar**, and doesn't push the bar's items aside.
+- **On a 200% display** the open tab's name, the song title in the closed island and a ticked reminder's strike-through
+  are measured at the display's own scale: no "Calend…", no empty room after a song, no strike past the text.
+- **Notifications: no half card at the bottom.** The list snaps to whole cards again after the island gets narrower
+  (Icon-only tabs, a wide top bar), at 200%, and when a long notification came while the island was closed.
+- The assistant's chat header buttons are 8 px apart, as other button rows are.
+- **No alert over a full-screen app on another display.** With the island on every display, an alert on one display
+  also showed on the copy over a full-screen app on another, over the app's top edge, though alerts over full-screen
+  apps were off. The copy there now waits, as the island does.
+
 ## [1.8.4] - 2026-12-13
 
 Isle opens on Home: a row of compact cards for the pages you pick, the same on GNOME and Windows. Calendar events can
@@ -2647,7 +2679,8 @@ The first release.
   dark, vivid ones bright.
 - Text is at least 12 px throughout.
 
-[Unreleased]: https://github.com/zickrian/isle/compare/v1.8.4...HEAD
+[Unreleased]: https://github.com/zickrian/isle/compare/v1.8.5...HEAD
+[1.8.5]: https://github.com/zickrian/isle/compare/v1.8.4...v1.8.5
 [1.8.4]: https://github.com/zickrian/isle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/zickrian/isle/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/zickrian/isle/compare/v1.8.1...v1.8.2

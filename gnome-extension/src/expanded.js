@@ -7,6 +7,7 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
 import St from 'gi://St';
 
 import {timerColor} from './compact.js';
@@ -298,6 +299,7 @@ export const ExpandedView = GObject.registerClass({
         const tabs = new St.BoxLayout({style_class: 'isle-tabs', x_expand: true, x_align: Clutter.ActorAlign.START, y_align: Clutter.ActorAlign.CENTER});
         /** The open name's width per page name, measured once (see `_syncTabs`); by name, as tabs may move. */
         this._nameWidths = new Map();
+        this._remeasure = 0;
         this._tabs = this._pages.map(page => {
             const {icon: iconName, filled = `${iconName}-fill`, label: text} = TABS[page.name];
             const glyph = new St.Widget({layout_manager: new Clutter.BinLayout(), y_align: Clutter.ActorAlign.CENTER});
@@ -317,6 +319,19 @@ export const ExpandedView = GObject.registerClass({
             // The name opens and closes by width, so the tabs beside it slide over instead of jumping.
             const nameClip = new St.Widget({layout_manager: new Clutter.BinLayout(), clip_to_allocation: true, width: 0, y_align: Clutter.ActorAlign.CENTER});
             nameClip.add_child(name);
+            // Closed, the name lies in no view and is laid out at 1x: on a display Mutter scales (St at 1) it is a
+            // pixel wider or narrower once it shows there, so it is measured again then, before the next frame (its
+            // new size is not known yet as the scale changes).
+            name.connect('resource-scale-changed', () => {
+                if (!this._nameWidths.has(page.name) || this._remeasure)
+                    return;
+                this._remeasure = global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+                    this._remeasure = 0;
+                    this._nameWidths.clear();
+                    this._syncTabs();
+                    return false;
+                });
+            });
             const box = new St.BoxLayout({style_class: 'isle-tab-box'});
             box.add_child(glyph);
             box.add_child(nameClip);
@@ -555,10 +570,21 @@ export const ExpandedView = GObject.registerClass({
      * never past the display (see `room`). Home's cards are fitted here, whichever page shows, so it is ready. */
     get preferredWidth() {
         const header = this._headerWidth();
-        this._fitHome(header);
+        const least = Math.max(px(this._large ? LARGE_WIDTH : EXPANDED_WIDTH), header);
+        const room = this._fittingRoom(least);
+        this._fitHome(header, room);
         // A page asks for more than the usual width (lyrics, Home's cards, the Calendar's words), never less.
-        const wanted = Math.max(this.page.preferredWidth ?? 0, px(this._large ? LARGE_WIDTH : EXPANDED_WIDTH), header);
-        return Math.min(Math.ceil(wanted / 2) * 2, this._roomWidth());
+        const wanted = Math.max(this.page.preferredWidth ?? 0, least);
+        return Math.min(Math.ceil(wanted / 2) * 2, this._roomWidth(room));
+    }
+
+    /** `room`, beside the top bar's items only where the island still fits there at its `least` (stage px): with a
+     * side of the bar wider than that leaves (another extension's taskbar, many indicators), it opens over them, as
+     * it always did, rather than shrink until its header overlaps (#130). */
+    _fittingRoom(least) {
+        if (this._room.side && this._roomWidth(this._room) < least)
+            return {...this._room, side: 0};
+        return this._room;
     }
 
     /** The display the island opens on: `monitor` its logical width, `shoulder` the open island's shoulders there (CSS
@@ -571,20 +597,21 @@ export const ExpandedView = GObject.registerClass({
         this._syncWidth();
     }
 
-    /** The widest the island may be on its display, in stage px (even). */
-    _roomWidth() {
+    /** The widest the island may be in `room` on its display, in stage px (even). */
+    _roomWidth(room) {
         const zoom = uiScale() / displayScale();
-        return Math.floor(px(islandRoom({...this._room, zoom})) / 2) * 2;
+        return Math.floor(px(islandRoom({...room, zoom})) / 2) * 2;
     }
 
-    /** Has the Home page (if any) lay its cards out for the tabs shown now, beside a header `header` px wide. */
-    _fitHome(header) {
+    /** Has the Home page (if any) lay its cards out for the tabs shown now, beside a header `header` px wide, in
+     * `room` (see `_fittingRoom`). */
+    _fitHome(header, room) {
         const home = this.pageNamed('home');
         if (!home || home.hidden)
             return;
         home.fit({pages: this._pages.filter(page => page.available), header: header / uiScale(),
-            monitor: this._room.monitor, large: this.large, zoom: uiScale() / displayScale(), shoulder: this._room.shoulder,
-            side: this._room.side,
+            monitor: room.monitor, large: this.large, zoom: uiScale() / displayScale(), shoulder: room.shoulder,
+            side: room.side,
             height: this._pageRoom});
     }
 
@@ -603,7 +630,8 @@ export const ExpandedView = GObject.registerClass({
         const [, status] = this._status.get_preferred_width(-1);
         const bare = Math.ceil(tabs - shown + status + this._header.get_theme_node().get_horizontal_padding() +
             px(HEADER_GAP));
-        const compact = this._iconOnly || bare + longest > this._roomWidth();
+        // Against the whole display: beside a wide bar's items the island opens over them instead (`_fittingRoom`).
+        const compact = this._iconOnly || bare + longest > this._roomWidth({...this._room, side: 0});
         if (compact !== this._tabsCompact) {
             this._tabsCompact = compact;
             // The open name goes or comes back (its width eased), measured as it is then.
@@ -1160,6 +1188,8 @@ export const ExpandedView = GObject.registerClass({
         this._endOpenWarm();
         this._cancelHoverTab();
         St.ThemeContext.get_for_stage(global.stage).disconnect(this._themeChanged);
+        if (this._remeasure)
+            global.compositor.get_laters().remove(this._remeasure);
         this._stopClock();
         this._stopRecordingTick();
         this._daemon.disconnect(this._daemonChanged);

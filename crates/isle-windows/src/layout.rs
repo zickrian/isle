@@ -247,6 +247,47 @@ pub fn zoom(text: f64, width: f64, height: f64, room: (f64, f64)) -> f64 {
     text.clamp(1.0, TEXT_MOST).min(holds).max(1.0)
 }
 
+/// The island's scale on a display `display` of physical pixels at Windows' scale `dpi` and Text size `text`, its
+/// window at its largest `room` (CSS px): Windows' scale fitted to the display (`fit`), then larger with the Text
+/// size as far as the display holds it (`zoom`).
+pub fn scale(dpi: f64, display: (f64, f64), text: f64, room: (f64, f64)) -> f64 {
+    let scale = dpi * fit(display.0 / dpi, display.1 / dpi);
+    scale * zoom(text, display.0 / scale, display.1 / scale, room)
+}
+
+/// The island's window in CSS px on a display `display` CSS px wide and tall: `room`, and with Home on (`home`, its
+/// cards' widths as Settings lets it show them) as wide as Home can grow with them (`crate::home::window`) and as
+/// tall as the rows they take within the display's top half; made once for them, whichever come and go.
+pub fn window(settings: &Settings, display: (f64, f64), home: Option<&[[f64; 2]]>) -> (f64, f64) {
+    let (w, h) = room(settings);
+    let Some(cards) = home else {
+        return (w, h);
+    };
+    let shoulder = match settings.shape {
+        Shape::Pill => 0.0,
+        Shape::Notch => OPEN_SHOULDER,
+    };
+    let open = target(State::Open, settings, 0.0).height;
+    let most = crate::home::most_rows(display.1 / 2.0 - open, PAGE_HEIGHT);
+    let widest = crate::home::widest(display.0, shoulder);
+    let rows = crate::home::rows(cards, 0.0, widest, most).1.len();
+    let tall = (open + crate::home::rows_height(rows, PAGE_HEIGHT)) * OVERSHOOT + 2.0;
+    (
+        w.max(crate::home::window(cards, display.0, shoulder)),
+        h.max(tall),
+    )
+}
+
+/// The window `window` CSS px at `scale` in whole pixels on a display `display` px: an even width, so the island's
+/// middle is on a whole pixel, never past the display's (Home as wide as the display, a scale's rounding).
+pub fn pixels(window: (f64, f64), scale: f64, display: (f64, f64)) -> (i32, i32) {
+    let even = |px: f64| 2 * (px / 2.0).ceil() as i32;
+    (
+        even(window.0 * scale).min(2 * (display.0 / 2.0).floor() as i32),
+        (window.1 * scale).ceil() as i32,
+    )
+}
+
 /// Below the closed notch in the space kept for it: a window's top edge is this far under the island, as under
 /// GNOME's top bar, rather than against it.
 pub const NOTCH_SPACE_GAP: f64 = 4.0;
@@ -351,11 +392,12 @@ pub fn room(settings: &Settings) -> (f64, f64) {
     // Open at its widest: on the lyrics.
     let open = target(State::Open, settings, LYRICS_WIDTH);
     let overshoot = OVERSHOOT;
-    // The assistant's conversation is taller than the open island.
+    // The Calendar page grows for its time row or edit form; the assistant's conversation is taller still.
+    let tallest = open.height + crate::calendar::most_growth(crate::calendar::SMALL_LINE);
     let tallest = if settings.voice_assistant {
-        open.height.max(VOICE_TALLEST)
+        tallest.max(VOICE_TALLEST)
     } else {
-        open.height
+        tallest
     };
     let tallest = if settings.tall_notifications {
         tallest.max(open.height + EXTRA_ROWS * NOTIFICATION_STEP)
@@ -811,6 +853,193 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Every display, Windows scale, Text size and the settings that change the island's size: the island and its
+    /// window within the screen, every page's tallest and widest within the window, the header never over itself,
+    /// Home's cards never under their least.
+    #[test]
+    fn every_page_fits_its_window_and_the_screen_at_every_scale_and_text_size() {
+        use crate::header;
+        use crate::home::{self, CALENDAR, CARD, MUSIC};
+        // Home's cards: all of them (a song on), or Settings' own four.
+        let all = vec![MUSIC, CARD, CARD, CARD, CALENDAR, CARD, CARD, CARD];
+        let picked = vec![CARD, CARD, CARD, CALENDAR];
+        // Each page's least width: the island's own, the Calendar's add row and the lyrics at their widest.
+        let pages = [OPEN_WIDTH, LYRICS_WIDTH];
+        let mut checked = 0;
+        for (logical_w, logical_h) in [
+            (1280.0_f64, 720.0_f64),
+            (1366.0, 768.0),
+            (1920.0, 1080.0),
+            (1920.0, 1200.0),
+            (2560.0, 1440.0),
+            (3840.0, 2160.0),
+        ] {
+            for percent in [100.0, 125.0, 150.0, 175.0, 200.0] {
+                let dpi = percent / 100.0;
+                let display = ((logical_w * dpi).round(), (logical_h * dpi).round());
+                for text in [1.0, 1.25, 1.5] {
+                    for shape in [Shape::Notch, Shape::Pill] {
+                        for (voice, tall) in [(true, true), (false, false), (true, false)] {
+                            for (home, few, icon_only) in [
+                                (Some(&all), false, false),
+                                (Some(&all), false, true),
+                                (Some(&picked), true, false),
+                                (None, true, true),
+                            ] {
+                                let settings = Settings {
+                                    shape,
+                                    voice_assistant: voice,
+                                    tall_notifications: tall,
+                                    icon_only_tabs: icon_only,
+                                    ..Settings::default()
+                                };
+                                let at = format!(
+                                    "{logical_w}x{logical_h} {percent}% text {text} {shape:?} voice {voice} \
+                                     tall {tall} home {} few {few} icons {icon_only}",
+                                    home.is_some()
+                                );
+                                let scale = scale(dpi, display, text, room(&settings));
+                                let screen = (display.0 / scale, display.1 / scale);
+                                let (w, h) = window(&settings, screen, home.map(|c| &c[..]));
+                                // The window within the screen.
+                                let px = pixels((w, h), scale, display);
+                                assert!(
+                                    f64::from(px.0) <= display.0 && f64::from(px.1) <= display.1,
+                                    "{at}: window {px:?} on {display:?}"
+                                );
+                                let shoulder = if shape == Shape::Pill {
+                                    0.0
+                                } else {
+                                    OPEN_SHOULDER
+                                };
+                                let open = target(State::Open, &settings, 0.0);
+                                let half = screen.1 / 2.0;
+                                // Each page's tallest, as `Island::target_for` grows it, held with the springs'
+                                // overshoot.
+                                let mut tallest = vec![("open", open.height)];
+                                tallest.push((
+                                    "calendar",
+                                    open.height
+                                        + crate::calendar::page_growth(
+                                            0.0,
+                                            Some(crate::calendar::most_growth(
+                                                crate::calendar::SMALL_LINE,
+                                            )),
+                                            0.0,
+                                            half - open.height,
+                                        ),
+                                ));
+                                if tall {
+                                    tallest.push((
+                                        "notifications",
+                                        open.height + notification_growth(open.height, screen.1),
+                                    ));
+                                }
+                                if voice {
+                                    tallest.push(("assistant", VOICE_TALLEST));
+                                }
+                                let tabs = if few { 4 } else { 11 };
+                                let parts = header::Parts {
+                                    tabs,
+                                    longest_name: 84.0,
+                                    time: 66.0,
+                                    day_long: 76.0,
+                                    day_short: 46.0,
+                                    ring: true,
+                                    assistant: voice,
+                                    capture: !few,
+                                    icon_only,
+                                    bars: true,
+                                    dots: 2.0 * crate::privacy::DOT + crate::privacy::DOT_SPACING,
+                                };
+                                let mut widest = vec![
+                                    ("alert", ASKING_MAX_WIDTH + 2.0 * ALERT_SHOULDER),
+                                    (
+                                        "assistant",
+                                        crate::voice::ANSWER_WIDTH + 2.0 * ALERT_SHOULDER,
+                                    ),
+                                ];
+                                for least in pages {
+                                    let fit = header::fit(&parts, least, LYRICS_WIDTH);
+                                    assert!(
+                                        header::width(
+                                            &parts, fit.day, fit.bars, fit.ring, fit.name
+                                        ) <= fit.width,
+                                        "{at}: header over itself at {least}: {fit:?}"
+                                    );
+                                    widest.push(("page", fit.width + 2.0 * shoulder));
+                                }
+                                if let Some(cards) = home {
+                                    // Home as `Island::home_layout` and `home_widest` lay it out.
+                                    let most_rows =
+                                        home::most_rows(half - open.height, PAGE_HEIGHT);
+                                    let room_w = f64::from(px.0) / scale - 2.0 * shoulder;
+                                    let widest_home = home::widest(screen.0, shoulder)
+                                        .min(2.0 * (room_w / 2.0).floor());
+                                    let (width, counts) =
+                                        home::rows(cards, 0.0, widest_home, most_rows);
+                                    // Whole cards left out only past the rows the display's top half holds.
+                                    assert!(
+                                        counts.iter().sum::<usize>() == cards.len()
+                                            || counts.len() == most_rows,
+                                        "{at}: Home left cards out: {counts:?}"
+                                    );
+                                    let fit =
+                                        header::fit(&parts, width, widest_home.max(OPEN_WIDTH));
+                                    assert!(
+                                        header::width(
+                                            &parts, fit.day, fit.bars, fit.ring, fit.name
+                                        ) <= fit.width,
+                                        "{at}: Home's header over itself: {fit:?}"
+                                    );
+                                    let mut start = 0;
+                                    for &n in &counts {
+                                        let row = &cards[start..start + n];
+                                        start += n;
+                                        let placed = home::place(
+                                            row,
+                                            fit.width - 2.0 * PAGE_INSET,
+                                            home::GAP,
+                                        );
+                                        assert!(
+                                            placed
+                                                .iter()
+                                                .zip(row)
+                                                .all(|(w, [least, _])| w >= least),
+                                            "{at}: a Home card under its least: {placed:?}"
+                                        );
+                                    }
+                                    widest.push(("home", fit.width + 2.0 * shoulder));
+                                    tallest.push((
+                                        "home",
+                                        open.height + home::rows_height(counts.len(), PAGE_HEIGHT),
+                                    ));
+                                }
+                                for (page, width) in widest {
+                                    // Within the window, and clear of the screen's sides.
+                                    assert!(width <= w, "{at}: {page} {width} wider than {w}");
+                                    assert!(
+                                        width <= screen.0 - home::EDGE,
+                                        "{at}: {page} {width} off a {} screen",
+                                        screen.0
+                                    );
+                                }
+                                for (page, height) in tallest {
+                                    assert!(
+                                        height * OVERSHOOT <= h + 1e-9,
+                                        "{at}: {page} {height} cut by a {h} window"
+                                    );
+                                }
+                                checked += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(checked, 6 * 5 * 3 * 2 * 3 * 4);
     }
 
     #[test]

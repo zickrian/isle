@@ -386,6 +386,19 @@ pub const LABEL_GAP: f64 = 4.0;
 pub const PANEL_PADDING: f64 = 8.0;
 /// A time field: "09:00" (or its placeholder) and its insets.
 pub const TIME_FIELD_W: f64 = 62.0;
+/// The day's column: its parts this far apart (`.isle-cal-agenda`).
+pub const AGENDA_SPACING: f64 = 5.0;
+/// A line of the page's small (11 px) words, held generously: Segoe UI Variable's is about 15 px.
+pub const SMALL_LINE: f64 = 22.0;
+
+/// The most the Calendar page makes the open island taller (CSS px), a line of its small words `small` tall: its
+/// time row on two lines with its error under it, or its edit form in the whole of the events' room
+/// (`page_growth`).
+pub fn most_growth(small: f64) -> f64 {
+    let time_row =
+        TimeRow::height_of(2) + small + CONTROL_GAP - PANEL_PADDING / 2.0 + AGENDA_SPACING;
+    time_row.max(form(0.0, small).height).ceil()
+}
 
 /// The month's column and the room between it and the day's (CSS px).
 pub const MONTH_COLUMN: f64 = 196.0;

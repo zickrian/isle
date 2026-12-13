@@ -5,6 +5,7 @@
 // over a list of cards, newest first. Click one to open it. See docs/product-spec.md.
 
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
@@ -48,6 +49,7 @@ class NotificationsPage extends Page {
         /** CSS px the page is shorter than its height for whole cards (≤ 0), and whether it may be (see `fitsRows`). */
         this._extra = 0;
         this._fitsRows = false;
+        this._snapLater = 0;
 
         this.add_child(this._buildBar());
         this.add_child(this._buildDndNote());
@@ -141,6 +143,8 @@ class NotificationsPage extends Page {
         column.add_child(this._empty);
         // Another height (Size, Taller page): as many whole cards as fit it now.
         column.connect('notify::height', () => this._snapToRows());
+        // Another width (the cards wrap to more lines, or fewer).
+        column.connect('notify::width', () => this._snapWhenLaidOut());
         return column;
     }
 
@@ -156,13 +160,22 @@ class NotificationsPage extends Page {
             this._setExtra(0);
             return;
         }
+        // Not laid out since it changed (shown again, a card just added): its `width` is only what it wants, and a
+        // long card measured at a wider width than it gets wraps to a line more and is cut. Snapped once laid out;
+        // out of sight, as it is next shown.
+        if (!this._listArea.has_allocation()) {
+            if (this._listArea.mapped)
+                this._snapWhenLaidOut();
+            return;
+        }
         const scroll = this._scroll.get_theme_node();
         // As the stylesheet has it, the same above and below, also while the bottom one is dropped (below): the
         // whole cards that fit must not change with it.
         const top = scroll.get_padding(St.Side.TOP);
         const padding = 2 * top;
-        const spacing = this._list.get_theme_node().get_length('spacing');
-        const width = this._listArea.width - scroll.get_horizontal_padding();
+        // As laid out: whole pixels (the stylesheet's may be a fraction, 4.8).
+        const spacing = this._list.layout_manager.spacing;
+        const width = this._listArea.allocation.get_width() - scroll.get_horizontal_padding();
         let used = 0, whole = 0;
         for (const row of rows) {
             const next = used + (whole ? spacing : 0) + row.get_preferred_height(width)[1];
@@ -181,6 +194,16 @@ class NotificationsPage extends Page {
         this._scroll.style = shrink ? 'padding-bottom: 0; -st-vfade-offset: 0px;' : null;
         this._fillRoom(height);
         this._setExtra(shrink ? -Math.floor((room - height) / scale) : 0);
+    }
+
+    /** `_snapToRows` once this frame is laid out: before that (mid-layout, or a layout pending) the sizes read are
+     * those wanted, not those given. */
+    _snapWhenLaidOut() {
+        this._snapLater ||= GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._snapLater = 0;
+            this._snapToRows();
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     /** Settings → Alerts → Taller page with Only as tall as needed: a list that snaps to whole cards takes the page
@@ -436,6 +459,8 @@ class NotificationsPage extends Page {
 
     /** Lets go of the notification center's signals. */
     _onDestroy() {
+        if (this._snapLater)
+            GLib.source_remove(this._snapLater);
         this._centerHandlers.forEach(id => this._center.disconnect(id));
     }
 });

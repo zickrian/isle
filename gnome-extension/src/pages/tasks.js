@@ -389,7 +389,8 @@ class TasksPage extends Page {
         // The text's own width, as laid out (cut short with … when long); measured before restyling.
         // The strike's box, not the title's: the title is off it while being renamed.
         const box = strike.get_parent()?.width ?? 0;
-        const [textWidth] = title.clutter_text.get_layout().get_pixel_size();
+        // Its layout at the display's own scale (a 200% display Mutter scales, St at 1): in stage px.
+        const textWidth = title.clutter_text.get_layout().get_pixel_size()[0] / title.clutter_text.get_resource_scale();
         this._leaving.add(task.id);
         check.add_style_pseudo_class('checked');
         check.accessible_name = 'Not done';
