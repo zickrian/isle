@@ -167,13 +167,10 @@ impl HomePage {
             timer(cx, inner, s.timer, s.now_ms);
             return;
         }
-        // The Calendar card's caption keeps the month's room at its right clear, its name cut short first.
-        let reserve = if kind == Kind::Calendar {
-            s.calendar.home_month_w(cx) + cx.px(CAPTION_SPACING)
-        } else {
-            0.0
-        };
-        caption(cx, inner, kind.icon(false), kind.label(), reserve);
+        // The Calendar card titles its month as the Calendar page does, in place of the caption (`draw_home`).
+        if kind != Kind::Calendar {
+            caption(cx, inner, kind.icon(false), kind.label());
+        }
         let body = Rect::new(
             inner.x,
             inner.y + cx.px(BODY_TOP),
@@ -387,20 +384,13 @@ fn hairline(cx: &Cx, card: Rect, radius: f64) {
     );
 }
 
-/// The page's icon and name, on the same line in every card; `reserve` keeps that much of the line's right clear
-/// (the Calendar card's month goes there, GNOME's `caption(name, aside)`).
-fn caption(cx: &Cx, inner: Rect, icon: &'static str, name: &str, reserve: f64) {
+/// The page's icon and name, on the same line in every card (GNOME's `caption(name)`).
+fn caption(cx: &Cx, inner: Rect, icon: &'static str, name: &str) {
     let size = cx.px(CAPTION_ICON);
     let middle = inner.y + size / 2.0;
     cx.icon(icon, inner.x, inner.y, size, 0.7);
     let x = inner.x + size + cx.px(CAPTION_SPACING);
-    let room = inner.right() - reserve - x;
-    let text = if reserve > 0.0 {
-        cx.fitted(name, Style::Small, room)
-    } else {
-        cx.line(name, Style::Small)
-    };
-    if let Some(text) = text {
+    if let Some(text) = cx.line(name, Style::Small) {
         let _ = text.draw(
             cx.context,
             x,

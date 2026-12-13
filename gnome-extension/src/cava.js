@@ -16,11 +16,6 @@ const FAILED_PAUSE_MS = 60 * 1000;
 /** The sound servers cava may listen to, in the order tried: a cava built without PipeWire ends at once on it. */
 const METHODS = ['pipewire', 'pulse'];
 
-/** Whether cava is installed (in the shell's PATH). */
-export function cavaInstalled() {
-    return GLib.find_program_in_path('cava') !== null;
-}
-
 /** Runs cava while wanted and tells each frame (levels 0..1, see cavaCore.js) to `onFrame`, and `null` when it
  * stops. It tries PipeWire, then PulseAudio; one that gave nothing is not run again for a minute. */
 export class CavaSource {

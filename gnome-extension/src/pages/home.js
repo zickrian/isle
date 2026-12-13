@@ -304,7 +304,7 @@ export const HomePage = GObject.registerClass({
         let child = parts.body;
         if (parts.caption !== false) {
             child = new St.BoxLayout({...VERTICAL, style_class: 'isle-home-content', x_expand: true, y_expand: true});
-            child.add_child(caption(name, parts.aside));
+            child.add_child(parts.caption ?? caption(name, parts.aside));
             parts.body.y_expand = true;
             child.add_child(parts.body);
         }
@@ -414,7 +414,12 @@ export const HomePage = GObject.registerClass({
 
     _calendarCard(page) {
         const monthGrid = new MonthGrid({fill: true});
-        const aside = label('', 'isle-home-month', {y_align: Clutter.ActorAlign.START});
+        // "DECEMBER 2026" as the Calendar page titles its month, on the line the other cards' captions sit on.
+        const monthName = label('', 'isle-cal-month-name', {y_align: Clutter.ActorAlign.START});
+        const year = label('', 'isle-cal-year', {y_align: Clutter.ActorAlign.START});
+        const title = new St.BoxLayout({style_class: 'isle-home-caption isle-home-month-title'});
+        title.add_child(monthName);
+        title.add_child(year);
         const body = new MonthColumn({...VERTICAL, x_expand: true, x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER});
         body.add_child(monthGrid.weekdays);
@@ -428,7 +433,9 @@ export const HomePage = GObject.registerClass({
             if (shown === key)
                 return;
             shown = key;
-            aside.text = Format.localDateTime(today).format('%b %Y');
+            const now = Format.localDateTime(today);
+            monthName.text = now.format('%OB').toUpperCase();
+            year.text = now.format('%Y');
             const rows = monthGrid.rows(month);
             const room = this._large ? 138 : 92;
             const rowHeight = Math.floor(px(Math.min(this._large ? 27 : 18, room / rows)));
@@ -444,7 +451,7 @@ export const HomePage = GObject.registerClass({
                 source.disconnect(changed);
             source = changed = null;
         };
-        return {body, aside, update, start, stop};
+        return {body, caption: title, update, start, stop};
     }
 
     _remindersCard() {

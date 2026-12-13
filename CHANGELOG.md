@@ -53,6 +53,8 @@ edited, and the Notifications page grows taller.
 - **A new song's alert shows that song's cover.** It waits a moment for the cover, fades it in if it comes later,
   never shows the last song's, and keeps at least 300 px of width for a short title.
 - **Home's Music card shows its cover clean** under a thin, even shade; its words and buttons carry a soft shadow.
+- **Sliders are white on Glass too**, as on Black: the seekbar and the volume no longer take the system's accent, which
+  stays on answers (Allow, Join) and toggles that are on.
 - **Tidier spacing everywhere.** Text in fields sits 10 px in, labels line up with their fields, controls keep 8 px
   apart and texts in a row 12 px; in the closed island no text or thin sign comes within 6 px of an end. Long text
   ends after a whole word. The Usage page starts at the top.
@@ -115,18 +117,19 @@ edited, and the Notifications page grows taller.
 ### Performance
 
 As light as 1.8.3 at rest on both systems, with no leak; Home costs a little while it is open. GNOME: the same headless
-GNOME 50 session, 1.8.3 and this version in turn (two clean 1.8.3 runs, one of this version). Windows: Windows 11 in a
+GNOME 50 session, 1.8.3 and this version in turn (three 1.8.3 runs, two of this version, the last on the finished
+build). Windows: Windows 11 in a
 virtual machine without a GPU, one run each.
 
 | GNOME | 1.8.3 | This version |
 |---|---|---|
-| At rest: GNOME Shell CPU a minute; isled wakeups and CPU a minute | 113–123 ms; 0, 0 ms | 106 ms; 0, 0 ms |
-| Opening the island: CPU, slowest frame | 104–120 ms, 2.2–3.6 ms | 115 ms, 3.2 ms |
-| Closing the island: CPU, slowest frame | 77–80 ms, 2.0 ms | 82 ms, 2.1 ms |
+| At rest: GNOME Shell CPU a minute; isled wakeups and CPU a minute | 97–123 ms; 0, 0 ms | 93–106 ms; 0, 0 ms |
+| Opening the island (on Music in 1.8.3, on Home now): CPU, slowest frame | 83–120 ms, 1.9–3.6 ms | 110–115 ms, 2.8–3.2 ms |
+| Closing the island: CPU, slowest frame | 77–80 ms, 1.7–2.0 ms | 82 ms, 2.1 ms |
 | First lyrics after a new song: CPU, slowest update | 177–200 ms, 15–18 ms | 145 ms, 13 ms |
 | Frames missed in 66 openings, closings and page switches; lost to a slow frame | 17–18; 0 | 12; 0 |
 | 50 more openings and closings: actors left behind | 0 | 0 |
-| isled memory, and after 100 openings | 9.9 MB, 9.5 MB | 10.4 MB, 10.0 MB |
+| isled memory, and after 100 openings | 9.8–9.9 MB, 9.4–9.5 MB | 10.4–10.5 MB, 10.0–10.1 MB |
 | Home open and idle for 10 s: frames | – | 0–2 |
 
 isled's extra half megabyte is the code of the new calendar editing and assistant images; it does not grow. Switching
@@ -136,7 +139,7 @@ width alone).
 
 | Windows | 1.8.3 | This version |
 |---|---|---|
-| `isle.exe` | 3.77 MB | 3.90 MB |
+| `isle.exe` | 3.77 MB | 3.91 MB |
 | At rest, closed, after a minute: private memory, working set, CPU | 15.4 MB, 10.8 MB, 0.10% | 15.4 MB, 10.8 MB, 0.08% |
 | Frames drawn in a minute at rest | 1 | 1 |
 | Opening the island (on Music in 1.8.3, on Home now): frames, median and slowest drawing | 30, 1.2 ms, 8.1 ms | 33, 1.5 ms, 12.1 ms |

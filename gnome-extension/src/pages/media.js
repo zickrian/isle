@@ -10,7 +10,7 @@ import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {CavaSource, cavaInstalled} from '../cava.js';
+import {CavaSource} from '../cava.js';
 import {vividColorOfFile} from '../colors.js';
 import {VERTICAL, iconSize, onUiScale, px, uiScale} from '../compat.js';
 import {EXPANDED_WIDTH, LARGE_WIDTH, PAGE_HEIGHT} from '../expanded.js';
@@ -99,10 +99,7 @@ export const MediaPage = GObject.registerClass({
         this._settings = settings;
         // The seekbar's wave (#78): cava's levels to every scrubber; null puts back the plain line.
         this._cava = new CavaSource(levels => this._scrubbers.forEach(scrubber => (scrubber.levels = levels)));
-        this._waveSetting = settings.connect('changed::seekbar-wave', () => {
-            this._syncWaveLook();
-            this._syncWave();
-        });
+        this._waveSetting = settings.connect('changed::seekbar-wave', () => this._syncWave());
         /** 'player', 'lyrics' or 'audio' (volume and outputs). */
         this._mode = 'player';
         /** The lyrics' pin (#62): the island stays open on them with the pointer away; see `holdsOpen`. */
@@ -131,7 +128,6 @@ export const MediaPage = GObject.registerClass({
         for (const child of [this._player, this._lyricsLayout, this._audioLayout, this._empty])
             this.add_child(child);
         fence(this);
-        this._syncWaveLook();
 
         this.watch(['nowPlaying', 'lyrics'], () => this._update());
         // Left out of the island, it follows the songs again once it is back.
@@ -732,7 +728,6 @@ export const MediaPage = GObject.registerClass({
             this._transports = this._transports.filter(({play}) => !frame.contains(play));
             this._card = null;
         });
-        this._syncWaveLook();
         this._update();
         this._syncCard();
         return frame;
@@ -786,18 +781,6 @@ export const MediaPage = GObject.registerClass({
         if (!restsAt(this._lyricsBars, 'opacity', opacity))
             this._lyricsBars.ease({opacity, duration: 200});
         this._syncWave();
-    }
-
-    /** With the wave on (and cava there to move it), the seekbar is white throughout, as the wave is: also before
-     * cava's first frame and while paused, when it is the plain line, which otherwise takes the accent colour. */
-    _syncWaveLook() {
-        const white = this._settings.get_boolean('seekbar-wave') && cavaInstalled();
-        for (const scrubber of this._scrubbers) {
-            if (white)
-                scrubber.add_style_class_name('isle-slider-white');
-            else
-                scrubber.remove_style_class_name('isle-slider-white');
-        }
     }
 
     /** Cava runs for the seekbar's wave only while Settings want it, the page is open on the player or the lyrics,

@@ -453,7 +453,8 @@ is quiet, the same in every card: the page's icon over one dim line.
 - **Timer**: no caption; the ring (70 px, 106 on Large, its colour the phase's) with the countdown alone at its
   optical middle, and under it Pause (Resume, Start) and Stop, each round button named underneath; Start alone while
   idle. The stack is centred in the card.
-- **Calendar**: the current month, weekday initials in local order, today in red and a dot on days with events,
+- **Calendar**: titled as the Calendar page titles its month ("DECEMBER 2026", the month in red, the year dim), in
+  place of the icon and name; the current month, weekday initials in local order, today in red and a dot on days with events,
   inside the day's circle at its bottom (white on today's red). A click anywhere on it, a date included, opens the
   Calendar page.
 - **Reminders**: as many open ones as fit, up to three, each on up to two lines with its ring (ticking one works in

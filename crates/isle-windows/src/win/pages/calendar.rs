@@ -565,26 +565,27 @@ impl CalendarPage {
         self.draw_grid(cx, area, today, letters_top, false);
     }
 
-    /// The "DEC 2026" the Home card draws at its caption's right (`home.js`'s `isle-home-month` aside).
-    fn home_month(&self) -> String {
-        let today = Day::of(crate::win::calendar::now_wall());
-        format!("{} {}", &month_title(today.month)[..3], today.year)
-    }
-
-    /// The room the caption keeps clear for the month, or the card's name runs under it.
-    pub fn home_month_w(&self, cx: &Cx) -> f64 {
-        cx.line(&self.home_month(), super::Style::Small)
-            .map_or(0.0, |text| text.width)
-    }
-
+    /// The Home card: "DECEMBER 2026" on the line the other cards' captions sit on, as the Calendar page titles
+    /// its month (`home.js`'s `_calendarCard`), over this month's grid.
     pub fn draw_home(&self, cx: &Cx, inner: Rect) {
-        let title = self.home_month();
-        if let Some(text) = cx.line(&title, super::Style::Small) {
-            let _ = text.draw(
+        let today = Day::of(crate::win::calendar::now_wall());
+        if let (Some(name), Some(number)) = (
+            cx.line(&month_title(today.month), style(Type::MonthName)),
+            cx.line(&today.year.to_string(), style(Type::Year)),
+        ) {
+            let middle = inner.y + cx.px(14.0) / 2.0;
+            let red = if cx.glass { GLASS_RED } else { look::RED };
+            let _ = name.draw(
                 cx.context,
-                inner.right() - text.width,
-                inner.y + (cx.px(14.0) - text.height) / 2.0,
-                cx.rgba(GLASS_RED, 1.0),
+                inner.x,
+                middle - name.height / 2.0,
+                cx.rgba(red, 1.0),
+            );
+            let _ = number.draw(
+                cx.context,
+                inner.x + name.width + cx.px(TITLE_SPACING),
+                middle - number.height / 2.0,
+                cx.white(if cx.glass { 0.67 } else { 0.5 }),
             );
         }
         let top = inner.y + cx.px(33.0);

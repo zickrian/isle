@@ -222,8 +222,6 @@ pub struct Music {
     strip: Cell<Option<Rect>>,
     /// The music's levels for the seekbar's wave, while it is heard (win/wave.rs), and the wave as last drawn.
     pub feed: Option<crate::win::wave::Feed>,
-    /// Settings' `seekbar-wave`: the seekbar white throughout, as the wave is, also while it is the plain line.
-    pub wave_on: bool,
     swell: RefCell<Swell>,
     /// Every player with a song (their app ids, in Windows' order): the switch goes to the one after the one shown.
     /// Each one's icon as the Start menu shows it (PNG), decoded on the island's device as it is drawn.
@@ -873,11 +871,7 @@ impl Music {
         } else {
             volume.level.clamp(0.0, 1.0)
         };
-        let fill = if cx.glass {
-            cx.rgba(crate::look::accent(), 1.0)
-        } else {
-            cx.white(1.0)
-        };
+        let fill = cx.white(1.0);
         if share > 0.0 {
             cx.pill(
                 Rect::new(x0, line_y, (x1 - x0) * share, cx.px(TRACK)),
@@ -928,16 +922,11 @@ impl Music {
                     cx.white(1.0),
                 );
             }
-            // White, or on glass Windows' accent (where GNOME has its own blue) unless the wave is on
-            // (`.isle-slider-fill`, `.isle-slider-white`).
+            // White on every look, as GNOME's `.isle-slider-fill`.
             None if fraction > 0.0 => cx.pill(
                 Rect::new(x0, track_y, (x1 - x0) * fraction, cx.px(TRACK)),
                 cx.px(2.0),
-                if cx.glass && !self.wave_on {
-                    cx.rgba(crate::look::accent(), 1.0)
-                } else {
-                    cx.white(1.0)
-                },
+                cx.white(1.0),
             ),
             None => {}
         }

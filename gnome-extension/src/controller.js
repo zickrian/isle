@@ -1189,9 +1189,8 @@ export class Controller {
             return;
         const island = mirror?.island ?? this._island;
         this._pushed.add(island);
+        // Clutter picks again as the island lays out, so the pointer, still at the edge, is on it at once.
         this._syncAutoHideOf(mirror);
-        // Clutter picks again only as the pointer moves: the edge stops it, so the island would hear no enter.
-        global.sync_pointer();
         this._later(`${mirror?.autoHideKey ?? 'auto-hide'}-push`, PUSH_HOLD_MS, () => {
             this._pushed.delete(island);
             this._syncAutoHide();

@@ -130,9 +130,11 @@ jobs:
           # A mirror that stops answering fails and is tried again, rather than hanging the job.
           printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' |
             sudo tee /etc/apt/apt.conf.d/99retries >/dev/null
-          sudo apt-get update && sudo apt-get install -y libglib2.0-bin gjs
+          # GNOME's desktop schemas: the clock's tests read its own "show seconds" and clock format (#114), here
+          # their defaults, from a settings store that starts empty.
+          sudo apt-get update && sudo apt-get install -y libglib2.0-bin gjs gsettings-desktop-schemas
           glib-compile-schemas --strict --dry-run gnome-extension/schemas
-          gjs -m tests/extension/format.gjs.js
+          GSETTINGS_BACKEND=memory gjs -m tests/extension/format.gjs.js
           gjs -m tests/extension/downloads.gjs.js
           gjs -m tests/extension/bot.gjs.js
           gjs -m tests/extension/systemMonitor.gjs.js

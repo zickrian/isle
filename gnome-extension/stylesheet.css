@@ -1419,7 +1419,7 @@
 .isle-home-card-calendar { padding: 10px 10px 7px; }
 .isle-home-card-calendar .isle-home-content { spacing: 0; }
 .isle-home-card-calendar .isle-home-caption { height: 20px; }
-.isle-home-month { font-size: 12px; font-weight: 600; color: #ff6961; }
+.isle-home-month-title { spacing: 5px; }
 /* Its seven columns share the card's width alike (MonthGrid `fill`); 20 px each at least (22 on Large). */
 .isle-home-card-calendar .isle-cal-weekday, .isle-home-card-calendar .isle-cal-cell { width: 0; min-width: 20px; }
 .isle-page.isle-large .isle-home-card-calendar .isle-cal-weekday, .isle-page.isle-large .isle-home-card-calendar .isle-cal-cell { min-width: 22px; }
@@ -1595,7 +1595,6 @@
 .isle-page.isle-large .isle-home-music-title { font-size: 18px; }
 .isle-page.isle-large .isle-home-timer-time { font-size: 19px; }
 .isle-page.isle-large .isle-home-timer-label { font-size: 11px; }
-.isle-page.isle-large .isle-home-month { font-size: 13.5px; }
 .isle-page.isle-large .isle-home-card-calendar .isle-cal-six-weeks .isle-cal-day { font-size: 11px; }
 /* Large type: end */
 
@@ -1712,7 +1711,6 @@
 #isleIsland.isle-translucent .isle-home-music .isle-time { color: rgba(255, 255, 255, 0.88); }
 #isleIsland.isle-glass-dark .isle-home-card { background-color: rgba(255, 255, 255, 0.1); }
 #isleIsland.isle-glass-dark .isle-home-card:hover { background-color: rgba(255, 255, 255, 0.15); }
-#isleIsland.isle-translucent .isle-home-month { color: #ff968d; }
 #isleIsland.isle-translucent .isle-home-caption-label,
 #isleIsland.isle-translucent .isle-home-quiet,
 #isleIsland.isle-translucent .isle-home-row-detail,
@@ -2026,8 +2024,8 @@
 #isleIsland .isle-volume-row .isle-mode-toggle.on { background-color: transparent; box-shadow: none; }
 #isleIsland .isle-volume-row .isle-mode-toggle.on:hover { background-color: rgba(255, 255, 255, 0.12); }
 
-/* GNOME's accent: an answer (Allow, Run, Join), a call's or the calendar's toggle that is on, the scrubber, the caret;
- * an OK stays white. */
+/* GNOME's accent: an answer (Allow, Run, Join), a call's or the calendar's toggle that is on, the caret; an OK and
+ * the sliders (the seekbar, the volume) stay white, as on Black. */
 #isleIsland.isle-translucent .isle-pill-accent,
 #isleIsland.isle-translucent .isle-card-run,
 #isleIsland.isle-translucent .isle-pill-decision,
@@ -2050,7 +2048,6 @@
 #isleIsland.isle-translucent .isle-card-run:active,
 #isleIsland.isle-translucent .isle-pill-decision:active { background-color: #2a76d3; }
 #isleIsland.isle-translucent .isle-card-run .isle-card-key { color: rgba(255, 255, 255, 0.7); }
-#isleIsland.isle-translucent .isle-slider-fill { background-color: #3584e4; }
 #isleIsland.isle-translucent .isle-entry,
 #isleIsland.isle-translucent .isle-stepper-entry { caret-color: #3584e4; selection-background-color: #3584e4; }
 
@@ -2061,10 +2058,7 @@
 #isleIsland.isle-accent-system .isle-voice-send,
 #isleIsland.isle-accent-system .isle-call-control:checked,
 #isleIsland.isle-accent-system .isle-cal-world-toggle:checked,
-#isleIsland.isle-accent-system .isle-dnd-toggle:checked,
-#isleIsland.isle-accent-system .isle-slider-fill { color: -st-accent-fg-color; background-color: -st-accent-color; }
-/* The seekbar with its wave on (media.js): white on every look and accent, as the wave itself. */
-#isleIsland .isle-slider.isle-slider-white .isle-slider-fill { background-color: #ffffff; }
+#isleIsland.isle-accent-system .isle-dnd-toggle:checked { color: -st-accent-fg-color; background-color: -st-accent-color; }
 #isleIsland.isle-accent-system .isle-pill-accent:hover,
 #isleIsland.isle-accent-system .isle-card-run:hover,
 #isleIsland.isle-accent-system .isle-pill-decision:hover,

@@ -409,8 +409,6 @@ impl App {
     pub(super) fn lyrics_settings(&mut self) {
         self.lyrics
             .settings(self.settings.lyrics_online, self.settings.lyrics_netease);
-        // And the seekbar's look for its wave, which the Music page draws with them.
-        self.island.music.wave_on = self.settings.seekbar_wave;
     }
 
     /// A click on the Music page's lyrics: the lyrics' toggle, their pin, a line (it plays from there).
