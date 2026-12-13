@@ -17,6 +17,7 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 import {DesktopAppInfo} from './src/appInfo.js';
 import {Bot, COLORS, NATURAL, SHAPES, paletteFor} from './src/bot.js';
 import {paintRim} from './src/glow.js';
+import {CARD_PAGES} from './src/homeRules.js';
 import {PROVIDER_ORDER, moveAmong, movePage, pageOrder, storedOrder} from './src/pageOrder.js';
 import {listenForSuperV} from './src/shortcutRecorder.js';
 import * as WorldClocks from './src/worldClocks.js';
@@ -336,6 +337,7 @@ export default class IslePreferences extends ExtensionPreferences {
     _pagesPage(settings, window) {
         const page = new Adw.PreferencesPage({title: 'Pages', icon_name: 'view-grid-symbolic'});
         page.add(pagesGroup(settings, window));
+        page.add(homeCardsGroup(settings, window));
         page.add(shortcutsGroup(settings));
         this._addTimer(page, settings);
         this._addClipboard(page, settings, window);
@@ -394,7 +396,7 @@ export default class IslePreferences extends ExtensionPreferences {
         const calendar = new Adw.PreferencesGroup({title: 'Calendar and Timer'});
         calendar.add(switchRow(settings, 'event-alerts', 'Calendar events',
             'Before each event with a time, with Join for a Meet, Zoom or Teams link'));
-        const eventMinutes = spinRow(settings, 'event-alert-minutes', 'Minutes before an event', null, 1, 60);
+        const eventMinutes = spinRow(settings, 'event-alert-minutes', 'Minutes before an event', '0 for an alert at the start only', 0, 60);
         settings.bind('event-alerts', eventMinutes, 'sensitive', Gio.SettingsBindFlags.GET);
         calendar.add(eventMinutes);
         calendar.add(switchRow(settings, 'chimes', 'Sounds', 'Chime when a focus session or break ends, and for reminders'));
@@ -445,17 +447,21 @@ export default class IslePreferences extends ExtensionPreferences {
         const keep = switchRow(settings, 'clipboard-history', 'Keep clipboard history',
             'Text, links, images and files you copy. Passwords from password managers are never kept.');
         history.add(keep);
+        const hiding = switchRow(settings, 'clipboard-hide-while-sharing', 'Hide clipboard history while sharing',
+            'While you share or record your screen, nothing copied shows in the island. Off, it stays visible; anyone watching can see it.');
+        history.add(hiding);
         // Its shortcut is set with the others' (Shortcuts, above), so a page never has two: said here.
         const describe = () => {
             const off = settings.get_strv('hidden-pages').includes('shelf');
             keep.sensitive = !off;
+            hiding.sensitive = !off && settings.get_boolean('clipboard-history');
             const shortcut = superVPage(settings) === 'shelf' && !settings.get_strv('shortcut-shelf').length ? 'Super+V'
                 : settings.get_strv('shortcut-shelf')[0] ? Gtk.accelerator_get_label(...parsedAccelerator(settings.get_strv('shortcut-shelf')[0]))
                     : null;
             history.description = off ? 'Off while the Shelf page is off (Tabs, above).'
                 : `${shortcut ? `${shortcut} opens it` : 'No shortcut opens it'} (Shortcuts, above). Everything stays on this computer.`;
         };
-        const described = ['hidden-pages', 'super-v', 'shortcut-shelf'].map(key => settings.connect(`changed::${key}`, describe));
+        const described = ['hidden-pages', 'super-v', 'shortcut-shelf', 'clipboard-history'].map(key => settings.connect(`changed::${key}`, describe));
         window.connect('close-request', () => {
             described.forEach(id => settings.disconnect(id));
             return false;
@@ -510,10 +516,18 @@ export default class IslePreferences extends ExtensionPreferences {
         const gap = switchRow(settings, 'notch-gap', 'Space below the island',
             'A little room between the closed island and the windows below');
         look.add(gap);
+        const split = switchRow(settings, 'split-pills', 'Split pills',
+            'Show a second activity in its own pill');
+        look.add(split);
+        look.add(switchRow(settings, 'capture-button', 'Capture button',
+            'A screenshot button in the open island, beside the AI sparkle'));
+        look.add(switchRow(settings, 'icon-only-tabs', 'Icon-only tabs',
+            'Tabs show their icons only, for a clean, simple island'));
         const byShape = () => {
             const notch = settings.get_string('island-shape') === 'notch';
             const inBar = settings.get_boolean('island-in-top-bar');
             depth.visible = notch && !inBar;
+            split.visible = !notch;
             gap.visible = notch && inBar;
         };
         const shapeChanged = ['island-shape', 'island-in-top-bar'].map(key => settings.connect(`changed::${key}`, byShape));
@@ -527,6 +541,11 @@ export default class IslePreferences extends ExtensionPreferences {
             ['system', 'As GNOME'],
             ['24h', '24-hour (20:40)'],
             ['12h', '12-hour (8:40 PM)'],
+        ]));
+        clock.add(choiceRow(settings, 'clock-seconds', 'Seconds', 'Whether the clock shows seconds', [
+            ['system', 'As system'],
+            ['show', 'Show'],
+            ['hide', 'Hide'],
         ]));
         clock.add(meridiemRow(settings));
         clock.add(switchRow(settings, 'island-clock', 'Clock in the island',
@@ -572,13 +591,23 @@ export default class IslePreferences extends ExtensionPreferences {
         waits();
         behaviour.add(hideDelay);
         behaviour.add(switchRow(settings, 'reveal-in-fullscreen', 'Reveal in full screen',
-            'Show the island when the pointer reaches the top edge of a full-screen app'));
+            'Push the pointer up against the top of a full-screen app to show the island'));
         behaviour.add(switchRow(settings, 'privacy-indicators', 'Privacy indicators', 'Dots when the camera, microphone or screen sharing is in use'));
         behaviour.add(choiceRow(settings, 'island-monitor', 'Display', 'With more than one display, where the island is', [
             ['primary', 'Main display'],
             ['active', 'Display in use'],
             ['all', 'All displays'],
         ]));
+        // How Auto-hide's hidden island rests; over a full-screen app it is always out of sight (no tab over the app).
+        const rest = choiceRow(settings, 'auto-hide-rest', 'Rest as', 'Where the hidden island waits for the pointer', [
+            ['hidden', 'Out of sight'],
+            ['tab', 'A small tab'],
+        ]);
+        const rests = () => (rest.sensitive = settings.get_string('auto-hide') !== 'off');
+        const restsChanged = settings.connect('changed::auto-hide', rests);
+        rest.connect('destroy', () => settings.disconnect(restsChanged));
+        rests();
+        behaviour.add(rest);
         page.add(look);
         page.add(clock);
         page.add(bar);
@@ -985,6 +1014,7 @@ function blackBesideWindowsRow(settings, window) {
 
 /** The open island's pages that can be left out, in tab order, with what goes with each. */
 const PAGES = [
+    ['home', 'Home', 'go-home-symbolic', 'The cards you pick under Home below; the island opens on it'],
     ['music', 'Music', 'audio-x-generic-symbolic', 'The player and lyrics, and the song in the closed island'],
     ['notifications', 'Notifications', 'preferences-system-notifications-symbolic', 'The list to look back at, and its unread dot; alerts show either way'],
     ['focus', 'Timer', 'alarm-symbolic', 'Pomodoro focus sessions and breaks'],
@@ -994,7 +1024,7 @@ const PAGES = [
 ];
 
 /** The pages a shortcut of their own may open from anywhere, as the controller's SHORTCUT_PAGES, with their names. */
-const SHORTCUT_PAGES = [...PAGES.map(([name, title, iconName]) => [name, title, iconName]),
+const SHORTCUT_PAGES = [...PAGES.filter(([name]) => name !== 'home').map(([name, title, iconName]) => [name, title, iconName]),
     ['apps', 'Apps', 'view-app-grid-symbolic'], ['devices', 'Devices', 'bluetooth-active-symbolic'],
     ['usage', 'AI Usage', 'power-profile-performance-symbolic'],
     ['system', 'System Monitor', 'computer-symbolic']];
@@ -1189,6 +1219,40 @@ function pagesGroup(settings, window) {
     return group;
 }
 
+/** The pages whose tab has a switch of its own, by the key that turns it on (the others go by `hidden-pages`). */
+const TAB_KEYS = {apps: 'app-usage', devices: 'devices-page', usage: 'usage-enabled', system: 'system-enabled'};
+
+/** A switch per page that can have a card on Home (`home-cards`), grey while the page has no tab. */
+function homeCardsGroup(settings, window) {
+    const group = new Adw.PreferencesGroup({title: 'Home', description: 'What Home shows. Pick fewer for a cleaner island.'});
+    const rows = SHORTCUT_PAGES.filter(([name]) => CARD_PAGES.includes(name)).map(([name, title]) => {
+        const row = new Adw.SwitchRow({title});
+        row.connect('notify::active', () => {
+            const cards = settings.get_strv('home-cards');
+            if (cards.includes(name) !== row.active)
+                settings.set_strv('home-cards', row.active ? [...cards, name] : cards.filter(key => key !== name));
+        });
+        group.add(row);
+        return [name, row];
+    });
+    const sync = () => {
+        const cards = settings.get_strv('home-cards');
+        const hidden = settings.get_strv('hidden-pages');
+        for (const [name, row] of rows) {
+            row.active = cards.includes(name);
+            row.sensitive = TAB_KEYS[name] ? settings.get_boolean(TAB_KEYS[name]) : !hidden.includes(name);
+        }
+    };
+    const changed = ['home-cards', 'hidden-pages', ...Object.values(TAB_KEYS)]
+        .map(key => settings.connect(`changed::${key}`, sync));
+    window.connect('close-request', () => {
+        changed.forEach(id => settings.disconnect(id));
+        return false;
+    });
+    sync();
+    return group;
+}
+
 /** The plans found, in the Usage page's order, with arrows to move each; top here shows first there. */
 function usageOrderGroup(settings, window, found) {
     const group = new Adw.PreferencesGroup({title: 'Order',
@@ -1253,12 +1317,20 @@ function systemMonitorGroup(settings) {
         switchRow(settings, 'system-gpu', 'GPU', 'Use as AMD, Intel or NVIDIA graphics report it'),
         switchRow(settings, 'system-memory', 'Memory', 'Used and total RAM, and its share'),
         switchRow(settings, 'system-network', 'Network', 'Download and upload speeds'),
+        switchRow(settings, 'system-network-graph', 'Network graph', 'Download and upload as a graph beside their speeds'),
         spinRow(settings, 'system-interval', 'Refresh interval', 'Seconds between samples while the page is open', 1, 10),
     ];
+    // The graph only while the System page is on and shows the network; the rest while it is on.
+    const graph = rows[4];
     for (const row of rows) {
-        settings.bind('system-enabled', row, 'sensitive', Gio.SettingsBindFlags.GET);
+        if (row !== graph)
+            settings.bind('system-enabled', row, 'sensitive', Gio.SettingsBindFlags.GET);
         group.add(row);
     }
+    const byNetwork = () => (graph.sensitive = settings.get_boolean('system-enabled') && settings.get_boolean('system-network'));
+    const ids = ['system-enabled', 'system-network'].map(key => settings.connect(`changed::${key}`, byNetwork));
+    graph.connect('destroy', () => ids.forEach(id => settings.disconnect(id)));
+    byNetwork();
     return group;
 }
 

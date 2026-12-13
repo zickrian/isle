@@ -18,15 +18,19 @@ import {PeekView} from './peek.js';
 export class MirrorIsland {
     /** `services` are what the closed view watches; `onHover` runs as the pointer comes onto the copy or leaves it,
      * `onRelease` as a click or a tap on it ends, `onResize` as its closed view changes width, `onShown` as it
-     * shows again, and `onClose` for the × on an alert. */
-    constructor(monitor, {daemon, settings, privacy, call}, {onHover, onRelease, onResize, onShown, onClose}) {
+     * shows again, and `onClose` for the × on an alert; `fullscreenOn(monitor)` says whether a full-screen app takes
+     * a display from the island (the controller's `_fullscreenOn`). */
+    constructor(monitor, {daemon, settings, privacy, call}, {onHover, onRelease, onResize, onShown, onClose, fullscreenOn}) {
         this.monitor = monitor;
         this._settings = settings;
         this._onShown = onShown;
+        this._fullscreenOn = fullscreenOn;
         /** Whether the island is elsewhere, so the copy shows; a fullscreen window may still hide it. */
         this._shown = false;
         /** Whether auto-hide has faded it away (see the controller's `_syncAutoHide`), and the name of its wait. */
         this.autoHidden = false;
+        /** Whether it takes the pointer on X11 (addChrome's default; see `setAutoHidden`). */
+        this._inInputRegion = true;
         this.autoHideKey = `auto-hide-${monitor.index}`;
         /** The alert whose glow it shows (see the controller's `_tintMirror`). */
         this.glowAlert = null;
@@ -52,10 +56,10 @@ export class MirrorIsland {
         for (const peek of this._peeks)
             peek.connect('close-requested', onClose);
         // GNOME's rule for chrome over a fullscreen window (layout.js `_updateActorVisibility`), here.
-        this._fullscreenChanged = global.display.connect('in-fullscreen-changed', () => this._syncVisible());
-        this._windowsShown = global.window_group.connect('notify::visible', () => this._syncVisible());
-        this._overFullscreenChanged = settings.connect('changed::alerts-over-fullscreen', () => this._syncVisible());
-        this._revealFullscreenChanged = settings.connect('changed::reveal-in-fullscreen', () => this._syncVisible());
+        this._fullscreenChanged = global.display.connect('in-fullscreen-changed', () => this.syncVisible());
+        this._windowsShown = global.window_group.connect('notify::visible', () => this.syncVisible());
+        this._overFullscreenChanged = settings.connect('changed::alerts-over-fullscreen', () => this.syncVisible());
+        this._revealFullscreenChanged = settings.connect('changed::reveal-in-fullscreen', () => this.syncVisible());
         // Also when GNOME Shell shuts down, taking it with the stage before Isle is turned off.
         this.island.connect('destroy', () => this._onDestroy());
     }
@@ -72,7 +76,7 @@ export class MirrorIsland {
 
     set shown(shown) {
         this._shown = shown;
-        this._syncVisible();
+        this.syncVisible();
     }
 
     /** Fills the next alert view, or the one on show with `inPlace` (the volume moving), as the island's own. */
@@ -83,27 +87,31 @@ export class MirrorIsland {
     }
 
     /** Fades it out or back as the island's auto-hide does (see Island.setAutoHidden); `onBar`, on the main display
-     * in its top bar. Whether that changed. */
-    setAutoHidden(hidden, band, onBar) {
-        this.island.setAutoHidden(hidden, band);
+     * in its top bar, or over a full-screen app (hidden, out of the input region on X11 either way); `tab`, resting as
+     * a small tab; `push`, brought back by a push against the top edge. Whether that changed. */
+    setAutoHidden(hidden, band, onBar, tab = false, push = false) {
+        this.island.setAutoHidden(hidden, band, tab, push);
+        // On X11, out of the input region in the bar or over a full-screen app, as the island (the controller's
+        // `_chromeParams`): followed whenever that changes, also while it stays hidden (an app going full screen).
+        const inInputRegion = !hidden || !onBar;
+        if (!isWayland() && inInputRegion !== this._inInputRegion) {
+            this._inInputRegion = inInputRegion;
+            Main.layoutManager.untrackChrome(this.island);
+            Main.layoutManager.trackChrome(this.island, {affectsInputRegion: inInputRegion});
+        }
         if (hidden === this.autoHidden)
             return false;
         this.autoHidden = hidden;
-        // On X11, out of the input region in the bar, as the island (the controller's `_chromeParams`).
-        if (!isWayland()) {
-            Main.layoutManager.untrackChrome(this.island);
-            Main.layoutManager.trackChrome(this.island, {affectsInputRegion: !hidden || !onBar});
-        }
         return true;
     }
 
     /** Hidden over a fullscreen window, as the island is, unless Settings show alerts over it (auto-hide then hides
      * the closed copy). Shown again, it is measured afresh (out of sight, an alert's lines are not fitted) and takes
      * its shape at once: what it showed out of sight did not animate. */
-    _syncVisible() {
+    syncVisible() {
         const overFullscreen = this._settings.get_boolean('alerts-over-fullscreen') ||
             this._settings.get_boolean('reveal-in-fullscreen');
-        const visible = this._shown && (overFullscreen || !(global.window_group.visible && this.monitor.inFullscreen));
+        const visible = this._shown && (overFullscreen || !this._fullscreenOn(this.monitor));
         if (visible === this.island.visible)
             return;
         this.island.visible = visible;

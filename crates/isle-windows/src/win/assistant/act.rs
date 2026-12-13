@@ -99,6 +99,17 @@ fn id_of(action: &Value) -> Option<u64> {
 }
 
 impl App {
+    pub(in super::super) fn open_capture(&mut self) {
+        if !open("ms-screenclip:") {
+            self.post(Alert {
+                key: "capture",
+                title: "Could not open Snipping Tool".into(),
+                subtitle: "Check that Snipping Tool is installed".into(),
+                ..Alert::default()
+            });
+        }
+    }
+
     /// The worker's word came with `what`: actions to run here (ACT), or a command to offer or withdraw (OFFER).
     pub(in super::super) fn assistant_asked(&mut self, what: usize) {
         match what {

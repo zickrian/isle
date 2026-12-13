@@ -4,8 +4,9 @@
 // The order of the open island's tabs (Settings → Island → Pages), needing nothing of GNOME, kept apart so tests
 // run it anywhere (tests/). The Call tab is not among them: it comes first, and only during a call.
 
-/** The pages that can be moved, in the order they had before it was a setting: the order with none set. */
-export const DEFAULT_ORDER = ['music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar', 'apps', 'devices',
+/** The pages that can be moved, in Isle's own order (Home first, then the order they had before it was a setting):
+ * the order with none set. */
+export const DEFAULT_ORDER = ['home', 'music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar', 'apps', 'devices',
     'usage', 'system'];
 
 /** The AI plans on the Usage page, in Isle's own order (Settings → AI Usage → Order may give another). */

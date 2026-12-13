@@ -139,8 +139,50 @@ pub fn duration(ms: f64) -> String {
     }
 }
 
+/// A new song's alert waits at most this long for the song's cover, which a player often gives a moment after the
+/// title.
+pub const COVER_WAIT: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// What a new song's alert leads with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SongLead {
+    /// The new song's own cover.
+    Cover,
+    /// Its player's logo: the song has no cover, even after COVER_WAIT.
+    Logo,
+    /// Not yet: its cover may still come.
+    Wait,
+}
+
+/// What a new song's alert leads with, `has_cover` whether the song's cover is in and `waited` how long since the
+/// song came: its own cover as soon as it is there, its player's logo once COVER_WAIT is up without one; never
+/// another song's cover, nor the plain music sign while its own may come.
+pub fn song_lead(has_cover: bool, waited: std::time::Duration) -> SongLead {
+    if has_cover {
+        SongLead::Cover
+    } else if waited >= COVER_WAIT {
+        SongLead::Logo
+    } else {
+        SongLead::Wait
+    }
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_new_song_s_alert_waits_briefly_for_its_own_cover() {
+        // Its cover in: at once.
+        assert_eq!(song_lead(true, Duration::ZERO), SongLead::Cover);
+        // Not yet: it waits, up to COVER_WAIT.
+        assert_eq!(song_lead(false, Duration::ZERO), SongLead::Wait);
+        assert_eq!(song_lead(false, Duration::from_millis(399)), SongLead::Wait);
+        // The cover coming while it waits: the cover.
+        assert_eq!(song_lead(true, Duration::from_millis(250)), SongLead::Cover);
+        // None by then: the player's logo, never the plain sign.
+        assert_eq!(song_lead(false, COVER_WAIT), SongLead::Logo);
+    }
+
     use super::*;
     use std::time::Duration;
 

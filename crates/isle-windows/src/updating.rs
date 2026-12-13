@@ -51,13 +51,37 @@ pub enum Updating {
 }
 
 /// What Settings knows about updates beyond the switch: where updating stands, whether Isle is asking GitHub now,
-/// when GitHub last answered (seconds since 1970, 0 for never) and whether its last look reached it.
+/// when GitHub last answered (seconds since 1970, 0 for never), whether its last look reached it, and whether
+/// GitHub turned it away for its limit (`limited`: until when, 0 when it didn't say).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UpdateNote {
     pub updating: Updating,
     pub looking: bool,
     pub at: u64,
     pub unreached: bool,
+    pub limited: Option<u64>,
+}
+
+/// Whether GitHub turned a request away for its rate limit (403 or 429 with `x-ratelimit-remaining` 0, as its API
+/// answers 60 unsigned requests an hour from one address): until when (`x-ratelimit-reset`, seconds since 1970),
+/// 0 when it didn't say. Any other failure is not a limit.
+pub fn rate_limited(status: u16, remaining: Option<&str>, reset: Option<&str>) -> Option<u64> {
+    let spent = remaining.is_some_and(|left| left.trim() == "0");
+    (matches!(status, 403 | 429) && spent)
+        .then(|| reset.and_then(|at| at.trim().parse().ok()).unwrap_or(0))
+}
+
+/// The About page's line for a look GitHub turned away for its limit (`until`, 0 when it didn't say), at `now`.
+fn limited_words(until: u64, now: u64) -> String {
+    let wait = match until.saturating_sub(now).div_ceil(60) {
+        _ if until == 0 => "in an hour".to_owned(),
+        0 => "now".to_owned(),
+        1 => "in a minute".to_owned(),
+        minutes => format!("in {minutes} minutes"),
+    };
+    format!(
+        "GitHub limits how often it is asked from one network, and this one reached it. Try again {wait}"
+    )
 }
 
 /// The About page's update row (prefs.js's `updateRows`): its title, the line under it and its button's word, if
@@ -90,6 +114,11 @@ pub fn update_row(
             "Looking for a new version\u{2026}".into(),
             "Asking GitHub".into(),
             None,
+        ),
+        Updating::Current if note.unreached && note.limited.is_some() => (
+            "Couldn\u{2019}t look for a new version".into(),
+            limited_words(note.limited.unwrap_or(0), now),
+            Some("Check now"),
         ),
         Updating::Current if note.unreached => (
             "Couldn\u{2019}t look for a new version".into(),
@@ -148,6 +177,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_spent_limit_is_a_rate_limit() {
+        assert_eq!(
+            rate_limited(403, Some("0"), Some("1795957200")),
+            Some(1_795_957_200)
+        );
+        assert_eq!(rate_limited(429, Some("0"), None), Some(0));
+        // A 403 with requests left (a blocked token, a forbidden repository), or none said: not the limit.
+        assert_eq!(rate_limited(403, Some("12"), Some("1795957200")), None);
+        assert_eq!(rate_limited(403, None, None), None);
+        assert_eq!(rate_limited(500, Some("0"), Some("1")), None);
+    }
+
+    #[test]
     fn settings_says_where_updating_stands() {
         // 2026-11-29 12:00 UTC; the clock here seven hours ahead.
         let now = 1_795_953_600;
@@ -173,6 +215,19 @@ mod tests {
         assert!(row(&note, false).1.ends_with("looking on its own"));
         note.unreached = true;
         assert_eq!(row(&note, true).0, "Couldn\u{2019}t look for a new version");
+        assert!(row(&note, true).1.contains("internet connection"));
+        // Turned away for GitHub's limit: said so, with when to try again, not the internet connection.
+        note.limited = Some(now + 23 * 60 - 10);
+        let (title, why, button) = row(&note, true);
+        assert_eq!(title, "Couldn\u{2019}t look for a new version");
+        assert!(why.starts_with("GitHub limits how often"), "{why}");
+        assert!(why.ends_with("Try again in 23 minutes"), "{why}");
+        assert_eq!(button, Some("Check now"));
+        note.limited = Some(0);
+        assert!(row(&note, true).1.ends_with("in an hour"));
+        note.limited = Some(now - 5);
+        assert!(row(&note, true).1.ends_with("Try again now"));
+        note.limited = None;
         note.looking = true;
         assert_eq!(row(&note, true).2, None);
         note.updating = Updating::Out("1.9.0".into());

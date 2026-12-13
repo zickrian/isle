@@ -34,10 +34,7 @@ export class NotificationCenter extends Signals.EventEmitter {
         this._syncBanners();
         // Held for it through the lock screen: the block is this centre's from here.
         block.held = false;
-        this._eventAlertsChanged = isleSettings.connect('changed::event-alerts', () => {
-            for (const source of this._sources.keys())
-                this._dropReminders(source);
-        });
+        this._eventAlertsChanged = isleSettings.connect('changed::event-alerts', () => this.dropReminders());
 
         for (const source of this._tray.getSources())
             this._watch(source);
@@ -72,6 +69,13 @@ export class NotificationCenter extends Signals.EventEmitter {
     /** Writes GNOME's own setting, so the top bar's switch agrees. */
     set dnd(on) {
         this._settings.set_boolean('show-banners', !on);
+    }
+
+    /** Takes away the calendar reminders listed that Isle's event alerts stand in for: event alerts turned on, or
+     * Isle's alert on screen now (a reminder that came in the moment before it is its own). */
+    dropReminders() {
+        for (const source of this._sources.keys())
+            this._dropReminders(source);
     }
 
     /** Marks every notification as seen, clearing the unread dot. */

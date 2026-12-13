@@ -98,11 +98,15 @@ const INTERFACES = {
         xml: node('Calendar1', `
             <method name="Add"><arg name="date" type="s" direction="in"/><arg name="text" type="s" direction="in"/><arg type="t" direction="out"/></method>
             <method name="AddTo"><arg name="calendar" type="s" direction="in"/><arg name="date" type="s" direction="in"/><arg name="text" type="s" direction="in"/><arg type="s" direction="out"/></method>
+            <method name="AddDetails"><arg name="calendar" type="s" direction="in"/><arg name="date" type="s" direction="in"/><arg name="title" type="s" direction="in"/><arg name="start" type="s" direction="in"/><arg name="end" type="s" direction="in"/><arg type="s" direction="out"/></method>
+            <method name="Update"><arg name="id" type="t" direction="in"/><arg name="date" type="s" direction="in"/><arg name="title" type="s" direction="in"/><arg name="start" type="s" direction="in"/><arg name="end" type="s" direction="in"/></method>
+            <method name="EditDesktop"><arg name="source" type="s" direction="in"/><arg name="uid" type="s" direction="in"/><arg name="title" type="s" direction="in"/><arg name="date" type="s" direction="in"/><arg name="start" type="s" direction="in"/><arg name="end" type="s" direction="in"/></method>
             <method name="Calendars"><arg type="s" direction="out"/></method>
             <method name="Colors"><arg type="s" direction="out"/></method>
             <method name="Parse"><arg name="text" type="s" direction="in"/><arg type="s" direction="out"/></method>
             <method name="Remove"><arg name="id" type="t" direction="in"/></method>
             <method name="MeetingLink"><arg name="source_uid" type="s" direction="in"/><arg name="event_uid" type="s" direction="in"/><arg type="s" direction="out"/></method>
+            <method name="SetAlertMinutes"><arg name="minutes" type="i" direction="in"/></method>
             <property name="Events" type="s" access="read"/>`),
         properties: {Events: 'events'},
     },
@@ -158,6 +162,7 @@ const INTERFACES = {
             <method name="Warm"><arg name="context" type="s" direction="in"/></method>
             <method name="Listen"><arg name="context" type="s" direction="in"/></method>
             <method name="Ask"><arg name="text" type="s" direction="in"/><arg name="context" type="s" direction="in"/></method>
+            <method name="AskWithImages"><arg name="text" type="s" direction="in"/><arg name="images" type="aay" direction="in"/><arg name="context" type="s" direction="in"/></method>
             <method name="Stop"/>
             <method name="End"/>
             <method name="Results"><arg name="step" type="t" direction="in"/><arg name="results" type="s" direction="in"/></method>

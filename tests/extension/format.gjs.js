@@ -5,7 +5,7 @@
 
 import GLib from 'gi://GLib';
 
-import {answerPlain, clockParts, hoursMinutes, setClockFormat, shortcutLabel, timeOfDay, uses12Hour, weekendDays} from '../../gnome-extension/src/format.js';
+import {answerPlain, clockParts, gnomeShowsSeconds, hoursMinutes, localDateTime, setClockFormat, showsSeconds, shortcutLabel, timeOfDay, uses12Hour, weekendDays} from '../../gnome-extension/src/format.js';
 
 let failures = 0;
 // Prints a failure and counts it; JSON compares arrays by value.
@@ -39,9 +39,9 @@ check('say json fenced', answerPlain('```json\n{"say":"Hi there."}\n```'), 'Hi t
 GLib.setenv('LC_TIME', 'C', true);
 const afternoon = GLib.DateTime.new_local(2026, 10, 31, 15, 4, 0);
 const morning = GLib.DateTime.new_local(2026, 10, 31, 9, 30, 0);
-check('24-hour clock', clockParts(afternoon, false), {time: '15:04', meridiem: ''});
-check('12-hour clock, afternoon', clockParts(afternoon, true), {time: '3:04', meridiem: 'PM'});
-check('12-hour clock, morning', clockParts(morning, true), {time: '9:30', meridiem: 'AM'});
+check('24-hour clock', clockParts(afternoon, false, false), {time: '15:04', meridiem: ''});
+check('12-hour clock, afternoon', clockParts(afternoon, true, false), {time: '3:04', meridiem: 'PM'});
+check('12-hour clock, morning', clockParts(morning, true, false), {time: '9:30', meridiem: 'AM'});
 // Isle's Clock setting wins over GNOME's; 'system' asks GNOME again.
 setClockFormat('12h');
 check('Clock set to 12-hour', uses12Hour(), true);
@@ -49,13 +49,45 @@ setClockFormat('24h');
 check('Clock set to 24-hour', uses12Hour(), false);
 // Show AM/PM off (#101): the clocks drop it, lists keep it; a 24-hour clock is as it was.
 setClockFormat('12h', false);
-check('12-hour clock without AM/PM', clockParts(afternoon), {time: '3:04', meridiem: ''});
+check('12-hour clock without AM/PM', clockParts(afternoon, undefined, false), {time: '3:04', meridiem: ''});
 check('A time in a list keeps AM/PM', timeOfDay(afternoon), '3:04 PM');
 setClockFormat('24h', false);
-check('24-hour clock, Show AM/PM off', clockParts(afternoon), {time: '15:04', meridiem: ''});
+check('24-hour clock, Show AM/PM off', clockParts(afternoon, undefined, false), {time: '15:04', meridiem: ''});
 setClockFormat('12h', true);
-check('12-hour clock with AM/PM again', clockParts(afternoon), {time: '3:04', meridiem: 'PM'});
+check('12-hour clock with AM/PM again', clockParts(afternoon, undefined, false), {time: '3:04', meridiem: 'PM'});
 setClockFormat('system');
+// GNOME's "seconds" on (#114): seconds on the clocks, AM/PM still apart; never in a list's time.
+const withSeconds = GLib.DateTime.new_local(2026, 10, 31, 15, 4, 9);
+check('24-hour clock with seconds', clockParts(withSeconds, false, true), {time: '15:04:09', meridiem: ''});
+check('12-hour clock with seconds', clockParts(withSeconds, true, true), {time: '3:04:09', meridiem: 'PM'});
+setClockFormat('24h');
+check('A time in a list has no seconds', timeOfDay(withSeconds), '15:04');
+setClockFormat('system');
+// Unasked, as GNOME's setting says (only read here).
+check('Seconds as GNOME says', clockParts(withSeconds, false).time, showsSeconds() ? '15:04:09' : '15:04');
+// Settings → Clock → Seconds: Show and Hide whatever GNOME says; As system, GNOME's own.
+setClockFormat('24h', true, 'show');
+check('Seconds shown by Isle', [showsSeconds(), clockParts(withSeconds).time], [true, '15:04:09']);
+setClockFormat('24h', true, 'hide');
+check('Seconds hidden by Isle', [showsSeconds(), clockParts(withSeconds).time], [false, '15:04']);
+setClockFormat('24h', true, 'system');
+check('Seconds as GNOME again', showsSeconds(), gnomeShowsSeconds());
+setClockFormat('system');
+
+// A Date named as JS has it, also while GLib's zone has already moved (#113: the Calendar's header said the 7th
+// under a grid on the 8th after a time-zone change).
+GLib.setenv('TZ', 'Asia/Jakarta', true);
+imports.system.clearDateCaches();
+const lateEvening = new Date(2026, 11, 8, 1, 30, 15);
+GLib.setenv('TZ', 'Europe/London', true);
+check('JS still in the old zone', lateEvening.getDate(), 8);
+check('GLib in the new zone', GLib.DateTime.new_now_local().get_utc_offset(), 0);
+check('the day named is the Date\'s', localDateTime(lateEvening).format('%A %-d %B'), 'Tuesday 8 December');
+check('the time named is the Date\'s', localDateTime(lateEvening).format('%H:%M:%S'), '01:30:15');
+imports.system.clearDateCaches();
+check('both zones moved', localDateTime(new Date(Date.UTC(2026, 11, 7, 18, 30))).format('%-d %H:%M'), '7 18:30');
+GLib.unsetenv('TZ');
+imports.system.clearDateCaches();
 
 if (failures)
     imports.system.exit(1);

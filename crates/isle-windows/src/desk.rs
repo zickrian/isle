@@ -327,6 +327,21 @@ pub enum WindowCommand {
     Tile([f64; 4]),
 }
 
+impl WindowCommand {
+    /// Whether a window now `minimized`, `maximized` and still there (`exists`) shows this was done: Windows takes
+    /// these as requests and may not carry them out (an app that refuses, a window asking to save first). Focus
+    /// and Tile are checked as they are done.
+    pub fn took_effect(self, minimized: bool, maximized: bool, exists: bool) -> bool {
+        match self {
+            Self::Close => !exists,
+            Self::Minimize => !exists || minimized,
+            Self::Maximize => exists && maximized && !minimized,
+            Self::Restore => exists && !maximized && !minimized,
+            Self::Focus | Self::Tile(_) => true,
+        }
+    }
+}
+
 const LEFT: [f64; 4] = [0.0, 0.0, 0.5, 1.0];
 const RIGHT: [f64; 4] = [0.5, 0.0, 0.5, 1.0];
 const TOP: [f64; 4] = [0.0, 0.0, 1.0, 0.5];
@@ -1363,6 +1378,22 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_window_command_is_done_only_once_the_window_shows_it() {
+        use WindowCommand::*;
+        // Closed: gone. Still there (asking to save, or refusing) is not closed.
+        assert!(Close.took_effect(false, false, false));
+        assert!(!Close.took_effect(false, false, true));
+        assert!(Minimize.took_effect(true, false, true));
+        assert!(!Minimize.took_effect(false, false, true));
+        assert!(Maximize.took_effect(false, true, true));
+        assert!(!Maximize.took_effect(false, false, true));
+        assert!(!Maximize.took_effect(false, true, false));
+        assert!(Restore.took_effect(false, false, true));
+        assert!(!Restore.took_effect(true, false, true));
+        assert!(!Restore.took_effect(false, true, true));
+    }
 
     #[test]
     fn knows_which_actions_are_its() {

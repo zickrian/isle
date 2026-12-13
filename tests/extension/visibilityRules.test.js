@@ -6,7 +6,19 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {autoHide, revealBand} from '../../gnome-extension/src/visibilityRules.js';
+import {autoHide, fullscreenTakes, revealBand} from '../../gnome-extension/src/visibilityRules.js';
+
+test('a full-screen app takes the display from the island, unless a top bar shows over it there (#83, #116)', () => {
+    const app = {windowsShown: true, inFullscreen: true, onBar: true, barHidden: true};
+    assert.equal(fullscreenTakes(app), true);
+    // Another extension brings the top bar back over the app: the island is in it, as on any desktop.
+    assert.equal(fullscreenTakes({...app, barHidden: false}), false);
+    // A display without the top bar: the app takes it whatever the main bar does.
+    assert.equal(fullscreenTakes({...app, onBar: false, barHidden: false}), true);
+    // The overview, or no app in full screen there.
+    assert.equal(fullscreenTakes({...app, windowsShown: false}), false);
+    assert.equal(fullscreenTakes({...app, inFullscreen: false}), false);
+});
 
 const closed = {mode: 'always', presentation: 'compact', visible: true, hovered: false, fullscreen: false,
     barHidden: false, windowAtTop: false};
@@ -43,12 +55,16 @@ test('over a full-screen app it hides at once, whatever the mode, and alerts sti
     }
 });
 
-test('in full screen with revealInFullscreen, top-edge hover brings it back and keeps it shown while hovered', () => {
+test('in full screen with revealInFullscreen, a push brings it back and it stays shown while hovered', () => {
     for (const mode of ['off', 'always', 'top-bar', 'windows']) {
         assert.equal(autoHide({...closed, mode, fullscreen: true, revealInFullscreen: true}), 'now');
         assert.equal(autoHide({...closed, mode, fullscreen: true, revealInFullscreen: true, hovered: true}), false);
-        assert.equal(revealBand({mode, fullscreen: true, revealInFullscreen: true, barHeight: 32, edge: 2}), 2);
     }
+});
+
+test('over a full-screen app the hidden island leaves the whole top edge to the app (#128)', () => {
+    for (const mode of ['off', 'always', 'top-bar', 'windows'])
+        assert.equal(revealBand({mode, fullscreen: true, barHeight: 32, edge: 2}), 0);
 });
 
 test('the hidden island takes the pointer only where it can come back from', () => {

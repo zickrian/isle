@@ -78,7 +78,7 @@ Pointing at a copy brings the island there; it goes back to the display in use o
 **Windows has one size.** Isle for Windows has no Size setting and no Large anywhere in its code: the island,
 its pages and its type are GNOME's Standard sizes only. Large was asked for on GNOME only; on Windows Isle keeps to
 one size, its own, rather than offer a larger one nobody asked for. Don't add a Size row, a tray item or `large`
-sizes back to `crates/isle-windows`; a `size` kept in a settings file is simply left alone.
+sizes back to `crates/isle-windows`; a `size` or `large` kept in a settings file is simply left alone.
 
 ## Versions and releases
 
@@ -238,14 +238,19 @@ show over it, while Do Not Disturb turned on by hand or on a schedule (Windows' 
 ## What Isle does on Windows
 
 The same pages, alerts and settings as GNOME's, drawn to GNOME's sizes: Music (with synced lyrics, the pin and the
-seekbar's wave), Notifications, Timer, Reminders, Shelf (files, clipboard history, sharing with a phone), Calendar
-(Windows' own calendars and Isle's events, with alerts before them), Apps, Devices, Usage (Claude, ChatGPT through
+seekbar's wave), Notifications, Timer, Reminders, Shelf (files, clipboard history, sharing with
+a phone), Calendar (Windows' own calendars and Isle's events — added with the time row or a line, edited with the
+pencil, and alerted of before and as they start), Apps, Devices, Usage (Claude, ChatGPT through
 Codex, and Antigravity), the Call tab during a call, the assistant (the bot, chat), answering Claude Code and Codex,
 and the alerts for the volume and brightness, the battery, Bluetooth, the network and Caps Lock. Where Windows
 allows less, Isle does the nearest honest thing and says so in Settings:
 
 - Windows' own volume and brightness flyout can't be hidden by an app: Isle's shows beside it.
-- Windows' Do not disturb can't be switched by an app: during focus Isle holds back its own alerts instead.
+- Windows' Do not disturb can't be switched by an app: during focus Isle holds back its own alerts instead. The
+  first focus session that starts with Windows' own off says once that other apps can still show banners, with a
+  button to Windows' notification settings.
+- Esc closes the open island however it was opened: Esc is a hot key Isle holds only while the island is open
+  (and lets go while a field in it is typed in); no other key is taken from the app in front.
 - Caps Lock is read as a state a few times a second, only while its alert is on and the island isn't hidden; no
   key is ever read (no hooks).
 - Screen sharing can't be seen: the privacy dots are the camera's and the microphone's, and the call's preview
@@ -295,4 +300,3 @@ allows less, Isle does the nearest honest thing and says so in Settings:
   click outside closes GNOME's; an answer that comes after that is an alert, and a click on it opens the
   assistant again.
 - Settings that are GNOME's alone (the top bar, Super+V) are not there.
-

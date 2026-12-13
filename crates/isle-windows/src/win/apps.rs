@@ -310,7 +310,7 @@ impl App {
                     came = true;
                 }
             }
-            if came && self.island.showing() == Some(Kind::Apps) {
+            if came && self.island.shows_data(Kind::Apps) {
                 let _ = self.island.draw(&self.graphics);
             }
         }
@@ -532,7 +532,7 @@ impl App {
         self.apps_icons();
         if tab {
             self.island.changed(&self.graphics, &self.settings);
-        } else if changed && self.island.showing() == Some(Kind::Apps) {
+        } else if changed && self.island.shows_data(Kind::Apps) {
             let _ = self.island.draw(&self.graphics);
         }
     }

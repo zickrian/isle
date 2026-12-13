@@ -20,6 +20,16 @@
       <summary>The island's look</summary>
       <description>black: Isle's own black island. glass: glass over what is behind it, blurred, its edge catching the light, as dark as glass-tint says. clear: the same glass, clearer: more of what is behind shows through, still blurred, with no tint.</description>
     </key>
+    <key name="icon-only-tabs" type="b">
+      <default>false</default>
+      <summary>Tabs show their icons only</summary>
+      <description>When on, no tab in the open island's header says its page's name; the tabs look as ever, the open one's pill round its icon alone. The header then asks for less room. Screen readers still read each tab's name.</description>
+    </key>
+    <key name="capture-button" type="b">
+      <default>false</default>
+      <summary>Capture button in the open island</summary>
+      <description>When on, the open island's header has a screenshot button beside the assistant's sparkle: the island closes and GNOME's screenshot tool opens, the shot then shown in the island. Off, the button isn't built.</description>
+    </key>
     <key name="open-size" type="s">
       <choices>
         <choice value="standard"/>
@@ -70,6 +80,16 @@
       <summary>The island's clock</summary>
       <description>system: as GNOME's own clock is set. 24h: 20:40. 12h: 8:40 PM, with AM or PM (see clock-meridiem). Every time Isle shows follows it.</description>
     </key>
+    <key name="clock-seconds" type="s">
+      <choices>
+        <choice value="system"/>
+        <choice value="show"/>
+        <choice value="hide"/>
+      </choices>
+      <default>'system'</default>
+      <summary>Seconds on the island's clock</summary>
+      <description>system: as GNOME's own clock is set (Settings → System → Date &amp; Time → Seconds). show: 20:40:15, the clock then changing each second. hide: 20:40, the clock changing each minute. The top bar's clock follows it too.</description>
+    </key>
     <key name="clock-meridiem" type="b">
       <default>true</default>
       <summary>AM or PM beside a 12-hour clock</summary>
@@ -96,6 +116,11 @@
       <default>false</default>
       <summary>Black top bar beside windows</summary>
       <description>With a see-through or grey top bar: while an app's window reaches the bar (maximized, tiled to the top or moved up there), the bar turns black, so the wallpaper doesn't show above it. The island stays where it is.</description>
+    </key>
+    <key name="split-pills" type="b">
+      <default>false</default>
+      <summary>Show a second activity in its own pill</summary>
+      <description>With the Pill shape, a second and third activity at once (music beside the timer or a call) each take a round capsule of their own beside the island, rather than its right end. The Notch shape keeps them in the island.</description>
     </key>
     <key name="island-shape" type="s">
       <choices>
@@ -160,6 +185,15 @@
       <default>3</default>
       <summary>How long the closed island waits before hiding, in seconds</summary>
     </key>
+    <key name="auto-hide-rest" type="s">
+      <choices>
+        <choice value="hidden"/>
+        <choice value="tab"/>
+      </choices>
+      <default>'hidden'</default>
+      <summary>How the hidden island rests</summary>
+      <description>hidden: drawn up out of sight. tab: shrunk to a small flat tab hanging from the middle of the top edge, in the island's look; pointing at it brings the closed island back. For auto-hide; over a full-screen app it always rests out of sight.</description>
+    </key>
     <key name="alerts-over-fullscreen" type="b">
       <default>false</default>
       <summary>Alerts over full-screen apps</summary>
@@ -167,8 +201,8 @@
     </key>
     <key name="reveal-in-fullscreen" type="b">
       <default>false</default>
-      <summary>Reveal the island at the top edge in full screen</summary>
-      <description>When on, moving the pointer to the top edge of a full-screen app brings the island back until the pointer leaves; off, it stays hidden until full screen ends (unless alerts over full-screen apps is on).</description>
+      <summary>Reveal the island by a push at the top edge in full screen</summary>
+      <description>When on, pushing the pointer up against the top edge of a full-screen app, where the closed island would be, brings the island back until the pointer leaves; the app still gets the pointer at the top edge. Off, it stays hidden until full screen ends (unless alerts over full-screen apps is on).</description>
     </key>
     <key name="island-monitor" type="s">
       <choices>
@@ -223,13 +257,13 @@
     </key>
     <key name="event-alerts" type="b">
       <default>true</default>
-      <summary>Alert before calendar events</summary>
-      <description>An alert before each event with a time, with a Join button when it has a meeting link.</description>
+      <summary>Alert for calendar events</summary>
+      <description>An alert before each event with a time (event-alert-minutes before; none with 0) and another as it starts, with a Join button when it has a meeting link. Events Isle adds to an account calendar remind as long before.</description>
     </key>
     <key name="event-alert-minutes" type="i">
-      <range min="1" max="60"/>
+      <range min="0" max="60"/>
       <default>5</default>
-      <summary>Minutes before an event its alert shows</summary>
+      <summary>Minutes before an event its advance alert shows (0 for the alert at its start only)</summary>
     </key>
     <key name="event-calendar" type="s">
       <default>''</default>
@@ -241,15 +275,20 @@
       <summary>World clocks on the Calendar page</summary>
       <description>A globe on the Calendar page shows the time in the cities of GNOME’s World Clocks.</description>
     </key>
+    <key name="home-cards" type="as">
+      <default>['notifications', 'focus', 'reminders', 'calendar']</default>
+      <summary>The cards Home shows</summary>
+      <description>Page names (music, notifications, focus, reminders, calendar, apps, devices, usage, system) whose card Home shows, in the tabs' order whatever the order here. A card shows only while its page has a tab; Music's only with a track, so it is not picked at first: the cards picked at first always have something to show. With none, Home says where to pick some.</description>
+    </key>
     <key name="hidden-pages" type="as">
       <default>[]</default>
       <summary>Pages left out of the island</summary>
-      <description>Names of the open island’s pages that have no tab: music, notifications, focus, reminders, shelf, calendar. The Apps and Usage pages have their own switches (app-usage, usage-enabled).</description>
+      <description>Names of the open island’s pages that have no tab: home, music, notifications, focus, reminders, shelf, calendar. The Apps, Devices, Usage and System pages have their own switches (app-usage, devices-page, usage-enabled, system-enabled).</description>
     </key>
     <key name="page-order" type="as">
       <default>[]</default>
       <summary>The order of the open island’s tabs</summary>
-      <description>Page names, left to right: music, notifications, focus, reminders, shelf, calendar, apps, devices, usage, system. Empty for Isle’s own order (as listed); a page left out goes after the one it follows there. The Call tab always comes first, during a call.</description>
+      <description>Page names, left to right: home, music, notifications, focus, reminders, shelf, calendar, apps, devices, usage, system. Empty for Isle’s own order (as listed); a page left out goes after the one it follows there. Home’s cards follow the same order. The Call tab always comes first, during a call.</description>
     </key>
     <key name="app-usage" type="b">
       <default>false</default>
@@ -287,7 +326,7 @@
       <description>The island then shows no notification alerts; its Notifications page still lists them.</description>
     </key>
     <key name="tall-notifications" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>A taller Notifications page</summary>
       <description>When on, the island open on its Notifications page is taller than on the others by up to three cards (327 px with Size on Standard, 399 on Large), so more show at once, and back to their height on another page. Never past the middle of the display: on a small one it grows by fewer cards, or none.</description>
     </key>
@@ -349,6 +388,11 @@
       <default>true</default>
       <summary>Keep a history of what you copy</summary>
       <description>Text, links, images and files, stored only on this computer.</description>
+    </key>
+    <key name="clipboard-hide-while-sharing" type="b">
+      <default>true</default>
+      <summary>Hide the clipboard history while sharing</summary>
+      <description>While the screen is shared or recorded, what was copied stays out of the island. Off, the clipboard history stays visible to whoever is watching.</description>
     </key>
     <key name="clipboard-ignored-apps" type="as">
       <default>['org.keepassxc.KeePassXC.desktop', 'com.bitwarden.desktop.desktop', 'bitwarden.desktop', '1password.desktop', 'org.gnome.World.Secrets.desktop', 'org.gnome.seahorse.Application.desktop', 'proton-pass.desktop']</default>
@@ -616,6 +660,11 @@
     <key name="system-network" type="b">
       <default>true</default>
       <summary>Show network speeds</summary>
+    </key>
+    <key name="system-network-graph" type="b">
+      <default>false</default>
+      <summary>Network speeds as a graph</summary>
+      <description>When on, the System page's network line draws the last minute's download and upload as a graph beside the two speeds; off, it shows the speeds as words alone ("↓ 1.2 MB/s   ↑ 40 KB/s") and keeps no samples for a graph.</description>
     </key>
     <key name="system-interval" type="i">
       <range min="1" max="10"/>

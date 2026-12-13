@@ -61,11 +61,35 @@ test('items on both sides widen the room by what one side has more', () => {
 
 test('a sign in a short bar keeps clear of the island, and is as it was in the bar Isle makes', async () => {
     const {SIGN_CLEAR, fitSigns} = await import('../../gnome-extension/src/barRules.js');
-    const sizes = {clock: 140, art: 24, artRadius: 6, ring: 19, bars: 15, moon: 14, call: 15, bot: 19};
-    // Isle's 34 px bar with the space below the island: 30 px, the cover as it is.
-    assert.equal(fitSigns(sizes, 30 - 2 * SIGN_CLEAR), sizes);
+    const sizes = {clock: 140, art: 24, artRadius: 6, moon: 14, call: 16, bot: 19};
+    // Isle's 34 px bar with the space below the island: a 30 px body, the cover as it is, ring and bars as wide.
+    assert.deepEqual(fitSigns(sizes, 30), {...sizes, ring: 24, bars: 16});
     // A 28 px bar with the space: a 24 px island, the cover 20 px and everything with it.
-    assert.deepEqual(fitSigns(sizes, 24 - 2 * SIGN_CLEAR), {...sizes, art: 20, artRadius: 5, ring: 16, bars: 13, bot: 16});
+    assert.deepEqual(fitSigns(sizes, 24), {...sizes, art: 20, artRadius: 5, ring: 20, bars: 12, bot: 16});
+    assert.equal(fitSigns(sizes, 24).art, 24 - 2 * SIGN_CLEAR);
     // Never smaller than can be made out.
     assert.equal(fitSigns(sizes, 4).art, 12);
+});
+
+test('every sign is centred to the pixel: as odd or even as the body it sits in', async () => {
+    const {fitSigns} = await import('../../gnome-extension/src/barRules.js');
+    const sizes = {clock: 140, art: 24, artRadius: 6, moon: 14, call: 16, bot: 19};
+    for (let body = 16; body <= 48; body++) {
+        const fitted = fitSigns(sizes, body);
+        for (const sign of ['art', 'ring', 'bars'])
+            assert.equal((body - fitted[sign]) % 2, 0, `${sign} in a ${body} px body`);
+        assert.equal(fitted.ring, fitted.art);
+        assert.ok(fitted.art <= sizes.art);
+    }
+    // At a display's scale or Text Size's zoom too, in the stage pixels it is drawn in.
+    for (const scale of [1.25, 1.5, 1.73, 2, 2.5, 3.46]) {
+        for (const body of [28, 30, 32, 34].map(height => Math.round(height * scale))) {
+            const fitted = fitSigns(sizes, body, scale);
+            const art = Math.round(fitted.art * scale), bars = Math.round(fitted.bars * scale);
+            assert.ok(Math.abs(fitted.art * scale - art) < 1e-9, `whole stage px at ${scale}`);
+            assert.equal((body - art) % 2, 0, `cover in a ${body} px body at ${scale}`);
+            assert.equal((body - bars) % 2, 0, `bars in a ${body} px body at ${scale}`);
+            assert.equal((body - Math.round(fitted.moon * scale)) % 2, 0, `the moon in a ${body} px body at ${scale}`);
+        }
+    }
 });

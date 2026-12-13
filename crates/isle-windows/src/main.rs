@@ -44,6 +44,8 @@ mod focus;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod header;
 #[cfg_attr(not(windows), allow(dead_code))]
+mod home;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod layout;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod look;
@@ -63,6 +65,8 @@ mod package;
 mod panel;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod privacy;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod push;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod questions;
 #[cfg_attr(not(windows), allow(dead_code))]

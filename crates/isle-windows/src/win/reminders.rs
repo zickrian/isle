@@ -183,6 +183,11 @@ impl App {
                     self.reminders_saved();
                 }
             }
+            Ask::Done(id) => {
+                if self.reminders.todo.value.set_done(id, true, now_ms()) {
+                    self.reminders_saved();
+                }
+            }
         }
     }
 

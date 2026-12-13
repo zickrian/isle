@@ -31,12 +31,16 @@ const DOT_EASE: Duration = Duration::from_millis(200);
 /// A pause this long between wheel turns starts a new one (GESTURE_GAP_MS); a wheel's notch is 120.
 const GESTURE_GAP: Duration = Duration::from_millis(180);
 const NOTCH: i32 = 120;
-/// `.isle-usage-content`: 14 px between the head and the limits, 4 below; `.isle-usage-head`'s 8 between its
+/// `.isle-usage-content`: 14 px between the head and the limits; `.isle-usage-head`'s 8 between its
 /// parts; `.isle-usage-limits` 11 apart (9 in a column), each `.isle-usage-limit` 5 from its bar, its
 /// `.isle-usage-line` parts 10 apart; the percent at least 40 wide (one plan at a time).
 const CONTENT_SPACING: f64 = 14.0;
-const CONTENT_BOTTOM: f64 = 4.0;
+/// One plan, or the plans in rows, start this far under the header, as the other pages' boxes do (`.isle-page`'s
+/// padding): at the top, however little they show, not centred with an empty band above them.
+const CONTENT_TOP: f64 = 6.0;
 const HEAD_SPACING: f64 = 8.0;
+/// A row's texts at its left and right stay this far apart.
+const TEXTS_APART: f64 = 12.0;
 const LIMITS_SPACING: f64 = 11.0;
 const LIMITS_COMPACT: f64 = 9.0;
 const LIMIT_SPACING: f64 = 5.0;
@@ -171,6 +175,11 @@ impl UsagePage {
     /// The plans in Settings' order.
     fn ordered(&self) -> Vec<Provider> {
         usage::ordered(&self.providers, &self.order)
+    }
+
+    /// Each plan's limit most used, for the Home card (`usage::most_used`).
+    pub fn home_rows(&self) -> Vec<(String, String, f64, bool)> {
+        usage::most_used(&self.ordered(), self.critical)
     }
 
     /// Whether every plan is on the page at once: asked for in Settings, and with more than one to show.
@@ -359,17 +368,7 @@ impl Page<'_> {
         let cx = self.cx;
         let windows: Vec<&Window> = provider.windows.iter().take(3).collect();
         let head_h = self.head_height(provider);
-        let limits_h = if windows.is_empty() {
-            self.empty_height()
-        } else {
-            windows
-                .iter()
-                .map(|_| self.limit_height(Where::Single))
-                .sum::<f64>()
-                + cx.px(LIMITS_SPACING) * (windows.len() - 1) as f64
-        };
-        let total = head_h + cx.px(CONTENT_SPACING) + limits_h + cx.px(CONTENT_BOTTOM);
-        let mut y = (card.y + (card.h - total) / 2.0 + dy).round();
+        let mut y = (card.y + cx.px(CONTENT_TOP) + dy).round();
         self.head(provider, Rect::new(card.x, y, card.w, head_h));
         y += head_h + cx.px(CONTENT_SPACING);
         if windows.is_empty() {
@@ -445,7 +444,8 @@ impl Page<'_> {
         } else {
             String::new()
         };
-        let room = row.right() - x;
+        // At the right, at least TEXTS_APART clear of the name and plan, cut short before it comes nearer.
+        let room = row.right() - x - cx.px(TEXTS_APART - HEAD_SPACING);
         if !stamp.is_empty()
             && room > 0.0
             && let Some(stamp) = cx.fitted(&stamp, Style::UsageSmall, room)
@@ -692,10 +692,7 @@ impl Page<'_> {
             })
             .collect();
         let spacing = cx.px(ROWS_SPACING[usize::from(roomy)]);
-        let total = heights.iter().sum::<f64>()
-            + spacing * (providers.len().saturating_sub(1)) as f64
-            + cx.px(CONTENT_BOTTOM);
-        let mut y = (area.y + (area.h - total) / 2.0).round();
+        let mut y = (area.y + cx.px(CONTENT_TOP)).round();
         for (provider, h) in providers.iter().zip(heights) {
             let middle = y + h / 2.0;
             let mut x = area.x;

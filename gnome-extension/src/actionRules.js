@@ -252,3 +252,24 @@ export function answerIsLong(state, text, streamed) {
     const streamedReply = state.phase === 'reply' && streamed !== null && state.turn === streamed;
     return drafting || streamedReply || text.length > LONG_REPLY;
 }
+
+/** Pictures one request takes, at most (isled's chat.rs `MAX_IMAGES`). */
+export const MAX_IMAGES = 4;
+/** The largest picture pasted, in bytes of PNG (isled's `MAX_IMAGE_BYTES`); isled scales a big one down to send. */
+export const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
+/** The AIs Isle can't give a picture to, by Settings' id. */
+const READS_NO_PICTURES = {grok: 'Grok', pi: 'Pi', agy: 'Antigravity'};
+
+/** Why a picture can't be attached, saying what to do instead; null when it can. `provider` is the AI picked in
+ * Settings ("auto" or a reader: isled says so if the AI it starts reads none), `count` the pictures already in the
+ * field, `bytes` the new one's size (0 before it is read). */
+export function pictureRefusal(provider, count, bytes = 0) {
+    const name = READS_NO_PICTURES[provider];
+    if (name)
+        return `${name} can’t read pictures. Ask in words, or pick Claude Code, Codex or opencode in Settings → Assistant.`;
+    if (count >= MAX_IMAGES)
+        return `Up to ${MAX_IMAGES} pictures go with one request. Remove one to add another.`;
+    if (bytes > MAX_IMAGE_BYTES)
+        return `That picture is over ${MAX_IMAGE_BYTES / 1024 / 1024} MB. Copy a smaller one, or a part of it.`;
+    return null;
+}

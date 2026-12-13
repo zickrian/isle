@@ -26,27 +26,28 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::core::Interface;
 use windows_numerics::{Matrix3x2, Vector2};
 
-use super::{Action, Cx, Rect};
-use crate::layout::{OPEN_WIDTH, PAGE_HEIGHT, PAGE_INSET};
+use super::{Action, Cx, Rect, mix};
+use crate::layout::PAGE_HEIGHT;
 use crate::notifications::{self, Item, List};
+use crate::win::graphics::Graphics;
 use crate::win::paint::{self, Text, color};
-use crate::win::text::Style;
+use crate::win::text::{Style, Texts};
 
-/// The heading's row: its parts 6 px apart and 6 px over the list (`.isle-notifications-bar`). Do Not Disturb, a
+/// The heading's row: its parts 8 px apart and 6 px over the list (`.isle-notifications-bar`). Do Not Disturb, a
 /// 13 px icon in a round button 6 px round it (`isle-button-round isle-button-small`, `size: 13`); Clear, its word
 /// 5 px above and below and 12 at its sides (`.isle-notifications-clear`).
-const BAR_SPACING: f64 = 6.0;
+const BAR_SPACING: f64 = 8.0;
 const BAR_BELOW: f64 = 6.0;
 const BELL_ICON: f64 = 13.0;
 const BELL_PADDING: f64 = 6.0;
 const CLEAR_PADDING: (f64, f64) = (5.0, 12.0);
 /// The header gear's icon (GEAR_ICON in widgets.js): with nothing to clear the bell hangs under it (`underGear`).
 const GEAR_ICON: f64 = 15.0;
-/// Do Not Disturb's line: a 10 px moon at 130 of 255, 6 px before its words, 8 px over the list
+/// Do Not Disturb's line: a 10 px moon at 130 of 255, 10 px before its words (an icon's gap to its text), 8 px over the list
 /// (`.isle-notifications-dnd-note`).
 const NOTE_ICON: f64 = 10.0;
 const NOTE_ICON_OPACITY: f64 = 130.0 / 255.0;
-const NOTE_SPACING: f64 = 6.0;
+const NOTE_SPACING: f64 = 10.0;
 const NOTE_BELOW: f64 = 8.0;
 /// The list: 6 px in from the top and bottom of where it scrolls, which fades 18 px at an end with more past it
 /// (`.isle-task-scroll`); its cards 6 px apart, 8 px under the last (`.isle-notification-list`).
@@ -67,15 +68,15 @@ const BODY_LINES: u32 = 3;
 const BADGE: f64 = 20.0;
 const GLYPH: f64 = 12.0;
 const GLYPH_RADIUS: f64 = 6.0;
-/// The time, 8 px clear of the texts (`.isle-notification-time`); under the pointer the ×, a 10 px icon 4 px round
+/// The time, 12 px clear of the texts (a row's left and right texts 12 apart) (`.isle-notification-time`); under the pointer the ×, a 10 px icon 4 px round
 /// it (`.isle-notification-dismiss`).
-const TIME_PADDING: f64 = 8.0;
+const TIME_PADDING: f64 = 12.0;
 const DISMISS_ICON: f64 = 10.0;
 const DISMISS_PADDING: f64 = 4.0;
-/// A notification's own buttons under its words: 6 px over them and between them, each 3 px above and below its
+/// A notification's own buttons under its words: 6 px over them and 8 between them, each 3 px above and below its
 /// word and 10 at its sides (`.isle-notification-actions`, `.isle-notification-action`).
 const ACTIONS_TOP: f64 = 6.0;
-const ACTIONS_SPACING: f64 = 6.0;
+const ACTIONS_SPACING: f64 = 8.0;
 const ACTION_PADDING: (f64, f64) = (3.0, 10.0);
 /// Nothing to list: a 24 px bell, 4 px over its words, 4 px between them (`.isle-empty`, `.isle-empty-icon`).
 const EMPTY_ICON: f64 = 24.0;
@@ -254,15 +255,9 @@ impl NotificationsPage {
         if cx.live {
             self.list.borrow_mut().see_all();
         }
-        // At its settled size, centred, as GNOME's page is while the island grows round it (560 × 150: OPEN_WIDTH
-        // less PAGE_INSET each side, PAGE_HEIGHT): its cards are laid out once, not on every frame of the growing.
-        let width = cx.px(OPEN_WIDTH - 2.0 * PAGE_INSET);
-        let area = Rect::new(
-            area.x + (area.w - width) / 2.0,
-            area.y,
-            width,
-            cx.px(PAGE_HEIGHT),
-        );
+        // To the page area's edges, as the other pages run (GNOME's page keeps a fixed 560 px; the island's
+        // width is Windows' own), and at least PAGE_HEIGHT tall while the island grows round it.
+        let area = Rect::new(area.x, area.y, area.w, area.h.max(cx.px(PAGE_HEIGHT)));
         let list = self.list.borrow();
         let reading = self.reach == Reach::Reading;
         let clear = reading && !list.items().is_empty();
@@ -274,7 +269,7 @@ impl NotificationsPage {
             let w = word.width + cx.px(2.0 * CLEAR_PADDING.1);
             let h = word.height + cx.px(2.0 * CLEAR_PADDING.0);
             let rect = Rect::new(right - w, middle - h / 2.0, w, h);
-            cx.pill(rect, h / 2.0, button_fill(cx, rect));
+            pill_button(cx, rect);
             let _ = word.draw(
                 cx.context,
                 rect.x + (w - word.width) / 2.0,
@@ -294,13 +289,18 @@ impl NotificationsPage {
         let bell = Rect::new(right - bar + hang, middle - bar / 2.0, bar, bar);
         // Lit for Isle's own, the bell's to switch; Windows' own says so in the note below.
         let lit = self.muted;
-        let fill = cx.hover_fill(bell, |hover| match (lit, cx.glass) {
-            (true, false) => cx.rgba(INDIGO[usize::from(hover)], 1.0),
-            (true, true) if hover => cx.rgba(crate::look::accent_hover(), 1.0),
-            (true, true) => cx.rgba(crate::look::accent(), 1.0),
-            (false, _) => grey(cx, hover),
-        });
-        cx.pill(bell, bar / 2.0, fill);
+        if !lit && !cx.glass {
+            let lit = cx.hover(bell, super::HOVER);
+            cx.pill(bell, bar / 2.0, cx.control_fill(lit, 1.0));
+        } else {
+            let fill = cx.hover_fill(bell, |hover| match (lit, cx.glass) {
+                (true, false) => cx.rgba(INDIGO[usize::from(hover)], 1.0),
+                (true, true) if hover => cx.rgba(crate::look::accent_hover(), 1.0),
+                (true, true) => cx.rgba(crate::look::accent(), 1.0),
+                (false, _) => grey(cx, hover),
+            });
+            cx.pill(bell, bar / 2.0, fill);
+        }
         let icon = cx.px(BELL_ICON);
         let (x, y) = (bell.x + (bar - icon) / 2.0, middle - icon / 2.0);
         if lit && cx.glass {
@@ -387,21 +387,68 @@ impl NotificationsPage {
         cx.target(bell, Action::Notifications(Ask::DoNotDisturb));
     }
 
-    /// Do Not Disturb's line under the heading; where the list starts after it.
-    fn draw_note(&self, cx: &Cx, area: Rect, top: f64) -> f64 {
-        let icon = cx.px(NOTE_ICON);
-        let room = area.w - icon - cx.px(NOTE_SPACING);
-        // Isle's own (the bell's), or Windows' own, which only its settings switch: the note leads there.
-        let windows = self.dnd && !self.muted;
-        let Some(words) = cx.fitted(
-            if windows {
+    /// Do Not Disturb's words under the heading, in a page `width` wide (pixels): Isle's own (the bell's), or
+    /// Windows' own, which only its settings switch (the note leads there).
+    fn note(&self, m: Measure, width: f64) -> Option<Text> {
+        let room = width - m.px(NOTE_ICON + NOTE_SPACING);
+        m.fitted(
+            if self.dnd && !self.muted {
                 "Windows\u{2019} Do not disturb is on \u{2022} Open its settings"
             } else {
                 "Do not disturb: new ones wait here"
             },
             Style::NotificationsNote,
             room,
-        ) else {
+        )
+    }
+
+    /// The page's height (CSS px) with Taller page's "Only as tall as needed", `width` wide (CSS px), at least
+    /// `normal` and at most `most`: from its cards' real heights, all of them, or down to the last that fits whole
+    /// (`notifications::fitted_page`). Measured as the page draws them, the bar and the note above.
+    pub fn fitted_height(
+        &self,
+        graphics: &Graphics,
+        texts: &Texts,
+        scale: f64,
+        width: f64,
+        (normal, most): (f64, f64),
+    ) -> f64 {
+        let list = self.list.borrow();
+        if self.reach != Reach::Reading || !list.read() || list.items().is_empty() {
+            return normal;
+        }
+        let m = Measure {
+            graphics,
+            texts,
+            scale,
+        };
+        let width = width * scale;
+        let mut above = BELL_ICON + 2.0 * BELL_PADDING + BAR_BELOW;
+        if (self.muted || self.dnd)
+            && let Some(words) = self.note(m, width)
+        {
+            above += (words.height / scale).max(NOTE_ICON) + NOTE_BELOW;
+        }
+        let now = crate::win::island::now_ms();
+        let cards = list
+            .items()
+            .iter()
+            .map(|item| card(m, item, width, now).height / scale);
+        notifications::fitted_page(
+            cards,
+            above + SCROLL_PADDING,
+            LIST_SPACING,
+            LIST_BELOW + SCROLL_PADDING,
+            normal,
+            most,
+        )
+    }
+
+    /// Do Not Disturb's line under the heading; where the list starts after it.
+    fn draw_note(&self, cx: &Cx, area: Rect, top: f64) -> f64 {
+        let icon = cx.px(NOTE_ICON);
+        let windows = self.dnd && !self.muted;
+        let Some(words) = self.note(Measure::of(cx), area.w) else {
             return top;
         };
         if windows {
@@ -438,7 +485,7 @@ impl NotificationsPage {
         let now = crate::win::island::now_ms();
         let cards: Vec<Card> = items
             .iter()
-            .map(|item| card(cx, item, view.w, now))
+            .map(|item| card(Measure::of(cx), item, view.w, now))
             .collect();
         let content = cx.px(SCROLL_PADDING + LIST_BELOW + SCROLL_PADDING)
             + cards.iter().map(|c| c.height).sum::<f64>()
@@ -447,7 +494,23 @@ impl NotificationsPage {
         let most = (content - view.h).max(0.0);
         let offset = (self.scroll.get() * cx.scale).clamp(0.0, most);
         self.scroll.set(offset / cx.scale);
-        faded(cx, view, offset > 0.5, offset < most - 0.5, || {
+        // More below: the list stops after the last card it shows whole, its fade over the room under it.
+        let more = offset < most - 0.5;
+        let whole = more
+            .then(|| {
+                let mut bottom = cx.px(SCROLL_PADDING) - offset;
+                let bottoms = cards.iter().map(|card| {
+                    bottom += card.height;
+                    let at = bottom;
+                    bottom += cx.px(LIST_SPACING);
+                    at
+                });
+                crate::notifications::whole_rows(bottoms, view.h, cx.px(LIST_SPACING))
+            })
+            .flatten();
+        let view = Rect::new(view.x, view.y, view.w, whole.unwrap_or(view.h));
+        // Its end at the last card shown whole: nothing past it to fade (unless not even one fits whole).
+        faded(cx, view, offset > 0.5, more && whole.is_none(), || {
             let mut y = view.y + cx.px(SCROLL_PADDING) - offset;
             for (item, card) in items.iter().zip(&cards) {
                 let rect = Rect::new(view.x, y, view.w, card.height);
@@ -471,8 +534,8 @@ impl NotificationsPage {
         // Lighter under the pointer, eased (the card's 120 ms).
         let hover = cx.hovered(shown);
         let lit = cx.hover(shown, super::HOVER);
-        let fill = if cx.glass { 0.08 } else { 0.05 } + 0.04 * lit;
-        cx.pill(rect, cx.px(CARD_RADIUS), cx.white(fill));
+        let flat = cx.white(if cx.glass { 0.08 } else { 0.05 } + 0.04 * lit);
+        cx.pill(rect, cx.px(CARD_RADIUS), flat);
         cx.target(shown, Action::Notifications(Ask::Open(item.id)));
         let inner = Rect::new(
             rect.x + cx.px(CARD_PADDING.1),
@@ -494,12 +557,12 @@ impl NotificationsPage {
             Some(logo) => draw_logo(cx.context, &logo, inner.x, badge_y, badge, cx.alpha),
             None => {
                 let tile = Rect::new(inner.x, badge_y, badge, badge);
-                let fill = if cx.glass {
+                let flat = if cx.glass {
                     cx.white(0.14)
                 } else {
                     cx.rgba(GREY, 1.0)
                 };
-                cx.pill(tile, cx.px(GLYPH_RADIUS), fill);
+                cx.pill(tile, cx.px(GLYPH_RADIUS), flat);
                 let glyph = cx.px(GLYPH);
                 cx.icon(
                     "isle-info-symbolic",
@@ -547,7 +610,7 @@ impl NotificationsPage {
             if rect.bottom() <= view.y || rect.y >= view.bottom() {
                 continue;
             }
-            cx.pill(rect, rect.h / 2.0, button_fill(cx, rect));
+            pill_button(cx, rect);
             let _ = word.draw(
                 cx.context,
                 rect.x + (rect.w - word.width) / 2.0,
@@ -578,13 +641,13 @@ impl NotificationsPage {
                 dismiss,
                 dismiss,
             );
-            let fill = cx.hover_fill(button, |over| match (cx.glass, over) {
-                (false, false) => cx.rgba(GREY_LIGHT, 1.0),
-                (false, true) => cx.white(0.12),
-                (true, false) => cx.white(0.2),
-                (true, true) => cx.white(0.28),
-            });
-            cx.pill(button, dismiss / 2.0, fill);
+            let lit = cx.hover(button, super::HOVER);
+            let flat = if cx.glass {
+                cx.white(0.2 + 0.08 * lit)
+            } else {
+                mix(cx.rgba(GREY_LIGHT, 1.0), cx.white(0.12), lit)
+            };
+            cx.pill(button, dismiss / 2.0, flat);
             let icon = cx.px(DISMISS_ICON);
             cx.icon(
                 "isle-close-symbolic",
@@ -643,20 +706,51 @@ impl Card {
     }
 }
 
-fn card(cx: &Cx, item: &Item, width: f64, now: i64) -> Card {
+/// What a card's size is measured with: the island's words at its scale, whether drawn or not (the page's height
+/// is fitted before it is drawn, `NotificationsPage::fitted_height`).
+#[derive(Clone, Copy)]
+struct Measure<'a> {
+    graphics: &'a Graphics,
+    texts: &'a Texts,
+    scale: f64,
+}
+
+impl Measure<'_> {
+    fn of<'a>(cx: &'a Cx) -> Measure<'a> {
+        Measure {
+            graphics: cx.graphics,
+            texts: cx.texts,
+            scale: cx.scale,
+        }
+    }
+
+    fn px(&self, v: f64) -> f64 {
+        v * self.scale
+    }
+
+    fn line(&self, words: &str, style: Style) -> Option<Text> {
+        self.texts.line(self.graphics, words, style).ok()
+    }
+
+    fn fitted(&self, words: &str, style: Style, width: f64) -> Option<Text> {
+        self.texts.fitted(self.graphics, words, style, width).ok()
+    }
+}
+
+fn card(m: Measure, item: &Item, width: f64, now: i64) -> Card {
     let time_words = notifications::ago(now - item.at_ms, item.weekday, item.day, item.month);
-    let time = cx.line(&time_words, Style::NotificationTime);
-    let dismiss = cx.px(DISMISS_ICON + 2.0 * DISMISS_PADDING);
+    let time = m.line(&time_words, Style::NotificationTime);
+    let dismiss = m.px(DISMISS_ICON + 2.0 * DISMISS_PADDING);
     let time_w = time.as_ref().map(|t| t.width).unwrap_or(0.0);
-    let corner_w = (time_w + cx.px(TIME_PADDING)).max(dismiss);
-    let texts = (width - cx.px(2.0 * CARD_PADDING.1 + BADGE + 2.0 * CARD_SPACING) - corner_w)
-        .max(cx.px(1.0));
-    let title = cx.fitted(&item.title, Style::NotificationTitle, texts);
+    let corner_w = (time_w + m.px(TIME_PADDING)).max(dismiss);
+    let texts =
+        (width - m.px(2.0 * CARD_PADDING.1 + BADGE + 2.0 * CARD_SPACING) - corner_w).max(m.px(1.0));
+    let title = m.fitted(&item.title, Style::NotificationTitle, texts);
     let body = (!item.body.is_empty())
         .then(|| {
-            cx.texts
+            m.texts
                 .clamped(
-                    cx.graphics,
+                    m.graphics,
                     &item.body,
                     Style::NotificationBody,
                     texts,
@@ -669,28 +763,28 @@ fn card(cx: &Cx, item: &Item, width: f64, now: i64) -> Card {
     let mut buttons = Vec::new();
     let (mut x, mut y, mut row) = (0.0, 0.0, 0.0f64);
     for button in &item.buttons {
-        let Some(word) = cx.fitted(
+        let Some(word) = m.fitted(
             &button.label,
             Style::PillSmall,
-            texts - cx.px(2.0 * ACTION_PADDING.1),
+            texts - m.px(2.0 * ACTION_PADDING.1),
         ) else {
             continue;
         };
-        let w = word.width + cx.px(2.0 * ACTION_PADDING.1);
-        let h = word.height + cx.px(2.0 * ACTION_PADDING.0);
+        let w = word.width + m.px(2.0 * ACTION_PADDING.1);
+        let h = word.height + m.px(2.0 * ACTION_PADDING.0);
         if x > 0.0 && x + w > texts + 0.5 {
             x = 0.0;
-            y += row + cx.px(ACTIONS_SPACING);
+            y += row + m.px(ACTIONS_SPACING);
             row = 0.0;
         }
         buttons.push((word, Rect::new(x, y, w, h)));
-        x += w + cx.px(ACTIONS_SPACING);
+        x += w + m.px(ACTIONS_SPACING);
         row = row.max(h);
     }
     let actions = if buttons.is_empty() {
         0.0
     } else {
-        cx.px(ACTIONS_TOP) + y + row
+        m.px(ACTIONS_TOP) + y + row
     };
     let mut card = Card {
         height: 0.0,
@@ -706,21 +800,26 @@ fn card(cx: &Cx, item: &Item, width: f64, now: i64) -> Card {
         + card
             .body
             .as_ref()
-            .map(|b| cx.px(TEXTS_SPACING) + b.height)
+            .map(|b| m.px(TEXTS_SPACING) + b.height)
             .unwrap_or(0.0)
         + card.actions;
-    card.inner = cx
+    card.inner = m
         .px(BADGE)
         .max(texts_h)
         .max(card.time_height().max(dismiss));
-    card.height = card.inner + cx.px(2.0 * CARD_PADDING.0);
+    card.height = card.inner + m.px(2.0 * CARD_PADDING.0);
     card
 }
 
-/// The fill of a round grey button or a small pill (`.isle-button-round`, `.isle-pill-small`): #2c2c2e, #3a3a3c
-/// under the pointer; frosted on glass.
-fn button_fill(cx: &Cx, rect: Rect) -> windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
-    cx.hover_fill(rect, |hover| grey(cx, hover))
+/// A pill button (`.isle-button-round`, `.isle-pill-small`): grey on black, frosted on glass.
+fn pill_button(cx: &Cx, rect: Rect) {
+    let lit = cx.hover(rect, super::HOVER);
+    let flat = if cx.glass {
+        mix(grey(cx, false), grey(cx, true), lit)
+    } else {
+        cx.control_fill(lit, 1.0)
+    };
+    cx.pill(rect, rect.h / 2.0, flat);
 }
 
 /// A button's grey, lighter under the pointer.
@@ -778,7 +877,7 @@ fn empty(cx: &Cx, column: Rect, (title, hint): (&str, &str), pill: Option<(&str,
     if let (Some((word, action)), Some(h)) = (pill, pill_h) {
         let w = word.width + cx.px(2.0 * PILL_PADDING.1);
         let rect = Rect::new(middle_x - w / 2.0, y + cx.px(PILL_ABOVE), w, h);
-        cx.pill(rect, h / 2.0, button_fill(cx, rect));
+        pill_button(cx, rect);
         let _ = word.draw(
             cx.context,
             rect.x + (w - word.width) / 2.0,

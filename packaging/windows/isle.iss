@@ -113,6 +113,11 @@ Source: "{#Identity}"; DestDir: "{app}"; DestName: "Isle-identity.msix"; Flags: 
 Source: "identity\Assets\*.png"; DestDir: "{app}\Assets"; Flags: ignoreversion
 #endif
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+; The notices of what isle.exe carries of others': the icons (Hairline Icons, the calendar's and the sparkle's
+; Lucide shapes) and the assistant's face (bloub's expressions, open-bot-avatar's objects).
+Source: "..\..\gnome-extension\NOTICE-hairline-icons.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\gnome-extension\NOTICE-lucide.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\gnome-extension\NOTICE-bloub.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\gnome-extension\NOTICE-open-bot-avatar.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]

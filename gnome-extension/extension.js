@@ -12,11 +12,15 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {Controller} from './src/controller.js';
 import {holdBanners} from './src/notifications.js';
-import {applyZoom, wantedZoom} from './src/textSize.js';
+import {TAB_KEYS, applyZoom, wantedZoom} from './src/textSize.js';
 import {releaseIconTheme, setIconDir} from './src/widgets.js';
 
 /** The entry point GNOME Shell loads; everything else hangs off the controller. */
 export default class IsleExtension extends Extension {
+    /** The song last seen playing (title and artist), kept across the islands built as the screen unlocks or the
+     * size changes, so only a new one peeks (see `Controller._onNowPlaying`). */
+    lastTrack = null;
+
     /** Icons first: the widgets the controller builds look them up; then the size Text Size gives it. */
     enable() {
         setIconDir(this.dir.get_child('icons'));
@@ -52,6 +56,8 @@ export default class IsleExtension extends Extension {
             [this._desktop, this._desktop.connect('changed::text-scaling-factor', resize)],
             [Main.layoutManager, Main.layoutManager.connect('monitors-changed', resize)],
             [this._settings, this._settings.connect('changed::open-size', resize)],
+            // More tabs make the header wider: at a large Text Size it may then fit only smaller.
+            ...TAB_KEYS.map(key => [this._settings, this._settings.connect(`changed::${key}`, resize)]),
         ];
     }
 
@@ -83,6 +89,9 @@ export default class IsleExtension extends Extension {
         this._controller?.destroy();
         this._controller = null;
         holdBanners(false);
+        // Turned off for good (not by GNOME at the lock screen, #106): on again, a song playing then is new.
+        if (!Main.sessionMode.isLocked)
+            this.lastTrack = null;
         this._settings = this._desktop = null;
         releaseIconTheme();
     }

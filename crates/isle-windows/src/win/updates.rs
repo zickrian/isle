@@ -108,6 +108,7 @@ struct Told {
     looking: bool,
     at: u64,
     unreached: bool,
+    limited: Option<u64>,
     why: Option<Why>,
 }
 
@@ -201,6 +202,7 @@ impl Updates {
             looking: told.looking,
             at: told.at,
             unreached: told.unreached,
+            limited: told.limited,
         }
     }
 
@@ -289,11 +291,22 @@ impl Worker {
                     looked.at = now;
                     package::wait(true, *uploading, 0)
                 }
-                Err(retry_after) => package::wait(false, false, *retry_after),
+                Err((retry_after, limited)) => package::wait(
+                    false,
+                    false,
+                    // GitHub's limit is reset at the time it said: looked again then (at least an hour, at most a
+                    // day, as `wait` clamps it).
+                    limited.map_or(*retry_after, |until| until.saturating_sub(now)),
+                ),
             };
             looked.next = now.saturating_add(wait);
             self.keep(&looked);
-            if answered.is_err() {
+            let limited = answered.as_ref().err().and_then(|(_, limited)| *limited);
+            if limited.is_some() {
+                crate::report::trouble(
+                    "GitHub turned away Isle\u{2019}s look for a new version (its hourly limit)",
+                );
+            } else if answered.is_err() {
                 crate::report::trouble(
                     "Isle couldn\u{2019}t reach GitHub to look for a new version",
                 );
@@ -302,6 +315,7 @@ impl Worker {
                 told.looking = false;
                 told.at = looked.at;
                 told.unreached = answered.is_err();
+                told.limited = limited;
             });
         }
         if matches!(self.status(), Status::Downloading(_)) {
@@ -489,9 +503,10 @@ struct ListedFile {
 
 /// The newest version with the Windows package, its setup and checksum both uploaded, and whether a newer release
 /// lists its setup still being uploaded (then looked at again within the hour); `Err` with how long GitHub asked to
-/// wait (0 when it didn't say) when it didn't answer, or answered with an error (offline, its limit reached).
-fn newest() -> Result<(Option<String>, bool), u64> {
-    let client = http::client().ok_or(0u64)?;
+/// wait (0 when it didn't say) when it didn't answer, or answered with an error (offline), and until when its
+/// limit holds if that was why (`rate_limited`).
+fn newest() -> Result<(Option<String>, bool), (u64, Option<u64>)> {
+    let client = http::client().ok_or((0, None))?;
     let reply = http::get(
         &client,
         RELEASES,
@@ -501,11 +516,11 @@ fn newest() -> Result<(Option<String>, bool), u64> {
         ],
         ASK,
     )
-    .map_err(|()| 0u64)?;
+    .map_err(|()| (0, None))?;
     if !reply.ok() {
-        return Err(reply.retry_after.unwrap_or(0));
+        return Err((reply.retry_after.unwrap_or(0), reply.limited));
     }
-    let listed: Vec<Listed> = serde_json::from_str(&reply.body).map_err(|_| 0u64)?;
+    let listed: Vec<Listed> = serde_json::from_str(&reply.body).map_err(|_| (0, None))?;
     let releases = |complete: bool| -> Vec<Release> {
         listed
             .iter()

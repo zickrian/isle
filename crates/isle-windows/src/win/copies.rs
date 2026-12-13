@@ -63,7 +63,7 @@ impl App {
                 continue;
             };
             let hours = hours(&self.settings);
-            match Island::new(hwnd, &self.graphics, &self.settings, now(), hours) {
+            match Island::new(hwnd, &self.graphics, &self.settings, now(hours), hours) {
                 Ok(mut island) => {
                     island.monitor = Some(monitor);
                     // Hidden until it is known to show (`sync_copies`).

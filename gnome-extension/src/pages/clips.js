@@ -296,7 +296,7 @@ export const ClipsView = GObject.registerClass({
         } else if (this._off) {
             this._emptyIcon.gicon = icon('isle-clipboard');
             this._emptyTitle.text = 'Clipboard history is off';
-            this._emptyHint.text = 'Turn it on in Isle’s settings';
+            this._emptyHint.text = 'Turn it on in Settings → Pages → Clipboard';
         } else {
             this._emptyIcon.gicon = icon('isle-clipboard');
             this._emptyTitle.text = 'Nothing copied yet';

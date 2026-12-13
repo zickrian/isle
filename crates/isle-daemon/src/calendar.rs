@@ -2,6 +2,7 @@
 // Copyright (C) 2026 zickrian
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use isle_core::calendar::{AddError, Calendar, Event, Parsed, Send, format_time, parse};
@@ -29,6 +30,10 @@ const ADD_WITHIN: std::time::Duration = std::time::Duration::from_secs(20);
 const SEND_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 /// A calendar in reach that turns an event down this many times running keeps it here for good.
 const MAX_REFUSALS: u32 = 10;
+/// Longest reminder `SetAlertMinutes` takes: a day.
+const MAX_ALERT_MINUTES: u32 = 24 * 60;
+/// An event's properties that make it repeat, or make it one day of a repeating one.
+const REPEATS: [&str; 5] = ["RRULE", "RDATE", "EXRULE", "EXDATE", "RECURRENCE-ID"];
 
 /// The D-Bus calendar: Isle's own events, saved to disk, plus meeting links of desktop events.
 pub struct CalendarService {
@@ -39,6 +44,11 @@ pub struct CalendarService {
     links: MeetingLinks,
     /// Told when an event starts waiting for its calendar: `send_waiting` sleeps on it while none waits.
     waiting: Arc<Notify>,
+    /// Minutes before its start an event sent to a desktop calendar reminds (its VALARM), as the extension's
+    /// event alerts say: 0 at the start, -1 for none.
+    alert_minutes: AtomicI32,
+    /// Held through an `EditDesktop`, read to write: two saves of one event never interleave.
+    desktop_edit: tokio::sync::Mutex<()>,
 }
 
 impl CalendarService {
@@ -54,7 +64,14 @@ impl CalendarService {
             store,
             links: MeetingLinks::default(),
             waiting: Arc::default(),
+            alert_minutes: AtomicI32::new(-1),
+            desktop_edit: tokio::sync::Mutex::default(),
         }
+    }
+
+    /// The reminder written into events sent to desktop calendars, in minutes before the start; `None` for none.
+    fn alert_minutes(&self) -> Option<u32> {
+        u32::try_from(self.alert_minutes.load(Ordering::Relaxed)).ok()
     }
 
     /// The events, for the assistant and the agenda; let go of before any wait.
@@ -68,22 +85,19 @@ impl CalendarService {
         self.events_changed(emitter).await
     }
 
-    /// Adds an event (see `add`), waiting to be sent where `send` says, if anywhere.
+    /// Adds an event, waiting to be sent where `send` says, if anywhere.
     async fn keep(
         &self,
         date: &str,
-        text: &str,
+        parsed: Parsed,
         send: Option<Send>,
         emitter: &SignalEmitter<'_>,
     ) -> fdo::Result<u64> {
         let id = {
             let mut calendar = self.calendar();
-            let id = calendar.add(date, text).map_err(|err| {
-                fdo::Error::InvalidArgs(match err {
-                    AddError::BadDate => format!("`{date}` is not a date (YYYY-MM-DD)"),
-                    AddError::NoTitle => "an event needs a title".into(),
-                })
-            })?;
+            let id = calendar
+                .add_parsed(date, parsed)
+                .map_err(|error| invalid_event(error, date))?;
             if send.is_some() {
                 calendar.set_send(id, send);
                 self.waiting.notify_one();
@@ -94,41 +108,36 @@ impl CalendarService {
         self.changed(emitter).await?;
         Ok(id)
     }
-}
 
-#[interface(name = "io.github.zickrian.isle.Calendar1")]
-impl CalendarService {
-    /// Adds an event on `date` ("YYYY-MM-DD") from a line of text such as
-    /// "Lunch 12:30" or "Standup 9:00-9:15"; returns its id.
-    async fn add(
-        &self,
-        date: &str,
-        text: &str,
-        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
-    ) -> fdo::Result<u64> {
-        self.keep(date, text, None, &emitter).await
-    }
-
-    /// Adds an event to `calendar` ("isle" for Isle's own, "" for the first that takes it), else keeps it in
-    /// Isle's own, waiting to be sent if its calendar is out of reach. Returns the calendar's uid, or "".
-    async fn add_to(
+    /// Adds an event to `calendar`, as `AddTo` says.
+    async fn place_event(
         &self,
         calendar: &str,
         date: &str,
-        text: &str,
-        #[zbus(connection)] connection: &zbus::Connection,
+        parsed: Parsed,
+        connection: &zbus::Connection,
+        emitter: &SignalEmitter<'_>,
     ) -> fdo::Result<String> {
+        if calendar == OWN {
+            self.keep(date, parsed, None, emitter).await?;
+            return Ok(String::new());
+        }
         if calendar.len() > MAX_UID {
             return Err(fdo::Error::InvalidArgs("no such calendar".into()));
         }
         let day = Date::strptime("%Y-%m-%d", date)
             .map_err(|_| fdo::Error::InvalidArgs(format!("`{date}` is not a date (YYYY-MM-DD)")))?;
-        let parsed =
-            parse(text).ok_or_else(|| fdo::Error::InvalidArgs("an event needs a title".into()))?;
         // One iCalendar uid for every calendar tried, and every later try: it never lands twice.
         let uid = new_uid(Timestamp::now());
         // None for a time that day doesn't have (a daylight saving gap): kept in Isle's own.
-        let ical = ical_event(day, &parsed, &crate::clock::zone(), Timestamp::now(), &uid);
+        let ical = ical_event(
+            day,
+            &parsed,
+            &crate::clock::zone(),
+            Timestamp::now(),
+            &uid,
+            self.alert_minutes(),
+        );
         // How far it got, for when time runs out mid-way.
         let progress = Mutex::new(Progress::default());
         let progress = || progress.lock().unwrap_or_else(PoisonError::into_inner);
@@ -136,13 +145,9 @@ impl CalendarService {
         let attempt = async {
             // Not waiting on whether each is read only: the one picked is tried, and turns it down if so;
             // among the rest, one already known to (a holiday calendar) is passed over.
-            let mut targets = if calendar == OWN {
-                Vec::new()
-            } else {
-                eds::accounts_calendars(connection)
-                    .await
-                    .unwrap_or_default()
-            };
+            let mut targets = eds::accounts_calendars(connection)
+                .await
+                .unwrap_or_default();
             if let Some(picked) = targets.iter().position(|target| target.uid == calendar) {
                 targets = vec![targets.swap_remove(picked)];
             } else {
@@ -181,22 +186,155 @@ impl CalendarService {
                 Err(send) => send,
             },
         };
-        // Kept in Isle's own, once this call lets go: it waited on EDS without holding up the calendar.
-        let (bus, date, text) = (connection.clone(), date.to_owned(), text.to_owned());
-        tokio::spawn(async move {
-            let added = async {
-                let own = bus
-                    .object_server()
-                    .interface::<_, CalendarService>(crate::OBJECT_PATH)
-                    .await?;
-                let emitter = own.signal_emitter().clone();
-                own.get().await.keep(&date, &text, send, &emitter).await
-            };
-            if let Err(err) = added.await {
-                warn!("could not keep the event in Isle's own calendar: {err}");
-            }
-        });
+        self.keep(date, parsed, send, emitter).await?;
         Ok(String::new())
+    }
+}
+
+/// Why an event's details were turned down, in isled's words.
+fn invalid_event(error: AddError, date: &str) -> fdo::Error {
+    fdo::Error::InvalidArgs(match error {
+        AddError::BadDate => format!("`{date}` is not a date (YYYY-MM-DD)"),
+        AddError::NoTitle => "an event needs a title".into(),
+        AddError::BadTime => "use HH:MM and put the end after the start".into(),
+    })
+}
+
+#[interface(name = "io.github.zickrian.isle.Calendar1")]
+impl CalendarService {
+    /// Adds an event on `date` ("YYYY-MM-DD") from a line of text such as
+    /// "Lunch 12:30" or "Standup 9:00-9:15"; returns its id.
+    async fn add(
+        &self,
+        date: &str,
+        text: &str,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<u64> {
+        let parsed = parse(text).ok_or_else(|| invalid_event(AddError::NoTitle, date))?;
+        self.keep(date, parsed, None, &emitter).await
+    }
+
+    /// Adds an event to `calendar` ("isle" for Isle's own, "" for the first that takes it), else keeps it in
+    /// Isle's own, waiting to be sent if its calendar is out of reach. Returns the calendar's uid, or "".
+    async fn add_to(
+        &self,
+        calendar: &str,
+        date: &str,
+        text: &str,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<String> {
+        let parsed = parse(text).ok_or_else(|| invalid_event(AddError::NoTitle, date))?;
+        self.place_event(calendar, date, parsed, connection, &emitter)
+            .await
+    }
+
+    /// As `AddTo`, the title and times given apart (the Calendar page's time picker): `start` and `end`
+    /// "HH:MM" or "" (no start: all day), the title kept whole, times in it too.
+    // A D-Bus method: its arguments are the interface's.
+    #[allow(clippy::too_many_arguments)]
+    async fn add_details(
+        &self,
+        calendar: &str,
+        date: &str,
+        title: &str,
+        start: &str,
+        end: &str,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<String> {
+        let parsed =
+            Parsed::from_fields(title, start, end).map_err(|error| invalid_event(error, date))?;
+        self.place_event(calendar, date, parsed, connection, &emitter)
+            .await
+    }
+
+    /// Changes one of Isle's own events, keeping its id; arguments as `AddDetails`. Not one waiting to be
+    /// sent: it goes as it was added.
+    async fn update(
+        &self,
+        id: u64,
+        date: &str,
+        title: &str,
+        start: &str,
+        end: &str,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<()> {
+        let parsed =
+            Parsed::from_fields(title, start, end).map_err(|error| invalid_event(error, date))?;
+        if !self
+            .calendar()
+            .update(id, date, parsed)
+            .map_err(|error| invalid_event(error, date))?
+        {
+            return Err(fdo::Error::InvalidArgs(
+                "the event is gone or waiting to be sent".into(),
+            ));
+        }
+        Ok(self.changed(&emitter).await?)
+    }
+
+    /// Changes a desktop calendar's event through Evolution Data Server: its title, and with a `date` its
+    /// day and times ("" keeps them); everything else it holds stays (see `edit_ical`).
+    // A D-Bus method: its arguments are the interface's.
+    #[allow(clippy::too_many_arguments)]
+    async fn edit_desktop(
+        &self,
+        source: &str,
+        uid: &str,
+        title: &str,
+        date: &str,
+        start: &str,
+        end: &str,
+        #[zbus(connection)] connection: &zbus::Connection,
+    ) -> fdo::Result<()> {
+        let fits = |uid: &str| !uid.is_empty() && uid.len() <= MAX_UID;
+        if !fits(source) || !fits(uid) {
+            return Err(fdo::Error::InvalidArgs(
+                "a calendar and an event id are needed".into(),
+            ));
+        }
+        let parsed =
+            Parsed::from_fields(title, start, end).map_err(|error| invalid_event(error, date))?;
+        let schedule = if date.is_empty() {
+            None
+        } else {
+            let day = Date::strptime("%Y-%m-%d", date)
+                .map_err(|_| invalid_event(AddError::BadDate, date))?;
+            Some(
+                ical_schedule(day, &parsed, &crate::clock::zone()).ok_or_else(|| {
+                    fdo::Error::InvalidArgs("that time doesn't exist that day".into())
+                })?,
+            )
+        };
+        let _edit = self.desktop_edit.lock().await;
+        eds::edit_event(connection, source, uid, |object| {
+            edit_ical(object, &parsed.title, schedule.as_deref(), Timestamp::now())
+        })
+        .await
+        .map_err(|err| {
+            fdo::Error::Failed(match err {
+                // isled's own words: a repeating event, a calendar that only reads.
+                zbus::Error::Failure(words) => words,
+                err => {
+                    warn!("could not change event {uid} in calendar {source}: {err}");
+                    "the calendar couldn't save this event · check its access and try again".into()
+                }
+            })
+        })
+    }
+
+    /// How many minutes before its start an event sent to a desktop calendar reminds (a phone syncing the
+    /// account reminds then too): 0 as it starts, -1 for none. Not kept: the extension says it again
+    /// whenever isled appears.
+    fn set_alert_minutes(&self, minutes: i32) -> fdo::Result<()> {
+        if minutes < -1 || minutes.unsigned_abs() > MAX_ALERT_MINUTES {
+            return Err(fdo::Error::InvalidArgs(format!(
+                "-1 for none, else at most {MAX_ALERT_MINUTES} minutes"
+            )));
+        }
+        self.alert_minutes.store(minutes, Ordering::Relaxed);
+        Ok(())
     }
 
     /// JSON `[{uid, name, account, color}]` of the calendars that take new events, by account and name.
@@ -309,7 +447,11 @@ pub async fn send_waiting(own: InterfaceRef<CalendarService>, bus: zbus::Connect
             wake.notified().await;
         }
         tokio::time::sleep(SEND_EVERY).await;
-        let waiting: Vec<Event> = own.get().await.calendar().waiting().cloned().collect();
+        let (waiting, alert): (Vec<Event>, Option<u32>) = {
+            let service = own.get().await;
+            let waiting = service.calendar().waiting().cloned().collect();
+            (waiting, service.alert_minutes())
+        };
         if waiting.is_empty() {
             continue;
         }
@@ -322,7 +464,7 @@ pub async fn send_waiting(own: InterfaceRef<CalendarService>, bus: zbus::Connect
             let (bus, target) = (bus.clone(), target.clone());
             async move { eds::create_event(&bus, &target, &ical, || ()).await }
         };
-        for (id, sent) in send_round(&waiting, &targets, &mut refusals, send).await {
+        for (id, sent) in send_round(&waiting, &targets, alert, &mut refusals, send).await {
             let emitter = own.signal_emitter().clone();
             let service = own.get().await;
             let there = {
@@ -377,6 +519,7 @@ where
 async fn send_round<F, Fut>(
     waiting: &[Event],
     targets: &[eds::Target],
+    alert: Option<u32>,
     refusals: &mut HashMap<u64, u32>,
     mut send: F,
 ) -> Vec<(u64, bool)>
@@ -392,7 +535,7 @@ where
         let sent = match targets.iter().find(|target| target.uid == to.calendar) {
             // Its account removed, or the calendar read only now.
             None => Some(false),
-            Some(target) => match ical_of(event, &to.uid) {
+            Some(target) => match ical_of(event, &to.uid, alert) {
                 None => Some(false),
                 Some(ical) => match send(target, ical).await {
                     eds::Created::Yes => Some(true),
@@ -421,7 +564,7 @@ fn new_uid(now: Timestamp) -> String {
 }
 
 /// One of Isle's own events as iCalendar with `uid`, as `ical_event` makes it from its line of text.
-fn ical_of(event: &Event, uid: &str) -> Option<String> {
+fn ical_of(event: &Event, uid: &str, alert: Option<u32>) -> Option<String> {
     let day = Date::strptime("%Y-%m-%d", &event.date).ok()?;
     let minutes = |time: &String| {
         let (hours, minutes) = time.split_once(':')?;
@@ -432,18 +575,49 @@ fn ical_of(event: &Event, uid: &str) -> Option<String> {
         start: event.start.as_ref().and_then(minutes),
         end: event.end.as_ref().and_then(minutes),
     };
-    ical_event(day, &parsed, &crate::clock::zone(), Timestamp::now(), uid)
+    ical_event(
+        day,
+        &parsed,
+        &crate::clock::zone(),
+        Timestamp::now(),
+        uid,
+        alert,
+    )
 }
 
 /// An event as iCalendar for a desktop calendar: all day, or from its start in `zone` to its end (an
-/// hour on without one), in UTC. `None` for a time that doesn't exist that day.
+/// hour on without one), in UTC; one with a time reminds `alert` minutes before it (0: as it starts), so a
+/// phone syncing the calendar reminds too. `None` for a time that doesn't exist that day.
 fn ical_event(
     day: Date,
     event: &Parsed,
     zone: &TimeZone,
     now: Timestamp,
     uid: &str,
+    alert: Option<u32>,
 ) -> Option<String> {
+    let when = ical_schedule(day, event, zone)?;
+    // An all-day event has no start to remind before.
+    let trigger = match alert.filter(|_| event.start.is_some()) {
+        None => None,
+        Some(0) => Some("PT0S".to_owned()),
+        Some(minutes) => Some(format!("-PT{minutes}M")),
+    };
+    let reminder = trigger.map_or_else(String::new, |trigger| {
+        format!(
+            "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:{trigger}\r\nDESCRIPTION:{}\r\nEND:VALARM\r\n",
+            escape(&event.title)
+        )
+    });
+    Some(format!(
+        "BEGIN:VEVENT\r\nUID:{uid}\r\nDTSTAMP:{}\r\n{when}\r\nSUMMARY:{}\r\n{reminder}END:VEVENT\r\n",
+        now.strftime("%Y%m%dT%H%M%SZ"),
+        escape(&event.title)
+    ))
+}
+
+/// When `event` on `day` takes place, as iCalendar's DTSTART and DTEND lines (see `ical_event`).
+fn ical_schedule(day: Date, event: &Parsed, zone: &TimeZone) -> Option<String> {
     let stamp = |at: Timestamp| at.strftime("%Y%m%dT%H%M%SZ").to_string();
     let at = |minutes: u32| {
         let hour = i8::try_from(minutes / 60).ok()?;
@@ -456,7 +630,7 @@ fn ical_event(
         }
         ambiguous.earlier().ok()
     };
-    let when = match event.start {
+    Some(match event.start {
         Some(start) => {
             let from = at(start)?;
             let to = event
@@ -470,12 +644,99 @@ fn ical_event(
             day.strftime("%Y%m%d"),
             day.tomorrow().ok()?.strftime("%Y%m%d")
         ),
+    })
+}
+
+/// `object` (a desktop calendar's VEVENT) with `title`, and with `schedule` its new times; everything else it
+/// holds stays (attendees, meeting links, reminders, a server's own properties). Stamped `now` (DTSTAMP,
+/// LAST-MODIFIED), and with new times one revision on (SEQUENCE), as RFC 5545 asks, so a server and anyone
+/// invited take it for the newer. A repeating event is refused: which of its days would change is the
+/// calendar app's question.
+fn edit_ical(
+    object: &str,
+    title: &str,
+    schedule: Option<&str>,
+    now: Timestamp,
+) -> zbus::Result<String> {
+    let mut edited = String::new();
+    let mut push = |line: &str| {
+        edited.push_str(line);
+        edited.push_str("\r\n");
     };
-    Some(format!(
-        "BEGIN:VEVENT\r\nUID:{uid}\r\nDTSTAMP:{}\r\n{when}\r\nSUMMARY:{}\r\nEND:VEVENT\r\n",
-        stamp(now),
-        escape(&event.title)
-    ))
+    // How deep in BEGIN/END the line is, and the depth of the event's own properties while inside it.
+    let mut depth = 0;
+    let mut inside = None;
+    let mut events = 0;
+    let mut sequence = None;
+    // A replaced property's folded lines (those starting with a space or tab) go with it.
+    let mut dropping = false;
+    for line in object.lines() {
+        if line.starts_with([' ', '\t']) {
+            if !dropping {
+                push(line);
+            }
+            continue;
+        }
+        let (name, value) = line.split_once(':').unwrap_or((line, ""));
+        let property = name
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_uppercase();
+        let own = inside == Some(depth);
+        if own && REPEATS.contains(&property.as_str()) {
+            return Err(zbus::Error::Failure(
+                "edit a repeating event in your calendar app".into(),
+            ));
+        }
+        if own && property == "SEQUENCE" {
+            sequence = Some(value.trim().parse::<u32>().unwrap_or_default());
+        }
+        dropping = own
+            && (matches!(
+                property.as_str(),
+                "SUMMARY" | "DTSTAMP" | "LAST-MODIFIED" | "SEQUENCE"
+            ) || (schedule.is_some()
+                && matches!(property.as_str(), "DTSTART" | "DTEND" | "DURATION")));
+        if dropping {
+            continue;
+        }
+        if own && line.eq_ignore_ascii_case("END:VEVENT") {
+            let stamp = now.strftime("%Y%m%dT%H%M%SZ");
+            push(&format!("SUMMARY:{}", escape(title)));
+            if let Some(schedule) = schedule {
+                push(schedule);
+            }
+            push(&format!("DTSTAMP:{stamp}"));
+            push(&format!("LAST-MODIFIED:{stamp}"));
+            match (sequence, schedule) {
+                (sequence, Some(_)) => {
+                    push(&format!("SEQUENCE:{}", sequence.unwrap_or_default() + 1))
+                }
+                (Some(sequence), None) => push(&format!("SEQUENCE:{sequence}")),
+                (None, None) => {}
+            }
+            inside = None;
+        }
+        match property.as_str() {
+            "BEGIN" => {
+                depth += 1;
+                if value.eq_ignore_ascii_case("VEVENT") {
+                    events += 1;
+                    inside = Some(depth);
+                }
+            }
+            "END" => depth -= 1,
+            _ => {}
+        }
+        push(line);
+    }
+    if events != 1 || depth != 0 || inside.is_some() {
+        return Err(zbus::Error::Failure(
+            "the calendar sent back no single event".into(),
+        ));
+    }
+    Ok(edited)
 }
 
 /// Text as an iCalendar value: backslashes, commas, semicolons and line breaks escaped.
@@ -491,6 +752,37 @@ mod tests {
     use jiff::tz::Offset;
 
     use super::*;
+
+    #[test]
+    fn editing_desktop_events_keeps_the_uid_and_nested_metadata() {
+        let original = concat!(
+            "BEGIN:VEVENT\r\nUID:shared-1\r\nSUMMARY;LANGUAGE=en:Original\r\n title\r\n",
+            "DTSTART;TZID=Europe/Paris:20261212T120000\r\nDURATION:PT1H\r\n",
+            "ATTENDEE;CN=Ada:mailto:ada@example.test\r\nURL:https://example.test/agenda\r\n",
+            "BEGIN:VALARM\r\nSUMMARY:Reminder\r\nTRIGGER:-PT30M\r\nEND:VALARM\r\nEND:VEVENT\r\n"
+        );
+        let title_only = edit_ical(original, "New, title", None, Timestamp::now()).unwrap();
+        assert!(title_only.contains("SUMMARY:New\\, title\r\n"));
+        assert!(title_only.contains("DTSTART;TZID=Europe/Paris:20261212T120000\r\nDURATION:PT1H"));
+
+        let times = "DTSTART:20261213T130000Z\r\nDTEND:20261213T140000Z";
+        let updated = edit_ical(original, "New title", Some(times), Timestamp::now()).unwrap();
+        for retained in [
+            "UID:shared-1",
+            "ATTENDEE;CN=Ada",
+            "URL:https://example.test/agenda",
+            "SUMMARY:Reminder",
+            "TRIGGER:-PT30M",
+            times,
+        ] {
+            assert!(updated.contains(retained), "missing {retained}");
+        }
+        for replaced in ["LANGUAGE=en", "\r\n title\r\n", "DURATION:", "TZID="] {
+            assert!(!updated.contains(replaced), "retained {replaced}");
+        }
+        let repeating = original.replace("DURATION:PT1H", "RRULE:FREQ=DAILY");
+        assert!(edit_ical(&repeating, "New title", Some(times), Timestamp::now()).is_err());
+    }
 
     #[test]
     fn out_of_time_an_event_is_kept_unless_its_server_had_it() {
@@ -520,6 +812,11 @@ mod tests {
     }
 
     fn event(text: &str) -> String {
+        event_reminding(text, None)
+    }
+
+    /// `text` as iCalendar for the 28th in Jakarta, reminding `alert` minutes before, if at all.
+    fn event_reminding(text: &str, alert: Option<u32>) -> String {
         let jakarta = TimeZone::fixed(Offset::constant(7));
         let now = jiff::civil::date(2026, 10, 27)
             .at(2, 0, 0, 0)
@@ -527,7 +824,15 @@ mod tests {
             .unwrap()
             .timestamp();
         let day = jiff::civil::date(2026, 10, 28);
-        ical_event(day, &parse(text).unwrap(), &jakarta, now, "isle-test").unwrap()
+        ical_event(
+            day,
+            &parse(text).unwrap(),
+            &jakarta,
+            now,
+            "isle-test",
+            alert,
+        )
+        .unwrap()
     }
 
     fn target(uid: &str) -> eds::Target {
@@ -588,7 +893,7 @@ mod tests {
         refusals: &mut HashMap<u64, u32>,
         outcome: fn() -> eds::Created,
     ) -> Vec<(u64, bool)> {
-        send_round(waiting, targets, refusals, |_, _| {
+        send_round(waiting, targets, None, refusals, |_, _| {
             std::future::ready(outcome())
         })
         .await
@@ -621,10 +926,16 @@ mod tests {
         assert_eq!(given_up, [(id, false)]);
         // Its calendar gone (account removed, read only now): kept here for good, nothing sent.
         let calls = std::cell::Cell::new(0);
-        let gone = send_round(&waiting, &[target("b")], &mut HashMap::new(), |_, _| {
-            calls.set(calls.get() + 1);
-            std::future::ready(eds::Created::Yes)
-        })
+        let gone = send_round(
+            &waiting,
+            &[target("b")],
+            None,
+            &mut HashMap::new(),
+            |_, _| {
+                calls.set(calls.get() + 1);
+                std::future::ready(eds::Created::Yes)
+            },
+        )
         .await;
         assert_eq!((gone, calls.get()), (vec![(id, false)], 0));
     }
@@ -634,13 +945,13 @@ mod tests {
         let mut calendar = Calendar::default();
         let id = calendar.add("2026-10-28", "Shift 1800 - 2200").unwrap();
         let event = calendar.events().iter().find(|e| e.id == id).unwrap();
-        let ical = ical_of(event, "isle-1").unwrap();
+        let ical = ical_of(event, "isle-1", None).unwrap();
         assert!(ical.contains("UID:isle-1\r\n"), "{ical}");
         assert!(ical.contains("SUMMARY:Shift\r\n"), "{ical}");
         let day = calendar.add("2026-10-28", "Holiday").unwrap();
         let event = calendar.events().iter().find(|e| e.id == day).unwrap();
         assert!(
-            ical_of(event, "isle-2")
+            ical_of(event, "isle-2", None)
                 .unwrap()
                 .contains("DTSTART;VALUE=DATE:20261028\r\n")
         );
@@ -670,6 +981,77 @@ mod tests {
         assert!(
             ical.contains("DTSTART;VALUE=DATE:20261028\r\nDTEND;VALUE=DATE:20261029"),
             "{ical}"
+        );
+    }
+
+    #[test]
+    fn a_timed_event_reminds_as_the_alerts_say() {
+        let ical = event_reminding("Standup 9:00-9:15", Some(5));
+        assert!(
+            ical.ends_with(
+                "SUMMARY:Standup\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\n\
+                 DESCRIPTION:Standup\r\nEND:VALARM\r\nEND:VEVENT\r\n"
+            ),
+            "{ical}"
+        );
+        // Event alerts off: no reminder; an all-day event has no start to remind before.
+        assert!(!event("Standup 9:00").contains("VALARM"));
+        assert!(!event_reminding("Holiday", Some(5)).contains("VALARM"));
+        // A kept event sent later reminds too.
+        let mut calendar = Calendar::default();
+        let id = calendar.add("2026-10-28", "Lunch, Raka 12:00").unwrap();
+        let kept = calendar.events().iter().find(|e| e.id == id).unwrap();
+        let ical = ical_of(kept, "isle-1", Some(15)).unwrap();
+        assert!(
+            ical.contains("TRIGGER:-PT15M\r\nDESCRIPTION:Lunch\\, Raka\r\n"),
+            "{ical}"
+        );
+    }
+
+    #[test]
+    fn an_alert_at_the_start_reminds_at_the_start() {
+        assert!(
+            event_reminding("Standup 9:00", Some(0))
+                .contains("BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:PT0S\r\n"),
+            "{}",
+            event_reminding("Standup 9:00", Some(0))
+        );
+    }
+
+    #[test]
+    fn an_edited_event_is_stamped_and_its_new_times_sequenced() {
+        let original = concat!(
+            "BEGIN:VEVENT\r\nUID:shared-1\r\nDTSTAMP:20261201T080000Z\r\nSEQUENCE:2\r\n",
+            "LAST-MODIFIED:20261201T080000Z\r\nSUMMARY:Dinner\r\nDTSTART:20261212T120000Z\r\n",
+            "BEGIN:VALARM\r\nTRIGGER:-PT5M\r\nEND:VALARM\r\nEND:VEVENT\r\n"
+        );
+        let now = "2026-12-13T09:30:00Z".parse().unwrap();
+        let times = "DTSTART:20261213T130000Z\r\nDTEND:20261213T140000Z";
+        let moved = edit_ical(original, "Dinner", Some(times), now).unwrap();
+        for stamped in [
+            "DTSTAMP:20261213T093000Z",
+            "LAST-MODIFIED:20261213T093000Z",
+            "SEQUENCE:3",
+        ] {
+            assert_eq!(moved.matches(stamped).count(), 1, "{stamped} in {moved}");
+        }
+        assert!(!moved.contains("20261201T080000Z"), "{moved}");
+        // A new title alone isn't a new schedule: stamped, the sequence kept.
+        let renamed = edit_ical(original, "Supper", None, now).unwrap();
+        assert!(
+            renamed.contains("SEQUENCE:2\r\n") && !renamed.contains("SEQUENCE:3"),
+            "{renamed}"
+        );
+        assert!(
+            renamed.contains("LAST-MODIFIED:20261213T093000Z"),
+            "{renamed}"
+        );
+        // None before: the first revision.
+        let plain = original.replace("SEQUENCE:2\r\n", "");
+        assert!(
+            edit_ical(&plain, "Dinner", Some(times), now)
+                .unwrap()
+                .contains("SEQUENCE:1\r\n")
         );
     }
 

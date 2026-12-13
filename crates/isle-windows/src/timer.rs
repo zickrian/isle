@@ -296,6 +296,15 @@ pub fn remaining(view: &PomodoroView, now_ms: i64) -> i64 {
     }
 }
 
+/// The closed island's minutes left beside the ring of a timer alone (compact.js's `_refreshRing`): whole minutes,
+/// rounded up ("1m" in the last minute); and how long until they change, while it runs (just after, as GNOME's 50 ms).
+pub fn minutes_left(view: &PomodoroView, now_ms: i64) -> (String, Option<i64>) {
+    let left = remaining(view, now_ms);
+    let minutes = format!("{}m", (left + 59_999) / 60_000);
+    let next = (view.running && left > 0).then(|| (left - 1) % 60_000 + 1 + 50);
+    (minutes, next)
+}
+
 /// "25:00", "4:59", "1:00:00": to the nearest second (format.js's `duration`).
 pub fn clock(ms: i64) -> String {
     let total = ((ms.max(0) as f64) / 1000.0).round() as i64;
@@ -469,5 +478,32 @@ mod tests {
         let (title, _, button) = finished(transition, &timer.view(25 * 60_000));
         assert_eq!(title, "Focus session done");
         assert_eq!(button, Some("Start break"));
+    }
+
+    #[test]
+    fn the_closed_island_counts_whole_minutes_up() {
+        let view = |running: bool, left: i64| PomodoroView {
+            phase: Phase::Focus,
+            running,
+            ends_at_ms: running.then_some(left),
+            started_at_ms: Some(0),
+            remaining_ms: left,
+            duration_ms: 25 * 60_000,
+            completed_sessions: 0,
+            sessions_before_long_break: 4,
+        };
+        // 24:59 left is "25m", a minute on the dot "1m", its last second "1m", none left "0m".
+        assert_eq!(minutes_left(&view(true, 24 * 60_000 + 59_000), 0).0, "25m");
+        assert_eq!(minutes_left(&view(true, 60_000), 0).0, "1m");
+        assert_eq!(minutes_left(&view(true, 1_000), 0).0, "1m");
+        assert_eq!(minutes_left(&view(true, 0), 0).0, "0m");
+        // Running: they change just after the next whole minute left; paused, never.
+        assert_eq!(minutes_left(&view(true, 90_000), 0).1, Some(30_050));
+        assert_eq!(minutes_left(&view(true, 60_000), 0).1, Some(60_050));
+        assert_eq!(minutes_left(&view(true, 90_000), 30_050).0, "1m");
+        assert_eq!(
+            minutes_left(&view(false, 90_000), 0),
+            ("2m".to_owned(), None)
+        );
     }
 }

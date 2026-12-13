@@ -29,6 +29,31 @@ function call(begin, finish) {
     });
 }
 
+// Keep the full-resolution original in Pictures, not in the assistant draft.
+export async function screenshotAttachment(file, cancellable) {
+    const [, width, height] = await call(
+        done => GdkPixbuf.Pixbuf.get_file_info_async(file.get_path(), cancellable, done),
+        (_, result) => GdkPixbuf.Pixbuf.get_file_info_finish(result));
+    if (!width || !height)
+        throw new Error('Not a picture');
+    const edge = Math.min(1600, Math.max(width, height));
+    const input = await call(done => file.read_async(GLib.PRIORITY_LOW, cancellable, done),
+        (source, result) => source.read_finish(result));
+    let image;
+    try {
+        image = await call(
+            done => GdkPixbuf.Pixbuf.new_from_stream_at_scale_async(input, edge, edge, true, cancellable, done),
+            (_, result) => GdkPixbuf.Pixbuf.new_from_stream_finish(result));
+    } finally {
+        input.close_async(GLib.PRIORITY_LOW, null, null);
+    }
+    const out = Gio.MemoryOutputStream.new_resizable();
+    await call(done => image.save_to_streamv_async(out, 'png', [], [], cancellable, done),
+        (_, result) => GdkPixbuf.Pixbuf.save_to_stream_finish(result));
+    out.close(null);
+    return out.steal_as_bytes();
+}
+
 /** The shelf's previews, each file loaded once and shared by every tile showing it. */
 export class Thumbnails {
     /** Nothing is read until a tile asks. */

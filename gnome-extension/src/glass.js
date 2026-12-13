@@ -17,7 +17,7 @@ import {uiScale} from './compat.js';
 import {effectPoint, shaderEffect} from './shader.js';
 
 // The texture is `width` × `height`; the shape in it reaches down to `bottom`.
-const SHAPE = ['width', 'height', 'bottom', 'left', 'right', 'radius', 'shoulder', 'crown', 'reach', 'drop'];
+const SHAPE = ['width', 'height', 'bottom', 'left', 'right', 'radius', 'shoulder', 'crown', 'reach', 'drop', 'split', 'separation', 'goo'];
 // How the blur is toned, in the same pass: its lightness mapped into a band (bright backdrops held `deep`er), its
 // colour scaled, a sheen and a glow inside the body's edge, `reach` deep (see theme.js).
 const TONE = ['saturation', 'lo', 'span', 'gamma', 'deep', 'sheen', 'glow'];
@@ -44,6 +44,23 @@ float isleSides(vec2 p) {
 }
 // And its top where that is free (a pill's).
 float isleInner(vec2 p) {
+    if (split > 0.0) {
+        // The body, then up to three round capsules as wide as the pill is tall, separation apart, joined by goo px
+        // while they part (island.js outlineBody).
+        float r = bottom * 0.5;
+        float step = 2.0 * r + separation;
+        float n = clamp(floor((split + separation) / step + 0.5), 1.0, 3.0);
+        float end = right - n * 2.0 * r - (n - 1.0) * separation;
+        float inside = r - length(vec2(p.x - clamp(p.x, left + r, end - separation - r), p.y - r));
+        for (int i = 0; i < 3; i++) {
+            if (float(i) >= n)
+                break;
+            float other = r - length(vec2(p.x - (end + r + float(i) * step), p.y - r));
+            float h = goo > 0.0 ? max(goo - abs(inside - other), 0.0) / goo : 0.0;
+            inside = max(inside, other) + h * h * goo * 0.25;
+        }
+        return inside;
+    }
     float d = isleSides(p);
     if (crown > 0.0) {
         d = min(d, p.y);
@@ -68,7 +85,9 @@ vec2 p = ${effectPoint('vec2(width, height)')};
 // The shape starts \`drop\` below the top (above, drawn up by auto-hide); what it cuts from stays where it is.
 p.y -= drop;
 float body = 0.0;
-if (p.x >= left - 0.5 && p.x <= right + 0.5) {
+if (split > 0.0) {
+    body = clamp(isleInner(p) + 0.5, 0.0, 1.0);
+} else if (p.x >= left - 0.5 && p.x <= right + 0.5) {
     body = clamp(min(min(p.x - left, right - p.x), bottom - p.y) + 0.5, 0.0, 1.0);
     if (p.y > bottom - radius) {
         vec2 c = vec2(clamp(p.x, left + radius, right - radius), bottom - radius);
@@ -155,7 +174,7 @@ function syncRound(actor) {
     const mask = actor._roundMask;
     const [width, height] = actor.get_size();
     const radius = Math.min(mask._radius, width / 2, height / 2);
-    mask.setUniforms(zip(SHAPE, [width, height, height, 0, width, radius, 0, radius, 1, 0]));
+    mask.setUniforms(zip(SHAPE, [width, height, height, 0, width, radius, 0, radius, 1, 0, 0, 0, 0]));
 }
 
 // What a copy of a window follows of it: a clone draws its source without the source's own fade and motion.
@@ -556,7 +575,8 @@ class GlassBackdrop extends St.Widget {
      * `radius` round and its top ones `crown` (a pill, a bubble), shoulders `shoulder` wide, its glow `reach` deep, `open` 0..1;
      * all of it `drop` below the top (above for less than 0), over the same blurred frame.
      */
-    place({stageX, stageY, width, height, bottom = height, left, right, radius, shoulder = 0, crown = 0, reach, open, drop = 0}) {
+    place({stageX, stageY, width, height, bottom = height, left, right, radius, shoulder = 0, crown = 0,
+        reach, open, drop = 0, split = 0, separation = 0, goo = 0}) {
         if (!this._on)
             return;
         const old = this._rect;
@@ -566,7 +586,7 @@ class GlassBackdrop extends St.Widget {
         this._frame.set_position(-pad, -pad);
         this._frame.set_size(width + 2 * pad, height + 2 * pad);
         this._mask.setUniforms(zip(SHAPE, [width, height, bottom, left, right, Math.min(radius, (right - left) / 2, bottom),
-            shoulder, Math.min(crown, (right - left) / 2, bottom), reach, drop]));
+            shoulder, Math.min(crown, (right - left) / 2, bottom), reach, drop, split, separation, goo]));
         const tone = this._tone;
         this._mask.setUniforms(zip(TONE, [tone.small + (tone.large - tone.small) * open, tone.lo, tone.span, tone.gamma,
             tone.deep ?? 0, tone.sheen, tone.glow]));

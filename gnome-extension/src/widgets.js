@@ -13,7 +13,7 @@ import Graphene from 'gi://Graphene';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {cssLength, iconSize, onUiScale, px, uiScale} from './compat.js';
+import {cssLength, displayScale, iconSize, onUiScale, px, uiScale} from './compat.js';
 import {backgroundScale} from './pictureRules.js';
 import * as Theme from './theme.js';
 import {loudestOf, waveLevel} from './cavaCore.js';
@@ -129,28 +129,83 @@ class Lines extends St.Bin {
     _init(child, lines, props = {}) {
         super._init({child, x_expand: true, ...props});
         this._lines = lines;
+        /** The text as given, and what is shown of it (see `_endAtWord`). */
+        this._whole = child.text;
+        this._cut = null;
+        this._cutSource = null;
+        this.connect('destroy', () => {
+            if (this._cutSource)
+                GLib.source_remove(this._cutSource);
+        });
     }
 
     /** As many of its lines as there are, up to `lines`: counted here, as an ellipsizing label measures one
      * (GNOME 50 and later). Never less: a scrolled list gives its rows their least height. One pixel spare. */
     vfunc_get_preferred_height(forWidth) {
         const [line] = super.vfunc_get_preferred_height(forWidth);
+        // Asked with no width (a centring bin on GNOME 51): the label's own.
+        const width = forWidth >= 0 ? forWidth : this.child.get_preferred_width(-1)[1];
+        const height = Math.ceil(line * Math.min(this._lineCount(this.child.text, width), this._lines)) + 1;
+        return [height, height];
+    }
+
+    /** How many lines `words` take at `width` stage px, wrapped as the label wraps them. */
+    _lineCount(words, width) {
         const text = this.child.clutter_text;
-        const layout = text.create_pango_layout(text.text);
+        const layout = text.create_pango_layout(words);
         // From its name: the text's own description is not ours to hold.
         layout.set_font_description(Pango.font_description_from_string(text.font_name));
         layout.set_wrap(Pango.WrapMode.WORD_CHAR);
-        // Asked with no width (a centring bin on GNOME 51): the label's own.
-        const width = forWidth >= 0 ? forWidth : this.child.get_preferred_width(-1)[1];
         layout.set_width(Math.floor(width * Pango.SCALE));
-        const height = Math.ceil(line * Math.min(layout.get_line_count(), this._lines)) + 1;
-        return [height, height];
+        return layout.get_line_count();
     }
 
     /** The label gets all of it: given that height, it wraps and ellipsizes to fill it. */
     vfunc_allocate(box) {
         this.set_allocation(box);
-        this.child?.allocate(this.get_theme_node().get_content_box(box));
+        const content = this.get_theme_node().get_content_box(box);
+        this.child?.allocate(content);
+        this._endAtWord(Math.floor(content.get_width()));
+    }
+
+    /** Past its lines, the text ends in "…" after a whole word, where Pango would cut one: the words that fit
+     * with it found once per width (a few layouts, halving the count each time), never per frame. A single word
+     * too long for the lines is left to Pango. */
+    _endAtWord(width) {
+        const label = this.child;
+        if (!label || width <= 0)
+            return;
+        // Set from outside since: the whole text again.
+        if (label.text !== this._cut)
+            this._whole = label.text;
+        if (width === this._cutWidth && label.text === this._cut)
+            return;
+        this._cutWidth = width;
+        const words = this._whole.split(/(?<=\s)(?=\S)/);
+        let cut = this._whole;
+        if (this._lineCount(this._whole, width) > this._lines) {
+            const fits = count => this._lineCount(`${words.slice(0, count).join('').trimEnd()}…`, width) <= this._lines;
+            let [low, high] = [0, words.length - 1];
+            while (low < high) {
+                const mid = Math.ceil((low + high) / 2);
+                if (fits(mid))
+                    low = mid;
+                else
+                    high = mid - 1;
+            }
+            if (low > 0)
+                cut = `${words.slice(0, low).join('').trimEnd()}…`;
+        }
+        this._cut = cut;
+        if (cut === label.text)
+            return;
+        // Not while being laid out: the label takes it before the next frame.
+        this._cutSource ??= GLib.idle_add(GLib.PRIORITY_HIGH_IDLE, () => {
+            this._cutSource = null;
+            if (this.child === label && this._cut !== null)
+                label.text = this._cut;
+            return GLib.SOURCE_REMOVE;
+        });
     }
 });
 
@@ -579,6 +634,9 @@ class Bar extends St.Widget {
     }
 });
 
+/** One bar's width, as the stylesheet's `.isle-bar` has it (CSS px). */
+const BAR_WIDTH = 3;
+
 /** Equaliser bars that dance while music plays. */
 export const Bars = GObject.registerClass(
 class Bars extends St.BoxLayout {
@@ -615,6 +673,21 @@ class Bars extends St.BoxLayout {
         const stageHeight = px(height);
         this.height = stageHeight;
         this._bars.forEach(bar => (bar.height = stageHeight));
+    }
+
+    /** Spreads the bars over `width` CSS px, the outer ones at its ends, each bar and gap whole pixels at Text Size's
+     * zoom (0: the stylesheet's widths and spacing). The closed island's are as wide as its cover. */
+    set span(width) {
+        if (width === this._span)
+            return;
+        this._span = width;
+        const zoom = uiScale() / displayScale();
+        const bar = Math.round(BAR_WIDTH * zoom);
+        const last = this._bars.length - 1;
+        const at = index => Math.round(index * (width * zoom - bar) / last);
+        this.style = width ? 'spacing: 0;' : null;
+        this._bars.forEach((each, index) => (each.style = width
+            ? `width: ${bar}px; margin-left: ${index ? at(index) - at(index - 1) - bar : 0}px;` : null));
     }
 
     /** Bar `index`'s height at rest, as a share of the tallest. */
@@ -730,8 +803,8 @@ export function isSymbolic(gicon) {
 /** A key for `path`'s current contents: a player may write new art under the same name. */
 function fileKey(path) {
     try {
-        const info = Gio.File.new_for_path(path).query_info('time::modified', Gio.FileQueryInfoFlags.NONE, null);
-        return `${path}\u001f${info.get_attribute_uint64('time::modified')}`;
+        const info = Gio.File.new_for_path(path).query_info('time::modified,time::modified-usec', Gio.FileQueryInfoFlags.NONE, null);
+        return `${path}\u001f${info.get_attribute_uint64('time::modified')}:${info.get_attribute_uint32('time::modified-usec')}`;
     } catch {
         return null;
     }
@@ -956,12 +1029,13 @@ class Picture extends St.DrawingArea {
     }
 
     /** As St's `st_theme_node_prerender_background`: the picture as a pattern scaled and centred, filling the
-     * frame's outline with its corners' radii. */
+     * frame's outline with its corners' radii. A repaint asked for off the stage (a new cover for a sign not on show:
+     * the canvas draws at once) waits: its frame has no style there, and it is drawn again as it gets one. */
     vfunc_repaint() {
         const cr = this.get_context();
         const [width, height] = this.get_surface_size();
         const surface = this._surface;
-        if (surface && width > 0 && height > 0) {
+        if (surface && width > 0 && height > 0 && this._frame.get_stage()) {
             const node = this._frame.get_theme_node();
             const [scaleX, scaleY] = backgroundScale(this._size, width, height, surface.getWidth(), surface.getHeight(), uiScale());
             const x = (width - surface.getWidth() * scaleX) / 2;
@@ -1052,8 +1126,7 @@ export const Art = GObject.registerClass({
         this.setPath(this._path);
     }
 
-    /** Shows the cover at `path`, once its small copy is ready (see `smallCover`); until then the last one. */
-    setPath(path) {
+    setPath(path, keepPrevious = true) {
         const key = coverKey(path);
         if (key === this._key)
             return;
@@ -1063,6 +1136,8 @@ export const Art = GObject.registerClass({
             this._show(null);
             return;
         }
+        if (!keepPrevious)
+            this._show(null);
         smallCover(path).then(cover => {
             if (key === this._key && !this._destroyed)
                 this._show(cover, {unreadable: !cover});
@@ -1086,6 +1161,8 @@ export const Art = GObject.registerClass({
             if (this._picture.load(path)) {
                 this.style = `${base} ${fit}`;
                 this.child = this._picture;
+                // The same picture at another radius (resized) is drawn again with the new corners.
+                this._picture.queue_repaint();
             } else {
                 this.style = `${base} background-image: url("${uri}"); ${fit}`;
                 this.child = null;
@@ -1101,6 +1178,11 @@ export const Art = GObject.registerClass({
     /** Whether the image is an app's logo rather than a cover. */
     get showsIcon() {
         return this._showsIcon;
+    }
+
+    /** Whether it shows a cover: not the placeholder, nor an app's logo. */
+    get showsCover() {
+        return !this._showsIcon && this.child !== this._placeholder && Boolean(this.style?.includes('cover'));
     }
 });
 

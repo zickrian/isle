@@ -26,8 +26,9 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
-    CreatePolygonRgn, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
-    MONITORINFO, MonitorFromPoint, MonitorFromRect, PtInRegion, SetWindowRgn, WINDING,
+    CreatePolyPolygonRgn, CreatePolygonRgn, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST,
+    MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, MonitorFromRect, PtInRegion,
+    SetWindowRgn, WINDING,
 };
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -46,6 +47,7 @@ use super::pages::apps::AppsPage;
 use super::pages::calendar::CalendarPage;
 use super::pages::call::{self, CallPage};
 use super::pages::devices::DevicesPage;
+use super::pages::home::{self, HomePage};
 use super::pages::music::{self, Music};
 use super::pages::notifications::NotificationsPage;
 use super::pages::reminders::RemindersPage;
@@ -53,7 +55,7 @@ use super::pages::shelf::ShelfPage;
 use super::pages::timer::{self, TimerPage};
 use super::pages::usage::UsagePage;
 use super::pages::{Action, Cx, HOVER, HOVER_TAB, Kind, Rect};
-use super::paint::{self, WHITE, color};
+use super::paint::{self, Text, WHITE, color};
 use super::text::{Style, Texts};
 use super::voice::{Ask as VoiceAsk, VoiceView};
 use crate::clock::{self, Hours, Moment};
@@ -65,13 +67,13 @@ use crate::privacy::{self, Dots};
 use crate::settings::{Look, Settings, Shape};
 use crate::spring::{GENTLE, ISLAND, Spring};
 
-/// The gear's icon (GEAR_ICON in widgets.js) and the tab's (expanded.js); how wide each of the header's parts is
+/// The gear's icon (GEAR_ICON in widgets.js) and the nav's (expanded.js); how wide each of the header's parts is
 /// is `crate::header`'s, which fits them.
 const GEAR_ICON: f64 = header::GEAR_ICON;
 const TAB_ICON: f64 = header::TAB_ICON;
-/// An even 26 px for every tab (`.isle-tab-box` and its label's line), 10 px in from its ends, its name 6 px from
-/// its icon, the tabs 2 px apart (`.isle-tab`, `.isle-tab-label`, `.isle-tabs`).
-const TAB_HEIGHT: f64 = 26.0;
+/// A tab is 26 px tall, its icon 10 px in, its name 6 px from the icon; the tabs 2 px apart (`.isle-tab`,
+/// `.isle-tabs`).
+const TAB_HEIGHT: f64 = header::TAB_HEIGHT;
 const TAB_PADDING: f64 = header::TAB_PADDING;
 const TAB_LABEL_GAP: f64 = header::TAB_LABEL_GAP;
 const TAB_SPACING: f64 = header::TAB_SPACING;
@@ -109,7 +111,7 @@ const SIGNS: [Signs; 2] = [
         art: 24.0,
         art_radius: 6.0,
         bars: 15.0,
-        ring: 19.0,
+        ring: 24.0,
         bot: 19.0,
         glyph: 15.0,
         gap: 28.0,
@@ -119,7 +121,7 @@ const SIGNS: [Signs; 2] = [
         art: 22.0,
         art_radius: 6.0,
         bars: 14.0,
-        ring: 17.0,
+        ring: 22.0,
         bot: 17.5,
         glyph: 15.0,
         gap: 28.0,
@@ -163,7 +165,7 @@ const LAST_FRAME: Duration = Duration::from_millis(40);
 enum Lead {
     Nothing,
     Cover,
-    /// The timer: its ring (compact.js's Ring), with no time counting down beside the clock.
+    /// The timer: its ring (compact.js's Ring), a ring and never a pie.
     Ring,
     /// Notifications nobody has seen, when nothing else is on the left (compact.js's `isle-unseen-dot`).
     Dot,
@@ -191,6 +193,8 @@ enum End {
     Bars,
     /// The timer's ring, a song or a call leading.
     Ring,
+    /// The minutes left, in the timer's colour, beside its ring leading alone (compact.js's `_minutes`).
+    Minutes,
     /// The assistant, at work on a request with the island closed: before any other sign there.
     Bot,
     /// The song's cover, a call leading.
@@ -200,6 +204,9 @@ enum End {
     /// Sharing the Shelf with a phone: its dot alone in the end's square (compact.js, `.isle-privacy-dot.phone`).
     PhoneDot,
 }
+
+/// A split pill's capsules' signs, each with the middle of its circle.
+type Capsules = [Option<(End, f64)>; 2];
 
 /// An alert's light: its alert's key and id, its colours, whether it waits for an answer, since when it shows,
 /// and where its buttons let it through.
@@ -267,6 +274,8 @@ struct ClosedFx {
     timer_dim: Ease,
     /// The cover last drawn: the song before's, as the next comes in.
     cover: RefCell<Option<ID2D1Bitmap1>>,
+    /// How many letters the minutes left beside the ring had ("9m", "10m"): the island refits as they change.
+    minutes: usize,
 }
 
 impl ClosedFx {
@@ -289,6 +298,7 @@ impl ClosedFx {
             running: false,
             timer_dim: Ease::at_rest(PAUSED, now),
             cover: RefCell::new(None),
+            minutes: 0,
         }
     }
 
@@ -387,6 +397,7 @@ pub struct Island {
     now: Moment,
     texts: Texts,
     icons: Icons,
+    pub home: HomePage,
     pub music: Music,
     pub timer: TimerPage,
     pub notifications: NotificationsPage,
@@ -451,6 +462,14 @@ pub struct Island {
     region_box: Option<(i32, i32, i32, i32)>,
     /// The island's shape as the pointer meets it (in the window's pixels), also while the window takes a box.
     shape_points: Vec<POINT>,
+    /// The minutes left beside a ring alone as last laid out (`countdown`): their words, the scale, the text and
+    /// the room after its ink.
+    countdown: RefCell<Option<(String, f64, Text, f64)>>,
+    /// `shape_points`' figures: one for each of a split pill's capsules, one otherwise.
+    shape_parts: Vec<i32>,
+    /// Since when the closed island has rested split, its capsules parting from the first (island.js's
+    /// `_partSplit`); none while it is one outline.
+    split_since: Option<Instant>,
     /// The box the last frame drew on the island's surface and on the glass's mask (`part`); none while the whole
     /// of either is to be drawn (new, resized, on a new device).
     drawn: Option<RECT>,
@@ -566,12 +585,13 @@ impl Island {
             now,
             texts: Texts::new(1.0),
             icons: Icons::default(),
+            home: HomePage::default(),
             music: Music::default(),
             timer: TimerPage::default(),
             notifications: NotificationsPage::default(),
             reminders: RemindersPage::default(),
             shelf: ShelfPage::default(),
-            calendar: CalendarPage::default(),
+            calendar: CalendarPage::new(),
             apps: AppsPage::default(),
             devices: DevicesPage::default(),
             usage: UsagePage::default(),
@@ -618,6 +638,9 @@ impl Island {
             last_drawn: None,
             region_box: None,
             shape_points: Vec::new(),
+            shape_parts: Vec::new(),
+            split_since: None,
+            countdown: RefCell::new(None),
             drawn: None,
             masked: None,
             tick_only: None,
@@ -671,7 +694,30 @@ impl Island {
         let text = super::theme::text_scale();
         let scale = scale * layout::zoom(text, width / scale, height / scale, (w, h));
         self.display = rect;
-        // An even width: the island's middle on a whole pixel, and the window centred on the display exactly.
+        // An even width: the island's middle on a whole pixel, and the window centred on the display exactly. With
+        // Home on, as wide as Home can grow with the cards Settings lets it show (`crate::home::window`), made once
+        // for them, whichever come and go.
+        // As tall as the rows Home may take with them, within the display's top half.
+        let (w, h) = if settings.hidden_pages.iter().any(|page| page == "home") {
+            (w, h)
+        } else {
+            let shoulder = match settings.shape {
+                Shape::Pill => 0.0,
+                Shape::Notch => layout::OPEN_SHOULDER,
+            };
+            let cards = home_cards(settings);
+            let open = layout::target(State::Open, settings, 0.0).height;
+            let most = crate::home::most_rows(height / scale / 2.0 - open, layout::PAGE_HEIGHT);
+            let widest = crate::home::widest(width / scale, shoulder);
+            let rows = crate::home::rows(&cards, 0.0, widest, most).1.len();
+            let tall = (open + crate::home::rows_height(rows, layout::PAGE_HEIGHT))
+                * layout::OVERSHOOT
+                + 2.0;
+            (
+                w.max(crate::home::window(&cards, width / scale, shoulder)),
+                h.max(tall),
+            )
+        };
         let room = (
             2 * (w * scale / 2.0).ceil() as i32,
             (h * scale).ceil() as i32,
@@ -694,6 +740,7 @@ impl Island {
         self.scale = scale;
         self.room = room;
         self.wanted = (settings.look, settings.glass_tint);
+        self.home.tint = settings.glass_tint;
         self.settle_look();
         self.shape = settings.shape;
         self.show_date = settings.show_date;
@@ -918,6 +965,9 @@ impl Island {
 
     /// The size `state` takes, its width fitted to what it shows.
     fn target_for(&self, graphics: &Graphics, state: State, settings: &Settings) -> Target {
+        if state == State::Closed && self.tucked && !self.edge && settings.small_tab {
+            return layout::small_tab(settings.shape);
+        }
         let closed = self.closed_width(graphics).unwrap_or(0.0) / self.scale;
         // An alert's size, measured only for one.
         let size = (state == State::Alert)
@@ -941,6 +991,49 @@ impl Island {
             }
         };
         let mut target = layout::target(state, settings, content);
+        // Home a row of cards taller for each row past the first (`crate::home::rows`).
+        if state == State::Open && self.page == Kind::Home {
+            target.height +=
+                crate::home::rows_height(self.home_layout().2.len(), layout::PAGE_HEIGHT);
+        }
+        // The Calendar page as tall as its time row or edit form needs, within the display's top half.
+        if state == State::Open && self.page == Kind::Calendar {
+            let page = &self.calendar;
+            let small = if page.growth_reads_small() {
+                self.texts
+                    .line(
+                        graphics,
+                        "Date",
+                        Style::Calendar(super::pages::calendar::Type::Small),
+                    )
+                    .map_or(14.0, |text| (text.height / self.scale).ceil())
+            } else {
+                0.0
+            };
+            let height = self.display.bottom - self.display.top - 2 * self.below;
+            let room = f64::from(height) / self.scale / 2.0 - target.height;
+            let grown = page.growth(small, room);
+            page.grown.set(grown);
+            target.height += grown;
+        }
+        if state == State::Open && self.page == Kind::Notifications && settings.tall_notifications {
+            let height = self.display.bottom - self.display.top - 2 * self.below;
+            let available = f64::from(height) / self.scale;
+            let growth = layout::notification_growth(target.height, available);
+            target.height += if settings.tall_notifications_fit {
+                // As its cards need at the island's width, ending on the last whole one when they run on.
+                let page = self.notifications.fitted_height(
+                    graphics,
+                    &self.texts,
+                    self.scale,
+                    target.width - 2.0 * PAGE_INSET,
+                    (layout::PAGE_HEIGHT, layout::PAGE_HEIGHT + growth),
+                );
+                page - layout::PAGE_HEIGHT
+            } else {
+                growth
+            };
+        }
         if let (State::Alert, Some((_, height))) = (state, size) {
             // As tall as it asks (one that asks, a title on two lines), within the window, springs and all.
             let room = layout::room(settings).1 / 1.06 - 2.0;
@@ -996,7 +1089,7 @@ impl Island {
             self.animate_until(now + crate::aura::FADE_OUT);
         }
         // Auto-hide, or waiting over a full-screen app: up into the screen's edge while closed, else down.
-        let up = (self.tucked || self.edge) && state == State::Closed;
+        let up = ((self.tucked && !settings.small_tab) || self.edge) && state == State::Closed;
         if !self.animations {
             self.views.put(state, now);
             self.lift = Lift::put(up, now);
@@ -1097,10 +1190,10 @@ impl Island {
         if busy == self.assistant_busy {
             return Ok(());
         }
-        let before = self.closed_shows();
+        let before = self.closed_state();
         self.assistant_busy = busy;
         // Its sign beside the clock, or none: another width.
-        if self.state == State::Closed && before != self.closed_shows() {
+        if self.state == State::Closed && before != self.closed_state() {
             self.go(graphics, self.state, settings);
         }
         self.draw(graphics)
@@ -1158,12 +1251,25 @@ impl Island {
     /// every quarter second for a song's seekbar.
     pub fn ticking(&self) -> Option<Duration> {
         // Hidden, or tucked away out of sight: nothing ticks unseen.
-        if self.hidden || (self.state == State::Closed && self.lift.away(Instant::now())) {
+        if self.hidden
+            || (self.state == State::Closed && (self.tucked || self.lift.away(Instant::now())))
+        {
             return None;
         }
         match self.state {
             State::Open => match self.page {
                 Kind::Music if self.music.ticks() => self.music.next_tick(Instant::now()),
+                // The Music card's seekbar and the Timer card's ring, whichever comes first.
+                Kind::Home => [
+                    self.music
+                        .ticks()
+                        .then(|| self.music.next_tick(Instant::now()))
+                        .flatten(),
+                    self.timer.ticks().then(|| self.next_second()),
+                ]
+                .into_iter()
+                .flatten()
+                .min(),
                 Kind::Timer if self.timer.ticks() => Some(self.next_second()),
                 // "resets in 12m": a minute at a time.
                 Kind::Usage if self.usage.ticks() => Some(Duration::from_secs(60)),
@@ -1172,10 +1278,22 @@ impl Island {
                 kind => self.page_ticks(kind).then_some(Duration::from_secs(1)),
             },
             State::Closed
-                if (self.closed_shows().0 == Lead::Ring || self.closed_shows().1 == End::Ring)
+                if (self.closed_state().0 == Lead::Ring
+                    || self.closed_state().1 == End::Ring
+                    || self.closed_state().2.is_some_and(|(second, third)| {
+                        second == End::Ring || third == Some(End::Ring)
+                    }))
                     && self.timer.ticks() =>
             {
-                Some(RING_REFRESH)
+                // The minutes left beside it change on the minute, which may come first.
+                let minutes = self
+                    .timer
+                    .view
+                    .as_ref()
+                    .filter(|_| self.closed_state().1 == End::Minutes)
+                    .and_then(|view| crate::timer::minutes_left(view, now_ms()).1)
+                    .map(|ms| Duration::from_millis(ms as u64));
+                Some(minutes.map_or(RING_REFRESH, |at| at.min(RING_REFRESH)))
             }
             _ => None,
         }
@@ -1346,9 +1464,9 @@ impl Island {
         if playing == self.music.playing {
             return Ok(());
         }
-        let before = self.closed_shows();
+        let before = self.closed_state();
         self.music.playing = playing;
-        if before != self.closed_shows() || self.state == State::Open {
+        if before != self.closed_state() || self.state == State::Open {
             // The cover and the bars beside the clock, or none: another width; open, the header's bars.
             self.go(graphics, self.state, settings);
         }
@@ -1422,10 +1540,10 @@ impl Island {
         config: isle_core::pomodoro::PomodoroConfig,
         settings: &Settings,
     ) -> Result<()> {
-        let before = self.closed_shows();
+        let before = self.closed_state();
         let ring = self.header_ring();
         self.timer.set(view, config);
-        if before != self.closed_shows()
+        if before != self.closed_state()
             || (self.state == State::Open && ring != self.header_ring())
         {
             // Open, the header's ring comes or goes: another width.
@@ -1465,6 +1583,15 @@ impl Island {
         (self.state == State::Open && !self.hidden).then_some(self.page)
     }
 
+    /// Whether what `kind`'s page holds is on screen: its page, or its card on Home.
+    pub fn shows_data(&self, kind: Kind) -> bool {
+        match self.showing() {
+            Some(page) if page == kind => true,
+            Some(Kind::Home) => self.home_cards().contains(&kind),
+            _ => false,
+        }
+    }
+
     /// The call changed: begun, ended, muted, its name or window. Its tab comes or goes (a page left without one slides
     /// to the music's), and the closed island takes its signs.
     pub fn set_call(
@@ -1476,7 +1603,8 @@ impl Island {
         if call == self.call.view {
             return;
         }
-        let before = self.closed_shows();
+        let before = self.closed_state();
+        let page_was = self.page;
         self.call.view = call;
         if !self.available().contains(&self.page) {
             // The Music page's, or the first still there when it is left out.
@@ -1488,7 +1616,7 @@ impl Island {
             };
             self.show_page(next);
         }
-        if before != self.closed_shows() {
+        if before != self.closed_state() || self.page != page_was {
             self.go(graphics, self.state, settings);
         }
         self.dance();
@@ -1688,7 +1816,7 @@ impl Island {
     /// The bars dance while a song plays, by the compositor's own animation; at rest in their "|ılı" otherwise.
     fn dance(&mut self) {
         let dancing = self.music.playing.as_ref().is_some_and(|p| p.playing)
-            && (self.closed_shows().1 == End::Bars
+            && (self.closed_state().1 == End::Bars
                 || (self.state == State::Open && self.header_music()))
             && !self.hidden;
         if dancing == self.bars_dancing {
@@ -1803,7 +1931,11 @@ impl Island {
             return false;
         }
         unsafe {
-            let region = CreatePolygonRgn(&self.shape_points, WINDING);
+            let region = if self.shape_parts.len() > 1 {
+                CreatePolyPolygonRgn(self.shape_points.as_ptr(), &self.shape_parts, WINDING)
+            } else {
+                CreatePolygonRgn(&self.shape_points, WINDING)
+            };
             let inside = PtInRegion(region, x, y).as_bool();
             let _ = windows::Win32::Graphics::Gdi::DeleteObject(region.into());
             inside
@@ -1849,8 +1981,11 @@ impl Island {
 
     fn outline(&self) -> crate::shape::Outline {
         let gap = (self.shape == Shape::Pill).then_some(self.gap.value.max(0.0));
-        layout::outline(
-            self.width.value.max(0.0),
+        // Home near the display's width: the springs' overshoot is held at the window's edges.
+        let most =
+            f64::from(self.room.0) / self.scale.max(0.1) - 2.0 * self.shoulder.value.max(0.0);
+        let mut outline = layout::outline(
+            self.width.value.max(0.0).min(most),
             self.height.value.max(0.0),
             self.radius.value.max(0.0),
             if gap.is_some() {
@@ -1861,7 +1996,60 @@ impl Island {
             gap,
             f64::from(self.room.0),
             self.scale,
-        )
+        );
+        // A split pill's capsules only at rest (island.js's `_splitEnd` waits for every spring), parting from the
+        // first since (`_partSplit`): the island morphs, opens and alerts as one outline.
+        if let Some(since) = self.split_since {
+            // A circle: as wide as the pill's body is tall.
+            let diameter = outline
+                .pill
+                .map(|(top, _)| (outline.bottom - top).round())
+                .unwrap_or(0.0);
+            let next = self
+                .closed_split()
+                .map_or(0, |(_, third)| 1 + usize::from(third.is_some()));
+            let parted = if self.animations {
+                layout::split_parted(Instant::now().saturating_duration_since(since))
+            } else {
+                1.0
+            };
+            outline.split = layout::split(
+                self.shape,
+                self.last_settings.split_pills,
+                next,
+                diameter,
+                self.scale,
+                parted,
+            )
+            .filter(|split| outline.right - outline.left > split.width() + diameter);
+        }
+        outline
+    }
+
+    /// Whether the closed island rests split: since when, its capsules then parting over SPLIT_PART (drawn each
+    /// frame meanwhile); none as soon as anything moves.
+    fn sync_split(&mut self, now: Instant) {
+        let rested = self.state == State::Closed
+            && self.closed_split().is_some()
+            && [
+                &self.width,
+                &self.height,
+                &self.radius,
+                &self.shoulder,
+                &self.gap,
+            ]
+            .iter()
+            .all(|spring| spring.settled());
+        match (rested, self.split_since) {
+            (false, _) => self.split_since = None,
+            (true, None) => {
+                self.split_since = Some(now);
+                if self.animations {
+                    self.animate_until(now + layout::SPLIT_PART);
+                }
+            }
+            (true, Some(_)) => {}
+        }
     }
 
     /// The open page's area: under the header, 20 px in from the sides and the bottom.
@@ -1902,15 +2090,17 @@ impl Island {
     /// (four drawings a second of the whole open island cost the graphics card, or the processor without one, far
     /// more than the strip); anything else is drawn whole.
     pub fn tick(&mut self, graphics: &Graphics) -> Result<()> {
-        let player = !self.hidden
+        let settled = !self.hidden
             && self.state == State::Open
-            && self.page == Kind::Music
             && self.switch.is_none()
-            && !self.music.wide()
             && crate::header::tick_draws_strip_only(self.header_ring() && self.timer.ticks());
-        self.tick_only = player
-            .then(|| self.music.progress_strip())
-            .flatten()
+        let strip = match self.page {
+            Kind::Music if settled && !self.music.wide() => self.music.progress_strip(),
+            // Home with the timer running draws whole: its card's ring counts too.
+            Kind::Home if settled && !self.timer.ticks() => self.home.progress_strip(),
+            _ => None,
+        };
+        self.tick_only = strip
             .map(|strip| RECT {
                 left: (strip.x.floor() as i32).max(0),
                 top: (strip.y.floor() as i32).max(0),
@@ -1925,6 +2115,7 @@ impl Island {
         let now = Instant::now();
         self.views.prune(now);
         self.sync_closed(graphics, now);
+        self.sync_split(now);
         let outline = self.outline();
         let paint = self.paint;
         let glass = self.look.translucent();
@@ -1953,7 +2144,7 @@ impl Island {
         // but not while pages slide.
         let settled = self.switch.is_none();
         let now_ms = now_ms();
-        let (lead, end) = self.closed_shows();
+        let (lead, end, second) = self.closed_state();
         self.targets.borrow_mut().clear();
         self.hovers.borrow_mut().begin(now);
         self.header_bars_at.set(None);
@@ -2055,14 +2246,23 @@ impl Island {
                         self.voice.draw_light(&cx(alpha, live, 0.0), &outline);
                     }
                     translated(context, 0.0, shift, || match view {
+                        State::Closed if self.tucked && self.last_settings.small_tab => {}
                         State::Closed => {
+                            // The split only once the island rests as its capsule pair (`_splitEnd`); the
+                            // closed view's outline then parts as the frame's does.
+                            let mut at = at;
+                            at.split = outline.split;
                             self.draw_closed(
                                 &cx(alpha, false, shift),
                                 &at,
                                 closed_height * scale,
-                                (lead, end),
+                                (lead, end, second),
                                 now_ms,
                             );
+                            // Its signs and bars are in the first capsule: the second one is not part of `at`.
+                            if let Some(split) = at.split.take() {
+                                at.right -= split.width();
+                            }
                             closed_at = Some((at, alpha, shift));
                         }
                         State::Voice => {
@@ -2083,15 +2283,27 @@ impl Island {
                                     at.right - at.left,
                                     (at.bottom - top).max(0.0),
                                 );
-                                let cover = match &shown.lead {
-                                    alert::Lead::App(app) => self.notifications.logo(context, app),
-                                    _ => self.music.cover(context),
+                                let (cover, logo) = match &shown.lead {
+                                    alert::Lead::App(app) => {
+                                        (self.notifications.logo(context, app), None)
+                                    }
+                                    // Only the song the alert is about: never the one before's, or the next's.
+                                    alert::Lead::Song { app, .. } => (
+                                        self.music
+                                            .playing
+                                            .as_ref()
+                                            .filter(|p| p.song.title == shown.title)
+                                            .and_then(|_| self.music.cover(context)),
+                                        self.music.logo(context, app),
+                                    ),
+                                    _ => (self.music.cover(context), None),
                                 };
                                 let drawn = alert::draw(
                                     &cx(alpha, live, shift),
                                     shown,
                                     body,
                                     cover.as_ref(),
+                                    logo.as_ref(),
                                 );
                                 if current {
                                     holes = Some(drawn);
@@ -2180,8 +2392,8 @@ impl Island {
             })?;
             self.masked = Some(around);
         }
-        let away = self.state == State::Closed && self.lift.away(now);
-        self.place_bars(closed_at, closed_height * scale, open_shown, away)?;
+        let away = self.state == State::Closed && (self.tucked || self.lift.away(now));
+        self.place_bars(graphics, closed_at, closed_height * scale, open_shown, away)?;
         let lit = self.lit(holes, now);
         self.light(graphics, &outline, lit);
         self.clip(&outline);
@@ -2377,6 +2589,22 @@ impl Island {
 
     fn draw_page(&self, cx: &Cx, kind: Kind, area: Rect, now_ms: i64) {
         match kind {
+            Kind::Home => self.home.draw(
+                cx,
+                area,
+                &self.home_layout(),
+                &home::Sources {
+                    music: &self.music,
+                    timer: &self.timer,
+                    notifications: &self.notifications,
+                    reminders: &self.reminders,
+                    calendar: &self.calendar,
+                    apps: &self.apps,
+                    devices: &self.devices,
+                    usage: &self.usage,
+                    now_ms,
+                },
+            ),
             Kind::Music => self.music.draw(cx, area),
             Kind::Timer => self.timer.draw(cx, area, now_ms),
             Kind::Notifications => self.notifications.draw(cx, area),
@@ -2401,7 +2629,7 @@ impl Island {
                     .is_some_and(|name| self.left_out.iter().any(|out| out == name))
             })
             .filter(|&kind| match kind {
-                Kind::Music | Kind::Timer => true,
+                Kind::Home | Kind::Music | Kind::Timer => true,
                 Kind::Notifications => self.notifications.available(),
                 Kind::Reminders => self.reminders.available(),
                 Kind::Shelf => self.shelf.available(),
@@ -2428,9 +2656,62 @@ impl Island {
         }
     }
 
+    /// The pages Home has a card for: those picked in Settings → Pages → Home whose tab is on (Music's with a
+    /// track), in the tabs' order; all of them, in as few rows as fit, unless the display's height runs out first
+    /// (`crate::home::rows`).
+    pub fn home_cards(&self) -> Vec<Kind> {
+        self.home_layout().0
+    }
+
+    /// Home's cards, the island's width for them, and how many go in each row (`crate::home::rows`).
+    fn home_layout(&self) -> (Vec<Kind>, f64, Vec<usize>) {
+        let mut cards: Vec<Kind> = self
+            .available()
+            .into_iter()
+            .filter(|kind| !matches!(kind, Kind::Home | Kind::Call | Kind::Shelf))
+            .filter(|kind| *kind != Kind::Music || self.music.playing.is_some())
+            .filter(|kind| {
+                kind.order_name().is_some_and(|name| {
+                    self.last_settings
+                        .home_cards
+                        .iter()
+                        .any(|picked| picked == name)
+                })
+            })
+            .collect();
+        let widths: Vec<[f64; 2]> = cards.iter().map(|&kind| home::widths(kind)).collect();
+        let (width, counts) =
+            crate::home::rows(&widths, 0.0, self.home_widest(), self.home_most_rows());
+        cards.truncate(counts.iter().sum());
+        (cards, width, counts)
+    }
+
+    /// How many rows of Home's cards the display's height allows: its top half, as the Taller page.
+    fn home_most_rows(&self) -> usize {
+        let height = f64::from(self.display.bottom - self.display.top - 2 * self.below)
+            / self.scale.max(0.1);
+        let open = layout::target(State::Open, &self.last_settings, 0.0).height;
+        crate::home::most_rows(height / 2.0 - open, layout::PAGE_HEIGHT)
+    }
+
+    /// The widest Home may make the island on its display, open, in CSS pixels: within the display, and within
+    /// its window (`place`).
+    fn home_widest(&self) -> f64 {
+        let scale = self.scale.max(0.1);
+        let display = f64::from(self.display.right - self.display.left) / scale;
+        let shoulder = if self.shape == Shape::Pill {
+            0.0
+        } else {
+            layout::OPEN_SHOULDER
+        };
+        let window = f64::from(self.room.0) / scale - 2.0 * shoulder;
+        crate::home::widest(display, shoulder).min(2.0 * (window / 2.0).floor())
+    }
+
     /// Whether `kind`'s page counts the seconds while open.
     fn page_ticks(&self, kind: Kind) -> bool {
         match kind {
+            Kind::Home => self.music.ticks() || self.timer.ticks(),
             Kind::Music => self.music.ticks(),
             Kind::Timer => self.timer.ticks(),
             Kind::Notifications => self.notifications.ticks(),
@@ -2461,6 +2742,7 @@ impl Island {
     /// as the two never show at once (the closed signs are gone before the open island's come in).
     fn place_bars(
         &self,
+        graphics: &Graphics,
         closed: Option<(crate::shape::Outline, f64, f64)>,
         closed_bottom: f64,
         open_shown: f64,
@@ -2469,18 +2751,18 @@ impl Island {
         let scale = self.scale;
         // The closed island's, while its view shows; else the header's, while the open view does.
         let closed =
-            closed.filter(|&(_, alpha, _)| alpha > 0.0 && self.closed_shows().1 == End::Bars);
+            closed.filter(|&(_, alpha, _)| alpha > 0.0 && self.closed_state().1 == End::Bars);
         let header = self
             .header_bars_at
             .get()
             .filter(|_| closed.is_none() && open_shown > 0.0);
         let (start, middle, height, opacity) = if let Some((outline, alpha, shift)) = &closed {
             let top = outline.pill.map(|(gap, _)| gap).unwrap_or(0.0);
-            let inset = self.closed_inset() * scale;
             let row = BAR_REST.len() as f64 * BAR_WIDTH * scale
                 + (BAR_REST.len() - 1) as f64 * BAR_SPACING * scale;
+            let right = self.closed_ends(graphics)[1].0;
             (
-                outline.right - inset - self.dots_room() - row,
+                outline.right - right - self.dots_room() - row,
                 (top + closed_bottom.min(outline.bottom)) / 2.0 + shift,
                 (self.signs().bars * scale).round().max(1.0),
                 // Come in as a sign does.
@@ -2589,33 +2871,62 @@ impl Island {
         ]
         .iter()
         .all(|s| s.settled());
-        let points: Vec<POINT> = if tucked {
+        let polys: Vec<Vec<POINT>> = if tucked {
             // Tucked away, the pointer reaching the screen's top edge above it brings it back: a strip there is
             // all the window takes, 2 px tall, as wide as the island was.
             let strip = (2.0 * self.scale).round().max(1.0) as i32;
             let (left, right) = (outline.left.round() as i32, outline.right.round() as i32);
-            [(left, 0), (right, 0), (right, strip), (left, strip)]
-                .into_iter()
-                .map(|(x, y)| POINT { x, y })
-                .collect()
+            vec![
+                [(left, 0), (right, 0), (right, strip), (left, strip)]
+                    .into_iter()
+                    .map(|(x, y)| POINT { x, y })
+                    .collect(),
+            ]
         } else {
-            let grown = crate::shape::Outline {
-                left: outline.left - 1.0,
-                right: outline.right + 1.0,
-                bottom: outline.bottom + 1.0,
-                radius: outline.radius + 1.0,
-                ..*outline
+            let grown = |o: &crate::shape::Outline| crate::shape::Outline {
+                left: o.left - 1.0,
+                right: o.right + 1.0,
+                bottom: o.bottom + 1.0,
+                radius: o.radius + 1.0,
+                // A pill's gap above it is its own too, up to the screen's edge: a pointer slammed to the top
+                // over it opens it, and resting there keeps it open.
+                pill: None,
+                shoulder: if o.pill.is_some() { 0.0 } else { o.shoulder },
+                split: None,
             };
-            grown
-                .points(6)
-                .into_iter()
-                .map(|(x, y)| POINT {
-                    x: x.round() as i32,
-                    y: y.round() as i32,
-                })
-                .collect()
+            match outline.split {
+                // The capsules, each grown a pixel: the gaps between them are not the island's (the pointer's
+                // click in one goes through), hovering any is hovering the island.
+                Some(_) => outline
+                    .pieces()
+                    .map(|(l, r)| {
+                        crate::shape::Outline {
+                            left: l - 1.0,
+                            right: r + 1.0,
+                            bottom: outline.bottom + 1.0,
+                            radius: f64::MAX,
+                            pill: Some((-1.0, f64::MAX)),
+                            shoulder: 0.0,
+                            split: None,
+                        }
+                        .points(6)
+                    })
+                    .collect::<Vec<_>>(),
+                None => vec![grown(outline).points(6)],
+            }
+            .into_iter()
+            .map(|poly| {
+                poly.into_iter()
+                    .map(|(x, y)| POINT {
+                        x: x.round() as i32,
+                        y: y.round() as i32,
+                    })
+                    .collect()
+            })
+            .collect()
         };
-        self.shape_points = points;
+        self.shape_parts = polys.iter().map(|poly| poly.len() as i32).collect();
+        self.shape_points = polys.into_iter().flatten().collect();
         if springing && !tucked {
             let margin = 16.0 * self.scale;
             let bounds = |o: &crate::shape::Outline| {
@@ -2627,7 +2938,12 @@ impl Island {
             let (a, z) = (bounds(outline), bounds(&self.target_outline()));
             let wanted = (
                 (a.0.min(z.0) - margin).floor() as i32,
-                a.1.min(z.1).max(0.0).floor() as i32,
+                // From the screen's edge for a pill too (its gap above is its own).
+                if outline.pill.is_some() {
+                    0
+                } else {
+                    a.1.min(z.1).max(0.0).floor() as i32
+                },
                 (a.2.max(z.2) + margin).ceil() as i32,
                 (a.3.max(z.3) + margin).ceil() as i32,
             );
@@ -2662,7 +2978,12 @@ impl Island {
             return;
         }
         unsafe {
-            let region = CreatePolygonRgn(&points, WINDING);
+            // A split pill's capsules, the gaps between them not the island's; else the one polygon.
+            let region = if self.shape_parts.len() > 1 {
+                CreatePolyPolygonRgn(points.as_ptr(), &self.shape_parts, WINDING)
+            } else {
+                CreatePolygonRgn(&points, WINDING)
+            };
             // The window owns the region from here on; one it refused is Isle's to delete.
             if SetWindowRgn(self.hwnd, Some(region), false) == 0 {
                 let _ = windows::Win32::Graphics::Gdi::DeleteObject(region.into());
@@ -2680,8 +3001,7 @@ impl Island {
         }
     }
 
-    /// How far in from its end each closed sign sits: as far as from the top and bottom, and no nearer the corner
-    /// than its radius less the cover's (compact.js's `_fit`).
+    /// How far in from its end each closed sign sits, in pixels (`layout::closed_inset`).
     fn closed_inset(&self) -> f64 {
         let body = self.closed_height()
             - if self.shape == Shape::Pill {
@@ -2695,15 +3015,18 @@ impl Island {
             layout::CLOSED_RADIUS
         };
         let signs = self.signs();
-        ((body - signs.art) / 2.0)
-            .round()
-            .max((corner - signs.art_radius).round())
-            .max(0.0)
+        let px = |v: f64| v * self.scale;
+        layout::closed_inset(
+            px(body),
+            px(corner),
+            px(signs.art).round(),
+            px(signs.art_radius),
+        )
     }
 
     /// What the closed island shows beside its clock (compact.js's `_refresh`): the first of the music and the
     /// timer leads at the left; at the right, the next one's sign, else what goes with the first (the song's
-    /// bars). The timer is its ring wherever it shows: no time counting down beside the clock.
+    /// bars, the timer's minutes left).
     fn closed_shows(&self) -> (Lead, End) {
         let (lead, end) = self.closed_activity();
         // The assistant at work takes the right end before any activity's sign (compact.js's `_refresh`).
@@ -2712,6 +3035,46 @@ impl Island {
         } else {
             (lead, end)
         }
+    }
+
+    /// The second and third activities' signs for capsules of their own, with Split pills on the pill shape
+    /// (compact.js's `_secondary` and `_tertiary`): the activities after the leading one, in order — a call's,
+    /// the music's, the timer's.
+    fn closed_split(&self) -> Option<(End, Option<End>)> {
+        if self.shape != Shape::Pill || !self.last_settings.split_pills || self.tucked {
+            return None;
+        }
+        let music =
+            self.music.playing.is_some() && !self.left_out.iter().any(|page| page == "music");
+        let timer = self
+            .timer
+            .view
+            .as_ref()
+            .is_some_and(|v| v.phase != Phase::Idle);
+        match (self.call.view.is_some(), music, timer) {
+            (true, true, true) => Some((End::Cover, Some(End::Ring))),
+            (true, true, false) => Some((End::Cover, None)),
+            (true, false, true) | (false, true, true) => Some((End::Ring, None)),
+            _ => None,
+        }
+    }
+
+    /// The closed island's ends, and the next activities' capsule signs if they split off: the right end then
+    /// keeps the first activity's companion (compact.js's `right` falls back to bars or the muted microphone).
+    fn closed_state(&self) -> (Lead, End, Option<(End, Option<End>)>) {
+        let (lead, end) = self.closed_shows();
+        let Some(split) = self.closed_split() else {
+            return (lead, end, None);
+        };
+        if self.assistant_busy {
+            return (lead, end, Some(split));
+        }
+        let right = match lead {
+            Lead::Cover => End::Bars,
+            Lead::Call if self.call.view.as_ref().is_some_and(|c| c.muted) => End::MicOff,
+            _ => End::Nothing,
+        };
+        (lead, right, Some(split))
     }
 
     /// What is going on, as the closed island shows it at its two ends.
@@ -2741,7 +3104,7 @@ impl Island {
         match (music, timer) {
             (true, true) => (Lead::Cover, End::Ring),
             (true, false) => (Lead::Cover, End::Bars),
-            (false, true) => (Lead::Ring, End::Nothing),
+            (false, true) => (Lead::Ring, End::Minutes),
             (false, false) => (
                 if self
                     .echo
@@ -2788,7 +3151,11 @@ impl Island {
         }
         let (time, meridiem) = self.hours.time(self.now);
         let gap = CLOCK_ROW_SPACING * self.scale;
-        let mut width = self.texts.line(graphics, &time, Style::Clock)?.width;
+        // As wide as its widest digits: the island holds its width as the seconds (or minutes) change.
+        let mut width = self
+            .texts
+            .line(graphics, &clock::steady(&time), Style::Clock)?
+            .width;
         if !meridiem.is_empty() {
             width += gap
                 + self
@@ -2809,39 +3176,114 @@ impl Island {
         Ok(width)
     }
 
-    /// The width of each closed side (the wider of the two: both sides are as wide), in pixels: its sign, and at
-    /// the right the privacy dots after it, the dots alone as wide as a sign at least (compact.js's `_fit`); 0
-    /// with nothing beside the clock.
-    fn closed_side(&self) -> f64 {
-        let art = self.signs().art * self.scale;
-        let (lead, end) = self.closed_shows();
-        let right = match end {
-            End::Nothing => 0.0,
-            _ => art,
+    /// The closed island's two ends as (inset, content width) in pixels (`layout::closed_width`): at the left the
+    /// lead's square; at the right the end's sign (the minutes' slot, the bars' row) and the privacy dots after it,
+    /// or the dots alone in a sign's square. Each end inset as the island is, or further so the ink of a word or a
+    /// thin sign is MIN_INK from the edge (`layout::end_inset`); a cover keeps the island's inset.
+    fn closed_ends(&self, graphics: &Graphics) -> [(f64, f64); 2] {
+        let scale = self.scale;
+        let signs = self.signs();
+        let art = signs.art * scale;
+        let inset = self.closed_inset();
+        let in_square = |ink: f64| Some(((art - ink) / 2.0).max(0.0));
+        let (lead, end, _) = self.closed_state();
+        let left = match lead {
+            Lead::Nothing => (inset, 0.0),
+            Lead::Cover => (inset, art),
+            Lead::Ring => (layout::end_inset(inset, Some(0.0), scale), art),
+            Lead::Call => (
+                layout::end_inset(inset, in_square(signs.glyph * scale), scale),
+                art,
+            ),
+            Lead::Dot => (
+                layout::end_inset(inset, in_square(UNSEEN_DOT * scale), scale),
+                art,
+            ),
         };
-        let dots = self.dots.width() * self.scale;
-        let trail = if right > 0.0 {
-            right + self.dots_room()
+        let bars = BAR_REST.len() as f64 * BAR_WIDTH * scale
+            + (BAR_REST.len() - 1) as f64 * BAR_SPACING * scale;
+        let (sign, ink) = match end {
+            End::Nothing => (0.0, Some(0.0)),
+            End::Minutes => (
+                self.minutes_slot(self.countdown(graphics).map_or(0.0, |(text, _)| text.width)),
+                Some(0.0),
+            ),
+            End::Bars => (art.max(bars), Some(0.0)),
+            End::Ring => (art, Some(0.0)),
+            End::Cover => (art, None),
+            End::MicOff => (art, in_square(signs.glyph * scale)),
+            End::Bot => (art, in_square(signs.bot * scale)),
+            End::PhoneDot => (art, in_square(7.0 * scale)),
+        };
+        let dots = self.dots.width() * scale;
+        let right = if dots > 0.0 && sign > 0.0 {
+            // The dots last, at the end.
+            (
+                layout::end_inset(inset, Some(0.0), scale),
+                sign + self.dots_room(),
+            )
+        } else if dots > 0.0 {
+            // Alone, in the middle of a sign's square (or of their own width, past it).
+            let square = art.max(dots);
+            (
+                layout::end_inset(inset, Some((square - dots) / 2.0), scale),
+                square,
+            )
+        } else if sign > 0.0 {
+            (layout::end_inset(inset, ink, scale), sign)
         } else {
-            dots
+            (inset, 0.0)
         };
-        let lead = if lead == Lead::Nothing { 0.0 } else { art };
-        let least = if dots > 0.0 { art } else { 0.0 };
-        lead.max(trail).max(least)
+        [left, right]
+    }
+
+    /// The minutes left beside the closed island's ring, while it leads alone.
+    fn closed_minutes(&self) -> Option<String> {
+        let view = self.timer.view.as_ref()?;
+        Some(crate::timer::minutes_left(view, now_ms()).0)
+    }
+
+    /// The square of a closed sign widened for the minutes left, `words` wide: by as much each side, an even
+    /// number of pixels, so what is centred in it stays on whole pixels (compact.js's `_fit`).
+    fn minutes_slot(&self, words: f64) -> f64 {
+        layout::minutes_slot((self.signs().art * self.scale).round(), words)
+    }
+
+    /// The minutes left beside a ring alone, laid out, and the room after their ink: made again only when they
+    /// change (or the scale does).
+    fn countdown(&self, graphics: &Graphics) -> Option<(Text, f64)> {
+        let words = self.closed_minutes()?;
+        let mut kept = self.countdown.borrow_mut();
+        if let Some((was, scale, text, after)) = kept.as_ref()
+            && *was == words
+            && *scale == self.scale
+        {
+            return Some((text.clone(), *after));
+        }
+        let text = self.texts.line(graphics, &words, Style::Countdown).ok()?;
+        let after = text.ink_after();
+        *kept = Some((words, self.scale, text.clone(), after));
+        Some((text, after))
     }
 
     /// The closed island's width for what it shows, in pixels.
     fn closed_width(&self, graphics: &Graphics) -> Result<f64> {
         let time = self.clock_width(graphics)?;
-        let side = self.closed_side();
-        let width = if side > 0.0 {
-            // Both sides as wide: each sign and its gap to the clock, each end inset.
-            2.0 * self.closed_inset() * self.scale
-                + 2.0 * (side + self.signs().gap * self.scale)
-                + time
+        let ends = self.closed_ends(graphics);
+        let width = if ends.iter().any(|&(_, width)| width > 0.0) {
+            // Both sides as wide: each end's content and its gap to the clock, each end inset.
+            layout::closed_width(time, self.signs().gap * self.scale, ends)
         } else {
             time + 2.0 * self.signs().clock_side * self.scale
         };
+        // The next activities' capsules, if they split off: each a circle the pill's height across, and the gap
+        // before it (compact.js's `_fit` adds `splitWidth` and 4 px).
+        let width = width
+            + self.closed_split().map_or(0.0, |(_, third)| {
+                (1.0 + f64::from(u8::from(third.is_some())))
+                    * ((layout::PILL_HEIGHT * self.scale).round()
+                        + (layout::SPLIT_GAP * self.scale).round().max(1.0))
+            });
         // Even, so the clock's middle sits on a whole pixel (compact.js's `_fit`).
         Ok(2.0 * (width / 2.0).ceil())
     }
@@ -2853,9 +3295,25 @@ impl Island {
         cx: &Cx,
         outline: &crate::shape::Outline,
         closed_bottom: f64,
-        (lead, end): (Lead, End),
+        (lead, end, split): (Lead, End, Option<(End, Option<End>)>),
         now_ms: i64,
     ) {
+        // The first capsule alone takes the clock and the ends' signs when others split off at the right.
+        let main = crate::shape::Outline {
+            right: outline.right - outline.split.map_or(0.0, |split| split.width()),
+            split: None,
+            ..*outline
+        };
+        // Each split capsule's sign at its circle's middle, while the outline is split.
+        let mut capsules = outline.pieces().skip(1).map(|(l, r)| (l + r) / 2.0);
+        let capsules = split
+            .filter(|_| outline.split.is_some())
+            .map(|(second, third)| {
+                [
+                    capsules.next().map(|x| (second, x)),
+                    third.zip(capsules.next()),
+                ]
+            });
         let top = outline.pill.map(|(gap, _)| gap).unwrap_or(0.0);
         let middle_y = (top + closed_bottom.min(outline.bottom)) / 2.0;
         let fx = &self.closed_fx;
@@ -2870,15 +3328,22 @@ impl Island {
         if song_alpha > 0.0
             && let Some((title, artist)) = words
         {
-            self.draw_song(&faded(song_alpha), outline, middle_y, &title, &artist);
+            self.draw_song(&faded(song_alpha), &main, middle_y, &title, &artist);
         }
         self.draw_clock(
             &faded(fx.clock_alpha.value(cx.now) * fx.clock_shown.value(cx.now)),
-            outline,
+            &main,
             middle_y,
             lead,
         );
-        self.draw_signs(cx, outline, closed_bottom, (lead, end), now_ms, middle_y);
+        self.draw_signs(
+            cx,
+            &main,
+            closed_bottom,
+            (lead, end, capsules),
+            now_ms,
+            middle_y,
+        );
     }
 
     /// The closed island's clock, centred: the day (when there is room), the time and its AM or PM, on one
@@ -2894,14 +3359,19 @@ impl Island {
         let (time, meridiem) = self.hours.time(self.now);
         let gap = CLOCK_ROW_SPACING * scale;
         let spacing = CLOCK_BOX_SPACING * scale;
+        // The time in the room its widest digits take (`clock_width`), so nothing beside it moves each second.
+        let slot = cx
+            .line(&clock::steady(&time), Style::Clock)
+            .map(|t| t.width);
         let time = cx.line(&time, Style::Clock)?;
+        let slot = slot.unwrap_or(time.width).max(time.width);
         let meridiem = (!meridiem.is_empty())
             .then(|| cx.line(meridiem, Style::ClockSmall))
             .flatten();
         let date = (self.show_date && lead.leaves_date())
             .then(|| cx.line(&clock::short_day(self.now), Style::Date))
             .flatten();
-        let width = time.width
+        let width = slot
             + meridiem.as_ref().map(|m| gap + m.width).unwrap_or(0.0)
             + date.as_ref().map(|d| d.width + spacing).unwrap_or(0.0);
         let mut x = (outline.left + outline.right) / 2.0 - width / 2.0;
@@ -2924,8 +3394,13 @@ impl Island {
             let _ = date.draw(cx.context, x, baseline - date.baseline, cx.white(0.7));
             x += date.width + spacing;
         }
-        let _ = time.draw(cx.context, x, baseline - time.baseline, cx.white(1.0));
-        x += time.width + gap;
+        let _ = time.draw(
+            cx.context,
+            x + (slot - time.width) / 2.0,
+            baseline - time.baseline,
+            cx.white(1.0),
+        );
+        x += slot + gap;
         if let Some(meridiem) = &meridiem {
             let _ = meridiem.draw(cx.context, x, baseline - meridiem.baseline, cx.white(0.72));
         }
@@ -2939,19 +3414,24 @@ impl Island {
         cx: &Cx,
         outline: &crate::shape::Outline,
         _closed_bottom: f64,
-        (lead, end): (Lead, End),
+        (lead, end, capsules): (Lead, End, Option<Capsules>),
         now_ms: i64,
         middle_y: f64,
     ) {
         let signs = self.signs();
         let scale = self.scale;
         let side = signs.art * scale;
-        let inset = self.closed_inset() * scale;
+        // Each end's content from its edge (`closed_ends`).
+        let [(left, _), (right, _)] = self.closed_ends(cx.graphics);
         let view = self.timer.view.as_ref();
         let rgb = timer::color(view.map(|v| v.phase).unwrap_or(Phase::Idle));
         let fx = &self.closed_fx;
         // A paused timer's signs dimmed, eased (`_refresh`).
         let resting = fx.timer_dim.value(cx.now);
+        // The minutes left beside a ring alone, and the ends' squares widened for them (compact.js's `_minutes`).
+        let minutes = (end == End::Minutes)
+            .then(|| self.countdown(cx.graphics))
+            .flatten();
         let glyph = signs.glyph * scale;
         // A glyph in its color, centred in the sign's square from `x`.
         let sign = |cx: &Cx, name: &'static str, x: f64, rgb: [f64; 3], opacity: f64| {
@@ -2965,13 +3445,14 @@ impl Island {
                 rgb,
             );
         };
-        // The cover, the song before's while it fades out (its pixels kept), faded as another comes in.
-        let cover = |cx: &Cx, x: f64| {
+        // The cover, `size` across from `x` with corners of `radius`, the song before's while it fades out (its
+        // pixels kept), faded as another comes in.
+        let cover = |cx: &Cx, x: f64, size: f64, radius: f64| {
             let cx = &Cx {
                 alpha: cx.alpha * fx.art.value(cx.now),
                 ..*cx
             };
-            let y = middle_y - side / 2.0;
+            let y = middle_y - size / 2.0;
             let bitmap = match fx.going() {
                 Some(going) => going.cover.clone(),
                 None => {
@@ -2982,21 +3463,12 @@ impl Island {
             };
             match bitmap {
                 Some(cover) => {
-                    let _ = paint::draw_cover(
-                        cx.context,
-                        &cover,
-                        x,
-                        y,
-                        side,
-                        signs.art_radius * scale,
-                        cx.alpha,
-                    );
+                    let _ = paint::draw_cover(cx.context, &cover, x, y, size, radius, cx.alpha);
                 }
-                None => cx.pill(
-                    Rect::new(x, y, side, side),
-                    signs.art_radius * scale,
-                    cx.rgba([0.17, 0.17, 0.18], 1.0),
-                ),
+                None => {
+                    let square = Rect::new(x, y, size, size);
+                    cx.pill(square, radius, cx.rgba([0.17, 0.17, 0.18], 1.0));
+                }
             }
         };
         // A sign just come in fades in (`_swap`).
@@ -3012,16 +3484,16 @@ impl Island {
             Lead::Call => sign(
                 lead_cx,
                 "isle-phone-symbolic",
-                outline.left + inset,
+                outline.left + left,
                 call::green(cx.glass),
                 1.0,
             ),
-            Lead::Cover => cover(lead_cx, outline.left + inset),
+            Lead::Cover => cover(lead_cx, outline.left + left, side, signs.art_radius * scale),
             Lead::Ring => {
                 let line = CLOSED_RING_LINE * scale;
                 let _ = paint::ring(
                     lead_cx.context,
-                    outline.left + inset + side / 2.0,
+                    outline.left + left + side / 2.0,
                     middle_y,
                     signs.ring * scale / 2.0 - line / 2.0,
                     line,
@@ -3033,7 +3505,7 @@ impl Island {
             Lead::Dot => {
                 let _ = paint::circle(
                     lead_cx.context,
-                    outline.left + inset + side / 2.0,
+                    outline.left + left + side / 2.0,
                     middle_y,
                     UNSEEN_DOT / 2.0 * scale,
                     lead_cx.white(1.0),
@@ -3041,46 +3513,36 @@ impl Island {
             }
             Lead::Nothing => {}
         }
-        match end {
+        // An end's sign in its square from `x` (the right end's, and the second capsule's own).
+        let end_sign = |cx: &Cx, end: End, x: f64| match end {
             End::Ring => {
                 let line = CLOSED_RING_LINE * scale;
                 let _ = paint::ring(
-                    end_cx.context,
-                    outline.right - inset - self.dots_room() - side / 2.0,
+                    cx.context,
+                    x + side / 2.0,
                     middle_y,
                     signs.ring * scale / 2.0 - line / 2.0,
                     line,
                     ring_progress(view, now_ms),
-                    end_cx.rgba(rgb, resting),
-                    end_cx.rgba(rgb, RING_TRACK * resting),
+                    cx.rgba(rgb, resting),
+                    cx.rgba(rgb, RING_TRACK * resting),
                 );
             }
-            End::Cover => cover(end_cx, outline.right - inset - self.dots_room() - side),
-            End::MicOff => sign(
-                end_cx,
-                "isle-mic-off-symbolic",
-                outline.right - inset - self.dots_room() - side,
-                call::red(cx.glass),
-                1.0,
-            ),
+            End::Cover => cover(cx, x, side, signs.art_radius * scale),
+            End::MicOff => sign(cx, "isle-mic-off-symbolic", x, call::red(cx.glass), 1.0),
             End::Bot => super::decision::still_bot(
-                end_cx,
-                Rect::new(
-                    outline.right - inset - self.dots_room() - side,
-                    middle_y - side / 2.0,
-                    side,
-                    side,
-                ),
+                cx,
+                Rect::new(x, middle_y - side / 2.0, side, side),
                 signs.bot * scale,
             ),
             End::PhoneDot => {
                 // Violet, 7 px (`.isle-privacy-dot.phone`).
                 let _ = paint::circle(
-                    end_cx.context,
-                    outline.right - inset - side / 2.0,
+                    cx.context,
+                    x + side / 2.0,
                     middle_y,
                     3.5 * scale,
-                    end_cx.rgba(
+                    cx.rgba(
                         [
                             0xbf as f64 / 255.0,
                             0x5a as f64 / 255.0,
@@ -3090,13 +3552,34 @@ impl Island {
                     ),
                 );
             }
-            End::Bars | End::Nothing => {}
+            End::Bars | End::Nothing | End::Minutes => {}
+        };
+        end_sign(end_cx, end, outline.right - right - self.dots_room() - side);
+        // The minutes left, in the ring's colour, their ink ending as far in as the ring's begins opposite.
+        if let Some((words, after)) = &minutes {
+            let end = outline.right - right - self.dots_room();
+            let _ = words.draw(
+                end_cx.context,
+                layout::minutes_x(end, words.width, *after),
+                middle_y - words.height / 2.0,
+                end_cx.rgba(rgb, resting),
+            );
+        }
+        // The next activities' signs centred in their round capsules; a cover there round too, the ring's size
+        // (compact.js's `_fit`).
+        for (sign, middle) in capsules.into_iter().flatten().flatten() {
+            if sign == End::Cover {
+                let size = signs.ring * scale;
+                cover(end_cx, middle - size / 2.0, size, size / 2.0);
+            } else {
+                end_sign(end_cx, sign, middle - side / 2.0);
+            }
         }
         // The privacy dots at the right end: after its sign, or alone in the middle of the end's square (or of
         // their own width, past it).
         if self.dots.any() {
             let width = self.dots.width() * scale;
-            let edge = outline.right - inset;
+            let edge = outline.right - right;
             let mut x = if end == End::Nothing {
                 edge - (side.max(width) + width) / 2.0
             } else {
@@ -3156,12 +3639,17 @@ impl Island {
         let on_screen = self.animations
             && self.views.shown == State::Closed
             && !self.hidden
+            && !self.tucked
             && !self.lift.away(now);
-        let (lead, end) = self.closed_shows();
+        let (lead, end, _) = self.closed_state();
         let words = self.live_song_words();
         let track = self.track();
         let playing = self.music.playing.as_ref().is_some_and(|p| p.playing);
         let running = self.timer.view.as_ref().is_some_and(|v| v.running);
+        let minutes = (end == End::Minutes)
+            .then(|| self.closed_minutes())
+            .flatten()
+            .map_or(0, |words| words.len());
         let fx = &mut self.closed_fx;
         let ease = |from: f64, to: f64, delay: Duration, length: Duration| Ease {
             from,
@@ -3172,7 +3660,8 @@ impl Island {
             curve: Curve::OutQuad,
         };
         let mut until = now;
-        let mut refit = false;
+        let mut refit = minutes != fx.minutes;
+        fx.minutes = minutes;
         // Another song while one shows: the one before fades out, and the next waits for that.
         match &mut fx.change {
             Some(change) if !change.switched && !on_screen => {
@@ -3365,16 +3854,35 @@ impl Island {
                 .iter()
                 .map(|kind| wide(kind.label(), Style::Tab))
                 .fold(0.0, f64::max),
-            time: wide(&time, Style::HeaderTime) + meridiem,
+            time: wide(&clock::steady(&time), Style::HeaderTime) + meridiem,
             day_long: wide(&clock::long_day(self.now), Style::HeaderDate),
             day_short: wide(&clock::short_day(self.now), Style::HeaderDate),
             ring: self.header_ring(),
             assistant: self.voice_on,
+            capture: self.last_settings.capture_button,
+            icon_only: self.last_settings.icon_only_tabs,
             bars: self.header_music(),
             dots: self.dots.width(),
         };
+        // Home: as wide as its cards, up to the widest its display allows (`crate::home`).
+        if self.page == Kind::Home {
+            let widest = self.home_widest();
+            let (_, cards, _) = self.home_layout();
+            return header::fit(&parts, cards, widest.max(layout::OPEN_WIDTH));
+        }
         let least = if self.page == Kind::Music && self.music.wide() {
             layout::LYRICS_WIDTH
+        } else if self.page == Kind::Calendar {
+            // Wide enough for its add row whole, up to the lyrics' width (past it, the field's short hint).
+            let measure = |words: &str, kind| {
+                self.texts
+                    .line(graphics, words, Style::Calendar(kind))
+                    .map_or(0.0, |text| text.width / self.scale)
+            };
+            self.calendar
+                .wanted_width(self.hours.twelve, measure)
+                .ceil()
+                .clamp(layout::OPEN_WIDTH, layout::LYRICS_WIDTH)
         } else {
             layout::OPEN_WIDTH
         };
@@ -3389,7 +3897,8 @@ impl Island {
         }
     }
 
-    /// The open island's header: a tab per page at the left, the open one lit with its name; the day, the time
+    /// The open island's header: a tab per page at the left, the open one lit with its name (or its icon alone,
+    /// Settings → Icon-only tabs); the day, the time
     /// and the gear at the right.
     fn draw_header(&self, cx: &Cx, outline: &crate::shape::Outline) {
         let scale = self.scale;
@@ -3408,7 +3917,8 @@ impl Island {
             )
         });
         let mut x = left;
-        for kind in self.available() {
+        let tabs = self.available();
+        for kind in tabs {
             let open = kind == self.page;
             let (opened, named) = match t {
                 Some((_, t)) if open => (ease_out(t), Curve::OutQuad.at(t)),
@@ -3536,8 +4046,11 @@ impl Island {
             x -= 3.0 * scale;
         }
         if let (Some(time), Some(ty)) = (time, time_y) {
-            x -= time.width;
-            let _ = time.draw(cx.context, x, ty, cx.white(1.0));
+            let _ = time.draw(cx.context, x - time.width, ty, cx.white(1.0));
+            // What is before it keeps its place as the digits change: the room of its widest (`header_fit`).
+            x -= cx
+                .line(&clock::steady(&time_text), Style::HeaderTime)
+                .map_or(time.width, |slot| slot.width.max(time.width));
         }
         let day = match fit.day {
             header::Day::Long => Some(clock::long_day(self.now)),
@@ -3604,6 +4117,36 @@ impl Island {
             );
             cx.target(button, Action::Assistant(VoiceAsk::Open));
         }
+        // The same for Snipping Tool's capture, while Settings shows it.
+        if self.last_settings.capture_button {
+            let size = (GEAR_ICON + 8.0) * scale;
+            x -= gap * scale + size;
+            let capture = Rect::new(x, middle - size / 2.0, size, size);
+            let lit = cx.hover(capture, HOVER);
+            if lit > 0.0 {
+                cx.pill(
+                    capture,
+                    size / 2.0,
+                    cx.white(if cx.glass { 0.16 } else { 0.1 } * lit),
+                );
+            }
+            let icon = GEAR_ICON * scale;
+            cx.icon(
+                "isle-capture",
+                capture.x + 4.0 * scale,
+                middle - icon / 2.0,
+                icon,
+                if cx.hovered(capture) {
+                    1.0
+                } else if cx.glass {
+                    0.73
+                } else {
+                    0.6
+                },
+            );
+            cx.target(capture, Action::Capture);
+            gap = STATUS_SPACING;
+        }
         // The music's bars: the closed island's, moved here (`place_bars`), dimmed while paused.
         if fit.bars && self.header_music() {
             let row = BAR_REST.len() as f64 * BAR_WIDTH * scale
@@ -3643,7 +4186,7 @@ impl Island {
     /// Whether `kind`'s page has something new (its tab's dot).
     fn has_news(&self, kind: Kind) -> bool {
         match kind {
-            Kind::Music | Kind::Timer | Kind::Call => false,
+            Kind::Home | Kind::Music | Kind::Timer | Kind::Call => false,
             Kind::Notifications => self.notifications.news(),
             Kind::Reminders => self.reminders.news(),
             Kind::Shelf => self.shelf.news(),
@@ -3678,6 +4221,25 @@ impl Island {
         });
         size
     }
+}
+
+/// Every card Home may show with `settings` (the pages turned on, the cards picked), at their least and preferred
+/// widths, whether their pages can show now or not.
+fn home_cards(settings: &Settings) -> Vec<[f64; 2]> {
+    Kind::ALL
+        .into_iter()
+        .filter(|kind| !matches!(kind, Kind::Home | Kind::Call | Kind::Shelf))
+        .filter(|kind| {
+            !kind
+                .setting()
+                .is_some_and(|name| settings.hidden_pages.iter().any(|out| out == name))
+        })
+        .filter(|kind| {
+            kind.order_name()
+                .is_some_and(|name| settings.home_cards.iter().any(|picked| picked == name))
+        })
+        .map(home::widths)
+        .collect()
 }
 
 /// Whether the header has the assistant's ✦: Settings has the assistant on and an AI it can ask was found here.

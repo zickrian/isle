@@ -132,9 +132,13 @@ impl Grok {
     pub async fn ask(
         &mut self,
         prompt: &str,
+        images: &[PathBuf],
         activity: Option<&UnboundedSender<String>>,
         draft: Option<&UnboundedSender<String>>,
     ) -> anyhow::Result<Answer> {
+        if !images.is_empty() {
+            bail!("Grok does not support pasted images in Isle yet");
+        }
         let answer = self.turn(prompt, activity, draft).await;
         // A resumed session Grok no longer has (pruned, or never stored): start a new one, once.
         let answer = match answer {

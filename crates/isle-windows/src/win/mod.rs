@@ -82,6 +82,7 @@ use windows::Win32::System::WinRT::{
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
+use windows::Win32::UI::Input::HRAWINPUT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, UnregisterHotKey, VK_SHIFT,
 };
@@ -98,7 +99,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetTimer, SetWindowPos,
     ShowWindow, TranslateMessage, WM_ACTIVATE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY,
     WM_DISPLAYCHANGE, WM_DPICHANGED, WM_DWMCOLORIZATIONCOLORCHANGED, WM_ENDSESSION,
-    WM_GETMINMAXINFO, WM_HOTKEY, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_GETMINMAXINFO, WM_HOTKEY, WM_INPUT, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_POWERBROADCAST, WM_QUIT, WM_RBUTTONUP, WM_SETTINGCHANGE,
     WM_SIZE, WM_SYSCHAR, WM_SYSKEYDOWN, WM_THEMECHANGED, WM_TIMECHANGE, WM_TIMER,
     WM_WTSSESSION_CHANGE, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
@@ -106,7 +107,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
-use self::alert::{Alert, Lead};
+use self::alert::{Alert, Lead, SongArt};
 use self::graphics::Graphics;
 use self::island::{Island, now_ms};
 use self::pages::Action;
@@ -138,6 +139,8 @@ const FULLSCREEN_TIMER: usize = 9;
 const FULLSCREEN_AGAIN_MS: u32 = 400;
 /// A new song's alert shows this long (STATUS_DURATION); the timer's, REMINDER_DURATION.
 const SONG_ALERT_MS: u32 = 2600;
+/// A new song's alert waiting for its cover (`media::COVER_WAIT`).
+const SONG_TIMER: usize = 96;
 const TIMER_ALERT_MS: u32 = 8000;
 /// The pointer rested, and the pointer left (asked for with TrackMouseEvent; winuser.h's values).
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -159,6 +162,7 @@ const TRIM_MS: u32 = 10_000;
 /// meanwhile, as GNOME's does (controller.js's hover wait). Windows' own hover (TME_HOVER) waits for the pointer to
 /// rest within a few pixels, which a moving hand or a touchpad seldom does.
 const OPEN_TIMER: usize = 94;
+const CAPTURE_TIMER: usize = 95;
 /// Isle started again while it runs (the Start menu, a shortcut): the one running opens Settings.
 const AGAIN_MESSAGE: u32 = WM_APP + 70;
 /// Windows' energy saver turned on or off (its blur behind glass goes with it).
@@ -182,6 +186,11 @@ struct App {
     pointed: bool,
     /// The island opened from the keyboard (a page's shortcut) holds the keys: Esc closes it (`island_key`).
     keys_open: bool,
+    /// Where the pointer was (on the screen) as a tab was clicked: the island narrowing away from it does not close
+    /// it until the pointer moves.
+    still_at: Option<(i32, i32)>,
+    /// Esc is Isle's hot key while the island is open (`follow_escape`).
+    escape_held: bool,
     /// The session locked (the lock screen up): what only the user at the desktop would see waits.
     session_locked: bool,
     /// The top of the island's display kept for it (Settings' "Its own space").
@@ -220,16 +229,19 @@ struct App {
     high_surrogate: Option<u16>,
     /// The song last told of (its title and artist), so a new one is alerted once.
     told_song: Option<(String, String)>,
+    /// Since when the new song's alert has waited for its cover (`media::song_lead`).
+    song_waiting: Option<std::time::Instant>,
     /// The tab the pointer rests on (`hover-tabs`), and when the island last opened.
     hover_tab: Option<pages::Kind>,
     opened_at: Option<std::time::Instant>,
     /// Out over a full-screen app for its alerts (`alerts-over-fullscreen`): it hides again once they are done.
     surfaced: bool,
-    /// Hidden by a full-screen app but waiting at the top of the screen for the pointer (`reveal-in-fullscreen`):
-    /// its window is there, up in the edge to a strip (`Island::edge`); and brought out by the pointer, over the app,
-    /// until it leaves.
+    /// Hidden by a full-screen app but waiting for a push up against the top of the screen (`reveal-in-fullscreen`,
+    /// `push`): its window hidden, up in the edge (`Island::edge`); and brought out by the push, over the app, until
+    /// the pointer leaves it.
     lurking: bool,
     revealed: bool,
+    push: crate::push::Push,
     updates: updates::Updates,
     /// The version the tray last told of, so it says so once.
     told_update: Option<String>,
@@ -415,7 +427,8 @@ unsafe fn start() -> windows::core::Result<App> {
     }
     let hwnd = unsafe { window()? };
     theme::watch_text_size(hwnd);
-    let mut island = Island::new(hwnd, &graphics, &settings, now(), hours(&settings))?;
+    let hours = hours(&settings);
+    let mut island = Island::new(hwnd, &graphics, &settings, now(hours), hours)?;
     let timer_path = settings_path.with_file_name("timer.json");
     let (timer, whole) = Timer::load(&timer_path);
     if !whole {
@@ -503,17 +516,21 @@ unsafe fn start() -> windows::core::Result<App> {
         assistant,
         high_surrogate: None,
         told_song: None,
+        song_waiting: None,
         hover_tab: None,
         opened_at: None,
         surfaced: false,
         lurking: false,
         revealed: false,
+        push: crate::push::Push::default(),
         updates,
         told_update: None,
         settings_window: None,
         shortcuts_paused: false,
         session_locked: false,
         keys_open: false,
+        still_at: None,
+        escape_held: false,
         copies: Vec::new(),
         pointed: false,
         pressed: None,
@@ -832,6 +849,7 @@ unsafe extern "system" fn window_proc(
     let handled = with_app(|app| {
         let handled = app.handle(message, wparam, lparam);
         app.settle();
+        app.follow_escape();
         app.sync_copies();
         // The island closed, or came back from behind a full-screen app: the alerts that waited, in turn.
         app.agents_resume();
@@ -941,11 +959,22 @@ impl App {
                 unsafe {
                     let _ = KillTimer(Some(self.island.hwnd), LEAVE_TIMER);
                 }
+                // Windows sends a move as the shape changes round a pointer at rest: only a real move counts.
+                if self.still_at != Self::cursor() {
+                    self.still_at = None;
+                }
                 if self.island.point(Some(point(lparam))) && !self.island.moving() {
                     let _ = self.island.draw(&self.graphics);
                 }
                 self.pointer_came();
                 self.hover_tab(x, y);
+                done
+            }
+            WM_TIMER if wparam.0 == CAPTURE_TIMER => {
+                unsafe {
+                    let _ = KillTimer(Some(self.island.hwnd), CAPTURE_TIMER);
+                }
+                self.open_capture();
                 done
             }
             WM_TIMER if wparam.0 == OPEN_TIMER => {
@@ -992,8 +1021,6 @@ impl App {
                 let (x, y) = point(lparam);
                 let pressed = self.pressed.take();
                 if self.island.state == State::Closed {
-                    // Pressed at the screen's edge over a full-screen app: out over it, and open.
-                    self.reveal();
                     self.open_closed();
                     return done;
                 }
@@ -1075,11 +1102,12 @@ impl App {
                 self.island.music.running = self.media.players();
                 self.player_logos();
                 let playing = self.media.now();
-                self.tell_song(playing.as_ref());
                 let held = self.island.held();
+                // The island has the new song (its cover) before its alert shows.
                 let _ = self
                     .island
-                    .set_playing(&self.graphics, playing, &self.settings);
+                    .set_playing(&self.graphics, playing.clone(), &self.settings);
+                self.tell_song(playing.as_ref());
                 self.lyrics_track(held);
                 self.follow_ticks();
                 done
@@ -1159,6 +1187,10 @@ impl App {
                 self.page_shortcut(wparam.0);
                 done
             }
+            WM_HOTKEY if wparam.0 == shortcuts::ESCAPE_HOTKEY => {
+                self.escape_pressed();
+                done
+            }
             WM_HOTKEY if wparam.0 == assistant::HOTKEY => {
                 self.assistant_hotkey();
                 done
@@ -1204,12 +1236,19 @@ impl App {
                 self.devices_timer(wparam.0);
                 done
             }
-            WM_TIMER if usage::TIMERS.contains(&wparam.0) => {
-                self.usage_timer(wparam.0);
-                done
-            }
             WM_TIMER if agents::TIMERS.contains(&wparam.0) => {
                 self.agents_timer(wparam.0);
+                done
+            }
+            WM_TIMER if wparam.0 == SONG_TIMER => {
+                // Waited long enough: the song's cover if it came meanwhile, else its player's logo.
+                unsafe {
+                    let _ = KillTimer(Some(self.island.hwnd), SONG_TIMER);
+                }
+                match self.media.now() {
+                    Some(playing) => self.song_cover_came(&playing, true),
+                    None => self.song_waiting = None,
+                }
                 done
             }
             WM_TIMER if wparam.0 == PHASE_TIMER => {
@@ -1393,6 +1432,14 @@ impl App {
                     && !self.island.held()
                     && !self.shelf_holds_open()
                 {
+                    // Left only as the island narrowed round a pointer at rest: looked at again until it moves.
+                    if self.still_at.is_some() && self.still_at == Self::cursor() {
+                        unsafe {
+                            SetTimer(Some(self.island.hwnd), LEAVE_TIMER, LEAVE_MS, None);
+                        }
+                        return done;
+                    }
+                    self.still_at = None;
                     island::frames::event("closes");
                     self.island
                         .go(&self.graphics, State::Closed, &self.settings);
@@ -1432,9 +1479,10 @@ impl App {
                 self.hover_tab_timer();
                 done
             }
-            WM_TIMER if wparam.0 == behaviour::REVEAL_TIMER => {
-                self.reveal_timer();
-                done
+            // Only while waiting over a full-screen app (`listen_for_push`); Windows' own handling follows.
+            WM_INPUT => {
+                self.raw_motion(HRAWINPUT(lparam.0 as *mut _));
+                (None, Then::Nothing)
             }
             WM_TIMER if wparam.0 == behaviour::UNREVEAL_TIMER => {
                 self.unreveal_timer();
@@ -1579,8 +1627,31 @@ impl App {
         }
     }
 
-    /// Opens the island, its times kept moving while they show.
+    /// Opens the island on the page it lands on (`crate::home::landing`): a call's, the Notifications page with some
+    /// unseen, else Home; with Home turned off, the page last shown.
     fn open(&mut self) {
+        use crate::home::Landing;
+        let pages = self.island.available();
+        let unseen = self.island.notifications.list.borrow().unseen()
+            && pages.contains(&pages::Kind::Notifications);
+        let page = match crate::home::landing(
+            pages.contains(&pages::Kind::Home),
+            pages.contains(&pages::Kind::Call),
+            unseen,
+        ) {
+            Landing::Call => Some(pages::Kind::Call),
+            Landing::Notifications => Some(pages::Kind::Notifications),
+            Landing::Home => Some(pages::Kind::Home),
+            Landing::Kept => None,
+        };
+        if let Some(page) = page {
+            self.island.show_page(page);
+        }
+        self.open_here();
+    }
+
+    /// Opens the island on the page it has, its times kept moving while they show.
+    fn open_here(&mut self) {
         island::frames::event("opens");
         self.island.alerts.clear();
         unsafe {
@@ -1602,7 +1673,7 @@ impl App {
     /// Opens the island on `kind`'s page.
     fn open_on(&mut self, kind: pages::Kind) {
         self.island.show_page(kind);
-        self.open();
+        self.open_here();
     }
 
     /// What shows counts the seconds (a song's times, the timer's): drawn again when they change; else no timer.
@@ -1633,14 +1704,23 @@ impl App {
         match action {
             Action::Tab(kind) => {
                 self.island.show_page(kind);
-                // Wider or narrower (the lyrics), and the Usage page's numbers fresh.
+                // Wider or narrower (the lyrics, Home), and the Usage page's numbers fresh.
                 self.island
                     .go(&self.graphics, self.island.state, &self.settings);
                 self.usage_opened();
                 self.follow_ticks();
+                // Narrower (from Home's wide row to a page), the island may leave the pointer outside it: it stays
+                // open until the pointer moves.
+                self.still_at = Self::cursor();
             }
             Action::Music(ask) => self.music_ask(ask),
             Action::Settings => self.open_settings(),
+            Action::Capture => {
+                self.escape_pressed();
+                if unsafe { SetTimer(Some(self.island.hwnd), CAPTURE_TIMER, 450, None) } == 0 {
+                    self.open_capture();
+                }
+            }
             Action::Update => {
                 self.update();
                 if self.island.state == State::Alert {
@@ -1755,6 +1835,7 @@ impl App {
             }
         }
         self.follow_ticks();
+        self.focus_hint();
     }
 
     /// What one of the Timer page's fields said (a length's number, typed in): Enter and a press elsewhere keep
@@ -1816,10 +1897,16 @@ impl App {
         };
         let song = (playing.song.title.clone(), playing.song.artist.clone());
         if song.0.is_empty() || self.told_song.as_ref() == Some(&song) {
+            // The same song, its cover perhaps in now: its alert if it waits for it, or faded in over the logo of
+            // the one showing without it.
+            self.song_cover_came(playing, false);
+            self.song_cover_late(playing);
             return;
         }
         let first = self.told_song.is_none();
         self.told_song = Some(song);
+        // Another song: what the one before waited for is over.
+        self.song_waiting = None;
         // Not for the song already playing as Isle starts, nor one only paused, nor during a focus session; nor
         // over the lyrics pinned open: they show the new song already.
         if first
@@ -1830,9 +1917,67 @@ impl App {
         {
             return;
         }
+        self.song_waiting = Some(std::time::Instant::now());
+        self.song_cover_came(playing, false);
+    }
+
+    /// The song's alert showing its player's logo for want of a cover: the cover, now in, fades in over it.
+    fn song_cover_late(&mut self, playing: &crate::media::Playing) {
+        if playing.song.cover.is_none() {
+            return;
+        }
+        let Some(shown) = self.island.alerts.shown.as_mut() else {
+            return;
+        };
+        if let Lead::Song { art, .. } = &mut shown.lead
+            && *art == SongArt::Logo
+            && shown.title == playing.song.title
+        {
+            *art = SongArt::Coming(std::time::Instant::now());
+            self.island.animate_for(alert::SONG_FADE);
+            let _ = self.island.draw(&self.graphics);
+        }
+    }
+
+    /// The new song's alert, once it has its own cover or has waited long enough for one (`timed_out`,
+    /// `media::song_lead`); else it waits a moment more.
+    fn song_cover_came(&mut self, playing: &crate::media::Playing, timed_out: bool) {
+        let Some(since) = self.song_waiting else {
+            return;
+        };
+        let waited = if timed_out {
+            crate::media::COVER_WAIT
+        } else {
+            since.elapsed()
+        };
+        let lead = match crate::media::song_lead(playing.song.cover.is_some(), waited) {
+            crate::media::SongLead::Wait => {
+                unsafe {
+                    SetTimer(
+                        Some(self.island.hwnd),
+                        SONG_TIMER,
+                        crate::media::COVER_WAIT.as_millis() as u32,
+                        None,
+                    );
+                }
+                return;
+            }
+            crate::media::SongLead::Cover => Lead::Song {
+                app: playing.song.app.clone(),
+                art: SongArt::Cover,
+            },
+            crate::media::SongLead::Logo => Lead::Song {
+                app: playing.song.app.clone(),
+                art: SongArt::Logo,
+            },
+        };
+        self.song_waiting = None;
+        unsafe {
+            let _ = KillTimer(Some(self.island.hwnd), SONG_TIMER);
+        }
         self.post(Alert {
             key: "track",
-            lead: Lead::Cover,
+            lead,
             title: playing.song.title.clone(),
             subtitle: playing.subtitle(),
             tone: None,
@@ -1872,17 +2017,20 @@ impl App {
         self.island.scale()
     }
 
-    /// The time now, and the tick for the next minute.
+    /// The time now, and the tick for the next minute (the next second while the clock shows seconds: only then is
+    /// the island drawn each second).
     fn tick_clock(&mut self) {
         let hours = hours(&self.settings);
         self.island.voice.twelve = hours.twelve;
         let _ = self
             .island
-            .set_time(&self.graphics, now(), hours, &self.settings);
+            .set_time(&self.graphics, now(hours), hours, &self.settings);
         let time = unsafe { GetLocalTime() };
-        let left = 60_000u32
-            .saturating_sub(u32::from(time.wSecond) * 1000 + u32::from(time.wMilliseconds))
-            + 50;
+        let left = crate::clock::next_tick_ms(
+            hours.seconds,
+            u32::from(time.wSecond),
+            u32::from(time.wMilliseconds),
+        );
         unsafe {
             SetTimer(Some(self.island.hwnd), CLOCK_TIMER, left, None);
         }
@@ -1898,10 +2046,10 @@ impl App {
         if full && self.surfaced {
             return;
         }
-        // Brought out by the pointer (`reveal_timer`): it stays until the pointer has left it (`unreveal_timer`).
+        // Brought out by a push (`raw_motion`): it stays until the pointer has left it (`unreveal_timer`).
         self.revealed &= full;
         let hide = full && !self.revealed;
-        // Hidden, it waits at the top of the screen for the pointer where Settings asks, unless the app has the
+        // Hidden, it waits for a push up against the top of the screen where Settings asks, unless the app has the
         // display to itself.
         let lurk = hide && self.settings.reveal_in_fullscreen && !self.fullscreen.exclusive();
         if (hide, lurk) != (self.island.hidden, self.lurking) {
@@ -1912,16 +2060,15 @@ impl App {
             self.island.hidden = hide;
             self.lurking = lurk;
             self.island.edge = lurk;
+            if lurk != lurked {
+                self.listen_for_push(lurk);
+            }
             // Caps Lock isn't looked at, nor the wave heard, while hidden.
             self.follow_ticks();
             unsafe {
                 let _ = ShowWindow(
                     self.island.hwnd,
-                    if hide && !lurk {
-                        SW_HIDE
-                    } else {
-                        SW_SHOWNOACTIVATE
-                    },
+                    if hide { SW_HIDE } else { SW_SHOWNOACTIVATE },
                 );
             }
             if hide && self.island.state == State::Alert {
@@ -1933,7 +2080,7 @@ impl App {
             }
             if lurk {
                 // Closed and up into the screen's edge at once (hidden, nothing on it moves: frames don't run
-                // unseen), its window only the strip there for the pointer, as auto-hide tucks it away.
+                // unseen), so a push brings it down from there as auto-hide does.
                 let animations = std::mem::replace(&mut self.island.animations, false);
                 self.island
                     .go(&self.graphics, State::Closed, &self.settings);
@@ -1998,6 +2145,12 @@ impl App {
         self.space.shade(self.settings.top_bar_opacity);
     }
 
+    /// The pointer's place on the screen, if Windows says.
+    fn cursor() -> Option<(i32, i32)> {
+        let mut at = POINT::default();
+        unsafe { GetCursorPos(&mut at) }.ok().map(|()| (at.x, at.y))
+    }
+
     fn pointer_on_island(&self) -> bool {
         unsafe {
             let mut at = POINT::default();
@@ -2048,9 +2201,19 @@ impl App {
         // shows (the day, the clock, the song's title), the notch's depth, and the top kept for it.
         let placed = |s: &Settings| {
             (
-                (s.look, s.shape, s.glass_tint, s.voice_assistant),
+                (
+                    s.look,
+                    s.shape,
+                    s.glass_tint,
+                    s.voice_assistant,
+                    s.tall_notifications,
+                    s.tall_notifications_fit,
+                    s.split_pills,
+                ),
                 (s.show_date, s.island_clock, s.song_title),
                 (s.reserve_top, s.island_monitor),
+                // The pages and Home's cards: the window is as wide as Home can grow with them (`home::window`).
+                (s.hidden_pages.clone(), s.home_cards.clone()),
             )
         };
         let reshaped = placed(&next) != placed(&self.settings);
@@ -2444,12 +2607,17 @@ fn point(lparam: LPARAM) -> (i32, i32) {
     )
 }
 
-/// The time now, as the clock needs it.
-fn now() -> Moment {
+/// The time now, as the clock with `hours` needs it: its seconds only where it shows them.
+fn now(hours: Hours) -> Moment {
     let time = unsafe { GetLocalTime() };
     Moment {
         hour: u32::from(time.wHour),
         minute: u32::from(time.wMinute),
+        second: if hours.seconds {
+            u32::from(time.wSecond)
+        } else {
+            0
+        },
         weekday: u32::from(time.wDayOfWeek),
         day: u32::from(time.wDay),
         month: u32::from(time.wMonth),
@@ -2459,14 +2627,16 @@ fn now() -> Moment {
 /// The island's clock: as Isle's setting says, else as Windows' own short time (the taskbar's): 12-hour where it has
 /// no "H", AM or PM where it has a "t".
 fn hours(settings: &Settings) -> Hours {
-    match settings.clock_format {
+    let mut hours = match settings.clock_format {
         ClockFormat::TwentyFour => Hours {
             twelve: false,
             meridiem: false,
+            seconds: false,
         },
         ClockFormat::Twelve => Hours {
             twelve: true,
             meridiem: settings.show_am_pm,
+            seconds: false,
         },
         ClockFormat::Windows => {
             let mut format = [0u16; 80];
@@ -2476,7 +2646,29 @@ fn hours(settings: &Settings) -> Hours {
                 &format[..(length.max(1) as usize - 1).min(format.len())],
             ))
         }
-    }
+    };
+    hours.seconds = settings.clock_seconds.shown(taskbar_seconds());
+    hours
+}
+
+/// Whether the taskbar's clock shows seconds (Windows' Settings → Personalization → Taskbar → "Show seconds in
+/// system tray clock"): read with each tick of the clock, so a change shows by the next minute at the latest.
+fn taskbar_seconds() -> bool {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    let mut on = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"),
+            w!("ShowSecondsInSystemClock"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut on).cast()),
+            Some(&mut size),
+        )
+    };
+    read == windows::Win32::Foundation::ERROR_SUCCESS && on == 1
 }
 
 /// A 12-hour clock, for times in lists (they keep their AM or PM).

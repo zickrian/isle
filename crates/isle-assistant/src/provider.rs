@@ -68,6 +68,15 @@ impl Provider {
         }
     }
 
+    /// Whether Isle can send it pasted pictures: Claude Code (stream-json), Codex (`localImage`) and opencode
+    /// (`--file`) take them; Isle has no way to give them to Grok, Pi or agy.
+    pub fn takes_images(self) -> bool {
+        matches!(
+            self,
+            Provider::Claude | Provider::Codex | Provider::Opencode
+        )
+    }
+
     /// How to sign in to it, in a terminal.
     pub fn sign_in_command(self) -> &'static str {
         match self {
@@ -296,6 +305,18 @@ pub const UNKNOWN: &str = "Something went wrong";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_go_only_to_the_ais_that_read_them() {
+        let readers: Vec<_> = AUTO
+            .into_iter()
+            .filter(|provider| provider.takes_images())
+            .collect();
+        assert_eq!(
+            readers,
+            [Provider::Claude, Provider::Codex, Provider::Opencode]
+        );
+    }
 
     #[test]
     fn credits_used_up_is_a_limit_not_a_mystery() {

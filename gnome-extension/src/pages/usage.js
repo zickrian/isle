@@ -62,8 +62,8 @@ const css = ([r, g, b], alpha = 1) => `rgba(${Math.round(r * 255)}, ${Math.round
 const LOGOS = {claude: 'isle-claude', codex: 'isle-openai', grok: 'isle-grok', agy: 'isle-agy',
     opencode: 'isle-opencode', qwen: 'isle-qwen'};
 
-/** The provider's logo, or a dot of its colour for one without. */
-function mark(id, size = 18) {
+/** The provider's logo, or a dot of its colour for one without (Home's card shows them too). */
+export function mark(id, size = 18) {
     if (LOGOS[own(id)])
         return new St.Icon({gicon: icon(LOGOS[own(id)]), icon_size: iconSize(size), style_class: 'isle-usage-logo', y_align: Clutter.ActorAlign.CENTER});
     const dot = new St.Widget({style_class: 'isle-usage-mark', y_align: Clutter.ActorAlign.CENTER});
@@ -72,7 +72,7 @@ function mark(id, size = 18) {
 }
 
 // A limit's bar: the fill is `share` (0..1) of the width, times `sweep` as it grows in.
-const Bar = GObject.registerClass({
+export const Bar = GObject.registerClass({
     Properties: {
         'sweep': GObject.ParamSpec.double('sweep', null, null, GObject.ParamFlags.READWRITE, 0, 1, 1),
     },
@@ -159,6 +159,22 @@ class UsagePage extends Page {
         return (this.daemon.state.usage?.providers ?? [])
             .filter(({id}) => (id !== 'opencode' && id !== 'qwen') || this._settings.get_boolean(`usage-${id}`))
             .sort((a, b) => place(a.id) - place(b.id));
+    }
+
+    /** For Home's card, each plan in this page's order with its most used limit: `{id, name, share, level, accent}`,
+     * coloured as this page colours it. */
+    summary() {
+        return grouped(this._providers()).filter(provider => provider.windows.length).map(provider => {
+            const most = provider.windows.reduce((a, b) => (b.percent > a.percent ? b : a));
+            const shown = Math.round(Math.max(0, Math.min(100, most.percent)));
+            return {id: provider.id, name: provider.name, share: shown / 100, percent: shown,
+                level: this._level(shown), accent: ACCENTS[own(provider.id)] ?? FALLBACK};
+        });
+    }
+
+    /** A limit's colour by the share shown: 'normal', 'warn' past Settings' warning, 'critical' near its end. */
+    _level(shown) {
+        return shown >= this._marks.critical ? 'critical' : shown >= this._marks.warn ? 'warn' : 'normal';
     }
 
     /** Whether every provider is on the page at once: asked for in Settings, and with more than one to show. */
@@ -343,7 +359,10 @@ class UsagePage extends Page {
     /** One provider's card: logo, name, plan and freshness, then up to three limits. */
     _content(provider) {
         const accent = ACCENTS[own(provider.id)] ?? FALLBACK;
-        const content = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-content', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        // At the top under the header, as every page's content, however little there is (a bin aligns only a child
+        // that expands).
+        const content = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-content', x_expand: true, y_expand: true,
+            y_align: Clutter.ActorAlign.START});
 
         // The provider, its plan, and how fresh the numbers are (or what is wrong).
         const head = new St.BoxLayout({style_class: 'isle-usage-head'});
@@ -396,7 +415,7 @@ class UsagePage extends Page {
     _rows(providers) {
         const roomy = this._roomy(providers.length);
         const rows = new St.BoxLayout({...VERTICAL, style_class: `isle-usage-rows${roomy ? ' roomy' : ''}`, x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER});
+            y_expand: true, y_align: Clutter.ActorAlign.START});
         for (const provider of providers) {
             const row = new St.BoxLayout({style_class: 'isle-usage-row', x_expand: true});
             const who = new St.BoxLayout({style_class: 'isle-usage-who', width: px(NAME_WIDTH), y_align: Clutter.ActorAlign.CENTER});
@@ -420,7 +439,8 @@ class UsagePage extends Page {
     /** Every provider a column, as wide as the others: its logo, name and plan, its limits below. */
     _columns(providers) {
         const roomy = this._roomy(providers.length);
-        const columns = new St.BoxLayout({style_class: 'isle-usage-columns', x_expand: true, y_align: Clutter.ActorAlign.START});
+        const columns = new St.BoxLayout({style_class: 'isle-usage-columns', x_expand: true, y_expand: true,
+            y_align: Clutter.ActorAlign.START});
         columns.layout_manager.homogeneous = true;
         for (const provider of providers) {
             const column = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-column', x_expand: true});
@@ -446,7 +466,7 @@ class UsagePage extends Page {
         const used = Math.max(0, Math.min(100, percent));
         // Its colour from the number shown: "80%" is never left white for a 79.6.
         const shown = Math.round(used);
-        const level = shown >= this._marks.critical ? 'critical' : shown >= this._marks.warn ? 'warn' : 'normal';
+        const level = this._level(shown);
         const single = where === 'single';
         const limit = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-limit', x_expand: true});
         const line = new St.BoxLayout({style_class: 'isle-usage-line'});

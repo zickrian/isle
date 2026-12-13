@@ -7,7 +7,12 @@
 
 use std::time::{Duration, Instant};
 
+use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromWindow};
+use windows::Win32::UI::Input::{
+    GetRawInputData, HRAWINPUT, MOUSE_MOVE_ABSOLUTE, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER,
+    RID_INPUT, RIDEV_INPUTSINK, RIDEV_REMOVE, RIM_TYPEMOUSE, RegisterRawInputDevices,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, KillTimer, SW_SHOWNOACTIVATE, SetTimer, ShowWindow,
 };
@@ -19,10 +24,6 @@ use crate::settings::{AutoHide, Monitor};
 /// The pointer resting on a tab; the closed island off the pointer a while (auto-hide).
 pub const HOVER_TAB_TIMER: usize = 7;
 pub const TUCK_TIMER: usize = 8;
-/// The pointer resting on the strip a hidden island leaves at the top of the screen (`reveal-in-fullscreen`): the
-/// island comes out after this long, so a pointer only passing along the screen's edge brings nothing over a video.
-pub const REVEAL_TIMER: usize = 68;
-const REVEAL_MS: u32 = 120;
 /// Brought out over a full-screen app, the island goes back once the pointer has been off it this long while it is
 /// closed (a pill hangs clear of the screen's edge: the pointer needs the time to reach it); looked at again each
 /// time while it is in use.
@@ -72,6 +73,9 @@ impl App {
             .is_some_and(|at| at.elapsed() >= HOVER_TAB_AFTER_OPEN);
         if self.island.state == State::Open && settled {
             self.island.show_page(kind);
+            // Wider or narrower for the page now on (the lyrics, Home), as a tab's click does.
+            self.island
+                .go(&self.graphics, self.island.state, &self.settings);
             self.follow_ticks();
         }
     }
@@ -85,13 +89,6 @@ impl App {
     /// The pointer came onto the island (or the strip left of it at the screen's top): tucked away, it comes back
     /// down, and stays while the pointer is on it.
     pub(super) fn pointer_came(&mut self) {
-        if self.lurking {
-            // Hidden by a full-screen app: out once the pointer has rested at the screen's edge a moment.
-            unsafe {
-                SetTimer(Some(self.island.hwnd), REVEAL_TIMER, REVEAL_MS, None);
-            }
-            return;
-        }
         if std::mem::take(&mut self.tuck_waiting) {
             unsafe {
                 let _ = KillTimer(Some(self.island.hwnd), TUCK_TIMER);
@@ -104,9 +101,6 @@ impl App {
     /// brought out over a full-screen app goes back into hiding.
     pub(super) fn pointer_gone(&mut self) {
         if self.lurking {
-            unsafe {
-                let _ = KillTimer(Some(self.island.hwnd), REVEAL_TIMER);
-            }
             return;
         }
         if self.revealed {
@@ -135,28 +129,74 @@ impl App {
         }
     }
 
-    /// The pointer rested at the top of the screen over the hidden island (`reveal-in-fullscreen`): it comes out
-    /// over the full-screen app, as it is at rest, until the pointer leaves it (controller.js's
-    /// `_revealsOverFullscreen`).
-    pub(super) fn reveal_timer(&mut self) {
-        unsafe {
-            let _ = KillTimer(Some(self.island.hwnd), REVEAL_TIMER);
+    /// Waiting over a full-screen app, the island's window is hidden and takes no pointer: the app under it gets
+    /// every event at the top edge. Raw mouse motion is asked for only then, to read a push against that edge
+    /// (`crate::push`); otherwise a moving mouse costs Isle nothing.
+    pub(super) fn listen_for_push(&mut self, on: bool) {
+        let device = RAWINPUTDEVICE {
+            usUsagePage: 0x01,
+            usUsage: 0x02,
+            dwFlags: if on { RIDEV_INPUTSINK } else { RIDEV_REMOVE },
+            hwndTarget: if on {
+                self.island.hwnd
+            } else {
+                HWND::default()
+            },
+        };
+        if let Err(error) =
+            unsafe { RegisterRawInputDevices(&[device], size_of::<RAWINPUTDEVICE>() as u32) }
+        {
+            super::island::frames::event(&format!("raw mouse input {on}: {error}"));
         }
-        if self.pointer_on_island() {
+        self.push = crate::push::Push::default();
+    }
+
+    /// A mouse moved while waiting over a full-screen app (WM_INPUT): out on a push up against the screen's top
+    /// edge within the island's span (controller.js's `_revealsOverFullscreen`, GNOME's pressure barrier). A
+    /// tablet's or a pen's absolute motion can't push past the edge, so only a mouse's or a touchpad's counts.
+    pub(super) fn raw_motion(&mut self, input: HRAWINPUT) {
+        if !self.lurking {
+            return;
+        }
+        let mut raw = RAWINPUT::default();
+        let mut size = size_of::<RAWINPUT>() as u32;
+        let read = unsafe {
+            GetRawInputData(
+                input,
+                RID_INPUT,
+                Some((&raw mut raw).cast()),
+                &mut size,
+                size_of::<RAWINPUTHEADER>() as u32,
+            )
+        };
+        if read == u32::MAX || raw.header.dwType != RIM_TYPEMOUSE.0 {
+            return;
+        }
+        let mouse = unsafe { raw.data.mouse };
+        if mouse.usFlags.0 & MOUSE_MOVE_ABSOLUTE.0 != 0 {
+            return;
+        }
+        let Some((x, y)) = Self::cursor() else {
+            return;
+        };
+        let (left, right) = self.island.span();
+        let against = y == self.island.display.top && (left..right).contains(&x);
+        let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() };
+        if self.push.moved(now, mouse.lLastX, mouse.lLastY, against) {
+            super::island::frames::event("pushed at the top edge");
             self.reveal();
         }
     }
 
-    /// Out over the full-screen app while waiting at the screen's edge (the pointer rested there, or clicked):
-    /// until the pointer leaves it.
+    /// Out over the full-screen app while waiting at the screen's edge (pushed there): until the pointer leaves it.
     pub(super) fn reveal(&mut self) {
         if !self.lurking {
             return;
         }
         self.revealed = true;
         self.follow_fullscreen();
-        // Its shape changed under a pointer that may not move again: its leaving is looked for from now, and its
-        // opening on hover waited for afresh (the wait begun on the strip found it still hidden).
+        // Out under a pointer that may not move again: its leaving is looked for from now, and its opening on
+        // hover waited for (the window was hidden, so the pointer never came onto it).
         unsafe {
             SetTimer(Some(self.island.hwnd), UNREVEAL_TIMER, UNREVEAL_MS, None);
             if self.settings.open_on_hover {
@@ -259,8 +299,10 @@ impl App {
         }
         self.island.hidden = false;
         self.surfaced = true;
-        // Waiting at the screen's edge for the pointer: out whole for the alert.
-        self.lurking = false;
+        // Waiting at the screen's edge for a push: out whole for the alert.
+        if std::mem::take(&mut self.lurking) {
+            self.listen_for_push(false);
+        }
         self.island.edge = false;
         unsafe {
             let _ = ShowWindow(self.island.hwnd, SW_SHOWNOACTIVATE);

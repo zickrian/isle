@@ -918,7 +918,7 @@ impl ClipsView {
             (
                 "isle-clipboard",
                 "Clipboard history is off",
-                "Turn it on in Isle\u{2019}s settings",
+                "Turn it on in Settings \u{2192} Pages \u{2192} Clipboard",
             )
         } else {
             (

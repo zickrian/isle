@@ -231,16 +231,17 @@ impl Brain {
     pub async fn ask(
         &mut self,
         prompt: &str,
+        images: &[PathBuf],
         activity: Option<&UnboundedSender<String>>,
         draft: Option<&UnboundedSender<String>>,
     ) -> anyhow::Result<Answer> {
         match self {
-            Brain::Agy(agy) => agy.ask(prompt, activity).await,
-            Brain::Claude(claude) => claude.ask(prompt, activity, draft).await,
-            Brain::Codex(codex) => codex.ask(prompt, activity, draft).await,
-            Brain::Grok(grok) => grok.ask(prompt, activity, draft).await,
-            Brain::Opencode(opencode) => opencode.ask(prompt, activity).await,
-            Brain::Pi(pi) => pi.ask(prompt, draft).await,
+            Brain::Agy(agy) => agy.ask(prompt, images, activity).await,
+            Brain::Claude(claude) => claude.ask(prompt, images, activity, draft).await,
+            Brain::Codex(codex) => codex.ask(prompt, images, activity, draft).await,
+            Brain::Grok(grok) => grok.ask(prompt, images, activity, draft).await,
+            Brain::Opencode(opencode) => opencode.ask(prompt, images, activity).await,
+            Brain::Pi(pi) => pi.ask(prompt, images, draft).await,
         }
     }
 

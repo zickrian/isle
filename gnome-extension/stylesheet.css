@@ -15,7 +15,7 @@
 
 /* Tabular figures for numbers that change or line up, so they hold still; prose keeps proportional
  * ones ("11:10" and "isle-0.9.1" would space out). */
-.isle-compact-clock, .isle-compact-date, .isle-header-time, .isle-recording-time,
+.isle-compact-clock, .isle-compact-date, .isle-compact-countdown, .isle-header-time, .isle-recording-time,
 .isle-timer-time, .isle-stepper-value, .isle-time, .isle-volume-text, .isle-peek-value,
 .isle-call-duration, .isle-reminders-count, .isle-cal-event-time, .isle-cal-day, .isle-usage-percent {
   font-feature-settings: "tnum";
@@ -160,6 +160,11 @@
 .isle-compact-meridiem { font-size: 13.6px; font-weight: 600; color: rgba(255, 255, 255, 0.72); padding-bottom: 1px; }
 /* The day before the time (Settings): as large, quieter, a little further from it than AM or PM. */
 .isle-compact-date { font-size: 17px; font-weight: 500; letter-spacing: -0.2px; margin-right: 2px; color: rgba(255, 255, 255, 0.7); }
+
+/* The timer alone: the minutes left at the right end, in the timer's colour, centred on the ring's square opposite.
+ * Sizes whose line is an even number of pixels tall, as the island is, so the words are centred to the pixel. */
+.isle-compact-countdown { font-size: 13.5px; font-weight: 600; letter-spacing: -0.3px; }
+.isle-compact-large .isle-compact-countdown { font-size: 14px; }
 
 /* Inside the top bar: a step smaller than hanging, a little over half the island's height. */
 .isle-compact-in-bar .isle-compact-start { padding-right: 28px; }
@@ -377,6 +382,9 @@
 .isle-chat-list { spacing: 10px; padding-top: 6px; padding-bottom: 4px; }
 .isle-chat-scroll { -st-vfade-offset: 28px; }
 .isle-chat-user { padding: 6px 12px; spacing: 5px; border-radius: 15px; background-color: rgba(255, 255, 255, 0.12); }
+.isle-chat-user-body { spacing: 6px; }
+.isle-chat-images { spacing: 6px; }
+.isle-chat-image { width: 96px; height: 72px; border-radius: 9px; overflow: hidden; background-color: rgba(255, 255, 255, 0.08); }
 .isle-chat-user-text { font-size: 13px; }
 .isle-chat-reply { font-size: 13px; color: rgba(255, 255, 255, 0.9); }
 .isle-chat-reply-row { spacing: 8px; }
@@ -397,6 +405,22 @@
 .isle-voice-send-mic:hover { background-color: rgba(255, 255, 255, 0.24); }
 
 /* The typed request: a quiet field, no accent ring (GNOME's and Blur my Shell's, with !important). */
+.isle-voice-attachments { spacing: 8px; margin-bottom: 6px; }
+.isle-voice-attachment { width: 48px; height: 48px; border-radius: 10px; background-color: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.12); padding: 2px; }
+.isle-voice-attachment-thumb { border-radius: 8px; }
+.isle-voice-attachment-remove {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background-color: rgba(0, 0, 0, 0.78);
+  color: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.isle-voice-attachment-remove:hover { background-color: rgba(0, 0, 0, 0.94); color: #ffffff; }
+
 #isleIsland .isle-voice-entry,
 #isleIsland .isle-voice-entry:hover,
 #isleIsland .isle-voice-entry:focus,
@@ -479,7 +503,7 @@
 .isle-player { spacing: 20px; }
 .isle-player-column { spacing: 4px; }
 .isle-player-head { spacing: 8px; }
-.isle-player-modes { spacing: 2px; }
+.isle-player-modes { spacing: 8px; }
 .isle-player-modes .isle-button { padding: 5px; color: rgba(255, 255, 255, 0.75); }
 .isle-player-top { spacing: 14px; }
 .isle-player-texts { spacing: 1px; }
@@ -625,8 +649,8 @@
   transition-duration: 120ms;
 }
 
-.isle-call-control:hover { background-color: #3a3a3c; }
 .isle-call-control:focus { color: #ffffff; }
+.isle-call-control:hover { background-color: #3a3a3c; }
 .isle-call-control:checked { color: #000000; background-color: #ffffff; }
 .isle-call-control:checked:hover { background-color: #e6e6e6; }
 .isle-call-control-label { font-size: 11px; font-weight: 500; color: rgba(255, 255, 255, 0.6); }
@@ -642,7 +666,7 @@
 
 /* "Work  25  −  +", as a pill. */
 .isle-steppers { spacing: 8px; }
-.isle-stepper { padding: 3px 4px 3px 12px; spacing: 4px; border-radius: 999px; background-color: #1c1c1e; }
+.isle-stepper { padding: 3px 4px 3px 12px; spacing: 8px; border-radius: 999px; background-color: #1c1c1e; }
 .isle-stepper-name { font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.55); width: 40px; }
 .isle-stepper-value { font-size: 15px; font-weight: 600; letter-spacing: -0.1px; width: 26px; text-align: right; padding-right: 6px; }
 /* The length is a field as well: quiet until the pointer is on it or it is being typed in. */
@@ -708,8 +732,9 @@
 
 /* ── Lists (notifications, calendar) ──────────────────── */
 
-/* Lists fade out at an edge that scrolls on, instead of being cut. */
-.isle-task-scroll { padding: 6px 0; -st-vfade-offset: 18px; }
+/* Lists fade out at an edge that scrolls on, instead of being cut. The notifications' list ends after its last whole
+ * card (see `_snapToRows`): the fade as tall as the room left there (the list's spacing and this padding). */
+.isle-task-scroll { padding: 6px 0; -st-vfade-offset: 12px; }
 .isle-task-add-icon { color: rgba(255, 255, 255, 0.5); padding-right: 4px; }
 .isle-task-remove { padding: 3px; color: rgba(255, 255, 255, 0.7); }
 
@@ -717,7 +742,7 @@
 
 /* Reminders: an orange title and count (as large as the timer's caption beside it), rows of a ring and a title
  * over a hairline. A 24 px header and 24 px rows fit five whole rows in the 144 px page. */
-.isle-reminders-header { height: 25px; padding: 0; spacing: 8px; }
+.isle-reminders-header { height: 24px; padding: 0; spacing: 8px; }
 .isle-reminders-title { font-size: 14px; font-weight: 600; color: #ff9f0a; letter-spacing: -0.1px; }
 .isle-reminders-count { font-size: 14px; font-weight: 600; letter-spacing: -0.2px; color: #ff9f0a; padding-right: 2px; }
 
@@ -782,7 +807,7 @@
 
 /* The month, as a calendar widget shows it. */
 .isle-cal-month { width: 196px; spacing: 2px; }
-.isle-cal-month-header { spacing: 0; padding-bottom: 2px; }
+.isle-cal-month-header { spacing: 8px; padding-bottom: 2px; }
 .isle-cal-month-title { padding: 1px 4px; border-radius: 6px; }
 .isle-cal-month-title:hover { background-color: rgba(255, 255, 255, 0.06); }
 .isle-cal-month-title-box { spacing: 5px; }
@@ -818,6 +843,7 @@
 .isle-cal-day:focus { background-color: rgba(255, 255, 255, 0.1); color: #ffffff; }
 .isle-cal-day.weekend { color: rgba(255, 255, 255, 0.55); }
 .isle-cal-day.selected { background-color: rgba(255, 255, 255, 0.22); }
+.isle-cal-day.current-day { color: #ff6961; font-weight: 700; }
 .isle-cal-day.today { background-color: #ff453a; font-weight: 700; }
 .isle-cal-day.today:hover { background-color: #ff5f55; }
 /* Six weeks in a month have 17 px rows: smaller days, still round. */
@@ -825,11 +851,8 @@
 /* A taller page (Settings → Size: Large): larger days, as many weeks in its rows. */
 .isle-cal-tall .isle-cal-day { width: 24px; height: 24px; border-radius: 12px; font-size: 13px; }
 .isle-cal-tall.isle-cal-six-weeks .isle-cal-day { width: 22px; height: 22px; border-radius: 11px; font-size: 12px; }
-/* Its dot kept in the circle's bottom edge, the rows taller than the days: (row − day) / 2 above the row's bottom. */
-.isle-cal-tall .isle-cal-dot { margin-bottom: 5px; }
-.isle-cal-tall.isle-cal-six-weeks .isle-cal-dot { margin-bottom: 3px; }
 
-/* A day with events: a dot just under its number. */
+/* A day with events: a dot inside its circle, at the bottom, under the number; white on today's red. */
 .isle-cal-dot {
   width: 3px;
   height: 3px;
@@ -837,7 +860,7 @@
   border-radius: 2px;
   background-color: rgba(255, 255, 255, 0.55);
 }
-.isle-cal-dot.on-today { background-color: #ffffff; }
+.isle-cal-day.today .isle-cal-dot { background-color: #ffffff; }
 
 /* The day's events. */
 .isle-cal-agenda { spacing: 5px; }
@@ -854,9 +877,48 @@
 }
 
 .isle-cal-today:hover { background-color: #3a3a3c; }
+
 /* Its + over the rows' dots and icons, its text where their titles start (.isle-cal-event-dot). */
 /* 30 px however its text measures, its text centred in it (as the Shelf's search field). */
 .isle-cal-add { height: 30px; min-height: 0; padding: 0 12px 0 11px; font-size: 13px; }
+.isle-cal-controls { spacing: 8px; }
+.isle-cal-form { spacing: 4px; }
+.isle-cal-action {
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.88);
+  background-color: rgba(255, 255, 255, 0.09);
+}
+.isle-cal-action-content { spacing: 5px; }
+.isle-cal-action:hover, .isle-cal-action:focus, .isle-cal-action:checked {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+.isle-cal-primary {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background-color: #1657a1;
+  color: #ffffff;
+}
+.isle-cal-primary:hover, .isle-cal-primary:focus { background-color: #226fc5; }
+.isle-cal-field { spacing: 4px; }
+.isle-cal-field-label { font-size: 11px; color: rgba(255, 255, 255, 0.72); }
+/* A field's label over it starts where its text does (the field's 10 px inset). */
+.isle-cal-field .isle-cal-field-label { padding-left: 10px; }
+/* The buttons beside the fields (Time, Add, All day, Cancel, Save) as tall as them and the add field. */
+.isle-cal-controls .isle-cal-action { height: 30px; padding: 0 8px; }
+.isle-cal-time-editor {
+  spacing: 4px;
+  padding: 5px 7px;
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.05);
+}
+.isle-cal-form-entry, .isle-cal-time-entry { height: 30px; min-height: 0; padding: 0 10px; font-size: 12px; }
+/* The edit form's Starts and Ends, as wide as each other, room for "Optional". */
+.isle-cal-form-time { width: 66px; }
+.isle-cal-time-entry { width: 62px; font-weight: 600; font-feature-settings: "tnum"; }
+.isle-cal-time-error { font-size: 11px; color: #ff9f92; }
 /* Where a new event goes, inside the field: the calendar's colour, its name and a chevron. */
 /* The end of the add field: when the line takes place, then the calendar chip. */
 .isle-cal-field-end { spacing: 8px; }
@@ -926,14 +988,17 @@
 
 /* As the rows' insides: the heading over their icons, Clear over their times. */
 /* On the page's own edges, as every page's title and its last button (under the header's gear). */
-.isle-notifications-bar { spacing: 6px; padding: 0 0 6px 0; }
+.isle-notifications-bar { spacing: 8px; padding: 0 0 6px 0; }
 .isle-notifications-heading { font-size: 14px; font-weight: 600; letter-spacing: -0.1px; }
 .isle-notifications-clear { font-size: 12px; font-weight: 600; padding: 5px 12px; }
 .isle-dnd-toggle:checked { color: #ffffff; background-color: #5e5ce6; }
 .isle-dnd-toggle:checked:hover { background-color: #6e6cf0; }
 .isle-notifications-dnd-note { spacing: 6px; padding: 0 0 8px 0; }
 .isle-notifications-dnd-text { font-size: 12px; color: rgba(255, 255, 255, 0.5); }
-.isle-notification-list { spacing: 6px; padding-bottom: 8px; }
+/* Room under the last card as a margin of its own: the list clips to its content box, so a padding there would
+ * leave the bottom fade over empty space and the cards cut hard above it (#94). */
+.isle-notification-list { spacing: 6px; }
+.isle-notification-row:last-child { margin-bottom: 8px; }
 
 /* A card each, apart from the next: the app's icon, who in white and what in grey under it, then when;
  * its buttons under them. */
@@ -1215,8 +1280,10 @@
 
 /* ── System ───────────────────────────────────────────── */
 
-/* Four steady lines (system.js): a name, a meter and a value; CPU, memory and GPU as a share, network as
- * two rates with no meter. The list stays at the page's top; the note shows when no metric is selected. */
+/* Four steady lines (system.js): a name, a meter and a value — the figure itself in white, any quieter detail
+ * (an amount, a temperature) dimmer beside it. Network instead has a graph (download filled, upload a dimmer
+ * line, both scaled to the busiest recent sample) and its two rates. The list stays at the page's top; the
+ * note shows when no metric is selected. */
 .isle-system-list { spacing: 6px; }
 .isle-system-row { height: 30px; spacing: 10px; }
 .isle-system-name { min-width: 70px; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.9); }
@@ -1224,8 +1291,18 @@
 .isle-system-fill { height: 5px; border-radius: 3px; background-color: rgba(255, 255, 255, 0.8); }
 .isle-system-fill.warm { background-color: #ffd60a; }
 .isle-system-fill.hot { background-color: #ff453a; }
-.isle-system-value { min-width: 136px; font-size: 13px; font-weight: 600; color: #ffffff; text-align: right; font-feature-settings: "tnum"; }
+.isle-system-values { min-width: 142px; spacing: 12px; }
+.isle-system-value { font-size: 13px; font-weight: 600; color: #ffffff; text-align: right; font-feature-settings: "tnum"; }
 .isle-system-value.unavailable { color: rgba(255, 255, 255, 0.55); font-weight: 500; }
+.isle-system-detail { font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.55); font-feature-settings: "tnum"; }
+.isle-system-detail.warm { color: #ffd60a; }
+.isle-system-detail.hot { color: #ff453a; }
+.isle-system-graph { height: 24px; }
+.isle-system-net-value { spacing: 11px; }
+.isle-system-net-pair { spacing: 3px; }
+.isle-system-arrow { font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.55); }
+.isle-system-rate { min-width: 64px; font-size: 13px; font-weight: 600; color: #ffffff; text-align: left; font-feature-settings: "tnum"; }
+.isle-system-rate.unavailable { color: rgba(255, 255, 255, 0.55); font-weight: 500; }
 .isle-system-scroll { -st-vfade-offset: 16px; }
 .isle-system-empty { spacing: 4px; padding: 0 12px; }
 .isle-system-empty-title { font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, 0.85); }
@@ -1233,7 +1310,12 @@
 
 #isleIsland.isle-translucent .isle-system-empty-title { color: rgba(255, 255, 255, 0.92); }
 #isleIsland.isle-translucent .isle-system-value.unavailable,
+#isleIsland.isle-translucent .isle-system-rate.unavailable,
+#isleIsland.isle-translucent .isle-system-detail,
+#isleIsland.isle-translucent .isle-system-arrow,
 #isleIsland.isle-translucent .isle-system-empty-hint { color: rgba(255, 255, 255, 0.7); }
+#isleIsland.isle-translucent .isle-system-detail.warm { color: #ffd60a; }
+#isleIsland.isle-translucent .isle-system-detail.hot { color: #ff453a; }
 #isleIsland.isle-translucent .isle-system-track { background-color: rgba(255, 255, 255, 0.16); }
 
 /* ── Devices ──────────────────────────────────────────── */
@@ -1279,6 +1361,103 @@
 .isle-devices-dense .isle-device-status, .isle-devices-dense .isle-device-none { font-size: 11px; }
 .isle-devices-dense .isle-device-level { min-width: 32px; font-size: 12px; }
 .isle-devices-scroll { -st-vfade-offset: 16px; }
+
+/* ── Home ─────────────────────────────────────────────── */
+
+/* A card per page with a tab, in the tabs' order (homeRules.js sizes and places them): one step lighter than the
+ * island, the device cards' tone, its 12 px corners concentric with the island's 32 at 20 px in, 10 px inside. Each
+ * but Music and Timer starts with its caption, the page's icon and name, dim, on a 24 px line whose text sits on the
+ * same baseline in every card (the music card's artist too); under it, the page at a glance. */
+.isle-home-card { padding: 10px; border-radius: 12px; background-color: #1c1c1e; transition-duration: 150ms; }
+.isle-home-card:hover { background-color: #242426; }
+.isle-home-card:focus { background-color: #2c2c2e; }
+.isle-home-card-music { padding: 0; }
+.isle-home-content { spacing: 6px; }
+.isle-home-caption { height: 24px; spacing: 6px; }
+.isle-home-caption-icon { margin-top: 1px; }
+.isle-home-caption-label { font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.68); }
+/* What waits: unseen notifications on a red pill, open reminders in the Reminders page's orange. */
+.isle-home-count { font-size: 12px; font-weight: 700; font-feature-settings: "tnum"; }
+.isle-home-count-news { padding: 0 6px; border-radius: 99px; color: #ffffff; background-color: #ff453a; }
+.isle-home-count-reminders { color: #ff9f0a; }
+.isle-home-quiet-box { spacing: 6px; }
+.isle-home-quiet { font-size: 12px; color: rgba(255, 255, 255, 0.55); }
+.isle-home-rows { spacing: 6px; }
+.isle-home-row-title { font-size: 12px; font-weight: 600; color: #ffffff; }
+.isle-home-row-detail { font-size: 11px; color: rgba(255, 255, 255, 0.55); }
+.isle-home-row-figure { font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.75); font-feature-settings: "tnum"; }
+.isle-home-row-figure.critical { color: #ff453a; }
+.isle-home-figure { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; color: #ffffff; font-feature-settings: "tnum"; }
+.isle-home-more { padding-top: 2px; font-size: 11px; color: rgba(255, 255, 255, 0.55); }
+
+/* Music: a cover large enough fills the card (cropped to fill) under a thin, even shade, so its colours show and its
+ * words, times and buttons, each with a soft shadow of its own, read on a bright cover. */
+.isle-home-music { border-radius: 12px; }
+.isle-home-music-shade { border-radius: 12px; background-color: rgba(0, 0, 0, 0.2); }
+.isle-home-music.cover .isle-home-music-artist, .isle-home-music.cover .isle-home-music-album,
+.isle-home-music.cover .isle-home-music-title, .isle-home-music.cover .isle-time {
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.isle-home-music.cover .isle-home-music-transport StIcon { icon-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.isle-home-music .isle-time { color: rgba(255, 255, 255, 0.85); }
+.isle-home-music-player { padding: 10px 10px 8px 10px; }
+.isle-home-music-caption { height: 28px; spacing: 8px; }
+.isle-home-music-artist { font-size: 12px; font-weight: 600; color: #ffffff; }
+.isle-home-music-album { font-size: 11px; color: rgba(255, 255, 255, 0.86); }
+.isle-home-music-title { font-size: 16px; font-weight: 700; letter-spacing: -0.2px; color: #ffffff; }
+.isle-home-music .isle-player-progress { padding-top: 2px; }
+.isle-home-music-transport { spacing: 16px; }
+.isle-home-music .isle-play { padding: 4px; }
+
+/* Timer: the ring (the time in its middle) over its buttons, each named under it; the stack centred in the card. */
+.isle-home-timer { spacing: 8px; }
+.isle-home-timer-time { font-size: 17px; font-weight: 600; letter-spacing: -0.2px; font-feature-settings: "tnum"; }
+.isle-home-timer-controls { spacing: 20px; }
+.isle-home-timer-control { min-width: 40px; spacing: 3px; }
+.isle-home-timer-button { padding: 6px; }
+.isle-home-timer-label { font-size: 10px; font-weight: 500; color: rgba(255, 255, 255, 0.6); }
+
+.isle-home-card-calendar { padding: 10px 10px 7px; }
+.isle-home-card-calendar .isle-home-content { spacing: 0; }
+.isle-home-card-calendar .isle-home-caption { height: 20px; }
+.isle-home-month { font-size: 12px; font-weight: 600; color: #ff6961; }
+/* Its seven columns share the card's width alike (MonthGrid `fill`); 20 px each at least (22 on Large). */
+.isle-home-card-calendar .isle-cal-weekday, .isle-home-card-calendar .isle-cal-cell { width: 0; min-width: 20px; }
+.isle-page.isle-large .isle-home-card-calendar .isle-cal-weekday, .isle-page.isle-large .isle-home-card-calendar .isle-cal-cell { min-width: 22px; }
+.isle-page.isle-large .isle-home-card-calendar .isle-cal-weekdays { padding-bottom: 5px; }
+.isle-home-card-calendar .isle-cal-grid .isle-cal-dot { width: 2px; height: 2px; border-radius: 1px; }
+.isle-home-card-calendar .isle-cal-day { width: 18px; height: 18px; }
+.isle-home-card-calendar .isle-cal-six-weeks .isle-cal-day { width: 15px; height: 15px; font-size: 10px; }
+.isle-page.isle-large .isle-home-card-calendar .isle-cal-day { width: 22px; height: 22px; }
+
+/* Reminders keep the Reminders page's 18 px ring and orange tick. */
+.isle-home-reminder { min-height: 20px; spacing: 6px; }
+.isle-home-reminder .isle-reminder-check { margin-top: 1px; }
+.isle-home-news { spacing: 6px; }
+.isle-home-news-rows { spacing: 2px; }
+
+.isle-home-usage { spacing: 8px; }
+.isle-home-usage-limit { spacing: 4px; }
+.isle-home-usage-line { spacing: 6px; }
+.isle-home-usage .isle-usage-track, .isle-home-usage .isle-usage-fill { height: 4px; border-radius: 2px; }
+
+.isle-home-system { spacing: 10px; }
+.isle-home-system-meter { spacing: 5px; }
+.isle-home-apps { spacing: 2px; }
+.isle-home-app { spacing: 6px; }
+.isle-home-device { height: 20px; spacing: 6px; }
+
+/* Large: a taller caption line for the larger type, the picture strip as much taller. */
+.isle-page.isle-large .isle-home-caption { height: 27px; }
+.isle-page.isle-large .isle-home-music-caption { height: 32px; }
+.isle-page.isle-large .isle-home-reminder { min-height: 23px; }
+.isle-page.isle-large .isle-home-device { height: 23px; }
+.isle-page.isle-large .isle-home-timer { spacing: 10px; }
+.isle-page.isle-large .isle-home-timer-controls { spacing: 26px; }
+.isle-page.isle-large .isle-home-timer-control { min-width: 48px; spacing: 4px; }
+.isle-page.isle-large .isle-home-timer-button { padding: 8px; }
+.isle-page.isle-large .isle-home-rows { spacing: 10px; }
+.isle-page.isle-large .isle-home-usage { spacing: 14px; }
+.isle-page.isle-large .isle-home-usage-limit, .isle-page.isle-large .isle-home-system-meter { spacing: 7px; }
 
 /* Focused (from the keyboard), a button lights up: no ring around it. */
 .isle-pill:focus, .isle-pill-small:focus, .isle-notification-row:focus, .isle-output-button:focus,
@@ -1330,6 +1509,10 @@
 .isle-page.isle-large .isle-cal-day-name { font-size: 15.5px; }
 .isle-page.isle-large .isle-cal-today { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-add { font-size: 14.5px; }
+.isle-page.isle-large .isle-cal-action { font-size: 12.5px; }
+.isle-page.isle-large .isle-cal-field-label { font-size: 12.5px; }
+.isle-page.isle-large .isle-cal-form-entry, .isle-page.isle-large .isle-cal-time-entry { font-size: 13.5px; }
+.isle-page.isle-large .isle-cal-time-error { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-preview { font-size: 13.5px; }
 .isle-page.isle-large .isle-cal-target-name { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-target-row-name { font-size: 14.5px; }
@@ -1387,6 +1570,9 @@
 .isle-page.isle-large .isle-apps-time { font-size: 13.5px; }
 .isle-page.isle-large .isle-system-name { font-size: 14.5px; }
 .isle-page.isle-large .isle-system-value { font-size: 14.5px; }
+.isle-page.isle-large .isle-system-detail { font-size: 13.5px; }
+.isle-page.isle-large .isle-system-arrow { font-size: 13.5px; }
+.isle-page.isle-large .isle-system-rate { font-size: 14.5px; }
 .isle-page.isle-large .isle-system-empty-title { font-size: 15.5px; }
 .isle-page.isle-large .isle-system-empty-hint { font-size: 13.5px; }
 .isle-page.isle-large .isle-device-name { font-size: 15.5px; }
@@ -1396,6 +1582,21 @@
 .isle-page.isle-large .isle-devices-dense .isle-device-name { font-size: 14.5px; }
 .isle-page.isle-large .isle-devices-dense .isle-device-status, .isle-page.isle-large .isle-devices-dense .isle-device-none { font-size: 12.5px; }
 .isle-page.isle-large .isle-devices-dense .isle-device-level { font-size: 13.5px; }
+.isle-page.isle-large .isle-home-caption-label { font-size: 13.5px; }
+.isle-page.isle-large .isle-home-count { font-size: 13.5px; }
+.isle-page.isle-large .isle-home-quiet { font-size: 13.5px; }
+.isle-page.isle-large .isle-home-row-title { font-size: 13.5px; }
+.isle-page.isle-large .isle-home-row-detail { font-size: 12.5px; }
+.isle-page.isle-large .isle-home-row-figure { font-size: 13.5px; }
+.isle-page.isle-large .isle-home-figure { font-size: 22.5px; }
+.isle-page.isle-large .isle-home-more { font-size: 12.5px; }
+.isle-page.isle-large .isle-home-music-artist { font-size: 13.5px; }
+.isle-page.isle-large .isle-home-music-album { font-size: 12.5px; }
+.isle-page.isle-large .isle-home-music-title { font-size: 18px; }
+.isle-page.isle-large .isle-home-timer-time { font-size: 19px; }
+.isle-page.isle-large .isle-home-timer-label { font-size: 11px; }
+.isle-page.isle-large .isle-home-month { font-size: 13.5px; }
+.isle-page.isle-large .isle-home-card-calendar .isle-cal-six-weeks .isle-cal-day { font-size: 11px; }
 /* Large type: end */
 
 /* ── Glass theme ──────────────────────────────────────── */
@@ -1501,6 +1702,25 @@
 #isleIsland.isle-translucent .isle-device-card.low .isle-device-level,
 #isleIsland.isle-translucent .isle-device-card.low .isle-device-connected { color: #ff968d; }
 #isleIsland.isle-glass-dark .isle-device-card { background-color: rgba(255, 255, 255, 0.1); }
+/* Home's cards: a second, lighter layer of the same glass (no blur of their own), with a 1 px hairline inside. */
+#isleIsland.isle-translucent .isle-home-card { padding: 9px; border: 1px solid rgba(255, 255, 255, 0.1); background-color: rgba(255, 255, 255, 0.08); }
+#isleIsland.isle-translucent .isle-home-card:hover { background-color: rgba(255, 255, 255, 0.12); }
+#isleIsland.isle-translucent .isle-home-card-music { padding: 0; }
+/* Its words 10 px in, as on every card: 9 inside the hairline. */
+#isleIsland.isle-translucent .isle-home-music-player { padding: 9px 9px 7px 9px; }
+#isleIsland.isle-translucent .isle-home-card-calendar { padding: 9px 9px 6px; }
+#isleIsland.isle-translucent .isle-home-music .isle-time { color: rgba(255, 255, 255, 0.88); }
+#isleIsland.isle-glass-dark .isle-home-card { background-color: rgba(255, 255, 255, 0.1); }
+#isleIsland.isle-glass-dark .isle-home-card:hover { background-color: rgba(255, 255, 255, 0.15); }
+#isleIsland.isle-translucent .isle-home-month { color: #ff968d; }
+#isleIsland.isle-translucent .isle-home-caption-label,
+#isleIsland.isle-translucent .isle-home-quiet,
+#isleIsland.isle-translucent .isle-home-row-detail,
+#isleIsland.isle-translucent .isle-home-more,
+#isleIsland.isle-translucent .isle-home-timer-label { color: rgba(255, 255, 255, 0.7); }
+#isleIsland.isle-translucent .isle-home-row-figure { color: rgba(255, 255, 255, 0.83); }
+#isleIsland.isle-translucent .isle-home-row-figure.critical { color: #ff968d; }
+#isleIsland.isle-translucent .isle-home-count-reminders { color: #ffb340; }
 #isleIsland.isle-glass-dark .isle-device-tile { background-color: rgba(255, 255, 255, 0.1); }
 #isleIsland.isle-translucent .isle-segment:focus { color: #ffffff; }
 
@@ -1656,10 +1876,11 @@
 #isleIsland.isle-translucent .isle-usage-dot:hover { background-color: rgba(255, 255, 255, 0.55); }
 #isleIsland.isle-translucent .isle-usage-dot.shown { background-color: #ffffff; }
 #isleIsland.isle-translucent .isle-cal-dot { background-color: rgba(255, 255, 255, 0.68); }
-#isleIsland.isle-translucent .isle-cal-dot.on-today { background-color: #ffffff; }
+#isleIsland.isle-translucent .isle-cal-day.today .isle-cal-dot { background-color: #ffffff; }
 #isleIsland.isle-translucent .isle-cal-day:hover { background-color: rgba(255, 255, 255, 0.16); }
 #isleIsland.isle-translucent .isle-cal-day.selected { background-color: rgba(255, 255, 255, 0.26); }
 #isleIsland.isle-translucent .isle-cal-day.today { background-color: #ff453a; }
+#isleIsland.isle-translucent .isle-cal-day.current-day { color: #ff968d; }
 #isleIsland.isle-translucent .isle-cal-day.today:hover { background-color: #ff5f55; }
 
 /* Signal colours lifted for the lighter grey, so they read without glaring: red, green, orange text and icons, links. */

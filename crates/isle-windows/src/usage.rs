@@ -1592,11 +1592,65 @@ pub fn alert_subtitle(window: &str, when: Option<&str>) -> String {
     }
 }
 
+/// Each plan's limit most used (id, name, share, and whether it is at `critical`), for the Home card; a plan that
+/// reports no limit is left out.
+pub fn most_used(providers: &[Provider], critical: f64) -> Vec<(String, String, f64, bool)> {
+    providers
+        .iter()
+        .filter_map(|provider| {
+            let most = provider
+                .windows
+                .iter()
+                .map(|window| window.percent)
+                .max_by(f64::total_cmp)?;
+            let (shown, _) = level(most, critical, critical);
+            Some((
+                provider.id.clone(),
+                provider.name.clone(),
+                most,
+                f64::from(shown) >= critical,
+            ))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn home_shows_each_plans_limit_most_used() {
+        let plan = |id: &str, shares: &[f64]| Provider {
+            id: id.into(),
+            name: id.to_uppercase(),
+            windows: shares
+                .iter()
+                .map(|&percent| Window {
+                    label: "Session".into(),
+                    percent,
+                    resets_at_ms: 0,
+                })
+                .collect(),
+            ..Provider::default()
+        };
+        let rows = most_used(
+            &[
+                plan("claude", &[12.0, 64.0]),
+                plan("codex", &[]),
+                plan("agy", &[96.0]),
+            ],
+            95.0,
+        );
+        assert_eq!(
+            rows,
+            [
+                ("claude".into(), "CLAUDE".into(), 64.0, false),
+                ("agy".into(), "AGY".into(), 96.0, true)
+            ]
+        );
+    }
 
     #[test]
     fn each_ai_is_shown_in_the_colour_of_its_own_mark() {

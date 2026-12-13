@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The Calendar page's rules that need no GNOME: `node --experimental-default-type=module --test tests/extension/*.test.js`.
+// The Calendar page's rules that need no GNOME: `node --test tests/extension/*.test.js`.
 
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {REMINDER_LATE_MS, occurrenceKey, parseReminderId, spanOf, standsInFor} from '../../gnome-extension/src/calendarRules.js';
+import {REMINDER_LATE_MS, alarmKey, alarmsDone, nextEventAlarm, parseReminderId, spanOf, standsInFor}
+    from '../../gnome-extension/src/calendarRules.js';
 
 const MINUTE = 60 * 1000;
 const NOW = new Date(2026, 9, 28, 8, 45).getTime();
@@ -46,7 +47,7 @@ test('Evolution\'s reminder id is read with or without its recurrence', () => {
 test('a reminder of an event whose alert is still to come is Isle\'s', () => {
     const reminder = parseReminderId(`work\nstandup\n${seconds(at(8, 45))}`);
     assert.equal(standsInFor(reminder, [event(at(9, 0))], state()), true);
-    // Another event, another calendar, an all-day one, or alerts off: the desktop's.
+    // Another event, another calendar, an all-day one, or an advance reminder with start-only alerts.
     assert.equal(standsInFor(reminder, [event(at(9, 0), {uid: 'review'})], state()), false);
     assert.equal(standsInFor(parseReminderId(`home\nstandup\n${seconds(at(8, 45))}`), [event(at(9, 0))], state()), false);
     assert.equal(standsInFor(reminder, [event(at(0, 0), {allDay: true})], state()), false);
@@ -69,15 +70,49 @@ test('an event Isle never alerted keeps its reminder', () => {
     assert.equal(standsInFor(late, [event(at(9, 0))], begun), false);
     // Alarmed but never on screen (Do Not Disturb then, or cleared at a lock): the desktop's reminder stays.
     const startsSoon = event(at(9, 0));
-    const alarmed = new Set([occurrenceKey(startsSoon)]);
+    const alarmed = new Set([alarmKey(startsSoon, 'advance')]);
     const reminder = parseReminderId(`work\nstandup\n${seconds(at(8, 56))}`);
     assert.equal(standsInFor(reminder, [startsSoon], state({now: at(8, 56).getTime(), alarmed})), false);
-    // On screen: one at the start is Isle's too, but not one long after it.
+    // At the start, use the start alert's visibility, independently of the advance alert.
     const shown = new Set(alarmed);
     const atStart = parseReminderId(`work\nstandup\n${seconds(at(9, 0))}`);
-    assert.equal(standsInFor(atStart, [startsSoon], state({now: at(9, 0).getTime(), alarmed, shown})), true);
+    const begunAt = at(9, 0).getTime();
+    alarmed.add(alarmKey(startsSoon, 'start'));
+    assert.equal(standsInFor(atStart, [startsSoon], state({now: begunAt, alarmed, shown})), false);
+    shown.add(alarmKey(startsSoon, 'start'));
+    assert.equal(standsInFor(atStart, [startsSoon], state({now: begunAt, alarmed, shown})), true);
+    assert.equal(standsInFor(atStart, [startsSoon], state({now: begunAt, leadMs: 0, alarmed, shown})), true);
+    assert.equal(standsInFor(atStart, [startsSoon], state({now: begunAt, leadMs: null, alarmed, shown})), false);
     const after = parseReminderId(`work\nstandup\n${seconds(new Date(at(9, 0).getTime() + REMINDER_LATE_MS))}`);
     assert.equal(standsInFor(after, [startsSoon], state({now: at(9, 15).getTime(), alarmed, shown})), false);
+});
+
+test('a timed event can alert before and at the start', () => {
+    const meeting = event(at(10));
+    for (const lead of [30, 60]) {
+        const advance = nextEventAlarm([meeting], lead * MINUTE, NOW, new Set());
+        assert.equal(advance.phase, 'advance');
+        assert.equal(advance.at, meeting.start.getTime() - lead * MINUTE);
+        const start = nextEventAlarm([meeting], lead * MINUTE, advance.at, new Set([advance.key]));
+        assert.equal(start.phase, 'start');
+        assert.equal(start.at, meeting.start.getTime());
+        assert.equal(nextEventAlarm([meeting], lead * MINUTE, start.at, new Set([advance.key, start.key])), null);
+    }
+});
+
+test('start-only, missed advance reminders, and simultaneous local events', () => {
+    const start = at(10);
+    const first = {ownId: 1, title: 'Standup', start};
+    const second = {...first, ownId: 2};
+    const allDay = {...first, allDay: true};
+    const pending = {...first, pending: true};
+    const firstAlarm = nextEventAlarm([allDay, pending, first, second], 0, NOW, new Set());
+    assert.equal(firstAlarm.phase, 'start');
+    assert.equal(firstAlarm.at, start.getTime());
+    const secondAlarm = nextEventAlarm([first, second], 30 * MINUTE, +start + 100, new Set([firstAlarm.key]));
+    assert.equal(secondAlarm.event, second);
+    assert.equal(secondAlarm.phase, 'start');
+    assert.equal(nextEventAlarm([second], 30 * MINUTE, +start + MINUTE, new Set()), null);
 });
 
 test('a recurring event\'s reminder is matched to its own occurrence', () => {
@@ -93,4 +128,47 @@ test('a recurring event\'s reminder is matched to its own occurrence', () => {
     // Without a recurrence line, the event as a whole.
     const whole = parseReminderId(`work\nstandup\n${seconds(at(8, 45))}`);
     assert.equal(standsInFor(whole, [today, tomorrow], state()), true);
+});
+
+test('an event alerts before it and again as it starts', () => {
+    const standup = event(at(9, 0));
+    const lead = 5 * MINUTE;
+    const first = nextEventAlarm([standup, event(at(10, 0), {uid: 'review'})], lead, at(8, 0).getTime(), new Set());
+    assert.deepEqual([first.event, first.at, first.phase], [standup, at(8, 55).getTime(), 'advance']);
+    // Once alerted before: at its start, before the next event's.
+    const alarmed = new Set([first.key]);
+    const second = nextEventAlarm([standup, event(at(10, 0), {uid: 'review'})], lead, at(8, 55).getTime(), alarmed);
+    assert.deepEqual([second.event, second.at, second.phase], [standup, at(9, 0).getTime(), 'start']);
+    // Both done: nothing more; all-day and pending events never alert.
+    alarmed.add(second.key);
+    assert.equal(nextEventAlarm([standup], lead, at(9, 0).getTime(), alarmed), null);
+    assert.equal(nextEventAlarm([event(at(0, 0), {allDay: true}), {...event(at(9, 0)), pending: true}], lead,
+        at(8, 0).getTime(), new Set()), null);
+    // Planned again a moment after the start (the events changed then): the start's alert still comes, not later.
+    const before = new Set([first.key]);
+    assert.equal(nextEventAlarm([standup], lead, at(9, 0).getTime() + 5000, before).phase, 'start');
+    assert.equal(nextEventAlarm([standup], lead, at(9, 0).getTime() + MINUTE, before), null);
+});
+
+test('the alert at the start is left out when the one before came as it started', () => {
+    const standup = event(at(9, 0));
+    // A minute's lead: a minute apart, both come.
+    assert.deepEqual(alarmsDone(standup, 'advance', at(8, 59).getTime()), [alarmKey(standup, 'advance')]);
+    // Late (the computer slept, or Isle started then): it already said "now".
+    assert.deepEqual(alarmsDone(standup, 'advance', at(9, 0).getTime() - 1000),
+        [alarmKey(standup, 'advance'), alarmKey(standup, 'start')]);
+    assert.deepEqual(alarmsDone(standup, 'start', at(9, 0).getTime()), [alarmKey(standup, 'start')]);
+});
+
+test('Isle\'s alert stands in for the reminder written into the events it adds', () => {
+    // isled writes TRIGGER:-PT5M with a 5 minute lead: the desktop reminds as Isle's alert goes.
+    const standup = event(at(9, 0));
+    const valarm = parseReminderId(`work\nstandup\n${seconds(at(8, 55))}`);
+    // Before Isle's alert, and once it was on screen: Isle's.
+    assert.equal(standsInFor(valarm, [standup], state({now: at(8, 55).getTime() - 500})), true);
+    const shown = new Set([alarmKey(standup, 'advance')]);
+    assert.equal(standsInFor(valarm, [standup], state({now: at(8, 55).getTime() + 500, alarmed: shown, shown})), true);
+    // In the moment between Isle's alarm and its alert on screen, the reminder stays until the alert shows (then
+    // the Notifications drop it: see `NotificationCenter.dropReminders`).
+    assert.equal(standsInFor(valarm, [standup], state({now: at(8, 55).getTime() + 10, alarmed: shown})), false);
 });

@@ -11,18 +11,25 @@ import {DEFAULT_ORDER, PROVIDER_ORDER, moveAmong, movePage, pageOrder, storedOrd
 test('none set is the order the tabs always had', () => {
     assert.deepEqual(pageOrder([]), DEFAULT_ORDER);
     assert.deepEqual(pageOrder(null), DEFAULT_ORDER);
-    assert.deepEqual(DEFAULT_ORDER, ['music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar', 'apps',
+    assert.deepEqual(DEFAULT_ORDER, ['home', 'music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar', 'apps',
         'devices', 'usage', 'system']);
 });
 
 test('a full order is kept as it is', () => {
-    const order = ['usage', 'devices', 'apps', 'music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar', 'system'];
+    const order = ['usage', 'devices', 'apps', 'music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar', 'system',
+        'home'];
     assert.deepEqual(pageOrder(order), order);
 });
 
 test('unknown names and repeats are dropped; the call never moves', () => {
     assert.deepEqual(pageOrder(['calendar', 'call', 'nope', 'calendar', 'music']),
-        ['calendar', 'apps', 'devices', 'usage', 'system', 'music', 'notifications', 'focus', 'reminders', 'shelf']);
+        ['home', 'calendar', 'apps', 'devices', 'usage', 'system', 'music', 'notifications', 'focus', 'reminders', 'shelf']);
+});
+
+test('Home goes first in an order stored before it was a page', () => {
+    assert.deepEqual(pageOrder(['calendar', 'music', 'notifications', 'focus', 'reminders', 'shelf', 'apps', 'devices',
+        'usage', 'system']), ['home', 'calendar', 'music', 'notifications', 'focus', 'reminders', 'shelf', 'apps', 'devices',
+        'usage', 'system']);
 });
 
 test('a page left out goes after the one it follows by default, or first', () => {
@@ -46,7 +53,7 @@ test('moving swaps with the neighbour and stops at the ends', () => {
 test('the default order is stored as none, so it follows Isle', () => {
     assert.deepEqual(storedOrder(DEFAULT_ORDER), []);
     assert.deepEqual(storedOrder(movePage(DEFAULT_ORDER, 'calendar', 1)),
-        ['music', 'notifications', 'focus', 'reminders', 'shelf', 'apps', 'calendar', 'devices', 'usage', 'system']);
+        ['home', 'music', 'notifications', 'focus', 'reminders', 'shelf', 'apps', 'calendar', 'devices', 'usage', 'system']);
 });
 
 test('the AI plans on the Usage page take the same rules, in their own order', () => {

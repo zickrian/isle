@@ -171,12 +171,12 @@ impl DevicesPage {
 
 /// One device's card in `rect`: its tile and icon, its name and status, its battery and level at the right.
 fn draw_card(cx: &Cx, device: &Device, rect: Rect, card: &Card, glass: &Glass) {
-    let fill = if glass.dark {
-        0.1
-    } else {
-        glass.quiet(0.07, 0.08)
-    };
-    cx.pill(rect, cx.px(CARD_RADIUS), cx.white(fill));
+    let flat = cx.white(match (glass.on, glass.dark) {
+        (true, true) => 0.1,
+        (true, false) => 0.08,
+        (false, _) => 0.07,
+    });
+    cx.pill(rect, cx.px(CARD_RADIUS), flat);
     let middle = rect.y + rect.h / 2.0;
     let percent = device.battery;
     let low = percent.is_some_and(|level| level <= LOW_BATTERY);
@@ -187,8 +187,8 @@ fn draw_card(cx: &Cx, device: &Device, rect: Rect, card: &Card, glass: &Glass) {
     // The tile and the device's icon on it.
     let tile = cx.px(card.tile);
     let tile_rect = Rect::new(rect.x + cx.px(card.left), middle - tile / 2.0, tile, tile);
-    let tile_fill = if glass.dark { 0.1 } else { 0.14 };
-    cx.pill(tile_rect, cx.px(card.tile_radius), cx.white(tile_fill));
+    let flat = cx.white(if glass.dark { 0.1 } else { 0.14 });
+    cx.pill(tile_rect, cx.px(card.tile_radius), flat);
     let icon = cx.px(card.icon);
     let (tx, ty) = tile_rect.middle();
     cx.icon(device.icon, tx - icon / 2.0, ty - icon / 2.0, icon, 1.0);

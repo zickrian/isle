@@ -24,7 +24,21 @@ export function textZoom(text, displays, {widest, tallest, usual}) {
         zoom = Math.max(1, Math.min(zoom, fits));
     if (share < 1)
         zoom = Math.min(zoom, Math.max(LEAST, share));
-    return Math.round(zoom * 100) / 100;
+    // To the hundredth below: rounded up, the island at its widest could pass the display by a pixel or two.
+    return Math.floor(zoom * 100 + 1e-6) / 100;
+}
+
+/** The open island's header at the usual size (CSS px), measured on GNOME 50 with Inter: each tab (icon, pill and the
+ * room between), the longest name a tab says while open ("Notifications"), the status at its fullest that stays
+ * (music bars, the timer's ring, the assistant's sparkle, date, time and gear), the capture button with its spacing
+ * (Settings → Look → Capture button), and the header's edges and gap. */
+const HEADER = {tab: 38.5, name: 97, status: 215, capture: 33, edges: 56};
+/** How wide the header is with `tabs` tabs (CSS px), the capture button if `capture`, and without the open tab's name
+ * (Settings → Icon-only tabs: the tabs as ever, the name alone gone) if `iconOnly`: with every page on and a call, it
+ * is the open island's widest part, wider than the lyrics. */
+export function headerWidth(tabs, capture = false, iconOnly = false) {
+    const named = tabs * HEADER.tab + (iconOnly ? 0 : HEADER.name);
+    return Math.ceil(named + HEADER.status + (capture ? HEADER.capture : 0) + HEADER.edges);
 }
 
 /** `css` with every px length outside its comments `zoom` times as large, to the hundredth of a pixel. */

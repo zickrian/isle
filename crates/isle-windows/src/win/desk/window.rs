@@ -298,10 +298,13 @@ fn apply(window: HWND, what: WindowCommand, area: Option<Rect>) -> Result<(), St
                 }
             }
             WindowCommand::Close => {
-                if ask_to_close(window) {
+                if !ask_to_close(window) {
+                    return Err(denied());
+                }
+                if settled(window, what, 40) {
                     Ok(())
                 } else {
-                    Err(denied())
+                    Err("it is still open: it may be asking whether to save, or it refused".into())
                 }
             }
             WindowCommand::Minimize | WindowCommand::Maximize | WindowCommand::Restore => {
@@ -310,10 +313,16 @@ fn apply(window: HWND, what: WindowCommand, area: Option<Rect>) -> Result<(), St
                     WindowCommand::Maximize => SW_MAXIMIZE,
                     _ => SW_RESTORE,
                 };
-                if ShowWindowAsync(window, show).as_bool() || IsWindow(Some(window)).as_bool() {
+                if !IsWindow(Some(window)).as_bool() {
+                    return Err("it closed meanwhile".into());
+                }
+                let _ = ShowWindowAsync(window, show);
+                if settled(window, what, 12) {
                     Ok(())
-                } else {
+                } else if !IsWindow(Some(window)).as_bool() {
                     Err("it closed meanwhile".into())
+                } else {
+                    Err("Windows asked it, but it stayed as it was".into())
                 }
             }
             WindowCommand::Tile(slot) => {
@@ -344,6 +353,25 @@ fn apply(window: HWND, what: WindowCommand, area: Option<Rect>) -> Result<(), St
             }
         }
     }
+}
+
+/// Whether `window` shows `what` done within `checks` looks 50 ms apart (Windows carries these out in the window's
+/// own time, and an app may refuse).
+fn settled(window: HWND, what: WindowCommand, checks: u32) -> bool {
+    for _ in 0..checks {
+        std::thread::sleep(Duration::from_millis(50));
+        let shows = unsafe {
+            what.took_effect(
+                IsIconic(window).as_bool(),
+                IsZoomed(window).as_bool(),
+                IsWindow(Some(window)).as_bool(),
+            )
+        };
+        if shows {
+            return true;
+        }
+    }
+    false
 }
 
 /// Brings `window` to the front, an ordinary window again if it was minimized; whether it is in front now. Windows

@@ -25,19 +25,36 @@ export function centreRoom(island, before, after) {
  * extension makes the bar (#94: a cover as tall as the island with the space below it), and is never smaller. */
 export const SIGN_CLEAR = 2;
 const SIGN_LEAST = 12;
+/** The music bars are this much shorter than the cover (CSS px), as wide. */
+const BARS_SHORTER = 8;
 
-/** `sizes` with its cover, ring and assistant no taller than `room`, each as much smaller as the cover is. */
-export function fitSigns(sizes, room) {
-    const art = Math.max(SIGN_LEAST, Math.min(sizes.art, Math.floor(room)));
-    if (art === sizes.art)
-        return sizes;
-    const share = art / sizes.art;
+/** `sizes` (CSS px) for an island whose body (where the signs sit) is `body` stage px tall at `scale` stage px to a
+ * CSS px: the cover whole stage pixels, no taller than the body leaves clear of its edge, and as odd or even as the
+ * body, so it is centred to the pixel; the timer's ring and the bars as wide as the cover (the same room at both
+ * ends, the same gap to the clock), the bars shorter by BARS_SHORTER (an even number of stage px); the assistant as
+ * much smaller as the cover is. */
+export function fitSigns(sizes, body, scale = 1) {
+    const height = Math.round(body);
+    const least = Math.ceil(SIGN_LEAST * scale);
+    let art = Math.max(least, Math.min(Math.round(sizes.art * scale), Math.floor(height - 2 * SIGN_CLEAR * scale)));
+    if ((height - art) % 2)
+        art -= art > least ? 1 : -1;
+    const shorter = 2 * Math.round(BARS_SHORTER * scale / 2);
+    const share = art / scale / sizes.art;
+    const same = share === 1;
+    // An icon (the moon, a call's phone) as odd or even as the body too, a pixel smaller if need be.
+    const icon = size => {
+        const stage = Math.round(size * scale);
+        return (stage - (height - stage) % 2) / scale;
+    };
     return {
         ...sizes,
-        art,
-        artRadius: Math.max(3, Math.round(sizes.artRadius * share)),
-        ring: Math.round(sizes.ring * share),
-        bars: Math.round(sizes.bars * share),
-        bot: Math.round(sizes.bot * share * 2) / 2,
+        moon: icon(sizes.moon),
+        call: icon(sizes.call),
+        art: art / scale,
+        artRadius: same ? sizes.artRadius : Math.max(3, Math.round(sizes.artRadius * share)),
+        ring: art / scale,
+        bars: (art - shorter) / scale,
+        bot: same ? sizes.bot : Math.round(sizes.bot * share * 2) / 2,
     };
 }

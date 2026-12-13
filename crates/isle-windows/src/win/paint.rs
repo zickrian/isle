@@ -4,16 +4,20 @@
 //! Drawing helpers on Direct2D: the island's outline as a geometry, text with the GNOME island's
 //! letter-spacing, and Isle's own SVG icons (the files the GNOME extension ships), drawn as they are.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_F, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
     D2D1_GRADIENT_STOP,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL,
-    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2, D2D1_LAYER_OPTIONS1_NONE,
-    D2D1_LAYER_PARAMETERS1, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_SWEEP_DIRECTION_CLOCKWISE,
-    D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, ID2D1DeviceContext5, ID2D1Geometry, ID2D1PathGeometry,
-    ID2D1RenderTarget, ID2D1SvgDocument, ID2D1SvgGlyphStyle,
+    D2D1_COMBINE_MODE_UNION, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2,
+    D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
+    D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, ID2D1DeviceContext5,
+    ID2D1Geometry, ID2D1LinearGradientBrush, ID2D1PathGeometry, ID2D1RenderTarget,
+    ID2D1SvgDocument, ID2D1SvgGlyphStyle,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, IDWriteTextFormat3, IDWriteTextLayout1,
@@ -143,9 +147,35 @@ pub fn geometry(context: &ID2D1DeviceContext5, outline: &Outline) -> Result<ID2D
             }
         }
         sink.Close()?;
-        Ok(path)
+        // A split pill's capsules still joined as they part: what joins them united with them, one outline (its
+        // rim drawn round the whole, never across a join). Only over the parting's 320 ms.
+        let necks = outline.fitted().necks(NECK_POINTS);
+        if necks.is_empty() {
+            return Ok(path);
+        }
+        let joins = factory.CreatePathGeometry()?;
+        let sink = joins.Open()?;
+        for neck in &necks {
+            let mut points = neck.iter().map(|&(x, y)| point(x, y));
+            if let Some(first) = points.next() {
+                sink.BeginFigure(first, D2D1_FIGURE_BEGIN_FILLED);
+                for p in points {
+                    sink.AddLine(p);
+                }
+                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+            }
+        }
+        sink.Close()?;
+        let united = factory.CreatePathGeometry()?;
+        let sink = united.Open()?;
+        path.CombineWithGeometry(&joins, D2D1_COMBINE_MODE_UNION, None, 0.25, &sink)?;
+        sink.Close()?;
+        Ok(united)
     }
 }
+
+/// How many points along each of a split pill's joins as they part (`Outline::necks`).
+const NECK_POINTS: usize = 24;
 
 /// Everything `draw` draws, kept within `mask` and at `opacity`.
 pub fn within(
@@ -274,6 +304,17 @@ pub struct Text {
 }
 
 impl Text {
+    /// The room its last letter leaves after its ink, in pixels (DirectWrite's overhang past the layout's box,
+    /// which starts at the line's left and is as wide as its most).
+    pub fn ink_after(&self) -> f64 {
+        unsafe {
+            let most = f64::from(self.layout.GetMaxWidth());
+            self.layout.GetOverhangMetrics().map_or(0.0, |overhang| {
+                self.width - (most + f64::from(overhang.right))
+            })
+        }
+    }
+
     pub fn new(
         graphics: &Graphics,
         words: &str,
@@ -537,6 +578,17 @@ pub fn draw_cover(
     radius: f64,
     opacity: f64,
 ) -> Result<()> {
+    draw_cover_in(context, bitmap, [x, y, size, size], radius, opacity)
+}
+
+/// `bitmap` filling a rounded rectangle (left, top, width, height in pixels), cropped to its middle as a cover is.
+pub fn draw_cover_in(
+    context: &ID2D1DeviceContext5,
+    bitmap: &windows::Win32::Graphics::Direct2D::ID2D1Bitmap1,
+    [x, y, width, height]: [f64; 4],
+    radius: f64,
+    opacity: f64,
+) -> Result<()> {
     use windows::Win32::Graphics::Direct2D::{
         D2D1_BITMAP_BRUSH_PROPERTIES1, D2D1_BRUSH_PROPERTIES, D2D1_EXTEND_MODE_CLAMP as CLAMP,
         D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_ROUNDED_RECT,
@@ -547,8 +599,8 @@ pub fn draw_cover(
             f64::from(pixels.width.max(1)),
             f64::from(pixels.height.max(1)),
         );
-        let k = size / w.min(h);
-        let (dx, dy) = (x - (w * k - size) / 2.0, y - (h * k - size) / 2.0);
+        let k = (width / w).max(height / h);
+        let (dx, dy) = (x - (w * k - width) / 2.0, y - (h * k - height) / 2.0);
         let brush = context.CreateBitmapBrush(
             bitmap,
             Some(&D2D1_BITMAP_BRUSH_PROPERTIES1 {
@@ -573,8 +625,8 @@ pub fn draw_cover(
                 rect: D2D_RECT_F {
                     left: x as f32,
                     top: y as f32,
-                    right: (x + size) as f32,
-                    bottom: (y + size) as f32,
+                    right: (x + width) as f32,
+                    bottom: (y + height) as f32,
                 },
                 radiusX: radius as f32,
                 radiusY: radius as f32,
@@ -779,44 +831,132 @@ pub fn circle(
     Ok(())
 }
 
+/// The gradients' brushes made so far, on the Direct2D device they were made on: one for each pair of colours (at
+/// full strength, rounded to 8 bits), each moved and faded to where it is used. Their users draw on every frame
+/// of what shows them: the Home Music card's shade (five stretches), a segmented control's checked segment, an
+/// alert's badge; with the cache those make nothing new each frame, a fade only while it eases.
+struct Gradients {
+    device: usize,
+    brushes: HashMap<[u8; 8], ID2D1LinearGradientBrush>,
+}
+
+thread_local! {
+    static GRADIENTS: RefCell<Gradients> = RefCell::new(Gradients {
+        device: 0,
+        brushes: HashMap::new(),
+    });
+}
+
+/// More pairs than any frame draws: past it (eases that ran through many), they are made anew as needed.
+const GRADIENTS_KEPT: usize = 256;
+
+/// A brush fading from `top` at `from` to `bottom` at `to`; None where both are clear.
+fn linear(
+    context: &ID2D1DeviceContext5,
+    from: (f64, f64),
+    to: (f64, f64),
+    top: D2D1_COLOR_F,
+    bottom: D2D1_COLOR_F,
+) -> Result<Option<ID2D1LinearGradientBrush>> {
+    let (top, bottom) = (shown(top), shown(bottom));
+    // Their common strength as the brush's opacity, so a fade keeps the same brush.
+    let opacity = top.a.max(bottom.a);
+    if opacity <= 0.0 {
+        return Ok(None);
+    }
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let full = |c: D2D1_COLOR_F| [byte(c.r), byte(c.g), byte(c.b), byte(c.a / opacity)];
+    let (top, bottom) = (full(top), full(bottom));
+    let key = [
+        top[0], top[1], top[2], top[3], bottom[0], bottom[1], bottom[2], bottom[3],
+    ];
+    unsafe {
+        let device = context.GetDevice()?.as_raw() as usize;
+        let brush = GRADIENTS.with_borrow_mut(|cache| -> Result<ID2D1LinearGradientBrush> {
+            // Another device (the last one lost): its brushes can't draw on this one.
+            if cache.device != device || cache.brushes.len() >= GRADIENTS_KEPT {
+                cache.brushes.clear();
+                cache.device = device;
+            }
+            if let Some(brush) = cache.brushes.get(&key) {
+                return Ok(brush.clone());
+            }
+            let rgba = |[r, g, b, a]: [u8; 4]| {
+                color(
+                    f64::from(r) / 255.0,
+                    f64::from(g) / 255.0,
+                    f64::from(b) / 255.0,
+                    f64::from(a) / 255.0,
+                )
+            };
+            let stops = [
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: rgba(top),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: rgba(bottom),
+                },
+            ];
+            let target: ID2D1RenderTarget = context.cast()?;
+            let collection = target.CreateGradientStopCollection(
+                &stops,
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?;
+            let brush = context.CreateLinearGradientBrush(
+                &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES::default(),
+                None,
+                &collection,
+            )?;
+            cache.brushes.insert(key, brush.clone());
+            Ok(brush)
+        })?;
+        brush.SetStartPoint(Vector2 {
+            x: from.0 as f32,
+            y: from.1 as f32,
+        });
+        brush.SetEndPoint(Vector2 {
+            x: to.0 as f32,
+            y: to.1 as f32,
+        });
+        brush.SetOpacity(opacity);
+        Ok(Some(brush))
+    }
+}
+
 /// A rounded rectangle filled top to bottom from `top` to `bottom` (an alert's badge, lit from the top).
-#[allow(clippy::too_many_arguments)]
 pub fn gradient_pill(
     context: &ID2D1DeviceContext5,
-    [left, y, width, height]: [f64; 4],
+    bounds: [f64; 4],
     radius: f64,
     top: D2D1_COLOR_F,
     bottom: D2D1_COLOR_F,
 ) -> Result<()> {
+    let [left, y, _, height] = bounds;
+    fill_fading(
+        context,
+        bounds,
+        radius,
+        ((left, y), (left, y + height)),
+        (top, bottom),
+    )
+}
+
+/// A rounded rectangle filled from `colors.0` at `ends.0` to `colors.1` at `ends.1`.
+fn fill_fading(
+    context: &ID2D1DeviceContext5,
+    [left, y, width, height]: [f64; 4],
+    radius: f64,
+    (from, to): ((f64, f64), (f64, f64)),
+    (top, bottom): (D2D1_COLOR_F, D2D1_COLOR_F),
+) -> Result<()> {
     use windows::Win32::Graphics::Direct2D::D2D1_ROUNDED_RECT;
+    let Some(brush) = linear(context, from, to, top, bottom)? else {
+        return Ok(());
+    };
     unsafe {
-        let stops = [
-            D2D1_GRADIENT_STOP {
-                position: 0.0,
-                color: shown(top),
-            },
-            D2D1_GRADIENT_STOP {
-                position: 1.0,
-                color: shown(bottom),
-            },
-        ];
-        let target: ID2D1RenderTarget = context.cast()?;
-        let collection =
-            target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
-        let brush = context.CreateLinearGradientBrush(
-            &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                startPoint: Vector2 {
-                    x: left as f32,
-                    y: y as f32,
-                },
-                endPoint: Vector2 {
-                    x: left as f32,
-                    y: (y + height) as f32,
-                },
-            },
-            None,
-            &collection,
-        )?;
         context.FillRoundedRectangle(
             &D2D1_ROUNDED_RECT {
                 rect: D2D_RECT_F {

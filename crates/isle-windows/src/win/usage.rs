@@ -48,9 +48,6 @@ use crate::usage::{
 
 /// What its work off the island's thread sends the island's window.
 pub const MESSAGE: u32 = WM_APP + 12;
-/// Its timers' ids on the island's window: 22 and 23.
-#[allow(dead_code)]
-pub const TIMERS: [usize; 2] = [22, 23];
 /// While the screen is locked, it looks whether it still is this often (Windows tells only windows that ask, and
 /// this thread has none): unlocked, what came due meanwhile is read.
 const LOCK_LOOK: Duration = Duration::from_secs(60);
@@ -643,6 +640,7 @@ pub fn when(ms: i64, twelve: bool, now_ms: i64, ahead: bool) -> String {
     let moment = crate::clock::Moment {
         hour: u32::from(at.wHour),
         minute: u32::from(at.wMinute),
+        second: 0,
         weekday: u32::from(at.wDayOfWeek),
         day: u32::from(at.wDay),
         month: u32::from(at.wMonth),
@@ -712,11 +710,6 @@ impl App {
         }
     }
 
-    /// One of its TIMERS fired.
-    pub(super) fn usage_timer(&mut self, id: usize) {
-        let _ = id;
-    }
-
     /// Settings changed (or Isle started): what to read, and how the page shows it.
     pub(super) fn usage_settings(&mut self) {
         let s = &self.settings;
@@ -745,7 +738,14 @@ impl App {
     /// plan found yet there is no such page to open: then who is signed in is looked at again, so a plan signed
     /// in to since has its tab the next time, with nothing in Settings to switch off and on.
     pub(super) fn usage_opened(&mut self) {
-        if self.island.state == State::Open && self.island.page() == Kind::Usage {
+        let open = self.island.state == State::Open;
+        if open
+            && self.island.page() == Kind::Home
+            && self.island.home_cards().contains(&Kind::Usage)
+        {
+            // Home's card: fresh numbers, drawn as they come, nothing growing in.
+            self.usage.refresh();
+        } else if open && self.island.page() == Kind::Usage {
             self.usage.refresh();
             self.island.usage.activate(Instant::now());
         } else if self.settings.usage_enabled && !self.island.usage.available() {

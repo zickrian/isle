@@ -30,6 +30,7 @@ mod tasks;
 mod whisper;
 
 use std::collections::{HashSet, VecDeque};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use jiff::civil::Date;
@@ -52,7 +53,7 @@ use isle_assistant::request::{one_line, said, soften};
 
 use self::brain::{Brain, Failure};
 pub use self::brain::{Installed, Provider, install_dirs};
-use self::chat::{Chat, Item, Keep};
+use self::chat::{Chat, ChatImages, Item, Keep, Pasted, Saved};
 pub use self::child::kill_all;
 pub use self::claude::config_dir as claude_config_dir;
 pub use self::codex::user_home as codex_home;
@@ -235,6 +236,8 @@ pub enum Command {
     Warm(Box<Context>),
     Listen(Box<Context>),
     Ask(String, Box<Context>),
+    /// A typed request with the pictures pasted with it, read but not saved yet (see `Talk::images`).
+    AskWithImages(String, Vec<Pasted>, Box<Context>),
     Stop,
     End,
     /// What the actions handed out as `step` did, as JSON `[{type, ok, detail}]`.
@@ -341,6 +344,30 @@ impl AssistantService {
         self.send(Command::Ask(
             text.to_owned(),
             Box::new(context(context_json)?),
+        ))
+    }
+
+    /// Answers a typed request with up to four pasted PNG pictures (`chat::MAX_IMAGES`). They are read and scaled
+    /// here, off the event loop, and saved only as the request begins (after an ended conversation is cleared).
+    async fn ask_with_images(
+        &self,
+        text: &str,
+        images: Vec<Vec<u8>>,
+        context_json: &str,
+        #[zbus(connection)] connection: &Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<()> {
+        crate::caller::shell_only(connection, &header).await?;
+        self.free_for(true)?;
+        let context = context(context_json)?;
+        let pasted = tokio::task::spawn_blocking(move || chat::prepare_images(&images))
+            .await
+            .map_err(|err| fdo::Error::Failed(err.to_string()))?
+            .map_err(|err| fdo::Error::InvalidArgs(format!("{err:#}")))?;
+        self.send(Command::AskWithImages(
+            text.to_owned(),
+            pasted,
+            Box::new(context),
         ))
     }
 
@@ -933,23 +960,42 @@ struct Talk {
     chat: Chat,
     store: Store<Chat>,
     undo: Option<(Chat, tokio::time::Instant)>,
+    /// The pictures pasted into either. Every change of conversation deletes those neither refers to, so a
+    /// request's pictures are saved only once its conversation is the current one (`turn`), never before.
+    images: ChatImages,
 }
 
 impl Talk {
     /// The saved conversation, unless it ended while isled was not running (a day ago, say): that one is
     /// deleted now, the AI's copy too.
     fn load(keep: Keep) -> Self {
-        let mut store = Store::new("chat");
+        Self::load_from(&data_dir(), keep)
+    }
+
+    /// `load`, from `dir` (tests point it at a temporary folder).
+    fn load_from(dir: &std::path::Path, keep: Keep) -> Self {
+        let mut store = Store::at(dir.join("chat.json"));
         let mut chat: Chat = store.load();
         if chat.expired(chat::now_ms(), keep) {
             Self::delete(&chat);
             store.remove();
             chat = Chat::default();
         }
-        Self {
+        let talk = Self {
             chat,
             store,
             undo: None,
+            images: ChatImages::new(dir.join("chat-images")),
+        };
+        talk.prune_images();
+        talk
+    }
+
+    /// Deletes the pictures neither the conversation nor the one kept for Undo refers to.
+    fn prune_images(&self) {
+        match &self.undo {
+            Some((old, _)) => self.images.prune(&[&self.chat, old]),
+            None => self.images.prune(&[&self.chat]),
         }
     }
 
@@ -971,6 +1017,7 @@ impl Talk {
         } else {
             self.store.save(&self.chat);
         }
+        self.prune_images();
     }
 
     /// Ends the conversation: the island's, the saved one and the AI's are all deleted.
@@ -978,6 +1025,7 @@ impl Talk {
         session.drop_conversation();
         self.chat = Chat::default();
         self.store.remove();
+        self.prune_images();
     }
 
     /// Ends it if it is over (see `Chat::expired`); true if it was.
@@ -988,6 +1036,28 @@ impl Talk {
         }
         over
     }
+}
+
+/// Saves the pictures pasted with a request into the conversation it joins, once the AI that will read them is
+/// known: one that reads none says so before anything is sent.
+fn keep_pictures(talk: &Talk, session: &Session, pasted: &[Pasted]) -> Result<Vec<Saved>, Failure> {
+    if pasted.is_empty() {
+        return Ok(Vec::new());
+    }
+    if let Some(provider) = session.provider.filter(|provider| !provider.takes_images()) {
+        let error = format!("{} can’t read pictures", provider.name());
+        return Err(Failure::from((
+            error.as_str(),
+            "Ask in words, or pick Claude Code, Codex or opencode in Settings → Assistant.",
+        )));
+    }
+    talk.images.save(pasted).map_err(|err| {
+        warn!("could not save a pasted picture: {err}");
+        Failure::from((
+            "Couldn’t keep the picture",
+            "Check there is room on the disk, then paste it again.",
+        ))
+    })
 }
 
 /// The local date, by which the chat starts afresh each day.
@@ -1143,12 +1213,33 @@ pub async fn run(iface: InterfaceRef<AssistantService>, data: Sources, mut comma
                     &data,
                     &mut session,
                     &mut talk,
-                    Some(text),
+                    Some((text, Vec::new())),
                     &mut commands,
                     &mut later,
                 )
                 .await;
                 // A command it ran and stopped following (Cancel, or out of time) is followed on.
+                look_after_tasks(&iface, &mut following).await;
+                interrupted
+            }
+            Command::AskWithImages(text, images, context) => {
+                keep = Keep::parse(&context.keep_chat);
+                if talk.end_if_over(&mut session, keep) {
+                    show_history(&iface, &talk.chat).await;
+                }
+                session.resume(today());
+                session.adopt(*context);
+                session.open = true;
+                let interrupted = turn(
+                    &iface,
+                    &data,
+                    &mut session,
+                    &mut talk,
+                    Some((text, images)),
+                    &mut commands,
+                    &mut later,
+                )
+                .await;
                 look_after_tasks(&iface, &mut following).await;
                 interrupted
             }
@@ -1164,6 +1255,7 @@ pub async fn run(iface: InterfaceRef<AssistantService>, data: Sources, mut comma
                 {
                     Talk::delete(&older);
                 }
+                talk.prune_images();
                 session.brain = None;
                 session.sent_data = None;
                 session.day = None;
@@ -1272,13 +1364,13 @@ async fn turn(
     data: &Sources,
     session: &mut Session,
     talk: &mut Talk,
-    typed: Option<String>,
+    typed: Option<(String, Vec<Pasted>)>,
     commands: &mut Commands,
     later: &mut VecDeque<Command>,
 ) -> Option<Command> {
     let spoken = typed.is_none();
-    let text = match typed {
-        Some(text) => text,
+    let (text, pasted) = match typed {
+        Some((text, pasted)) => (text, pasted),
         None => {
             let model = or(&session.context.whisper_model, "small").to_owned();
             if !whisper::installed() {
@@ -1343,7 +1435,7 @@ async fn turn(
             // Done with it: the speech model quits, its memory freed while the AI works.
             session.whisper = None;
             match transcribed {
-                Ok(Ok(Ok(text))) => text,
+                Ok(Ok(Ok(text))) => (text, Vec::new()),
                 Ok(Ok(Err(err))) => {
                     warn!("speech recognition failed: {err:#}");
                     let missing = format!("{err:#}").contains("not downloaded");
@@ -1366,7 +1458,7 @@ async fn turn(
         }
     };
     let text = text.trim().to_owned();
-    if text.is_empty() {
+    if text.is_empty() && pasted.is_empty() {
         return fail(iface, NOTHING_HEARD).await;
     }
 
@@ -1380,6 +1472,11 @@ async fn turn(
         };
         return fail(iface, failure).await;
     }
+    let images = match keep_pictures(talk, session, &pasted) {
+        Ok(images) => images,
+        Err(failure) => return fail(iface, failure).await,
+    };
+    let sent: Vec<PathBuf> = images.iter().map(|saved| saved.image.clone()).collect();
     publish(iface, |state| {
         state.phase = Phase::Thinking;
         state.provider = provider.into();
@@ -1399,7 +1496,12 @@ async fn turn(
         .await
         .unwrap_or_default();
     let data = format!("{facts}\n{}", data.summary().await);
-    let mut prompt = session.prompt(&text, &data);
+    let ai_text = if text.is_empty() {
+        "Look at the attached image."
+    } else {
+        &text
+    };
+    let mut prompt = session.prompt(ai_text, &data);
     let provider = session.brain.as_ref().expect("started above").provider();
     // A conversation this request begins (none to resume): a refused model starts it afresh.
     let began_here = session.conversation.is_none();
@@ -1415,7 +1517,10 @@ async fn turn(
     let mut retried = false;
     let result = loop {
         let brain = session.brain.as_mut().expect("started above");
-        let asked = tokio::time::timeout(RUN_TIMEOUT, agent::think(brain, &prompt, &out, &desk));
+        let asked = tokio::time::timeout(
+            RUN_TIMEOUT,
+            agent::think_with_images(brain, &prompt, &sent, &out, &desk),
+        );
         let result = drive(
             asked,
             commands,
@@ -1447,7 +1552,7 @@ async fn turn(
         // an older one (restored too) goes on.
         if began_here {
             session.drop_conversation();
-            prompt = session.prompt(&text, &data);
+            prompt = session.prompt(ai_text, &data);
         } else {
             session.brain = None;
         }
@@ -1468,7 +1573,7 @@ async fn turn(
             session.answered(data, today());
             // Into the conversation: what was said, then the answer.
             let now = chat::now_ms();
-            talk.chat.push(Item::said(&text, spoken, now));
+            talk.chat.push(Item::said(&text, spoken, &images, now));
             for (command, status) in &answer.ran {
                 talk.chat.push(Item::command(command, status, now));
             }
@@ -1717,7 +1822,7 @@ async fn record(
                 }
                 Some(Command::End | Command::Cancel) | None => return Err(Command::End),
                 // Typed instead: the recording gives way to it.
-                Some(ask @ Command::Ask(..)) => return Err(ask),
+                Some(ask @ (Command::Ask(..) | Command::AskWithImages(..))) => return Err(ask),
                 Some(command) => hold(command, later),
             },
         }
@@ -1820,7 +1925,7 @@ async fn until_cancelled<T>(
                 Some(Command::End) => *open = false,
                 Some(Command::Cancel) | None => return Err(Command::End),
                 // Typed while what was said is turned into text: the typed request goes first.
-                Some(ask @ Command::Ask(..)) => return Err(ask),
+                Some(ask @ (Command::Ask(..) | Command::AskWithImages(..))) => return Err(ask),
                 Some(command) => hold(command, later),
             },
         }
@@ -2318,6 +2423,67 @@ mod tests {
         );
         session.resume(day.tomorrow().unwrap());
         assert_eq!((session.conversation, session.sent_data), (None, None));
+    }
+
+    /// A folder of its own for a test's conversation and pictures.
+    fn folder(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("isle-chat-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        dir
+    }
+
+    fn files(dir: &std::path::Path) -> usize {
+        std::fs::read_dir(dir).map_or(0, Iterator::count)
+    }
+
+    #[test]
+    fn an_image_sent_as_a_quiet_chat_ends_is_kept_for_its_request() {
+        let dir = folder("ending");
+        let mut talk = Talk::load_from(&dir, Keep::Day);
+        let mut session = Session::default();
+        // Yesterday's conversation, with a picture of its own, over by now.
+        let old = chat::prepare_images(&[chat::tests::png(5, 5, false)]).unwrap();
+        let old = talk.images.save(&old).unwrap();
+        talk.chat.push(Item::said("halo", false, &old, 1_000));
+        talk.store.save(&talk.chat);
+        // As `run` takes a request with a picture: the ended conversation goes first, then the picture is kept.
+        let pasted = chat::prepare_images(&[chat::tests::png(4, 3, false)]).unwrap();
+        assert!(talk.end_if_over(&mut session, Keep::Day));
+        let saved = keep_pictures(&talk, &session, &pasted).unwrap();
+        assert!(
+            saved[0].image.is_file(),
+            "the picture the request holds was deleted"
+        );
+        assert!(
+            !old[0].image.exists() && !old[0].thumb.exists(),
+            "the ended conversation's picture stayed"
+        );
+        // Answered: in the conversation, kept with its thumbnail through every save.
+        talk.chat
+            .push(Item::said("", false, &saved, chat::now_ms()));
+        talk.save(&session);
+        assert!(saved[0].image.is_file() && saved[0].thumb.is_file());
+        // Cleared: gone with it.
+        talk.end(&mut session);
+        assert_eq!(files(&dir.join("chat-images")), 0);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_picture_for_an_ai_that_cannot_read_it_is_refused_unsaved() {
+        let dir = folder("grok");
+        let talk = Talk::load_from(&dir, Keep::Day);
+        let session = Session {
+            provider: Some(Provider::Grok),
+            ..Session::default()
+        };
+        let pasted = chat::prepare_images(&[chat::tests::png(4, 3, false)]).unwrap();
+        let refused = keep_pictures(&talk, &session, &pasted).err().unwrap();
+        assert_eq!(refused.error, "Grok can’t read pictures");
+        assert_eq!(files(&dir.join("chat-images")), 0);
+        // Words alone go to any AI.
+        assert!(keep_pictures(&talk, &session, &[]).unwrap().is_empty());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

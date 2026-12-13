@@ -227,6 +227,8 @@ export function pomodoroFinished(finished, next, state, daemon) {
 export function track(nowPlaying) {
     return {
         key: 'track',
+        // Never a stub round a short title ("20 Min"): at least peek.js's SONG_WIDTH.
+        wide: true,
         art: nowPlaying.art_path,
         badge: Playback.playerApp(nowPlaying)?.get_icon() ?? null,
         title: nowPlaying.title,
@@ -442,12 +444,15 @@ function meetingService(link) {
  * `onShown` once it is on screen. */
 export function meeting(event, link, join, onShown) {
     const start = new Date(event.start_ms);
-    const minutes = Math.max(0, Math.round((event.start_ms - Date.now()) / 60000));
-    const at = date => Format.timeOfDay(GLib.DateTime.new_from_unix_local(Math.floor(date.getTime() / 1000)));
+    const minutes = event.phase === 'advance' ? Math.max(1, Math.round((event.start_ms - Date.now()) / 60000)) : 0;
+    const at = date => Format.timeOfDay(Format.localDateTime(date));
     const span = event.end_ms ? `${at(start)} – ${at(new Date(event.end_ms))}` : at(start);
     const service = link ? meetingService(link) : null;
+    const expires = event.phase === 'advance' ? event.start_ms
+        : event.end_ms > event.start_ms ? event.end_ms : event.start_ms + 3600e3;
     const alert = {
-        key: `meeting:${event.id ?? event.title}:${event.start_ms}`,
+        // One key for both alarms: the one at the start takes the place of the one before, on screen or waiting.
+        key: `meeting:${event.ownId ?? event.id ?? event.title}:${event.start_ms}`,
         icon: link ? 'isle-video-symbolic' : 'isle-calendar',
         motion: 'bounce',
         title: minutes > 0 ? `${event.title} in ${minutes} min` : `${event.title} now`,
@@ -460,7 +465,7 @@ export function meeting(event, link, join, onShown) {
         onShown,
         // When its turn comes: the minutes left then, and gone once the event is over (an hour without an end).
         fresh: () => {
-            if (Date.now() >= (event.end_ms || event.start_ms + 3600e3))
+            if (Date.now() >= expires)
                 return null;
             const redone = meeting(event, link, join, onShown);
             if (redone.title === alert.title)
@@ -802,6 +807,19 @@ export function assistant(state, open) {
         // Long enough to read, as the open island gives it.
         duration: Math.min(ANSWER_MAX_DURATION, STATUS_DURATION + 45 * text.length),
         onActivate: open,
+    };
+}
+
+/** The screenshot tool would not open (another dialog holds the screen). */
+export function captureFailed() {
+    return {
+        key: 'capture',
+        icon: 'isle-capture',
+        motion: 'shake',
+        title: 'Couldn’t take a screenshot',
+        subtitle: 'Close other dialogs, then try again',
+        tone: 'bad',
+        duration: STATUS_DURATION,
     };
 }
 

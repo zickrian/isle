@@ -19,6 +19,10 @@ import {Art, LevelBar, Ring, VolumeGlyph, WrapLayout, cornerClose, icon, isSymbo
 
 /** The widest an alert gets; narrower, it fits its content. Sizes are in CSS pixels (see `px`). */
 const MAX_WIDTH = 380;
+/** A new song's alert at least (CSS px), however short its title (Isle for Windows' too). */
+const SONG_WIDTH = 300;
+/** A song's cover arriving after its alert fades in over this long (ms). */
+const ART_FADE_MS = 160;
 /** Room round the badge, as much on every side (see .isle-peek-row); a pill's alert's corners (PEEK_RADIUS in
  * controller.js) are the badge's radius plus this, so they follow it. */
 const PADDING = 9;
@@ -109,7 +113,15 @@ export const PeekView = GObject.registerClass({
         this._icon = new St.Icon({icon_size: iconSize(16)});
         // Cover art, with the playing app's icon on its corner.
         this._art = new Art({size: 32, radius: 8});
-        this._art.connect('shown', () => this._syncArtBadge());
+        this._art.connect('shown', () => {
+            this._syncArtBadge();
+            // A cover come late for the song shown fades in, in place: its size never changes.
+            if (this._artFades && !this._art.showsIcon) {
+                this._artFades = false;
+                this._art.opacity = 0;
+                this._art.ease({opacity: 255, duration: ART_FADE_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+            }
+        });
         this._artBadgeIcon = new St.Icon({icon_size: iconSize(12)});
         this._artBadge = new St.Bin({
             style_class: 'isle-app-badge',
@@ -230,6 +242,8 @@ export const PeekView = GObject.registerClass({
         // Moved under, it keeps its colour (a Join stays blue).
         const actions = alert.actions ?? (under ? [{...alert.action, accent: alert.action.primary}] : []);
         this._asks = actions.length > 0;
+        this._wide = Boolean(alert.wide);
+        const before = this._shown;
         this._shown = alert;
         // One that asks reads from the left, like a dialog, the assistant level with its title.
         const decision = this._asks || Boolean(alert.code);
@@ -249,7 +263,11 @@ export const PeekView = GObject.registerClass({
             this._badge.style_class = '';
         } else if (alert.art !== undefined) {
             this._artBadgeIcon.gicon = alert.badge ?? null;
-            this._art.setPath(alert.art);
+            // Another song's: never the last one's cover beside it while this one's loads. The same song's cover
+            // coming late fades in over the placeholder.
+            const sameSong = before?.key === alert.key && before?.title === alert.title;
+            this._artFades = sameSong && !before.art && Boolean(alert.art);
+            this._art.setPath(alert.art, sameSong);
             this._syncArtBadge();
             this._setChild(this._badge, this._artBox);
             this._badge.style_class = '';
@@ -568,7 +586,8 @@ export const PeekView = GObject.registerClass({
         }
         if (this._titleLines > 1 || this._subtitleLines > 1)
             return px(MAX_WIDTH);
-        return Math.round(Math.min(px(MAX_WIDTH), natural));
+        // A new song's never narrower than SONG_WIDTH: its cover, the words after it, the rest empty.
+        return Math.round(Math.min(px(MAX_WIDTH), Math.max(this._wide ? px(SONG_WIDTH) : 0, natural)));
     }
 
     /** Puts `child` in `bin`; no child hides the bin. */

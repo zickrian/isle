@@ -128,6 +128,8 @@ windows = { version = "0.101", features = [
     # The colour dialog, for the assistant's colour of one's own.
     "Win32_UI_Controls_Dialogs",
     "Win32_UI_HiDpi",
+    # Raw mouse motion, read only while waiting over a full-screen app (a push at the top edge).
+    "Win32_UI_Input",
     "Win32_UI_Input_Ime",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",

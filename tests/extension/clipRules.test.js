@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {LARGE_PICTURE, thumbSize} from '../../gnome-extension/src/clipRules.js';
+import {LARGE_PICTURE, clipsVisibility, thumbSize} from '../../gnome-extension/src/clipRules.js';
 
 test('a full thumbnail covers the card at 1× and 2×', () => {
     assert.equal(thumbSize(272, 216, 1), 'cover');
@@ -54,4 +54,15 @@ test("the card's thumbnail stands in on Large's card without being blown up", ()
     // Until isled has made Large's: enough for 1×, at its own pixels at 2×.
     assert.equal(thumbSize(272, 216, 1, LARGE_PICTURE), 'cover');
     assert.equal(thumbSize(272, 216, 2, LARGE_PICTURE), '136px');
+});
+
+test('sharing the screen hides the history unless Settings lets it show', () => {
+    assert.deepEqual(clipsVisibility({history: true, sharing: false, hideWhileSharing: true}), {off: false, hidden: false});
+    assert.deepEqual(clipsVisibility({history: true, sharing: true, hideWhileSharing: true}), {off: false, hidden: true});
+    assert.deepEqual(clipsVisibility({history: true, sharing: true, hideWhileSharing: false}), {off: false, hidden: false});
+});
+
+test('history off stays off, sharing or not', () => {
+    assert.deepEqual(clipsVisibility({history: false, sharing: false, hideWhileSharing: true}), {off: true, hidden: false});
+    assert.deepEqual(clipsVisibility({history: false, sharing: true, hideWhileSharing: false}), {off: true, hidden: false});
 });

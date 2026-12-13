@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {ROOT_WRAPPER, RUN_WRAPPER, answerIsLong, assistantState, conversation, copiedText, cutMessage, describeActions, failed, namesProject, outcomeOf, runnable, slotsFor, stoppable, streamedTurn, terminalLine} from '../../gnome-extension/src/actionRules.js';
+import {MAX_IMAGES, MAX_IMAGE_BYTES, ROOT_WRAPPER, RUN_WRAPPER, answerIsLong, assistantState, conversation, copiedText, cutMessage, describeActions, failed, namesProject, outcomeOf, pictureRefusal, runnable, slotsFor, stoppable, streamedTurn, terminalLine} from '../../gnome-extension/src/actionRules.js';
 
 test('an action says what it did, or why it could not', () => {
     assert.deepEqual(outcomeOf(undefined), {ok: true, detail: ''});
@@ -180,4 +180,21 @@ test('an answer that streams keeps the long style from its first character to it
     // The rest of the line as before: an error in a streamed turn goes by its length.
     const error = {phase: 'error', error: 'Something went wrong', turn: 5};
     assert.equal(answerIsLong(error, error.error, streamedTurn(error, 5)), false);
+});
+
+test('a picture is refused at paste time, by name, for an AI that cannot read it', () => {
+    for (const [provider, name] of [['grok', 'Grok'], ['pi', 'Pi'], ['agy', 'Antigravity']]) {
+        const why = pictureRefusal(provider, 0);
+        assert.ok(why.startsWith(`${name} can’t read pictures.`), why);
+        assert.match(why, /Claude Code, Codex or opencode in Settings → Assistant/);
+    }
+    for (const provider of ['claude', 'codex', 'opencode', 'auto', ''])
+        assert.equal(pictureRefusal(provider, 0, 1024), null);
+});
+
+test('a request takes four pictures of up to 16 MB, as isled does', () => {
+    assert.equal(MAX_IMAGES, 4);
+    assert.equal(pictureRefusal('claude', 3, MAX_IMAGE_BYTES), null);
+    assert.match(pictureRefusal('claude', 4), /Up to 4 pictures .* Remove one/);
+    assert.match(pictureRefusal('claude', 0, MAX_IMAGE_BYTES + 1), /over 16 MB\. Copy a smaller one/);
 });

@@ -23,9 +23,10 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 use super::{Action, Cx, Rect};
 use crate::calendar::{
-    Appointment, Day, Listed, View, Wall, busy_days, civil, day_text, day_title, ended, events_on,
-    grid, hint, month_title, offset_text, preview, row_height, sky, time_text, weekday_letters,
-    when,
+    Appointment, CONTROL_GAP, CONTROL_H, Day, FIELD_INSET, Listed, MINUTE_MS, PANEL_PADDING,
+    TimeRow, View, Wall, busy_days, civil, day_text, day_title, ended, events_on, grid, hhmm, hint,
+    month_title, offset_text, preview, range_text, row_height, sky, time_row, time_text,
+    weekday_letters, when,
 };
 use crate::look;
 use crate::package::Status;
@@ -39,9 +40,9 @@ use crate::win::text::Style;
 const PAGE_TOP: f64 = 6.0;
 const PAGE_HEIGHT: f64 = 150.0;
 /// The month's column (`.isle-cal-month`: 196 px, its rows 2 px apart), 24 px from the day's (the page's spacing).
-const MONTH_WIDTH: f64 = 196.0;
+const MONTH_WIDTH: f64 = crate::calendar::MONTH_COLUMN;
 const MONTH_SPACING: f64 = 2.0;
-const COLUMNS_SPACING: f64 = 24.0;
+const COLUMNS_SPACING: f64 = crate::calendar::COLUMNS_GAP;
 /// The grid's height (GRID_HEIGHT); a taller page gives it its extra height.
 const GRID_HEIGHT: f64 = 105.0;
 /// The month's name and year are a button (`.isle-cal-month-title`: 1 px above and below, 4 at the sides, 6 px
@@ -62,7 +63,7 @@ const WEEKDAYS_BOTTOM: f64 = 1.0;
 const DAY: [f64; 2] = [19.0, 17.0];
 /// A day with events: a 3 px dot this far above its row's bottom, in the circle's bottom edge (`.isle-cal-dot`).
 const DOT: f64 = 3.0;
-const DOT_BOTTOM: f64 = 1.0;
+const DOT_BOTTOM: f64 = 2.0;
 
 /// The day's column: its parts 5 px apart (`.isle-cal-agenda`), its header's 8 (`.isle-cal-day-header`).
 const AGENDA_SPACING: f64 = 5.0;
@@ -75,9 +76,8 @@ const GLOBE_ICON: f64 = 13.0;
 const GLOBE_PADDING: f64 = 4.0;
 const GEAR_ICON: f64 = 15.0;
 const GLOBE_OFF: f64 = 150.0 / 255.0;
-/// The add field: 30 px tall, its 13 px + 11 px in, 12 px left at its end; its words where the events' titles start
-/// (`.isle-cal-add`, `.isle-task-add-icon`).
-const FIELD_HEIGHT: f64 = 30.0;
+/// The add field (CONTROL_H tall, as its buttons): its 13 px + 11 px in, 12 px left at its end; its words where the
+/// events' titles start (`.isle-cal-add`, `.isle-task-add-icon`).
 /// The preview's room from the typed words (`.isle-cal-preview`'s margin).
 const PREVIEW_GAP: f64 = 8.0;
 const FIELD_ICON: f64 = 13.0;
@@ -89,6 +89,8 @@ const ROW_RADIUS: f64 = 7.0;
 const ROW_PADDING: (f64, f64) = (10.0, 8.0);
 const CITY_PADDING: f64 = 10.0;
 const ROW_SPACING: f64 = 8.0;
+/// A row's texts at its left and right stay this far apart.
+const TEXTS_APART: f64 = 12.0;
 const ROWS_SPACING: f64 = 3.0;
 const ROWS_BOTTOM: f64 = 2.0;
 /// An event's dot: 7 px, 4 px into its 16 px slot (`.isle-cal-event-dot`); every row's title (and the field's
@@ -120,13 +122,34 @@ const STRIP_CITIES: usize = 3;
 /// Where to add calendars: 4 px above and below its words, 8 at the sides, 8 px corners (`.isle-cal-accounts`).
 const ACCOUNTS_PADDING: (f64, f64) = (4.0, 8.0);
 const ACCOUNTS_RADIUS: f64 = 8.0;
+/// An action button (Time, Add, Accounts, All day, Cancel): its words 4 px from its top and bottom, 8 at its
+/// sides, 8 px corners (`.isle-cal-action`); its icon 13 px, 5 px before its words (`.isle-cal-action-content`).
+const ACTION_PADDING: (f64, f64) = (4.0, 8.0);
+const ACTION_RADIUS: f64 = 8.0;
+const ACTION_ICON: f64 = 13.0;
+const ACTION_GAP: f64 = 5.0;
+/// The time row's corners (`.isle-cal-time-editor`; its parts as `calendar::time_row` places them).
+const TIME_RADIUS: f64 = 10.0;
+/// "HH:MM" and "YYYY-MM-DD" fields take this many characters.
+pub const SHORT_MAX: usize = 10;
+/// A time wrong for HH:MM or an end not after the start (`_timeError`), and GNOME's Save button blues.
+const TIME_ERROR_INK: [f64; 3] = [1.0, 0x9f as f64 / 255.0, 0x92 as f64 / 255.0];
+const PRIMARY: [f64; 3] = [
+    0x16 as f64 / 255.0,
+    0x57 as f64 / 255.0,
+    0xa1 as f64 / 255.0,
+];
+const PRIMARY_HOVER: [f64; 3] = [
+    0x22 as f64 / 255.0,
+    0x6f as f64 / 255.0,
+    0xc5 as f64 / 255.0,
+];
 
-/// Today under the pointer (#ff5f55); on glass the month's name lifted (#ff968d).
+/// Today under the pointer (#ff5f55); today's number when another day is picked (#ff6961, .current-day); on
+/// glass the month's name lifted (#ff968d).
 const RED_HOVER: [f64; 3] = [1.0, 0x5f as f64 / 255.0, 0x55 as f64 / 255.0];
+const CURRENT_RED: [f64; 3] = [1.0, 0x69 as f64 / 255.0, 0x61 as f64 / 255.0];
 const GLASS_RED: [f64; 3] = [1.0, 0x96 as f64 / 255.0, 0x8d as f64 / 255.0];
-/// Isle's greys: a button's (#2c2c2e, #3a3a3c under the pointer).
-const BUTTON: [f64; 3] = [0.173, 0.173, 0.18];
-const BUTTON_HOVER: [f64; 3] = [0.227, 0.227, 0.235];
 
 /// The page's type, each `.isle-cal-*` style's size, weight and letter-spacing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -154,6 +177,10 @@ pub enum Type {
     Link,
     /// `.isle-cal-preview`: how a typed line reads, at the field's end.
     Preview,
+    /// `.isle-cal-form-entry`: 12 px, 400 — the edit form's fields.
+    Entry,
+    /// `.isle-cal-time-entry`: 12 px, 600 — the time row's fields.
+    TimeEntry,
 }
 
 impl Type {
@@ -172,6 +199,8 @@ impl Type {
             Type::SmallBold => (11.0, 600.0, 0.0),
             Type::Link => (12.0, 400.0, 0.0),
             Type::Preview => (12.0, 500.0, 0.0),
+            Type::Entry => (12.0, 400.0, 0.0),
+            Type::TimeEntry => (12.0, 600.0, 0.0),
         }
     }
 }
@@ -203,12 +232,32 @@ pub struct City {
     pub zone: DYNAMIC_TIME_ZONE_INFORMATION,
 }
 
+/// The edit form in the events' place, for one of Isle's own (`_form`): its fields and what its line says (the
+/// calendar's name, or why the last save was refused).
+pub struct Editing {
+    pub id: u64,
+    pub title: crate::win::field::Field,
+    pub date: crate::win::field::Field,
+    pub start: crate::win::field::Field,
+    pub end: crate::win::field::Field,
+    pub status: String,
+}
+
 #[derive(Default)]
 pub struct CalendarPage {
     /// Isle's own events.
     pub own: Calendar,
     /// The field to type an event in, for the day picked (the island takes the keyboard only while it is typed in).
     pub add: crate::win::field::Field,
+    /// The time row under the field while it is open (`_editingTime`): Start and End fields, "All day" checked,
+    /// and a bad time's message under it (`_quickTime`, `_timeError`).
+    pub time_open: bool,
+    pub time_start: crate::win::field::Field,
+    pub time_end: crate::win::field::Field,
+    pub time_all_day: bool,
+    pub time_error: Option<String>,
+    /// The edit form, or None (`_formKind`).
+    pub editing: Option<Editing>,
     /// Windows' calendars' events over the span last read.
     pub system: Vec<Appointment>,
     pub access: Access,
@@ -230,12 +279,114 @@ pub struct CalendarPage {
     /// The list as last drawn: where, how far it scrolls at most and how tall it is (CSS px), and whether it is
     /// the world clocks'.
     list: Cell<(Rect, f64, f64, bool)>,
+    /// The day's header and the strip of cities under the events (with the room before it), as last drawn (CSS
+    /// px; neither changes with the page's height): what the edit form has left (`growth`).
+    header_h: Cell<f64>,
+    strip_h: Cell<f64>,
+    /// How much taller the island was last made for the page (`growth`, CSS px).
+    pub grown: Cell<f64>,
+    /// How many lines the time row took when last drawn (All day under its fields where the column is narrow).
+    time_lines: Cell<usize>,
 }
 
 impl CalendarPage {
+    /// A page on today's events, its short fields (the time row's) taking "HH:MM"/"YYYY-MM-DD" at most.
+    pub fn new() -> Self {
+        Self {
+            time_start: crate::win::field::Field::new("", SHORT_MAX),
+            time_end: crate::win::field::Field::new("", SHORT_MAX),
+            ..Self::default()
+        }
+    }
+
+    /// Its field `which` while it is there to type in: 0 the add field, 1 and 2 the time row's, 3 to 6 the edit
+    /// form's (title, date, start, end).
+    pub fn field_mut(&mut self, which: u8) -> Option<&mut crate::win::field::Field> {
+        match which {
+            0 => Some(&mut self.add),
+            1 if self.time_open => Some(&mut self.time_start),
+            2 if self.time_open => Some(&mut self.time_end),
+            3..=6 => self.editing.as_mut().map(|form| match which {
+                3 => &mut form.title,
+                4 => &mut form.date,
+                5 => &mut form.start,
+                _ => &mut form.end,
+            }),
+            _ => None,
+        }
+    }
+
     /// Whether its tab shows: always, as Isle's own events need nothing of Windows.
     pub fn available(&self) -> bool {
         true
+    }
+
+    /// The island's width (CSS px) for the add row whole (`calendar::page_width`), `measure` giving a text's width
+    /// in CSS px in a style of the page. The Time button as it reads now (`_syncNeededWidth`): "Time" asks for no
+    /// more than the usual island; a range picked may widen it.
+    pub fn wanted_width(&self, twelve: bool, measure: impl Fn(&str, Type) -> f64) -> f64 {
+        let button = |words: &str, icon: bool| {
+            2.0 * ACTION_PADDING.1
+                + if icon { ACTION_ICON + ACTION_GAP } else { 0.0 }
+                + measure(words, Type::Button)
+        };
+        crate::calendar::page_width(
+            measure(hint(twelve), Type::Field),
+            button(
+                &self.time_caption(self.view.selected(Day::of(now_wall())), twelve),
+                true,
+            ),
+            button("Add", false),
+        )
+    }
+
+    /// Whether `growth` reads its small words' height: only while the time row says an error or the form shows
+    /// (measuring them makes a layout).
+    pub fn growth_reads_small(&self) -> bool {
+        self.editing.is_some() || self.time_error.is_some()
+    }
+
+    /// How much taller the open island grows for the page (CSS px) so no event or field is cut: by the time row
+    /// while it is open, or by what the edit form needs past the events' room (`calendar::page_growth`), `room` at
+    /// most. `small`: a line of its small words, as tall as the time row's error and the form's labels (CSS px).
+    pub fn growth(&self, small: f64, room: f64) -> f64 {
+        let world = self.world && !self.cities.is_empty();
+        let time_row = if self.time_open && !world && self.editing.is_none() {
+            let error = self
+                .time_error
+                .as_ref()
+                .map_or(0.0, |_| small + CONTROL_GAP - PANEL_PADDING / 2.0);
+            let row = TimeRow::height_of(self.time_lines.get().max(1)) + error + AGENDA_SPACING;
+            // The events' room without the row, and what they take.
+            let room = PAGE_HEIGHT
+                - PAGE_TOP
+                - self.header_h.get()
+                - AGENDA_SPACING
+                - CONTROL_H
+                - AGENDA_SPACING
+                - self.strip_h.get();
+            let today = Day::of(now_wall());
+            let events =
+                events_on(self.view.selected(today), &self.system, self.own.events()).len();
+            let content = if events == 0 {
+                0.0
+            } else {
+                events as f64 * (ROW + ROWS_SPACING) - ROWS_SPACING + ROWS_BOTTOM
+            };
+            crate::calendar::time_row_growth(row, room, content)
+        } else {
+            0.0
+        };
+        let form = self
+            .editing
+            .as_ref()
+            .map(|_| crate::calendar::form(0.0, small).height);
+        let list = PAGE_HEIGHT
+            - PAGE_TOP
+            - self.header_h.get()
+            - AGENDA_SPACING
+            - if world { 0.0 } else { self.strip_h.get() };
+        crate::calendar::page_growth(time_row, form, list, room)
     }
 
     /// Whether its tab has the dot: never, as GNOME's.
@@ -325,7 +476,10 @@ impl CalendarPage {
         let page = Rect::new(area.x, area.y + cx.px(PAGE_TOP), area.w, height);
         let month = Rect::new(page.x, page.y, cx.px(MONTH_WIDTH), page.h);
         let left = cx.px(MONTH_WIDTH + COLUMNS_SPACING);
-        let agenda = Rect::new(page.x + left, page.y, (page.w - left).max(0.0), page.h);
+        // The day's side as tall as the island has grown for it (`grown`), never past that: a page it slides
+        // from or to that is taller doesn't stretch it.
+        let grown = (area.h - cx.px(PAGE_TOP)).clamp(height, height + cx.px(self.grown.get()));
+        let agenda = Rect::new(page.x + left, page.y, (page.w - left).max(0.0), grown);
         self.draw_month(cx, month, today);
         self.draw_agenda(cx, agenda, today, now, twelve);
     }
@@ -335,10 +489,6 @@ impl CalendarPage {
     fn draw_month(&self, cx: &Cx, column: Rect, today: Day) {
         let grid_height = GRID_HEIGHT;
         let (year, month) = self.view.month(today);
-        let selected = self.view.selected(today);
-        let (lead, days, rows) = grid(year, month, self.week_start);
-        let six = rows > 5;
-        let row = cx.px(row_height(grid_height, rows));
         let (Some(name), Some(number)) = (
             cx.line(&month_title(month), style(Type::MonthName)),
             cx.line(&year.to_string(), style(Type::Year)),
@@ -387,12 +537,13 @@ impl CalendarPage {
             cx.white(if cx.glass { 0.67 } else { 0.5 }),
         );
         cx.target(title, Action::Calendar(Ask::Today));
+        // The two arrows 8 px apart, as every control.
         for (at, icon, step) in [
             (2.0, "isle-chevron-left-symbolic", -1),
             (1.0, "isle-chevron-right-symbolic", 1),
         ] {
             let rect = Rect::new(
-                column.right() - at * arrow,
+                column.right() - at * arrow - (at - 1.0) * cx.px(CONTROL_GAP),
                 top + (header - arrow) / 2.0,
                 arrow,
                 arrow,
@@ -409,7 +560,66 @@ impl CalendarPage {
 
         // The weekdays' letters, the days of rest dimmer.
         let letters_top = top + header + cx.px(HEADER_BOTTOM + MONTH_SPACING);
-        let cell = cx.px(CELL);
+        let grid_top = letters_top + weekdays + cx.px(MONTH_SPACING);
+        let area = Rect::new(column.x, grid_top, cx.px(7.0 * CELL), cx.px(grid_height));
+        self.draw_grid(cx, area, today, letters_top, false);
+    }
+
+    /// The "DEC 2026" the Home card draws at its caption's right (`home.js`'s `isle-home-month` aside).
+    fn home_month(&self) -> String {
+        let today = Day::of(crate::win::calendar::now_wall());
+        format!("{} {}", &month_title(today.month)[..3], today.year)
+    }
+
+    /// The room the caption keeps clear for the month, or the card's name runs under it.
+    pub fn home_month_w(&self, cx: &Cx) -> f64 {
+        cx.line(&self.home_month(), super::Style::Small)
+            .map_or(0.0, |text| text.width)
+    }
+
+    pub fn draw_home(&self, cx: &Cx, inner: Rect) {
+        let title = self.home_month();
+        if let Some(text) = cx.line(&title, super::Style::Small) {
+            let _ = text.draw(
+                cx.context,
+                inner.right() - text.width,
+                inner.y + (cx.px(14.0) - text.height) / 2.0,
+                cx.rgba(GLASS_RED, 1.0),
+            );
+        }
+        let top = inner.y + cx.px(33.0);
+        // Its columns 36 px at most, the grid in the middle of a wide card; the caption row spans the card.
+        let (x, w) = crate::calendar::home_grid(inner.x, inner.w, cx.scale);
+        let area = Rect::new(x, top, w, inner.bottom() - top);
+        self.draw_grid(
+            cx,
+            area,
+            Day::of(crate::win::calendar::now_wall()),
+            inner.y + cx.px(19.0),
+            true,
+        );
+    }
+
+    fn draw_grid(&self, cx: &Cx, area: Rect, today: Day, letters_top: f64, home: bool) {
+        let (year, month) = if home {
+            (today.year, today.month)
+        } else {
+            self.view.month(today)
+        };
+        let selected = if home {
+            today
+        } else {
+            self.view.selected(today)
+        };
+        let (lead, days, rows) = grid(year, month, self.week_start);
+        let six = rows > 5;
+        let row = if home {
+            (area.h / f64::from(rows)).min(cx.px(19.0))
+        } else {
+            cx.px(row_height(GRID_HEIGHT, rows))
+        };
+        let letters = &self.letters;
+        let cell = area.w / 7.0;
         for (i, letter) in letters.iter().enumerate() {
             let rest = self.weekend.contains(&((self.week_start + i as u32) % 7));
             let ink = match (cx.glass, rest) {
@@ -419,24 +629,25 @@ impl CalendarPage {
                 (true, true) => 0.67,
             };
             if let Some(text) = cx.line(letter, style(Type::Weekday)) {
-                let x = column.x + cell * i as f64 + (cell - text.width) / 2.0;
+                let x = area.x + cell * i as f64 + (cell - text.width) / 2.0;
                 let _ = text.draw(cx.context, x, letters_top, cx.white(ink));
             }
         }
 
         // The days: today red, the day picked grey, a dot under a day with events.
-        let grid_top = letters_top + weekdays + cx.px(MONTH_SPACING);
+        let grid_top = area.y;
         let busy = busy_days(year, month, &self.system, self.own.events());
-        let side = cx.px(DAY[usize::from(six)]);
-        let dot = cx.px(DOT);
-        let dot_bottom = cx.px(DOT_BOTTOM);
+        let side = cx.px(DAY[usize::from(six)]).min(row);
+        let dot = cx.px(if home { 2.0 } else { DOT });
+        // Inside the day's circle, at its bottom, under the number (GNOME's .isle-cal-dot).
+        let dot_bottom = cx.px(if home { 1.0 } else { DOT_BOTTOM });
         for number in 1..=days {
             let Some(date) = Day::new(year, month, number) else {
                 continue;
             };
             let index = lead + number - 1;
             let cell_rect = Rect::new(
-                column.x + cell * f64::from(index % 7),
+                area.x + cell * f64::from(index % 7),
                 grid_top + row * f64::from(index / 7),
                 cell,
                 row,
@@ -445,24 +656,33 @@ impl CalendarPage {
             let circle = Rect::around(mx, my, side, side);
             let is_today = date == today;
             let picked = !is_today && date == selected;
+            // Another day picked: today's number red and bold, no circle (`.current-day`). On Home nothing is
+            // picked (selected is today), so today keeps its circle.
+            let current = is_today && date != selected;
             // Lit under the pointer, eased (`.isle-cal-day`'s 120 ms).
-            let fill = cx.hover_fill(circle, |hover| {
-                if is_today {
-                    cx.rgba(if hover { RED_HOVER } else { look::RED }, 1.0)
-                } else if picked {
-                    cx.white(if cx.glass { 0.26 } else { 0.22 })
-                } else if hover {
-                    cx.white(if cx.glass { 0.16 } else { 0.12 })
-                } else {
-                    cx.white(0.0)
-                }
-            });
+            let fill = if home {
+                cx.rgba(look::RED, if is_today { 1.0 } else { 0.0 })
+            } else {
+                cx.hover_fill(circle, |hover| {
+                    if is_today && !current {
+                        cx.rgba(if hover { RED_HOVER } else { look::RED }, 1.0)
+                    } else if picked {
+                        cx.white(if cx.glass { 0.26 } else { 0.22 })
+                    } else if hover {
+                        cx.white(if cx.glass { 0.16 } else { 0.12 })
+                    } else {
+                        cx.white(0.0)
+                    }
+                })
+            };
             if let Some(fill) = Some(fill).filter(|fill| fill.a > 0.0) {
                 cx.pill(circle, side / 2.0, fill);
             }
             let rest = !is_today && !picked && self.weekend.contains(&date.weekday());
             if let Some(text) = cx.line(&number.to_string(), style(Type::Day { today: is_today })) {
-                let ink = if rest {
+                let ink = if current {
+                    cx.rgba(if cx.glass { GLASS_RED } else { CURRENT_RED }, 1.0)
+                } else if rest {
                     cx.white(if cx.glass { 0.7 } else { 0.55 })
                 } else {
                     cx.white(1.0)
@@ -475,23 +695,20 @@ impl CalendarPage {
                 );
             }
             if busy & (1 << number) != 0 {
-                let ink = if is_today {
+                let ink = if is_today && !current {
                     cx.white(1.0)
                 } else {
                     cx.white(if cx.glass { 0.68 } else { 0.55 })
                 };
                 cx.pill(
-                    Rect::new(
-                        mx - dot / 2.0,
-                        cell_rect.bottom() - dot_bottom - dot,
-                        dot,
-                        dot,
-                    ),
+                    Rect::new(mx - dot / 2.0, circle.bottom() - dot_bottom - dot, dot, dot),
                     dot / 2.0,
                     ink,
                 );
             }
-            cx.target(circle, Action::Calendar(Ask::Day(date)));
+            if !home {
+                cx.target(circle, Action::Calendar(Ask::Day(date)));
+            }
         }
     }
 
@@ -502,8 +719,15 @@ impl CalendarPage {
         let world = self.world && cities;
         let selected = self.view.selected(today);
 
-        // The header: the day (or "World Clocks"), Today while another day or month shows, the globe.
+        // The header: the day (or "World Clocks"), Today while another day or month shows, the globe, and
+        // Accounts — Windows' own calendars are its accounts' — at the right (`_renderDayHeader`).
         let mut right = column.right();
+        let accounts = (!world)
+            .then(|| self.action(cx, "Accounts", Some("isle-calendar")))
+            .flatten();
+        if let Some((_, w, _)) = &accounts {
+            right -= w + cx.px(HEADER_SPACING);
+        }
         let globe = cx.px(GLOBE_ICON + 2.0 * GLOBE_PADDING);
         if cities {
             right -= globe + cx.px(HEADER_SPACING);
@@ -529,6 +753,9 @@ impl CalendarPage {
         if let Some((_, rect)) = &today_button {
             header = header.max(rect.h);
         }
+        if let Some((_, _, h)) = &accounts {
+            header = header.max(*h);
+        }
         if cities {
             header = header.max(globe);
         }
@@ -543,13 +770,13 @@ impl CalendarPage {
         }
         if let Some((word, rect)) = today_button {
             let rect = Rect::new(rect.x, middle - rect.h / 2.0, rect.w, rect.h);
-            let fill = cx.hover_fill(rect, |hover| match (cx.glass, hover) {
-                (true, false) => cx.white(0.14),
-                (true, true) => cx.white(0.2),
-                (false, false) => cx.rgba(BUTTON, 1.0),
-                (false, true) => cx.rgba(BUTTON_HOVER, 1.0),
-            });
-            cx.pill(rect, rect.h / 2.0, fill);
+            let lit = cx.hover(rect, super::HOVER);
+            let flat = if cx.glass {
+                cx.white(0.14 + 0.06 * lit)
+            } else {
+                cx.control_fill(lit, 1.0)
+            };
+            cx.pill(rect, rect.h / 2.0, flat);
             let _ = word.draw(
                 cx.context,
                 rect.x + (rect.w - word.width) / 2.0,
@@ -568,16 +795,20 @@ impl CalendarPage {
                 globe,
             );
             // Lit under the pointer, eased (`.isle-cal-world-toggle`'s 120 ms).
-            let shade = |hover: bool| match (hover, world) {
-                (true, _) if cx.glass => 0.16,
-                (_, true) => 0.18,
-                (true, false) => 0.1,
-                (false, false) => 0.0,
-            };
             let lit = cx.hover(rect, super::HOVER);
-            let fill = shade(false) + (shade(true) - shade(false)) * lit;
-            if let Some(fill) = Some(fill).filter(|&fill| fill > 0.0) {
-                cx.pill(rect, rect.h / 2.0, cx.white(fill));
+            if world && !cx.glass {
+                cx.pill(rect, rect.h / 2.0, cx.white(0.18));
+            } else {
+                let shade = |hover: bool| match (hover, world) {
+                    (true, _) if cx.glass => 0.16,
+                    (_, true) => 0.18,
+                    (true, false) => 0.1,
+                    (false, false) => 0.0,
+                };
+                let fill = shade(false) + (shade(true) - shade(false)) * lit;
+                if let Some(fill) = Some(fill).filter(|&fill| fill > 0.0) {
+                    cx.pill(rect, rect.h / 2.0, cx.white(fill));
+                }
             }
             let icon = cx.px(GLOBE_ICON);
             cx.icon(
@@ -589,15 +820,58 @@ impl CalendarPage {
             );
             cx.target(rect, Action::Calendar(Ask::World));
         }
+        if let Some((text, w, h)) = accounts {
+            let rect = Rect::new(column.right() - w, middle - h / 2.0, w, h);
+            self.draw_action(
+                cx,
+                rect,
+                &text,
+                Some("isle-calendar"),
+                false,
+                false,
+                Action::Calendar(Ask::Accounts),
+            );
+        }
+        self.header_h.set(header / cx.scale);
         let mut y = column.y + header + cx.px(AGENDA_SPACING);
 
         // The add field (`.isle-cal-add`): typed in on a click (the island's field takes the keys); how the line
-        // reads ("8:00 PM") at its end as it is typed (`_previewLine`).
-        if !world {
-            let field = Rect::new(column.x, y, column.w, cx.px(FIELD_HEIGHT));
-            self.add.set_placeholder(hint(twelve));
+        // reads ("8:00 PM") at its end as it is typed (`_previewLine`). At its right the Time button, and Add
+        // while it has words (`_addRow`).
+        if !world && self.editing.is_none() {
             let typed = self.add.edit.text();
-            let preview = (!typed.trim().is_empty())
+            let caption = self.time_caption(selected, twelve);
+            let time = self.control(cx, &caption, Some("isle-clock-symbolic"));
+            // Add is there from the start, dimmed until there is a title to add.
+            let titled = !typed.trim().is_empty();
+            let add = self.control(cx, "Add", None);
+            let mut x = column.right();
+            if let Some((_, w, _)) = &add {
+                x -= w + cx.px(CONTROL_GAP);
+            }
+            if let Some((_, w, _)) = &time {
+                x -= w + cx.px(CONTROL_GAP);
+            }
+            // On whole pixels, the field and its buttons as tall (`calendar::control_rect`).
+            let snapped = |x: f64, w: f64| {
+                let [x, y, w, h] = crate::calendar::control_rect(x, y, w, cx.scale);
+                Rect::new(x, y, w, h)
+            };
+            let field = snapped(column.x, (x - column.x).max(0.0));
+            // The whole hint where it fits (the island grows for it, `wanted_width`), else the short one.
+            let whole = hint(twelve);
+            let room = field.w - cx.px(TITLE_X + FIELD_PADDING.1);
+            let fits = cx
+                .line(whole, style(Type::Field))
+                .is_some_and(|t| t.width <= room);
+            self.add.set_placeholder(if fits {
+                whole
+            } else {
+                crate::calendar::SHORT_HINT
+            });
+            let typed = self.add.edit.text();
+            // A time picked is what the event gets, so the line's own reading isn't shown (`_previewLine`).
+            let preview = (!typed.trim().is_empty() && !self.time_set())
                 .then(|| preview(typed, selected, twelve))
                 .filter(|p| !p.is_empty())
                 .and_then(|p| cx.line(&p, style(Type::Preview)));
@@ -632,7 +906,49 @@ impl CalendarPage {
                 );
             }
             cx.target(field, Action::Calendar(Ask::Add));
+            // The buttons' middles are the field's (`y_align: CENTER`).
+            let mut bx = field.right() + cx.px(CONTROL_GAP);
+            if let Some((text, w, _)) = time {
+                let rect = snapped(bx, w);
+                self.draw_action(
+                    cx,
+                    rect,
+                    &text,
+                    Some("isle-clock-symbolic"),
+                    self.time_open,
+                    false,
+                    Action::Calendar(Ask::Time),
+                );
+                bx += w + cx.px(CONTROL_GAP);
+            }
+            if let Some((text, w, _)) = add {
+                let rect = snapped(bx, w);
+                if titled {
+                    self.draw_action(
+                        cx,
+                        rect,
+                        &text,
+                        None,
+                        false,
+                        true,
+                        Action::Calendar(Ask::AddEvent),
+                    );
+                } else {
+                    cx.pill(rect, cx.px(ACTION_RADIUS), cx.rgba(PRIMARY, 0.4));
+                    let _ = text.draw(
+                        cx.context,
+                        rect.x + (rect.w - text.width) / 2.0,
+                        rect.y + (rect.h - text.height) / 2.0,
+                        cx.white(0.5),
+                    );
+                }
+            }
             y = field.bottom() + cx.px(AGENDA_SPACING);
+
+            // The time row under it while open (`_timeEditor`), its error said under the row.
+            if self.time_open {
+                y = self.draw_time_row(cx, Rect::new(column.x, y, column.w, 0.0), y);
+            }
         }
 
         // The strip of cities at the foot, while the events show.
@@ -645,6 +961,10 @@ impl CalendarPage {
             let strip = Rect::new(column.x, bottom - height, column.w, height);
             self.draw_strip(cx, strip, twelve);
             bottom = strip.y - cx.px(AGENDA_SPACING);
+            self.strip_h
+                .set((height + cx.px(AGENDA_SPACING)) / cx.scale);
+        } else {
+            self.strip_h.set(0.0);
         }
         let list = Rect::new(column.x, y, column.w, (bottom - y).max(0.0));
         if world {
@@ -654,16 +974,24 @@ impl CalendarPage {
         }
     }
 
-    /// The day's events, scrolled; "No events" when it has none.
+    /// The day's events, scrolled — or the edit form in their place (`_syncListShown`); "No events" when it has
+    /// none.
     fn draw_events(&self, cx: &Cx, list: Rect, day: Day, now: Wall, twelve: bool) {
+        if self.editing.is_some() {
+            self.list.set((list, 0.0, list.h / cx.scale, false));
+            self.draw_form(cx, list);
+            return;
+        }
         let events = events_on(day, &self.system, self.own.events());
         if events.is_empty() {
             self.list.set((list, 0.0, list.h / cx.scale, false));
             self.draw_empty(cx, list);
             return;
         }
-        // With Isle's own events (×) among them, the others keep the ×'s room, so all their times line up.
-        let removable = events.iter().any(|event| event.own.is_some());
+        // Keep the same action slots in each row so their times line up: a pencil for one editable, a × for one
+        // of Isle's own (`hasEdits`, `hasActions`).
+        let has_edits = events.iter().any(|event| editable(event));
+        let has_actions = events.iter().any(|event| event.own.is_some());
         let scroll = self.place_list(cx, list, events.len(), self.shown_scroll(cx.now), false);
         let step = cx.px(ROW + ROWS_SPACING);
         scrolled(cx, list, scroll, || {
@@ -675,7 +1003,14 @@ impl CalendarPage {
                     cx.px(ROW),
                 );
                 if rect.bottom() > list.y && rect.y < list.bottom() {
-                    self.draw_event(cx, rect, list, event, (day, now, twelve), removable);
+                    self.draw_event(
+                        cx,
+                        rect,
+                        list,
+                        event,
+                        (day, now, twelve),
+                        (has_edits, has_actions),
+                    );
                 }
             }
         });
@@ -690,8 +1025,8 @@ impl CalendarPage {
         (cx.px(scroll).clamp(0.0, most), most)
     }
 
-    /// An event's row: its calendar's colour as a dot, its title, when it is, and a × for Isle's own while the
-    /// pointer is on it (`_eventRow`).
+    /// An event's row: its calendar's colour as a dot, its title, when it is, and a pencil and × for Isle's own
+    /// while the pointer is on it (`_eventRow`).
     fn draw_event(
         &self,
         cx: &Cx,
@@ -699,7 +1034,7 @@ impl CalendarPage {
         list: Rect,
         event: &Listed,
         (day, now, twelve): (Day, Wall, bool),
-        removable: bool,
+        (has_edits, has_actions): (bool, bool),
     ) {
         let fade = if ended(event, now) { ENDED } else { 1.0 };
         cx.pill(
@@ -720,7 +1055,20 @@ impl CalendarPage {
             cx.rgba(rgb(event.color), fade),
         );
         let mut right = rect.right() - cx.px(ROW_PADDING.1);
-        let remove = removable.then(|| {
+        // The action slots, from the right: the ×, the pencil beside it (each kept for every row once any needs
+        // it, so the times stay in one column).
+        let remove = has_actions.then(|| {
+            right -= cx.px(REMOVE);
+            let rect = Rect::new(
+                right,
+                middle - cx.px(REMOVE) / 2.0,
+                cx.px(REMOVE),
+                cx.px(REMOVE),
+            );
+            right -= cx.px(ROW_SPACING);
+            rect
+        });
+        let edit = has_edits.then(|| {
             right -= cx.px(REMOVE);
             let rect = Rect::new(
                 right,
@@ -739,7 +1087,8 @@ impl CalendarPage {
                 middle - time.height / 2.0,
                 cx.white(if cx.glass { 0.77 } else { 0.65 } * fade),
             );
-            right -= cx.px(ROW_SPACING);
+            // The title cut short before it comes within 12 px of the time.
+            right -= cx.px(TEXTS_APART);
         }
         let title_x = rect.x + cx.px(TITLE_X);
         if let Some(title) = cx.fitted(event.title, style(Type::Title), (right - title_x).max(1.0))
@@ -751,67 +1100,387 @@ impl CalendarPage {
                 cx.white(fade),
             );
         }
-        // Isle's own: the × while the pointer is on the row; Windows' calendars' are to read, not to open.
+        // Isle's own: the pencil (not for one still waiting to be sent) and the × while the pointer is on the
+        // row; Windows' calendars' are to read, not to open.
         let (Some(id), Some(remove)) = (event.own, remove) else {
             return;
         };
         let Some(shown) = within(rect, list) else {
             return;
         };
+        // Its actions left to right: the pencil (only one that can be edited), the ×.
+        let actions: Vec<(Rect, &'static str)> = [
+            edit.filter(|_| editable(event))
+                .map(|rect| (rect, "isle-edit-symbolic")),
+            Some((remove, "isle-close-symbolic")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         if cx.hovered(shown) {
-            let lit = if within(remove, list).is_some() {
-                cx.hover(remove, super::HOVER)
-            } else {
-                0.0
-            };
-            if lit > 0.0 {
-                cx.pill(
-                    remove,
-                    remove.h / 2.0,
-                    cx.white(if cx.glass { 0.16 } else { 0.12 } * fade * lit),
+            for &(button, name) in &actions {
+                let lit = if within(button, list).is_some() {
+                    cx.hover(button, super::HOVER)
+                } else {
+                    0.0
+                };
+                if lit > 0.0 {
+                    cx.pill(
+                        button,
+                        button.h / 2.0,
+                        cx.white(if cx.glass { 0.16 } else { 0.12 } * fade * lit),
+                    );
+                }
+                let icon = cx.px(REMOVE_ICON);
+                cx.icon(
+                    name,
+                    button.x + (button.w - icon) / 2.0,
+                    button.y + (button.h - icon) / 2.0,
+                    icon,
+                    if cx.glass { 0.8 } else { 0.7 } * fade,
                 );
             }
-            let icon = cx.px(REMOVE_ICON);
-            cx.icon(
-                "isle-close-symbolic",
-                remove.x + (remove.w - icon) / 2.0,
-                remove.y + (remove.h - icon) / 2.0,
-                icon,
-                if cx.glass { 0.8 } else { 0.7 } * fade,
-            );
         }
-        // The row round its × lights it as a part of its own, so the pointer anywhere on the row shows the ×, and
-        // onto the × lights that too.
-        let around = [
-            Rect::new(rect.x, rect.y, remove.x - rect.x, rect.h),
-            Rect::new(remove.x, rect.y, remove.w, remove.y - rect.y),
-            Rect::new(
-                remove.x,
-                remove.bottom(),
-                remove.w,
-                rect.bottom() - remove.bottom(),
-            ),
-            Rect::new(
-                remove.right(),
-                rect.y,
-                rect.right() - remove.right(),
-                rect.h,
-            ),
-        ];
+        // The row round its actions lights them as parts of its own, so the pointer anywhere on the row shows
+        // them, and onto one lights that too.
+        let mut around = Vec::with_capacity(6);
+        let mut x = rect.x;
+        for &(button, _) in &actions {
+            around.push(Rect::new(x, rect.y, button.x - x, rect.h));
+            around.push(Rect::new(button.x, rect.y, button.w, button.y - rect.y));
+            around.push(Rect::new(
+                button.x,
+                button.bottom(),
+                button.w,
+                rect.bottom() - button.bottom(),
+            ));
+            x = button.right();
+        }
+        around.push(Rect::new(x, rect.y, rect.right() - x, rect.h));
         for part in around {
             if let Some(part) = within(part, list) {
                 cx.target(part, Action::Calendar(Ask::Row));
             }
+        }
+        if let Some(edit) = edit
+            .filter(|_| editable(event))
+            .and_then(|edit| within(edit, list))
+        {
+            cx.target(edit, Action::Calendar(Ask::Edit(id)));
         }
         if let Some(remove) = within(remove, list) {
             cx.target(remove, Action::Calendar(Ask::Remove(id)));
         }
     }
 
-    /// "No events", and under it what keeps Windows' calendars away, if anything: where to add one, where to let
-    /// Isle read them, or that they can't be read here.
+    /// The Time button's caption (`_syncQuickTime`): "Time" until a time is picked, "All day", "Check time" for
+    /// a bad one, or the time picked ("9:00", "9:00 AM – 10:00 AM").
+    fn time_caption(&self, day: Day, twelve: bool) -> String {
+        if self.time_all_day {
+            return "All day".to_owned();
+        }
+        let start = self.time_start.edit.text().trim();
+        let end = self.time_end.edit.text().trim();
+        if start.is_empty() && end.is_empty() {
+            return "Time".to_owned();
+        }
+        let (from, to) = (hhmm(start), hhmm(end));
+        if from.is_none() || (!end.is_empty() && to.is_none_or(|to| to <= from.unwrap())) {
+            return "Check time".to_owned();
+        }
+        let at = |m: i64| day.start() + m * MINUTE_MS;
+        match to {
+            Some(to) => range_text(at(from.unwrap()), at(to), twelve),
+            None => time_text(at(from.unwrap()), twelve),
+        }
+    }
+
+    /// Whether a time (or all day) was picked in the row already (`_quickTime !== null`).
+    pub fn time_set(&self) -> bool {
+        self.time_all_day
+            || !self.time_start.edit.text().trim().is_empty()
+            || !self.time_end.edit.text().trim().is_empty()
+    }
+
+    /// An `.isle-cal-action`'s text and size for `caption` (`icon` 13 px before the words, 5 px between).
+    fn action(
+        &self,
+        cx: &Cx,
+        caption: &str,
+        icon: Option<&'static str>,
+    ) -> Option<(Text, f64, f64)> {
+        let text = cx.line(caption, style(Type::Button))?;
+        let w = cx.px(2.0 * ACTION_PADDING.1)
+            + icon.map_or(0.0, |_| cx.px(ACTION_ICON + ACTION_GAP))
+            + text.width;
+        let h = line(cx, &text) + cx.px(2.0 * ACTION_PADDING.0);
+        Some((text, w, h))
+    }
+
+    /// An `.isle-cal-action` (or `.isle-cal-primary`) button: lit under the pointer (or `checked`), its icon and
+    /// words centred, `action` its click.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_action(
+        &self,
+        cx: &Cx,
+        rect: Rect,
+        text: &Text,
+        icon: Option<&'static str>,
+        checked: bool,
+        primary: bool,
+        action: Action,
+    ) {
+        let lit = cx
+            .hover(rect, super::HOVER)
+            .max(if checked { 1.0 } else { 0.0 });
+        if primary {
+            cx.pill(
+                rect,
+                cx.px(ACTION_RADIUS),
+                cx.rgba(if lit > 0.0 { PRIMARY_HOVER } else { PRIMARY }, 1.0),
+            );
+        } else {
+            cx.pill(rect, cx.px(ACTION_RADIUS), cx.white(0.09 + 0.09 * lit));
+        }
+        let icon_w = icon.map_or(0.0, |_| cx.px(ACTION_ICON + ACTION_GAP));
+        let mut x = rect.x + (rect.w - icon_w - text.width) / 2.0;
+        if let Some(name) = icon {
+            let side = cx.px(ACTION_ICON);
+            cx.icon(
+                name,
+                x,
+                rect.y + (rect.h - side) / 2.0,
+                side,
+                match (primary, checked, name) {
+                    (true, ..) | (false, true, _) => 1.0,
+                    // A toggle's tick while off: faint.
+                    (false, false, "isle-check-symbolic") => 0.35,
+                    _ => 0.88,
+                },
+            );
+            x += icon_w;
+        }
+        let _ = text.draw(
+            cx.context,
+            x,
+            rect.y + (rect.h - text.height) / 2.0,
+            cx.white(if primary { 1.0 } else { 0.88 }),
+        );
+        cx.target(rect, action);
+    }
+
+    /// A button on a row of fields (`.isle-cal-action` at CONTROL_H): its words, width and height.
+    fn control(
+        &self,
+        cx: &Cx,
+        caption: &str,
+        icon: Option<&'static str>,
+    ) -> Option<(Text, f64, f64)> {
+        let (text, w, _) = self.action(cx, caption, icon)?;
+        Some((text, w, cx.px(CONTROL_H)))
+    }
+
+    /// The time row under the field (`_timeEditor`, `calendar::time_row`): Start and End with their fields, and
+    /// "All day" at the right (under them where the column is too narrow). Its error under it. Where what is under
+    /// it resumes.
+    fn draw_time_row(&self, cx: &Cx, column: Rect, top: f64) -> f64 {
+        let entry = cx.px(CONTROL_H);
+        let gap = cx.px(CONTROL_GAP);
+        let error_h = self
+            .time_error
+            .as_ref()
+            .and_then(|_| cx.line("x", style(Type::Small)))
+            .map_or(0.0, |t| line(cx, &t) + gap - cx.px(PANEL_PADDING) / 2.0);
+        let words = |caption: &str| cx.line(caption, style(Type::Small));
+        let (start, end) = (words("Start"), words("End"));
+        // All day: a toggle with a tick, faint while off, whole while on.
+        let check = Some("isle-check-symbolic");
+        let all_day = self.control(cx, "All day", check);
+        let css = |text: &Option<Text>| text.as_ref().map_or(0.0, |t| t.width / cx.scale);
+        let layout = time_row(
+            column.w / cx.scale,
+            css(&start),
+            css(&end),
+            all_day.as_ref().map_or(0.0, |b| b.1 / cx.scale),
+        );
+        self.time_lines.set(1 + layout.all_day_line);
+        let row = Rect::new(column.x, top, column.w, cx.px(layout.height) + error_h);
+        cx.pill(
+            row,
+            cx.px(TIME_RADIUS),
+            cx.white(if cx.glass { 0.06 } else { 0.05 }),
+        );
+        let middle = |line: usize| row.y + cx.px(TimeRow::line_middle(line));
+        // On whole pixels, as tall as the add field and its buttons (`calendar::control_rect`).
+        let span = |(x, w): (f64, f64), line: usize| {
+            let [x, y, w, h] = crate::calendar::control_rect(
+                row.x + cx.px(x),
+                middle(line) - entry / 2.0,
+                cx.px(w),
+                cx.scale,
+            );
+            Rect::new(x, y, w, h)
+        };
+        let label = |text: &Option<Text>, (x, _): (f64, f64)| {
+            if let Some(text) = text {
+                let _ = text.draw(
+                    cx.context,
+                    row.x + cx.px(x),
+                    middle(0) - text.height / 2.0,
+                    cx.white(0.72),
+                );
+            }
+        };
+        let look = crate::win::field::FieldLook::entry(
+            cx.glass,
+            style(Type::TimeEntry),
+            (FIELD_INSET, FIELD_INSET),
+        );
+        if !self.time_all_day {
+            self.time_start.set_placeholder("HH:MM");
+            self.time_end.set_placeholder("Optional");
+            label(&start, layout.fields[0]);
+            label(&end, layout.fields[2]);
+            for (field, which, at) in [
+                (&self.time_start, 0u8, layout.fields[1]),
+                (&self.time_end, 1u8, layout.fields[3]),
+            ] {
+                let rect = span(at, 0);
+                field.draw(cx, rect, &look);
+                cx.target(rect, Action::Calendar(Ask::TimeField(which)));
+            }
+        }
+        if let Some((text, _, _)) = &all_day {
+            let rect = span(layout.all_day, layout.all_day_line);
+            // Only once there is a title to add: until then dimmed, not clickable.
+            if self.titled() {
+                self.draw_action(
+                    cx,
+                    rect,
+                    text,
+                    check,
+                    self.time_all_day,
+                    false,
+                    Action::Calendar(Ask::AllDay),
+                );
+            } else {
+                self.draw_disabled(cx, rect, text, check);
+            }
+        }
+        if let Some(error) = &self.time_error
+            && let Some(text) = cx.line(error, style(Type::Small))
+        {
+            let _ = text.draw(
+                cx.context,
+                row.x + cx.px(PANEL_PADDING),
+                row.y + cx.px(layout.height) - cx.px(PANEL_PADDING) / 2.0,
+                cx.rgba(TIME_ERROR_INK, 1.0),
+            );
+        }
+        row.bottom() + cx.px(AGENDA_SPACING)
+    }
+
+    /// Whether the add field has a title: All day and Add take a click only then.
+    fn titled(&self) -> bool {
+        !self.add.edit.text().trim().is_empty()
+    }
+
+    /// A button that takes no click now: dimmed (GNOME's 130 of 255), its icon and words centred.
+    fn draw_disabled(&self, cx: &Cx, rect: Rect, text: &Text, icon: Option<&'static str>) {
+        let faint = 130.0 / 255.0;
+        cx.pill(rect, cx.px(ACTION_RADIUS), cx.white(0.09 * faint));
+        let icon_w = icon.map_or(0.0, |_| cx.px(ACTION_ICON + ACTION_GAP));
+        let mut x = rect.x + (rect.w - icon_w - text.width) / 2.0;
+        if let Some(name) = icon {
+            let side = cx.px(ACTION_ICON);
+            cx.icon(name, x, rect.y + (rect.h - side) / 2.0, side, 0.35 * faint);
+            x += icon_w;
+        }
+        let _ = text.draw(
+            cx.context,
+            x,
+            rect.y + (rect.h - text.height) / 2.0,
+            cx.white(0.88 * faint),
+        );
+    }
+
+    /// The edit form in the events' place (`_form`, `calendar::form`): the title, a row of Date (what room is left),
+    /// Starts and Ends with their labels over their words, then what its line says with Cancel and Save changes at
+    /// the right.
+    fn draw_form(&self, cx: &Cx, list: Rect) {
+        let Some(form) = &self.editing else {
+            return;
+        };
+        let look = crate::win::field::FieldLook::entry(
+            cx.glass,
+            style(Type::Entry),
+            (FIELD_INSET, FIELD_INSET),
+        );
+        let label_h = cx
+            .line("Date", style(Type::Small))
+            .map_or(cx.px(14.0), |t| line(cx, &t));
+        // On whole pixels, every control as tall, the columns lined up (`calendar::form_rects`).
+        let layout = crate::calendar::form_rects(list.x, list.y, list.w, label_h, cx.scale);
+        let rect = |[x, y, w, h]: [f64; 4]| Rect::new(x, y, w, h);
+        let title = rect(layout.title);
+        form.title.draw(cx, title, &look);
+        cx.target(title, Action::Calendar(Ask::EditField(0)));
+        for (((caption, field, which), at), (lx, ly)) in [
+            ("Date", &form.date, 1u8),
+            ("Starts", &form.start, 2u8),
+            ("Ends", &form.end, 3u8),
+        ]
+        .into_iter()
+        .zip(layout.fields)
+        .zip(layout.labels)
+        {
+            if let Some(words) = cx.line(caption, style(Type::Small)) {
+                let _ = words.draw(cx.context, lx, ly, cx.white(0.72));
+            }
+            let rect = rect(at);
+            field.draw(cx, rect, &look);
+            cx.target(rect, Action::Calendar(Ask::EditField(which)));
+        }
+        // Cancel and Save changes at the right, CONTROL_GAP apart, Save ending where the title does; the calendar's
+        // name (or why it refused) at the left, on their centre line.
+        let (y, entry_h) = (layout.buttons_top, layout.control_h);
+        let mut right = title.right();
+        let mut drawn = Vec::new();
+        for (caption, primary, action) in [
+            ("Save changes", true, Action::Calendar(Ask::EditSave)),
+            ("Cancel", false, Action::Calendar(Ask::EditCancel)),
+        ] {
+            if let Some((text, w, _)) = self.control(cx, caption, None) {
+                let w = w.round();
+                right -= w;
+                drawn.push((text, Rect::new(right, y, w, entry_h), primary, action));
+                right -= cx.px(CONTROL_GAP).round();
+            }
+        }
+        let room = (right - cx.px(CONTROL_GAP) - list.x).max(1.0);
+        if let Some(text) = cx.fitted(&form.status, style(Type::Small), room) {
+            let _ = text.draw(
+                cx.context,
+                title.x + cx.px(FIELD_INSET).round(),
+                (y + (entry_h - text.height) / 2.0).round(),
+                cx.white(0.72),
+            );
+        }
+        for (text, rect, primary, action) in drawn {
+            self.draw_action(cx, rect, &text, None, false, primary, action);
+        }
+    }
+
+    /// No events (or its calendars can't be read): "No events" and why, where a click fixes it
+    /// (`.isle-empty`).
     fn draw_empty(&self, cx: &Cx, list: Rect) {
-        let Some(empty) = cx.line("No events", style(Type::Title)) else {
+        // A day Isle can read with nothing on it says what to do next.
+        let title = if self.access == Access::Read {
+            "No events \u{00b7} add one above"
+        } else {
+            "No events"
+        };
+        let Some(empty) = cx.line(title, style(Type::Title)) else {
             return;
         };
         let note = match self.access {
@@ -888,11 +1557,8 @@ impl CalendarPage {
                 }
                 let there = zone_now(&city.zone).unwrap_or(now);
                 let (there_day, hour, ..) = civil(there);
-                cx.pill(
-                    rect,
-                    cx.px(ROW_RADIUS),
-                    cx.white(if cx.glass { 0.08 } else { 0.07 }),
-                );
+                let flat = cx.white(if cx.glass { 0.08 } else { 0.07 });
+                cx.pill(rect, cx.px(ROW_RADIUS), flat);
                 let (_, middle) = rect.middle();
                 let icon = cx.px(SKY);
                 cx.icon(
@@ -1007,6 +1673,21 @@ pub enum Ask {
     ShowWorld,
     /// The add field: an event typed for the day picked. (Taken by the island's field once it types.)
     Add,
+    /// The button that adds what was typed, with the times picked (the field's Enter).
+    AddEvent,
+    /// The Time button: the time row under the field, or back.
+    Time,
+    /// The time row's "All day": the event takes the whole day.
+    AllDay,
+    /// A time row's field: Start (0) or End (1). (Taken by the island's field.)
+    TimeField(u8),
+    /// A row's pencil: the edit form for one of Isle's own.
+    Edit(u64),
+    /// An edit form's field: its title (0), date (1), start (2) or end (3). (Taken by the island's field.)
+    EditField(u8),
+    /// The edit form's Cancel and Save changes.
+    EditCancel,
+    EditSave,
     /// The × of one of Isle's own events.
     Remove(u64),
     /// Windows' Settings, where calendars are added or let be read.
@@ -1025,6 +1706,11 @@ fn line(cx: &Cx, text: &Text) -> f64 {
 /// An event's colour, 0 to 255, as 0 to 1.
 fn rgb([r, g, b]: [u8; 3]) -> [f64; 3] {
     [r, g, b].map(|c| f64::from(c) / 255.0)
+}
+
+/// Whether `event` is one of Isle's own that can be edited (`editable`): not one still waiting to be sent.
+fn editable(event: &Listed) -> bool {
+    event.own.is_some() && !event.pending
 }
 
 /// `rect` cut to `to`, if any of it is left.

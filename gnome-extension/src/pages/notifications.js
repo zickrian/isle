@@ -9,7 +9,7 @@ import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {VERTICAL, iconSize, px} from '../compat.js';
+import {VERTICAL, iconSize, px, uiScale} from '../compat.js';
 import * as Format from '../format.js';
 import {ROWS_AT_ONCE, listChanges, shownText} from '../notificationRules.js';
 import {notificationIcon, plainBody} from '../notifications.js';
@@ -22,7 +22,7 @@ const MAX_ACTIONS = 3;
 const BODY_LINES = 3;
 
 /** The app's icon, small beside its row: a colour one as is, a symbolic one on a grey rounded square. */
-function notificationBadge(gicon) {
+export function notificationBadge(gicon) {
     gicon = gicon ? ownIcon(gicon) : icon('dialog-information-symbolic');
     if (!isSymbolic(gicon))
         return new St.Icon({gicon, icon_size: iconSize(20), y_align: Clutter.ActorAlign.CENTER});
@@ -45,6 +45,9 @@ class NotificationsPage extends Page {
         });
         this.name = 'notifications';
         this._center = center;
+        /** CSS px the page is shorter than its height for whole cards (≤ 0), and whether it may be (see `fitsRows`). */
+        this._extra = 0;
+        this._fitsRows = false;
 
         this.add_child(this._buildBar());
         this.add_child(this._buildDndNote());
@@ -133,10 +136,81 @@ class NotificationsPage extends Page {
         this._empty.add_child(label('No notifications', 'isle-empty-title', {x_align: Clutter.ActorAlign.CENTER}));
         this._empty.add_child(label('You’re all caught up', 'isle-empty-hint', {x_align: Clutter.ActorAlign.CENTER}));
 
-        const column = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
+        const column = this._listArea = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
         column.add_child(this._scroll);
         column.add_child(this._empty);
+        // Another height (Size, Taller page): as many whole cards as fit it now.
+        column.connect('notify::height', () => this._snapToRows());
         return column;
+    }
+
+    /** With more cards than fit, the list only as tall as the whole cards that fit: the last one shown is never cut,
+     * and the fade at its end (as tall as the room after it) lies over empty space. All fitting, as tall as the room. */
+    _snapToRows() {
+        const scale = uiScale();
+        // The room as the page's height gives it, before any shrinking for whole cards (see `extraHeight`).
+        const room = this._listArea.height - this._extra * scale;
+        const rows = this._list.get_children().filter(row => row.visible);
+        if (!room || !rows.length || !this._scroll.get_stage()) {
+            this._fillRoom(-1);
+            this._setExtra(0);
+            return;
+        }
+        const scroll = this._scroll.get_theme_node();
+        // As the stylesheet has it, the same above and below, also while the bottom one is dropped (below): the
+        // whole cards that fit must not change with it.
+        const top = scroll.get_padding(St.Side.TOP);
+        const padding = 2 * top;
+        const spacing = this._list.get_theme_node().get_length('spacing');
+        const width = this._listArea.width - scroll.get_horizontal_padding();
+        let used = 0, whole = 0;
+        for (const row of rows) {
+            const next = used + (whole ? spacing : 0) + row.get_preferred_height(width)[1];
+            if (next + padding > room)
+                break;
+            used = next;
+            whole++;
+        }
+        const snapped = whole && whole < rows.length;
+        // Taller page, only as tall as needed: the page itself ends after the last whole card, the island's usual
+        // inset below it. The list's bottom padding goes too: it only ever shows empty space (the list clips to its
+        // content box), which would leave that inset 6 px wider; so does the fade that lay over it.
+        const shrink = snapped && this._fitsRows;
+        const height = !snapped ? -1
+            : Math.floor(used + (shrink ? top : padding + spacing));
+        this._scroll.style = shrink ? 'padding-bottom: 0; -st-vfade-offset: 0px;' : null;
+        this._fillRoom(height);
+        this._setExtra(shrink ? -Math.floor((room - height) / scale) : 0);
+    }
+
+    /** Settings → Alerts → Taller page with Only as tall as needed: a list that snaps to whole cards takes the page
+     * up with it (see `_snapToRows`). */
+    set fitsRows(fits) {
+        if (fits === this._fitsRows)
+            return;
+        this._fitsRows = fits;
+        if (!fits)
+            this._setExtra(0);
+    }
+
+    get extraHeight() {
+        return this._extra;
+    }
+
+    _setExtra(extra) {
+        if (extra === this._extra)
+            return;
+        this._extra = extra;
+        this.emit('extra-height-changed');
+    }
+
+    /** The list `height` stage px tall from the top, or with -1 the whole room. */
+    _fillRoom(height) {
+        const set = this._scroll.natural_height_set;
+        if (height < 0 ? !set : set && this._scroll.natural_height === height)
+            return;
+        this._scroll.y_align = height < 0 ? Clutter.ActorAlign.FILL : Clutter.ActorAlign.START;
+        this._scroll.height = height;
     }
 
     /** Updates the cards once the burst of changes it is part of is told (before the next frame) if shown, or marks
@@ -190,6 +264,7 @@ class NotificationsPage extends Page {
         });
         this._empty.visible = notifications.length === 0;
         this._scroll.visible = notifications.length > 0;
+        this._snapToRows();
 
         // Seen while open: no unread dot for something already on screen.
         if (this.active && seen)

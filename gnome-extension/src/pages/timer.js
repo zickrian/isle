@@ -15,19 +15,24 @@ import {Ring, icon, iconButton, label, setEnabled, underGear} from '../widgets.j
 import {PAGE_HEIGHT} from '../expanded.js';
 import {Page} from './page.js';
 
-/** The phase's name inside the ring, under the time. */
-const PHASES = {
+/** The phase's name inside the ring, under the time (Home's card says it too). */
+export const PHASES = {
     idle: 'Focus',
     focus: 'Focus',
     short_break: 'Break',
     long_break: 'Long break',
 };
 const RING_SIZE = 104;
+
+/** The time left in `state`, in ms; counted locally from `ends_at_ms` while running. */
+export function remainingMs(state) {
+    return state.running ? Math.max(0, state.ends_at_ms - Format.nowMs()) : state.remaining_ms;
+}
 /** Reset and Start, at the right, in a slot as wide as both with "Resume" (CSS px): Reset appearing moves nothing;
  * the steppers sit midway between the ring and Start as it is before a session (`_centreSteppers`). */
 const CONTROLS_WIDTH = 160;
 /** Shown until isled reports the timer: a fresh 25-minute focus session. */
-const DEFAULT_STATE = {phase: 'idle', running: false, remaining_ms: 25 * 60000, duration_ms: 25 * 60000, today_sessions: 0};
+export const DEFAULT_STATE = {phase: 'idle', running: false, remaining_ms: 25 * 60000, duration_ms: 25 * 60000, today_sessions: 0};
 /** The lengths beside the ring: work and break. "More" shows every one (`LENGTHS`) and the switches. */
 const FRONT_LENGTHS = LENGTHS.slice(0, 2);
 /** ClutterText's room either side of an editable line (its TEXT_PADDING), in device pixels. */
@@ -435,7 +440,7 @@ class TimerPage extends Page {
     _update() {
         const state = this.daemon.state.pomodoro ?? DEFAULT_STATE;
         const idle = state.phase === 'idle';
-        const remaining = this._remaining(state);
+        const remaining = remainingMs(state);
 
         this._ring.color = timerColor(state.phase);
         this._ring.progress = idle ? 0 : 1 - remaining / state.duration_ms;
@@ -449,16 +454,11 @@ class TimerPage extends Page {
         this._scheduleTick(state);
     }
 
-    /** In ms; counted locally from `ends_at_ms` while running. */
-    _remaining(state) {
-        return state.running ? Math.max(0, state.ends_at_ms - Format.nowMs()) : state.remaining_ms;
-    }
-
     /** Re-renders just after the displayed second changes. */
     _scheduleTick(state) {
         if (!this.active || !state.running)
             return;
-        const remaining = this._remaining(state);
+        const remaining = remainingMs(state);
         // At zero, isled's PhaseFinished brings the next state.
         if (remaining <= 0)
             return;

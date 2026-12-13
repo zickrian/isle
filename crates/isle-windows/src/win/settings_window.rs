@@ -143,6 +143,20 @@ struct Palette {
     focus_inner: D2D1_COLOR_F,
 }
 
+impl Palette {
+    /// A greyed row's (one that can't be changed now, as GTK's insensitive rows): its words and its control faded.
+    fn greyed(self) -> Palette {
+        let faded = |c: D2D1_COLOR_F| D2D1_COLOR_F { a: c.a * 0.4, ..c };
+        Palette {
+            text: faded(self.text),
+            secondary: faded(self.secondary),
+            accent: faded(self.accent),
+            on_accent: faded(self.on_accent),
+            ..self
+        }
+    }
+}
+
 fn palette(dark: bool, accent: D2D1_COLOR_F) -> Palette {
     if high_contrast() {
         // The user's high-contrast colours, as every window takes them.
@@ -317,9 +331,12 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         Key::AgentCodex => ("isle-openai", true),
         Key::Look => symbolic("isle-image"),
         Key::GlassTint | Key::TopBar => symbolic("isle-sun-symbolic"),
-        Key::Shape | Key::IslandMonitor | Key::ReserveTop => symbolic("isle-display-symbolic"),
+        Key::Shape | Key::IslandMonitor | Key::ReserveTop | Key::SplitPills => {
+            symbolic("isle-display-symbolic")
+        }
         Key::UseSelection => symbolic("isle-text"),
         Key::ClockFormat
+        | Key::ClockSeconds
         | Key::ShowAmPm
         | Key::IslandClock
         | Key::HoverDelay
@@ -331,7 +348,9 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         Key::HideInFullscreen => symbolic("isle-gamepad-symbolic"),
         Key::StartWithWindows => symbolic("isle-laptop-symbolic"),
         Key::SongTitle | Key::TrackPeek | Key::SeekbarWave => symbolic("isle-music"),
-        Key::AutoHide | Key::RevealInFullscreen => symbolic("isle-chevron-up-symbolic"),
+        Key::AutoHide | Key::SmallTab | Key::RevealInFullscreen => {
+            symbolic("isle-chevron-up-symbolic")
+        }
         Key::AlertsOverFullscreen | Key::CallPreview | Key::HideFromCapture => {
             symbolic("isle-video-symbolic")
         }
@@ -367,7 +386,16 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         }
         Key::BotShape => symbolic("isle-image"),
         Key::BotColor | Key::BotGlow => symbolic("isle-sun-symbolic"),
+        Key::TallNotifications | Key::TallNotificationsFit => symbolic("isle-bell"),
+        Key::CaptureButton => symbolic("isle-capture"),
+        Key::IconOnlyTabs => symbolic("isle-apps"),
+        Key::HomeCardsNote => symbolic("isle-home"),
+        Key::HomeCard(name) => row_icon(panel::tab_key(name)),
         Key::PageTab(name) => symbolic(match name {
+            "apps" => "isle-apps",
+            "devices" => "isle-headphones",
+            "usage" => "isle-gauge",
+            "home" => "isle-home",
             "music" => "isle-music",
             "notifications" => "isle-bell",
             "focus" => "isle-timer",
@@ -813,6 +841,7 @@ impl SettingsWindow {
                     }
                 }
                 for (row, y) in rows {
+                    let enabled = panel::enabled(row.key, settings);
                     draw_row(
                         context,
                         graphics,
@@ -820,8 +849,8 @@ impl SettingsWindow {
                         *y,
                         &layout,
                         s,
-                        &ui,
-                        hover == Some(Spot::Row(row.key)),
+                        &if enabled { ui } else { ui.greyed() },
+                        enabled && hover == Some(Spot::Row(row.key)),
                         panel::value(row.key, settings, starts_with_windows),
                         &row_font,
                         &sub_font,
@@ -1163,6 +1192,8 @@ impl SettingsWindow {
                 .filter_map(|(_, _, link)| *link)
                 .nth(i)
                 .map_or(Asked::Nothing, Asked::Open),
+            // A greyed row (a Home card without its tab) takes no click and no key.
+            Spot::Row(key) if !panel::enabled(key, settings) => Asked::Nothing,
             Spot::Row(key) => {
                 let layout = self.layout(settings);
                 let Some((row, row_y)) = layout
@@ -2192,6 +2223,7 @@ fn draw_island(
         radius: if pill { body / 2.0 } else { 5.0 * s },
         shoulder: if pill { 0.0 } else { 3.5 * s },
         pill: pill.then_some((gap, body / 2.0)),
+        split: None,
     };
     unsafe {
         let mut before = Matrix3x2::default();
@@ -2286,7 +2318,9 @@ fn draw_row(
             text_width,
         ),
     ) {
-        let block = title.height + sub.height;
+        // A row with a title alone (a Home card's) has it in the row's middle.
+        let sub_height = if sub.width > 0.0 { sub.height } else { 0.0 };
+        let block = title.height + sub_height;
         // A picker's words over its tiles; else in the row's middle.
         let top = if picker {
             y + 12.0 * s

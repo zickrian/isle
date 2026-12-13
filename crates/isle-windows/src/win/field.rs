@@ -206,7 +206,7 @@ impl FieldLook {
     }
 
     /// `.isle-stepper-entry` (the Timer's lengths): no box until the pointer is on it (white at 0.08, 0.12 on
-    /// glass) or it is typed in (0.16, 0.2), 6 px corners, 6 px at its right; a white caret and quiet selection on
+    /// glass) or it is typed in (0.16, 0.2), 6 px corners, its number 10 px in from both sides; a white caret and quiet selection on
     /// black, Windows' accent on glass. Its number ends at its right.
     pub fn stepper(glass: bool, style: Style) -> Self {
         let accent = crate::look::accent();
@@ -218,7 +218,7 @@ impl FieldLook {
                 Some((WHITE, if glass { 0.2 } else { 0.16 })),
             ],
             radius: 6.0,
-            padding: (0.0, 6.0),
+            padding: (crate::calendar::FIELD_INSET, crate::calendar::FIELD_INSET),
             ring: None,
             placeholder: if glass { 0.72 } else { 0.45 },
             indent: 0.0,
@@ -545,6 +545,12 @@ fn field_of(action: &Action) -> Option<Place> {
     match action {
         Action::Reminders(reminders::Ask::Field(which)) => Some((Kind::Reminders, *which)),
         Action::Calendar(super::pages::calendar::Ask::Add) => Some((Kind::Calendar, 0)),
+        Action::Calendar(super::pages::calendar::Ask::TimeField(which)) => {
+            Some((Kind::Calendar, which + 1))
+        }
+        Action::Calendar(super::pages::calendar::Ask::EditField(which)) => {
+            Some((Kind::Calendar, which + 3))
+        }
         Action::Timer(super::pages::timer::Ask::Field(length)) => {
             Some((Kind::Timer, length.index() as u8))
         }
@@ -676,7 +682,7 @@ impl App {
     fn field_mut(&mut self, (page, which): Place) -> Option<&mut Field> {
         match page {
             Kind::Reminders => self.island.reminders.field_mut(which),
-            Kind::Calendar if which == 0 => Some(&mut self.island.calendar.add),
+            Kind::Calendar => self.island.calendar.field_mut(which),
             Kind::Timer => self.island.timer.field_mut(which),
             Kind::Shelf if which == 0 && self.island.shelf.clips.searching => {
                 Some(&mut self.island.shelf.clips.search)
@@ -689,7 +695,7 @@ impl App {
     fn tell_field(&mut self, (page, which): Place, said: Said) -> bool {
         match page {
             Kind::Reminders => self.reminders_field(which, said),
-            Kind::Calendar => self.calendar_field(said),
+            Kind::Calendar => self.calendar_field(which, said),
             Kind::Timer => self.timer_field(which, said),
             Kind::Shelf => self.clips_search_field(said),
             _ => false,

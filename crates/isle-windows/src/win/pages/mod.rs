@@ -11,6 +11,7 @@ pub mod apps;
 pub mod calendar;
 pub mod call;
 pub mod devices;
+pub mod home;
 pub mod music;
 pub mod notifications;
 pub mod reminders;
@@ -30,12 +31,13 @@ use super::media::Command;
 use super::paint::{self, Text, color};
 use super::text::{Style, Texts};
 
-/// The pages, in Isle's own order (`page-order`'s description: music, notifications, focus, reminders, shelf,
+/// The pages, in Isle's own order (`page-order`'s description: home, music, notifications, focus, reminders, shelf,
 /// calendar, apps, devices, usage), with their tab's icon and name (expanded.js's TABS). The Call's comes first, and
 /// only during a call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     Call,
+    Home,
     Music,
     Notifications,
     Timer,
@@ -49,8 +51,9 @@ pub enum Kind {
 
 impl Kind {
     /// Every page, in order.
-    pub const ALL: [Kind; 10] = [
+    pub const ALL: [Kind; 11] = [
         Kind::Call,
+        Kind::Home,
         Kind::Music,
         Kind::Notifications,
         Kind::Timer,
@@ -66,6 +69,7 @@ impl Kind {
     pub fn icon(self, open: bool) -> &'static str {
         let [lines, filled] = match self {
             Kind::Call => ["isle-phone", "isle-phone-fill"],
+            Kind::Home => ["isle-home", "isle-home-fill"],
             Kind::Music => ["isle-music", "isle-music-fill"],
             Kind::Notifications => ["isle-bell", "isle-bell-fill"],
             Kind::Timer => ["isle-timer", "isle-timer-fill"],
@@ -82,6 +86,7 @@ impl Kind {
     /// Its name in Settings' list of pages left out (GNOME's `hidden-pages`), for those that can be.
     pub fn setting(self) -> Option<&'static str> {
         match self {
+            Kind::Home => Some("home"),
             Kind::Music => Some("music"),
             Kind::Notifications => Some("notifications"),
             Kind::Timer => Some("focus"),
@@ -106,6 +111,7 @@ impl Kind {
     pub fn label(self) -> &'static str {
         match self {
             Kind::Call => "Call",
+            Kind::Home => "Home",
             Kind::Music => "Music",
             Kind::Notifications => "Notifications",
             Kind::Timer => "Timer",
@@ -150,6 +156,16 @@ impl Rect {
         (self.x + self.w / 2.0, self.y + self.h / 2.0)
     }
 
+    /// As large again by `by` on every side.
+    pub fn grown(&self, by: f64) -> Self {
+        Self::new(
+            self.x - by,
+            self.y - by,
+            self.w + 2.0 * by,
+            self.h + 2.0 * by,
+        )
+    }
+
     pub fn contains(&self, x: f64, y: f64) -> bool {
         x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
     }
@@ -163,6 +179,7 @@ pub enum Action {
     Tab(Kind),
     /// The header's gear: Settings.
     Settings,
+    Capture,
     /// The alert on show: the page it is about.
     OpenAlert,
     /// An update's alert: download and run the new version's setup.
@@ -317,6 +334,30 @@ impl Cx<'_> {
             && self
                 .pointer
                 .is_some_and(|(x, y)| rect.contains(x, y - self.shift))
+    }
+
+    /// A round control's fill on black: #2c2c2e, #3a3a3c under the pointer (`lit` 0 to 1), at `opacity`.
+    pub fn control_fill(&self, lit: f64, opacity: f64) -> D2D1_COLOR_F {
+        self.rgba(
+            [0.173 + 0.054 * lit, 0.173 + 0.054 * lit, 0.18 + 0.055 * lit],
+            opacity,
+        )
+    }
+
+    /// A segmented control's checked segment on black (`.isle-segment:checked`): #4a4a4d at its top to #3a3a3c
+    /// at its bottom.
+    pub fn chip(&self, rect: Rect, radius: f64) {
+        let grey = |v: u8, b: u8| {
+            let v = f64::from(v) / 255.0;
+            self.rgba([v, v, f64::from(b) / 255.0], 1.0)
+        };
+        let _ = paint::gradient_pill(
+            self.context,
+            [rect.x, rect.y, rect.w, rect.h],
+            radius,
+            grey(0x4a, 0x4d),
+            grey(0x3a, 0x3c),
+        );
     }
 
     /// A rounded rectangle filled in `fill`.

@@ -157,10 +157,10 @@ pub enum Ask {
     Output(String),
 }
 
-/// The player's head's buttons: 2 px apart (`.isle-player-modes`), the ×'s icon 14 px (its `size`), the switch's
+/// The player's head's buttons: 8 px apart (`.isle-player-modes`), the ×'s icon 14 px (its `size`), the switch's
 /// app icon 16 (`icon_size`); the app's badge on the cover: its icon at most 22 px, 30% of the cover, in a 2 px black
 /// ring, over the corner by 5 px (`.isle-app-badge`, `_art`).
-const MODES_SPACING: f64 = 2.0;
+const MODES_SPACING: f64 = 8.0;
 const DISMISS_ICON: f64 = 14.0;
 const SWITCH_ICON: f64 = 16.0;
 const BADGE_MOST: f64 = 22.0;
@@ -173,14 +173,20 @@ const BADGE_RING_GLASS: [f64; 3] = [
     0x1c as f64 / 255.0,
 ];
 
+/// #1c1c1e behind the current output or under the pointer (`.isle-output-active`, `.isle-output:hover`).
+const OUTPUT_FILL: [f64; 3] = [
+    0x1c as f64 / 255.0,
+    0x1c as f64 / 255.0,
+    0x1e as f64 / 255.0,
+];
 /// "Volume and output" (`.isle-audio-layout` and its parts): 2 px from the top, 8 between the volume and the outputs;
-/// the volume's row 6 px in, its parts 6 apart, its words 12 px at least 46 wide; the outputs 4 apart, each a 12 px
+/// the volume's row 6 px in, its parts 8 apart, its words 12 px at least 46 wide; the outputs 4 apart, each a 12 px
 /// rounded row 6 px in and 12 across, its icon 18, its parts 12 apart, the check 14; #1c1c1e behind the current one and
 /// one under the pointer (on glass, white at 8%, 10% and 12% for both).
 const AUDIO_TOP: f64 = 2.0;
 const AUDIO_SPACING: f64 = 8.0;
 const VOLUME_INSET: f64 = 6.0;
-const VOLUME_SPACING: f64 = 6.0;
+const VOLUME_SPACING: f64 = 8.0;
 const VOLUME_TEXT: f64 = 46.0;
 const OUTPUTS_SPACING: f64 = 4.0;
 const OUTPUT_RADIUS: f64 = 12.0;
@@ -189,11 +195,6 @@ const OUTPUT_PAD_X: f64 = 12.0;
 const OUTPUT_ICON: f64 = 18.0;
 const OUTPUT_SPACING: f64 = 12.0;
 const OUTPUT_CHECK: f64 = 14.0;
-const OUTPUT_FILL: [f64; 3] = [
-    0x1c as f64 / 255.0,
-    0x1c as f64 / 255.0,
-    0x1e as f64 / 255.0,
-];
 
 /// A cover's bytes as the player handed them, to know them again without keeping them: a dropped song's address
 /// can't be taken by the next while this is held, so another song's cover is never mistaken for it.
@@ -423,7 +424,7 @@ impl Music {
     }
 
     /// `app`'s icon decoded on this device, once per icon.
-    fn logo(&self, context: &ID2D1DeviceContext5, app: &str) -> Option<ID2D1Bitmap1> {
+    pub(crate) fn logo(&self, context: &ID2D1DeviceContext5, app: &str) -> Option<ID2D1Bitmap1> {
         let bytes = self.logos.get(app)?;
         let device = unsafe { context.GetDevice() }.ok()?.as_raw() as usize;
         let mut decoded = self.decoded_logos.borrow_mut();
@@ -613,7 +614,8 @@ impl Music {
                 let _ = paint::draw_cover(cx.context, &cover, x, y, side, radius, cx.alpha);
             }
             None => {
-                cx.pill(Rect::new(x, y, side, side), radius, cx.rgba(ART_FILL, 1.0));
+                let square = Rect::new(x, y, side, side);
+                cx.pill(square, radius, cx.rgba(ART_FILL, 1.0));
                 let note = side * 0.34;
                 cx.icon(
                     "isle-music",
@@ -680,17 +682,10 @@ impl Music {
         );
         // The speaker, its waves as loud as it is (`audio.iconName`).
         let speaker = Rect::new(area.x + cx.px(VOLUME_INSET), top, toggle, toggle);
-        let icon = match volume {
-            Volume { muted: true, .. } => "isle-speaker-off-symbolic",
-            Volume { level, .. } if level <= 0.0 => "isle-speaker-0-symbolic",
-            Volume { level, .. } if level < 0.34 => "isle-speaker-1-symbolic",
-            Volume { level, .. } if level < 0.67 => "isle-speaker-2-symbolic",
-            _ => "isle-speaker-3-symbolic",
-        };
         mode_toggle(
             cx,
             speaker,
-            (icon, MODE_PADDING),
+            (speaker_icon(volume), MODE_PADDING),
             false,
             1.0,
             Action::Music(Ask::Mute),
@@ -718,48 +713,7 @@ impl Music {
         // The slider between them: its line, the part heard, the knob under the pointer.
         let x0 = speaker.right() + cx.px(VOLUME_SPACING) + cx.px(KNOB) / 2.0;
         let x1 = text_right - text_w - cx.px(VOLUME_SPACING) - cx.px(KNOB) / 2.0;
-        if x1 > x0 {
-            let reach = Rect::new(
-                x0 - cx.px(KNOB) / 2.0,
-                middle - cx.px(SLIDER) / 2.0,
-                x1 - x0 + cx.px(KNOB),
-                cx.px(SLIDER),
-            );
-            let line_y = middle - cx.px(TRACK) / 2.0;
-            cx.pill(
-                Rect::new(x0, line_y, x1 - x0, cx.px(TRACK)),
-                cx.px(2.0),
-                cx.white(if cx.glass { 0.24 } else { 0.2 }),
-            );
-            let share = if volume.muted {
-                0.0
-            } else {
-                volume.level.clamp(0.0, 1.0)
-            };
-            let fill = if cx.glass {
-                cx.rgba(crate::look::accent(), 1.0)
-            } else {
-                cx.white(1.0)
-            };
-            if share > 0.0 {
-                cx.pill(
-                    Rect::new(x0, line_y, (x1 - x0) * share, cx.px(TRACK)),
-                    cx.px(2.0),
-                    fill,
-                );
-            }
-            let lit = cx.hover(reach, super::HOVER);
-            if lit > 0.0 {
-                let knob = cx.px(KNOB);
-                cx.pill(
-                    Rect::around(x0 + (x1 - x0) * share, middle, knob, knob),
-                    knob / 2.0,
-                    cx.white(lit),
-                );
-            }
-            cx.target(reach, Action::Music(Ask::Level(f64::NAN)));
-            self.volume_ends.set(Some((x0, x1, reach)));
-        }
+        self.draw_volume_slider(cx, x0, x1, middle, volume);
         // The outputs, under the volume, scrolled by the wheel where they don't fit.
         let list = Rect::new(
             area.x,
@@ -819,16 +773,28 @@ impl Music {
             if row.bottom() < list.y || row.y > list.bottom() {
                 continue;
             }
-            let fill = cx.hover_fill(row, |hover| match (cx.glass, output.active, hover) {
-                (false, false, false) => cx.white(0.0),
-                (false, ..) => cx.rgba(OUTPUT_FILL, 1.0),
-                (true, true, true) => cx.white(0.12),
-                (true, true, false) => cx.white(0.08),
-                (true, false, true) => cx.white(0.1),
-                (true, false, false) => cx.white(0.0),
-            });
-            if fill.a > 0.0 {
-                cx.pill(row, cx.px(OUTPUT_RADIUS), fill);
+            if cx.glass {
+                let fill = cx.hover_fill(row, |hover| match (output.active, hover) {
+                    (true, true) => cx.white(0.12),
+                    (true, false) => cx.white(0.08),
+                    (false, true) => cx.white(0.1),
+                    (false, false) => cx.white(0.0),
+                });
+                if fill.a > 0.0 {
+                    cx.pill(row, cx.px(OUTPUT_RADIUS), fill);
+                }
+            } else {
+                // The pointer's fill fades in on one not in use.
+                let lit = cx.hover(row, super::HOVER);
+                if output.active || lit > 0.0 {
+                    let flat = cx.rgba(OUTPUT_FILL, 1.0);
+                    let flat = if output.active {
+                        flat
+                    } else {
+                        super::mix(cx.white(0.0), flat, lit)
+                    };
+                    cx.pill(row, cx.px(OUTPUT_RADIUS), flat);
+                }
             }
             let icon = cx.px(OUTPUT_ICON);
             let mid = row.y + row.h / 2.0;
@@ -882,6 +848,54 @@ impl Music {
         unsafe {
             cx.context.PopAxisAlignedClip();
         }
+    }
+
+    /// The volume slider from `x0` to `x1` round `middle`: its line, the part heard, the knob under the pointer;
+    /// a click or a drag anywhere along it sets the level (`level_at` reads the ends kept here).
+    fn draw_volume_slider(&self, cx: &Cx, x0: f64, x1: f64, middle: f64, volume: Volume) {
+        if x1 <= x0 {
+            return;
+        }
+        let reach = Rect::new(
+            x0 - cx.px(KNOB) / 2.0,
+            middle - cx.px(SLIDER) / 2.0,
+            x1 - x0 + cx.px(KNOB),
+            cx.px(SLIDER),
+        );
+        let line_y = middle - cx.px(TRACK) / 2.0;
+        cx.pill(
+            Rect::new(x0, line_y, x1 - x0, cx.px(TRACK)),
+            cx.px(2.0),
+            cx.white(if cx.glass { 0.24 } else { 0.2 }),
+        );
+        let share = if volume.muted {
+            0.0
+        } else {
+            volume.level.clamp(0.0, 1.0)
+        };
+        let fill = if cx.glass {
+            cx.rgba(crate::look::accent(), 1.0)
+        } else {
+            cx.white(1.0)
+        };
+        if share > 0.0 {
+            cx.pill(
+                Rect::new(x0, line_y, (x1 - x0) * share, cx.px(TRACK)),
+                cx.px(2.0),
+                fill,
+            );
+        }
+        let lit = cx.hover(reach, super::HOVER);
+        if lit > 0.0 {
+            let knob = cx.px(KNOB);
+            cx.pill(
+                Rect::around(x0 + (x1 - x0) * share, middle, knob, knob),
+                knob / 2.0,
+                cx.white(lit),
+            );
+        }
+        cx.target(reach, Action::Music(Ask::Level(f64::NAN)));
+        self.volume_ends.set(Some((x0, x1, reach)));
     }
 
     /// The seekbar: the line, the played part, the times either side (`_progress`); `left` where the elapsed time
@@ -1512,8 +1526,19 @@ fn layout(area: Rect, scale: f64) -> Layout {
     }
 }
 
+/// The speaker as loud as the output is (`audio.iconName`).
+fn speaker_icon(volume: Volume) -> &'static str {
+    match volume {
+        Volume { muted: true, .. } => "isle-speaker-off-symbolic",
+        Volume { level, .. } if level <= 0.0 => "isle-speaker-0-symbolic",
+        Volume { level, .. } if level < 0.34 => "isle-speaker-1-symbolic",
+        Volume { level, .. } if level < 0.67 => "isle-speaker-2-symbolic",
+        _ => "isle-speaker-3-symbolic",
+    }
+}
+
 /// Previous, play or pause, or next: a flat button, lit under the pointer.
-fn transport_button(cx: &Cx, rect: Rect, icon: &'static str, command: Command) {
+pub(super) fn transport_button(cx: &Cx, rect: Rect, icon: &'static str, command: Command) {
     let glyph = rect.w - 2.0 * cx.px(BUTTON_PADDING);
     let lit = cx.hover(rect, super::HOVER);
     if lit > 0.0 {
@@ -1573,7 +1598,9 @@ fn mode_toggle(
     };
     let lit = cx.hover(rect, super::HOVER);
     let fill = Some(shade(false) + (shade(true) - shade(false)) * lit).filter(|&fill| fill > 0.0);
-    if let Some(fill) = fill {
+    if on && !cx.glass {
+        cx.pill(rect, rect.h / 2.0, cx.white(0.16));
+    } else if let Some(fill) = fill {
         cx.pill(rect, rect.h / 2.0, cx.white(fill));
         if on && cx.glass {
             // The inset light along its top.

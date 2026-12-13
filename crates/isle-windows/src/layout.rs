@@ -63,6 +63,19 @@ pub const PILL_HEIGHT: f64 = 28.0;
 /// height, as the closed notch's and the assistant's are of theirs: hung from the screen's edge it reads as the
 /// notch grown, not as half a capsule. A pill's alert floats, and is the capsule GNOME's is (PEEK_RADIUS).
 pub const ALERT_MAX_WIDTH: f64 = 380.0;
+/// The narrowest a song's alert gets (CSS px): a short title and artist ("20 Min", "Lil Uzi Vert") keep a
+/// notification's room, the cover at the left and the words after it, rather than shrinking to a sliver.
+pub const SONG_ALERT_LEAST: f64 = 300.0;
+
+/// An alert's width for what it shows, `content` wide (CSS px, its own widest already kept): a song's at least
+/// SONG_ALERT_LEAST.
+pub fn alert_width(content: f64, song: bool) -> f64 {
+    if song {
+        content.max(SONG_ALERT_LEAST)
+    } else {
+        content
+    }
+}
 /// An alert that asks (a command to run, an agent's permission) is as wide as its words and its buttons on one line
 /// need, up to this (decision.rs; peek.js's ACTIONS_WIDTH): the island grows as wide as the alert it shows, never
 /// narrower, so nothing of it is cut at the island's edge.
@@ -77,6 +90,106 @@ pub const ALERT_SHOULDER: f64 = 13.0;
 pub const OPEN_WIDTH: f64 = 600.0;
 pub const HEADER: f64 = 32.0;
 pub const PAGE_HEIGHT: f64 = 150.0;
+const NOTIFICATION_STEP: f64 = 59.0;
+const EXTRA_ROWS: f64 = 3.0;
+
+/// How much taller the Notifications page is with `tall_notifications`: all the rows that fit the display's top
+/// half below the island, `EXTRA_ROWS` at most.
+pub fn notification_growth(height: f64, available: f64) -> f64 {
+    ((available / 2.0 - height) / NOTIFICATION_STEP)
+        .floor()
+        .clamp(0.0, EXTRA_ROWS)
+        * NOTIFICATION_STEP
+}
+
+pub fn small_tab(shape: Shape) -> Target {
+    Target {
+        width: 64.0,
+        height: 6.0,
+        radius: 3.0,
+        shoulder: 0.0,
+        gap: (shape == Shape::Pill).then_some(0.0),
+    }
+}
+
+/// How far in from the closed island's ends its signs sit, in pixels, for a body `body` px tall with corners of
+/// `corner`, a cover `square` px with corners of `art_radius`: as far as from the top and bottom, and no nearer the
+/// corner than its radius less the cover's (compact.js's `_fit`, the row's padding).
+pub fn closed_inset(body: f64, corner: f64, square: f64, art_radius: f64) -> f64 {
+    ((body - square) / 2.0)
+        .round()
+        .max((corner - art_radius).round())
+        .max(0.0)
+}
+
+/// The least room between the closed island's ends and the ink of a word or a thin sign at them (the ring, the
+/// minutes, the bars, a glyph, the privacy dots), in CSS px: never cramped against the edge. A cover keeps the
+/// island's own inset, which follows its corner.
+pub const MIN_INK: f64 = 6.0;
+
+/// How far in from its end a closed end's content starts, in pixels: the island's `inset`, or more, so that ink
+/// starting `ink` px inside the content is MIN_INK (at `scale`) from the end; none for a cover (`ink` None).
+pub fn end_inset(inset: f64, ink: Option<f64>, scale: f64) -> f64 {
+    match ink {
+        Some(ink) => inset.max((MIN_INK * scale).round() - ink),
+        None => inset,
+    }
+}
+
+/// The closed island's width, in pixels, for a clock `clock` wide, `gap` between it and each end's content, and
+/// its two ends as (inset, content width): both sides as wide as the wider, so the clock stays in the middle.
+pub fn closed_width(clock: f64, gap: f64, ends: [(f64, f64); 2]) -> f64 {
+    let side = ends
+        .iter()
+        .map(|(inset, width)| inset + width)
+        .fold(0.0, f64::max);
+    clock + 2.0 * (side + gap)
+}
+
+/// The closed island's right end widened for the timer's minutes left, `words` px wide: the cover's `square` and as
+/// much more each side, an even number of pixels, so nothing is cut (compact.js's `_fit`).
+pub fn minutes_slot(square: f64, words: f64) -> f64 {
+    square + 2.0 * ((words - square) / 2.0).ceil().max(0.0)
+}
+
+/// Where the minutes left start so their ink (not their advance) ends at `end`, the island's end less its inset,
+/// as far in as the ring's ink opposite begins (compact.js's `InkEndLayout`): `width` their advance, `after` the
+/// room their last figure leaves after its ink. Whole pixels.
+pub fn minutes_x(end: f64, width: f64, after: f64) -> f64 {
+    (end - width + after).round()
+}
+
+/// The gap before each of a split pill's capsules (compact.js's `separation`, px(4)).
+pub const SPLIT_GAP: f64 = 4.0;
+/// Once the island rests split, its capsules part from the first over SPLIT_PART, joined by SPLIT_GOO px at first
+/// (island.js's SPLIT_PART_MS and SPLIT_GOO, eased out cubic).
+pub const SPLIT_GOO: f64 = 10.0;
+pub const SPLIT_PART: std::time::Duration = std::time::Duration::from_millis(320);
+
+/// How far (0 to 1) a split pill's capsules have parted `since` the island came to rest split.
+pub fn split_parted(since: std::time::Duration) -> f64 {
+    crate::motion::Curve::OutCubic.at(since.as_secs_f64() / SPLIT_PART.as_secs_f64())
+}
+
+/// A split pill's capsules after the first, one for each of the `next` activities (the second and third,
+/// compact.js's `_secondary` and `_tertiary`): circles `diameter` across, the pill's height, SPLIT_GAP apart,
+/// joined as far as `parted` has come. None while Split pills is off, on a notch, or with one activity only (it,
+/// its companion, and the clock keep the one capsule).
+pub fn split(
+    shape: Shape,
+    on: bool,
+    next: usize,
+    diameter: f64,
+    scale: f64,
+    parted: f64,
+) -> Option<crate::shape::Split> {
+    (on && next > 0 && shape == Shape::Pill).then(|| crate::shape::Split {
+        count: next.min(2),
+        diameter,
+        space: (SPLIT_GAP * scale).round().max(1.0),
+        goo: SPLIT_GOO * scale * (1.0 - parted.clamp(0.0, 1.0)),
+    })
+}
 pub const OPEN_RADIUS: f64 = 32.0;
 pub const OPEN_SHOULDER: f64 = 22.0;
 pub const PAGE_INSET: f64 = 20.0;
@@ -225,20 +338,29 @@ pub fn outline(
         radius: radius * scale,
         shoulder: shoulder * scale,
         pill: gap.map(|gap| (gap * scale, radius * scale)),
+        split: None,
     }
 }
 
 /// The widest and tallest the island ever gets with `settings`, in CSS pixels, shoulders included: the window's
 /// size, so it is made once and never resized while the island moves (springs overshoot a little: room for it).
+/// How much past its size the window leaves room for the springs' overshoot.
+pub const OVERSHOOT: f64 = 1.06;
+
 pub fn room(settings: &Settings) -> (f64, f64) {
     // Open at its widest: on the lyrics.
     let open = target(State::Open, settings, LYRICS_WIDTH);
-    let overshoot = 1.06;
+    let overshoot = OVERSHOOT;
     // The assistant's conversation is taller than the open island.
     let tallest = if settings.voice_assistant {
         open.height.max(VOICE_TALLEST)
     } else {
         open.height
+    };
+    let tallest = if settings.tall_notifications {
+        tallest.max(open.height + EXTRA_ROWS * NOTIFICATION_STEP)
+    } else {
+        tallest
     };
     let widest = open.width.max(crate::voice::ANSWER_WIDTH);
     (
@@ -271,6 +393,13 @@ pub fn below_bars(top: i32, work_top: i32, own: Option<i32>, pill: Option<f64>) 
     }
 }
 
+/// Whether Esc is taken to close the island: while it is open and showing however it was opened, unless the
+/// island has the keys itself (`own_keys`: opened from the keyboard, a field typed in, a shortcut recorded), where
+/// Esc reaches what has them. Closed, an alert or the assistant: Esc stays the app's in front.
+pub fn escape_closes(state: State, hidden: bool, own_keys: bool) -> bool {
+    state == State::Open && !hidden && !own_keys
+}
+
 /// `rect` (left, top, right, bottom) moved, and cut to `area`'s size where larger, so all of it is inside `area`:
 /// a window kept from a larger display, or made taller than the screen, opens whole within the work area.
 pub fn inside(rect: [i32; 4], area: [i32; 4]) -> [i32; 4] {
@@ -284,6 +413,18 @@ pub fn inside(rect: [i32; 4], area: [i32; 4]) -> [i32; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn esc_closes_the_open_island_however_it_was_opened_but_not_a_field_being_typed_in() {
+        assert!(escape_closes(State::Open, false, false));
+        // Its keys its own (opened from the keyboard, a field focused): Esc goes there.
+        assert!(!escape_closes(State::Open, false, true));
+        // Closed, an alert, the assistant, or hidden behind a full-screen app: never taken from the app in front.
+        for state in [State::Closed, State::Alert, State::Voice] {
+            assert!(!escape_closes(state, false, false));
+        }
+        assert!(!escape_closes(State::Open, true, false));
+    }
 
     #[test]
     fn a_kept_window_taller_than_the_work_area_is_fitted_into_it() {
@@ -521,5 +662,165 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(target(State::Alert, &pill, 0.0).radius, PILL_ALERT_RADIUS);
+    }
+
+    #[test]
+    fn the_taller_page_grows_into_the_displays_top_half() {
+        // The open island's height (notch): all the rows the display's top half has room for, EXTRA_ROWS at most
+        // (with "Only as tall as needed" the most its cards may take, `notifications::fitted_page`).
+        let height = HEADER + PAGE_HEIGHT + PAGE_INSET;
+        assert_eq!(notification_growth(height, 1080.0), 177.0);
+        assert_eq!(notification_growth(height, 522.0), 59.0);
+        assert_eq!(notification_growth(height, 640.0), 118.0);
+        assert_eq!(notification_growth(height, 460.0), 0.0);
+    }
+
+    #[test]
+    fn the_next_activities_split_off_in_pills_of_their_own() {
+        let split = |shape, on, next| split(shape, on, next, 28.0, 1.0, 1.0);
+        // Off, or on with one activity only, or a notch: no capsule.
+        assert_eq!(split(Shape::Pill, false, 1), None);
+        assert_eq!(split(Shape::Pill, true, 0), None);
+        assert_eq!(split(Shape::Notch, true, 2), None);
+        // A second activity: one circle as wide as the pill is tall, 4 px past the first; a third: two.
+        let one = split(Shape::Pill, true, 1).unwrap();
+        assert_eq!((one.count, one.diameter, one.space), (1, 28.0, 4.0));
+        assert_eq!(one.width(), 32.0);
+        assert_eq!(split(Shape::Pill, true, 2).unwrap().width(), 64.0);
+        // Never more than three pills in all.
+        assert_eq!(split(Shape::Pill, true, 3).unwrap().count, 2);
+        // The gap in whole pixels at 150%.
+        assert_eq!(
+            super::split(Shape::Pill, true, 1, 42.0, 1.5, 1.0)
+                .unwrap()
+                .space,
+            6.0
+        );
+    }
+
+    #[test]
+    fn split_capsules_part_rather_than_pop_in() {
+        use std::time::Duration;
+        let goo = |ms| {
+            split(
+                Shape::Pill,
+                true,
+                1,
+                28.0,
+                1.0,
+                split_parted(Duration::from_millis(ms)),
+            )
+            .unwrap()
+            .goo
+        };
+        // Joined by GNOME's 10 px as the island comes to rest, thinning fast at first, gone at 320 ms.
+        assert_eq!(goo(0), SPLIT_GOO);
+        assert!(goo(40) < goo(20) && goo(20) < SPLIT_GOO);
+        assert!(goo(160) < 2.0);
+        assert_eq!(goo(320), 0.0);
+        assert_eq!(goo(1000), 0.0);
+    }
+
+    #[test]
+    fn a_timer_alone_has_its_ring_and_its_minutes_as_far_from_each_end() {
+        // Notch (30 px body, corners 10) and pill (28 px, round); the ring fills the cover's square from the inset,
+        // the minutes' ink ends the inset before the other end. "25m" and "9m" as Segoe draws them at 13.5 px: the
+        // advance, and the room after the last figure's ink.
+        for (body, corner, art, at_100) in [(30.0, 10.0, 24.0, 4.0), (28.0, 14.0, 22.0, 8.0)] {
+            assert_eq!(closed_inset(body, corner, art, 6.0), at_100);
+            for scale in [1.0, 1.25, 1.5, 2.0] {
+                let px = |v: f64| v * scale;
+                let inset = closed_inset(px(body), px(corner), (px(art)).round(), px(6.0));
+                let square = px(art).round();
+                for (width, after) in [(px(24.3), px(0.9)), (px(15.8), px(0.6))] {
+                    let island = (0.0, px(180.0).round());
+                    let slot = minutes_slot(square, width);
+                    let side = square.max(slot);
+                    assert!(slot >= width && (slot - square) % 2.0 == 0.0);
+                    // The ring's ink from the left end; the minutes' from the right end.
+                    let left = inset;
+                    let x = minutes_x(island.1 - inset, width, after);
+                    let right = island.1 - (x + width - after);
+                    assert!(
+                        (left - right).abs() <= 1.0,
+                        "{body} at {scale}: {left} vs {right}"
+                    );
+                    // The minutes stay in their end: never past the ring's room toward the clock.
+                    assert!(x >= island.1 - inset - side - 1.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_closed_island_keeps_every_sign_clear_of_its_ends_and_of_the_clock() {
+        // Each closed state's two ends, in CSS px: (content width, where its ink starts inside it at the island's
+        // end, None for a cover), on a notch (inset 4 at 100%) and a pill (8). The clock 60 wide, 28 to each side.
+        let art = 24.0;
+        let minutes = minutes_slot(art, 24.3);
+        // An end: its content width and where its ink starts, as above.
+        type End = Option<(f64, Option<f64>)>;
+        let states: [(&str, End, End); 8] = [
+            ("idle", None, None),
+            ("music", Some((art, None)), Some((18.0, Some(0.0)))),
+            (
+                "timer alone",
+                Some((art, Some(0.0))),
+                Some((minutes, Some(0.0))),
+            ),
+            ("music and timer", Some((art, None)), Some((art, Some(0.0)))),
+            ("a call", Some((art, Some(4.5))), Some((art, Some(4.5)))),
+            ("call, music, timer split", Some((art, Some(4.5))), None),
+            (
+                "unseen and the phone",
+                Some((art, Some(9.0))),
+                Some((art, Some(8.5))),
+            ),
+            ("a camera on, nothing else", None, Some((art, Some(0.0)))),
+        ];
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let px = |v: f64| v * scale;
+            for inset in [4.0, 8.0] {
+                let inset = px(inset).round();
+                let end = |side: Option<(f64, Option<f64>)>| {
+                    side.map_or((inset, 0.0), |(w, ink)| {
+                        (end_inset(inset, ink.map(px), scale), px(w))
+                    })
+                };
+                for (name, left, right) in states {
+                    let ends = [end(left), end(right)];
+                    let clock = px(60.0);
+                    let gap = px(28.0);
+                    let width = closed_width(clock, gap, ends);
+                    let clock_left = (width - clock) / 2.0;
+                    for (side, (at, w)) in [left, right].into_iter().zip(ends) {
+                        let at_scale = format!("{name} at {scale}, inset {inset}");
+                        // Ink at least 6 px (scaled, whole) from the end, a cover at the island's inset.
+                        if let Some((_, Some(ink))) = side {
+                            assert!(
+                                at + px(ink) >= (MIN_INK * scale).round() - 1e-9,
+                                "{at_scale}"
+                            );
+                        }
+                        if let Some((_, None)) = side {
+                            assert_eq!(at, inset, "{at_scale}");
+                        }
+                        // Never into the clock's room: its gap kept.
+                        assert!(at + w + gap <= clock_left + 1e-9, "{at_scale}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_song_alert_keeps_a_notifications_width() {
+        // A short song: as wide as a notification's alert, not its words.
+        assert_eq!(alert_width(186.0, true), SONG_ALERT_LEAST);
+        // A long one: as wide as it is, up to the alerts' widest as before.
+        assert_eq!(alert_width(ALERT_MAX_WIDTH, true), ALERT_MAX_WIDTH);
+        const { assert!(SONG_ALERT_LEAST < ALERT_MAX_WIDTH) };
+        // Every other alert as its words make it.
+        assert_eq!(alert_width(186.0, false), 186.0);
     }
 }

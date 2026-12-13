@@ -11,18 +11,23 @@ let interfaceSettings = null;
 let clockFormat = 'system';
 // Settings → Show AM/PM: off, a 12-hour clock shows "8:40" alone.
 let showMeridiem = true;
+// Settings → Clock → Seconds: 'system' (as GNOME's clock), 'show' or 'hide'.
+let clockSeconds = 'system';
 
 /** Lets go of GNOME's settings once Isle is turned off; they are read again when needed. */
 export function release() {
     interfaceSettings = null;
     clockFormat = 'system';
     showMeridiem = true;
+    clockSeconds = 'system';
 }
 
-/** Isle's clock settings, as controller.js reads them: the format, and whether a 12-hour clock shows AM or PM. */
-export function setClockFormat(format, meridiem = true) {
+/** Isle's clock settings, as controller.js reads them: the format, whether a 12-hour clock shows AM or PM, and
+ * whether the clocks show seconds (`clock-seconds`). */
+export function setClockFormat(format, meridiem = true, seconds = 'system') {
     clockFormat = format;
     showMeridiem = meridiem;
+    clockSeconds = seconds;
 }
 
 /** Whether times show with a 12-hour clock: as Isle's setting says, else as GNOME's. */
@@ -33,13 +38,35 @@ export function uses12Hour() {
     return interfaceSettings.get_string('clock-format') === '12h';
 }
 
+/** Whether the clocks show seconds: as Isle's setting says, else as GNOME's (`gnomeShowsSeconds`). */
+export function showsSeconds() {
+    if (clockSeconds === 'show' || clockSeconds === 'hide')
+        return clockSeconds === 'show';
+    return gnomeShowsSeconds();
+}
+
+/** GNOME's own setting (Settings → System → Date & Time): with it on, GNOME's clock (wallClock.js) calls each second. */
+export function gnomeShowsSeconds() {
+    interfaceSettings ??= new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+    return interfaceSettings.get_boolean('clock-show-seconds');
+}
+
 /** The clock's two parts: {time: "14:05"} or, with a 12-hour clock, {time: "2:05", meridiem: "PM"} (none where the
  * language has no such word, or with Show AM/PM off). Two labels show them, the second smaller and dimmer (see
- * stylesheet.css). Times in lists keep AM or PM (`timeOfDay`): "8:00" alone there could be either. */
-export function clockParts(dateTime = GLib.DateTime.new_now_local(), twelveHour = uses12Hour()) {
-    const time = dateTime.format(twelveHour ? '%l:%M' : '%H:%M').trim();
+ * stylesheet.css). Times in lists keep AM or PM (`timeOfDay`): "8:00" alone there could be either. With seconds on
+ * (`showsSeconds`, #114), "14:05:09", the clocks called each second (wallClock.js). */
+export function clockParts(dateTime = GLib.DateTime.new_now_local(), twelveHour = uses12Hour(), seconds = showsSeconds()) {
+    const time = dateTime.format(`${twelveHour ? '%l:%M' : '%H:%M'}${seconds ? ':%S' : ''}`).trim();
     const meridiem = twelveHour && showMeridiem ? dateTime.format('%p').trim() : '';
     return {time, meridiem};
+}
+
+/** A Date as a GLib.DateTime, to format it the locale's way. Built from the Date's own fields: after the time zone
+ * changes in a running session GLib's local zone and JS's can differ for a while, and the day or time named must be
+ * the one the Date (and the grid built from Dates) holds (#113). */
+export function localDateTime(date) {
+    return GLib.DateTime.new_local(date.getFullYear(), date.getMonth() + 1, date.getDate(),
+        date.getHours(), date.getMinutes(), date.getSeconds());
 }
 
 /** "14:05", or "2:05 PM" with a 12-hour clock: a time of day that stands alone. */

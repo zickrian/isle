@@ -272,7 +272,7 @@ class TasksPage extends Page {
         }
         this._known = new Set(shown.map(task => task.id));
         this._empty.visible = shown.length === 0;
-        this._empty.text = tasks.length > shown.length ? 'All done' : 'No reminders';
+        this._empty.text = tasks.length > shown.length ? 'All done' : 'No reminders · add one with +';
     }
 
     /** Opens `row` from nothing to its height, fading in, while the rows below make room. */

@@ -713,7 +713,7 @@ impl App {
         let was = self.island.devices.available();
         self.island.devices.devices = devices;
         // Redrawn only where it shows: its tab came or went, or its page is open.
-        if was != self.island.devices.available() || self.island.showing() == Some(Kind::Devices) {
+        if was != self.island.devices.available() || self.island.shows_data(Kind::Devices) {
             self.island.changed(&self.graphics, &self.settings);
         }
     }

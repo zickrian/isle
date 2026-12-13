@@ -14,6 +14,8 @@ const MONTHS: [&str; 12] = [
 pub struct Moment {
     pub hour: u32,
     pub minute: u32,
+    /// 0 unless the clock shows seconds (so a minute's moments are one).
+    pub second: u32,
     /// 0 for Sunday.
     pub weekday: u32,
     pub day: u32,
@@ -43,6 +45,8 @@ pub fn time(at: Moment, twelve: bool) -> (String, &'static str) {
 pub struct Hours {
     pub twelve: bool,
     pub meridiem: bool,
+    /// Its seconds too ("6:06:07"; Settings → Seconds).
+    pub seconds: bool,
 }
 
 impl Hours {
@@ -53,6 +57,7 @@ impl Hours {
         let mut hours = Self {
             twelve: true,
             meridiem: false,
+            seconds: false,
         };
         for c in format.chars() {
             match c {
@@ -68,9 +73,49 @@ impl Hours {
 
     /// The time, and its AM or PM where it shows.
     pub fn time(self, at: Moment) -> (String, &'static str) {
-        let (time, meridiem) = time(at, self.twelve);
+        let (mut time, meridiem) = time(at, self.twelve);
+        if self.seconds {
+            time.push_str(&format!(":{:02}", at.second));
+        }
         (time, if self.meridiem { meridiem } else { "" })
     }
+}
+
+/// Whether the clock shows seconds (Settings → Seconds, GNOME's `clock-seconds`): as the taskbar's own clock,
+/// always, or never.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Seconds {
+    #[default]
+    System,
+    Show,
+    Hide,
+}
+
+impl Seconds {
+    /// With the taskbar's clock showing seconds or not (`system`).
+    pub fn shown(self, system: bool) -> bool {
+        match self {
+            Seconds::System => system,
+            Seconds::Show => true,
+            Seconds::Hide => false,
+        }
+    }
+}
+
+/// Milliseconds from `second` and `ms` past the minute to the clock's next tick: the next second while it shows
+/// seconds, else the next minute; 50 ms past it, so the tick never comes a moment early.
+pub fn next_tick_ms(seconds: bool, second: u32, ms: u32) -> u32 {
+    let at = second * 1000 + ms;
+    let period = if seconds { 1000 } else { 60_000 };
+    period - at % period + 50
+}
+
+/// `time` with every digit a 0: what the clock is measured as, so its width holds while its digits change.
+pub fn steady(time: &str) -> String {
+    time.chars()
+        .map(|c| if c.is_ascii_digit() { '0' } else { c })
+        .collect()
 }
 
 /// "Thu 26", before the time on the closed island, and in the open island's header where "Thu 26 Nov" has no room.
@@ -95,6 +140,7 @@ mod tests {
     const EVENING: Moment = Moment {
         hour: 18,
         minute: 6,
+        second: 0,
         weekday: 4,
         day: 26,
         month: 11,
@@ -156,5 +202,41 @@ mod tests {
             Hours::of_format("HH:mm").time(EVENING),
             ("18:06".to_owned(), "")
         );
+    }
+
+    #[test]
+    fn seconds_show_only_when_said_and_the_clock_ticks_each_second_then() {
+        let at = Moment {
+            second: 7,
+            ..EVENING
+        };
+        let mut hours = Hours::of_format("h:mm tt");
+        assert!(!hours.seconds);
+        assert_eq!(hours.time(at), ("6:06".to_owned(), "PM"));
+        hours.seconds = true;
+        assert_eq!(hours.time(at), ("6:06:07".to_owned(), "PM"));
+        let day = Hours {
+            twelve: false,
+            meridiem: false,
+            seconds: true,
+        };
+        assert_eq!(day.time(at), ("18:06:07".to_owned(), ""));
+        // As system: as the taskbar's own clock has it; else as said.
+        assert!(Seconds::System.shown(true) && !Seconds::System.shown(false));
+        assert!(Seconds::Show.shown(false) && !Seconds::Hide.shown(true));
+        // The next tick: at the next second while they show, else at the next minute (50 ms past it).
+        assert_eq!(next_tick_ms(true, 41, 300), 750);
+        assert_eq!(next_tick_ms(false, 41, 300), 18_750);
+        assert_eq!(next_tick_ms(false, 0, 0), 60_050);
+    }
+
+    #[test]
+    fn the_clock_is_as_wide_whatever_its_seconds_say() {
+        // Measured as its widest digits: every second of a minute (and every minute of an hour) the same width, so
+        // the island never jumps; only another number of digits ("9:59:59" to "10:00:00") changes it.
+        assert_eq!(steady("12:34:56"), steady("12:34:07"));
+        assert_eq!(steady("12:34:56"), steady("10:11:11"));
+        assert_eq!(steady("12:34:56"), "00:00:00");
+        assert_ne!(steady("9:59:59"), steady("10:00:00"));
     }
 }

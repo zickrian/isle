@@ -160,4 +160,16 @@ mod tests {
             format!("isle-1.8.0-{}-linux.tar.gz", std::env::consts::ARCH)
         );
     }
+
+    /// One real HTTPS request through isled's own agent (its TLS too):
+    /// `cargo test -p isle-daemon a_release_is_found_online -- --ignored`.
+    #[test]
+    #[ignore = "asks GitHub"]
+    fn a_release_is_found_online() {
+        let latest = latest_release().expect("GitHub named no release");
+        assert!(
+            latest.split('.').all(|part| part.parse::<u32>().is_ok()),
+            "{latest}"
+        );
+    }
 }

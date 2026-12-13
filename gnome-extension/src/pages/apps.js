@@ -50,8 +50,12 @@ const Bar = GObject.registerClass(class Bar extends St.Widget {
 });
 
 // The Apps page: a heading with the period's total and a Today / 7 days / 30 days switch over the list.
-export const AppsPage = GObject.registerClass(
-class AppsPage extends Page {
+export const AppsPage = GObject.registerClass({
+    Signals: {
+        // New totals from isled (see `today`).
+        'stats-changed': {},
+    },
+}, class AppsPage extends Page {
     /** `height` is the expanded island's page height; `tracker` sends what is timed so far when opened. */
     _init(daemon, tracker, {height}) {
         super._init(daemon, {
@@ -114,7 +118,7 @@ class AppsPage extends Page {
             x_align: Clutter.ActorAlign.CENTER,
         }));
         this._empty.add_child(label('No usage yet', 'isle-empty-title', {x_align: Clutter.ActorAlign.CENTER}));
-        this._empty.add_child(label('Time in the app in front shows up here',
+        this._empty.add_child(label('Use an app for a minute and it shows up here',
             'isle-empty-hint', {x_align: Clutter.ActorAlign.CENTER}));
 
         const column = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
@@ -195,6 +199,35 @@ class AppsPage extends Page {
         };
     }
 
+    /** Today's total (ms) and the app used most, `{id, name, gicon, ms}`, for Home's card; null before isled answered. */
+    today() {
+        if (!this._stats)
+            return null;
+        const apps = this._stats.today ?? [];
+        const total = apps.reduce((sum, app) => sum + Math.max(0, app.ms), 0);
+        const most = apps.reduce((a, b) => (!a || b.ms > a.ms ? b : a), null);
+        const shellApp = most ? Shell.AppSystem.get_default().lookup_app(most.id) : null;
+        return {total, top: most && {name: shellApp?.get_name() ?? most.name ?? most.id,
+            gicon: shellApp?.get_icon() ?? icon('application-x-executable-symbolic'), ms: most.ms}};
+    }
+
+    /** Whether Home shows its card: the totals are asked for as this page asks while open (never both at once). */
+    set homeShown(shown) {
+        if (shown === Boolean(this._homeShown))
+            return;
+        this._homeShown = shown;
+        if (shown) {
+            this._refresh({flush: true});
+            this.later('refresh', 60000, () => this._tick());
+        } else if (!this.active) {
+            this.cancel('refresh');
+        }
+    }
+
+    get _asking() {
+        return this.active || Boolean(this._homeShown);
+    }
+
     /** The page is on screen: send what is timed so far, ask for the totals, then ask once a minute. */
     onActivate() {
         // Opening sends the stretch being timed; the minutes after only ask. The tracker's own timer
@@ -205,6 +238,8 @@ class AppsPage extends Page {
 
     /** While shown, asks again once a minute; the tracker sends its own report on its timer. */
     _tick() {
+        if (!this._asking)
+            return;
         this._refresh();
         this.later('refresh', 60000, () => this._tick());
     }
@@ -216,17 +251,17 @@ class AppsPage extends Page {
 
     /** The history changed elsewhere (Settings cleared it): ask again while shown. */
     refresh() {
-        if (this.active)
+        if (this._asking)
             this._refresh();
     }
 
     async _refresh({flush = false} = {}) {
         if (flush)
             await this._tracker?.flush();
-        if (!this.active || this._destroyed)
+        if (!this._asking || this._destroyed)
             return;
         const result = await this.daemon.call('appUsage', 'GetStats');
-        if (!this.active || this._destroyed)
+        if (!this._asking || this._destroyed)
             return;
         const stats = result?.[0];
         if (stats) {
@@ -237,5 +272,6 @@ class AppsPage extends Page {
             }
         }
         this._update();
+        this.emit('stats-changed');
     }
 });

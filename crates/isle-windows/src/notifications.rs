@@ -167,6 +167,11 @@ impl List {
         !self.unseen.is_empty()
     }
 
+    /// How many have not been seen.
+    pub fn unseen_count(&self) -> usize {
+        self.unseen.len()
+    }
+
     /// `id` was seen (its alert shown, or Windows showed its own banner).
     pub fn see(&mut self, id: u32) {
         self.unseen.remove(&id);
@@ -198,8 +203,109 @@ impl List {
     }
 }
 
+/// How much of the Notifications list shows when there is more below it, `bottoms` its cards' bottoms (each card
+/// its own height, one line or three) from the top of where it scrolls, scrolled as it is, and `view` that room:
+/// down to the last card shown whole and `after` past it (no more than the room before the next card), never any
+/// of the next one; none when not even one card fits whole (then all of `view` shows, faded). Half a pixel over
+/// still counts as whole: the island's height is rounded to whole pixels.
+pub fn whole_rows(bottoms: impl IntoIterator<Item = f64>, view: f64, after: f64) -> Option<f64> {
+    bottoms
+        .into_iter()
+        .filter(|&bottom| bottom > 0.0 && bottom <= view + 0.5)
+        .fold(None, |_, bottom| Some(bottom))
+        .map(|last: f64| (last + after).min(view))
+}
+
+/// The Notifications page's height (CSS px) with Taller page's "Only as tall as needed", from its cards' real
+/// heights (`cards`, newest first, each one line or three): the first starts `start` down the page, the rest
+/// `spacing` apart, and `end` is left under the last. All of them when they fit in `most`; when they run on, down to
+/// the last that fits whole, so the island ends its own inset below it and the rest scrolls. Never less than the
+/// other pages' `normal`; all of `most` when not even one fits whole. Only the cards up to `most` are looked at.
+pub fn fitted_page(
+    cards: impl IntoIterator<Item = f64>,
+    start: f64,
+    spacing: f64,
+    end: f64,
+    normal: f64,
+    most: f64,
+) -> f64 {
+    let mut whole = None;
+    let mut top = start;
+    for height in cards {
+        let bottom = top + height;
+        if bottom > most {
+            return whole.unwrap_or(most).max(normal).ceil();
+        }
+        whole = Some(bottom);
+        top = bottom + spacing;
+    }
+    let Some(last) = whole else {
+        return normal;
+    };
+    // The room under the last card only where it fits too; else the list ends on it, scrolling that little more.
+    let all = last + end;
+    (if all <= most { all } else { last }).max(normal).ceil()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_taller_page_ends_on_its_last_whole_card() {
+        // Cards of one, two and three lines (44, 62 and 80 px), 6 apart, the first 37 down the page, 14 under the
+        // last; the page 150 tall as the others, 327 at most (three rows more).
+        let fit = |cards: &[f64]| fitted_page(cards.iter().copied(), 37.0, 6.0, 14.0, 150.0, 327.0);
+        // None, or a few that fit the page as it is: as tall as the others.
+        assert_eq!(fit(&[]), 150.0);
+        assert_eq!(fit(&[44.0, 44.0]), 150.0);
+        // More than the page: as tall as they need, the room under the last and no more.
+        assert_eq!(
+            fit(&[80.0, 62.0, 44.0]),
+            37.0 + 80.0 + 6.0 + 62.0 + 6.0 + 44.0 + 14.0
+        );
+        // Running on (the VM's list: a three-line card, then two-line ones, then a three-line one that won't fit):
+        // the page ends on the third card's bottom, so the island ends its 20 px inset under it, where the row
+        // estimate (59 a card) left an empty strip.
+        assert_eq!(
+            fit(&[80.0, 62.0, 62.0, 80.0, 44.0]),
+            37.0 + 80.0 + 2.0 * (6.0 + 62.0)
+        );
+        // The list's own room past the last card only where it fits: else the page ends on the card.
+        assert_eq!(
+            fit(&[80.0, 62.0, 62.0, 62.0]),
+            37.0 + 80.0 + 3.0 * (6.0 + 62.0)
+        );
+        // Not even one whole in all the room: all of it.
+        assert_eq!(fit(&[400.0]), 327.0);
+        // A huge card past a small one: the page never shorter than the others.
+        assert_eq!(fit(&[44.0, 400.0]), 150.0);
+        // Only the cards up to the most are measured.
+        let mut measured = 0;
+        let many = std::iter::repeat_with(|| {
+            measured += 1;
+            62.0
+        })
+        .take(50);
+        fitted_page(many, 37.0, 6.0, 14.0, 150.0, 327.0);
+        assert_eq!(measured, 5);
+    }
+
+    #[test]
+    fn the_list_ends_on_a_whole_card() {
+        // Cards of one, three and two lines (44, 80 and 62 px), 6 apart, from 6 in: bottoms 50, 136, 204, 254. In
+        // 220 px the fourth would be cut: the list stops 6 px after the third, nothing of the fourth (its top at
+        // 210) in sight.
+        let bottoms = [50.0, 136.0, 204.0, 254.0];
+        assert_eq!(whole_rows(bottoms, 220.0, 6.0), Some(210.0));
+        // The three-line card the last that fits: the list ends under it, not on a sliver of the next.
+        assert_eq!(whole_rows(bottoms, 200.0, 6.0), Some(142.0));
+        // Scrolled so the first is half gone above: the rest whole below.
+        assert_eq!(whole_rows([-10.0, 76.0, 144.0], 120.0, 6.0), Some(82.0));
+        // A card ending on the room's last pixel, rounded a little short, is whole.
+        assert_eq!(whole_rows(bottoms, 203.7, 6.0), Some(203.7));
+        // Not even one whole: none (all the room shows, faded).
+        assert_eq!(whole_rows([300.0], 180.0, 6.0), None);
+    }
+
     use super::*;
 
     fn item(id: u32, at_ms: i64) -> Item {

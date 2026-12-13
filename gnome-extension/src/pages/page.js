@@ -16,6 +16,8 @@ export const Page = GObject.registerClass({
         'request-keyboard': {param_types: [GObject.TYPE_BOOLEAN]},
         // `preferredWidth` changed.
         'width-changed': {},
+        // `extraHeight` changed.
+        'extra-height-changed': {},
         // `tint` changed.
         'tint-changed': {},
         // A 'aura' tint moved: time (s), level (0..1), bloom (0..1); see `Island.setTintMotion`.
@@ -62,6 +64,11 @@ export const Page = GObject.registerClass({
 
     /** For a page laid out by its height (a cover, a ring, the calendar's month): it changed. */
     onPageHeight(_height) {}
+
+    /** CSS px it needs past its size's height while something it holds is open, so nothing in it is cut. */
+    get extraHeight() {
+        return 0;
+    }
 
     /** Pages only animate and poll while they are on screen. */
     setActive(active) {

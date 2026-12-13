@@ -48,13 +48,13 @@ const RING: f64 = 18.0;
 const RING_BORDER: f64 = 1.5;
 const RING_TOP: f64 = 3.0;
 const DOT: f64 = 10.0;
-/// The title (`.isle-reminder-title-box`): 3 px above and below it; 6 px from it to × (`.isle-reminder-content`),
-/// a 9 px icon with 3 px round it (`.isle-reminder-remove`), and 2 px past × to the row's end.
+/// The title (`.isle-reminder-title-box`): 3 px above and below it; 8 px from it to × (`.isle-reminder-content`),
+/// a 9 px icon with 3 px round it (`.isle-reminder-remove`), and 6 px past × to the row's end.
 const TITLE_PADDING: f64 = 3.0;
-const CONTENT_SPACING: f64 = 6.0;
+const CONTENT_SPACING: f64 = 8.0;
 const REMOVE_ICON: f64 = 9.0;
 const REMOVE_PADDING: f64 = 3.0;
-const CONTENT_END: f64 = 2.0;
+const CONTENT_END: f64 = 6.0;
 /// The hairline under a title (`.isle-reminder-line`) and the strike through a ticked one
 /// (`.isle-reminder-strike`).
 const LINE: f64 = 1.0;
@@ -98,6 +98,8 @@ pub enum Ask {
     Rename(u64),
     /// A reminder's ×.
     Remove(u64),
+    /// A reminder's ring on the Home card: done at once (the card has no room for it to linger).
+    Done(u64),
 }
 
 /// The parts a tick moves: the dot, the strike, the ring's colour, the title's, and how long each takes.
@@ -204,7 +206,7 @@ impl Default for RemindersPage {
     fn default() -> Self {
         Self {
             items: Vec::new(),
-            empty: "No reminders",
+            empty: "No reminders \u{00b7} add one with +",
             ticks: Vec::new(),
             arrivals: Vec::new(),
             new: Field::new("New reminder", MAX_LENGTH),
@@ -230,6 +232,11 @@ impl RemindersPage {
     /// Whether its tab has the dot: never, as GNOME's.
     pub fn news(&self) -> bool {
         false
+    }
+
+    /// Those still to do, oldest first.
+    pub fn open_items(&self) -> &[TodoItem] {
+        &self.items
     }
 
     /// Whether what it shows moves with the seconds while it is open.

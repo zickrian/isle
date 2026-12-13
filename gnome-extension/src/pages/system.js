@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// System: CPU, memory, GPU and network at a glance, each as a bar and its value, read only while the page is open
-// and its switch is on. Every read is asynchronous and cancelled when the page leaves or Settings
+// System: CPU, memory, GPU and network at a glance, each as a bar and its value, read only while the page (or Home,
+// whose card shows CPU and memory from these same samples) is open and its switch is on. Every read is asynchronous and cancelled when the page leaves or Settings
 // turns it off: closed or off, it reads nothing, keeps no timer and draws nothing. The arithmetic lives in
 // systemMonitor.js.
 
@@ -12,38 +12,74 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
-import {VERTICAL} from '../compat.js';
+import {VERTICAL, px} from '../compat.js';
 import {label} from '../widgets.js';
 import * as Monitor from '../systemMonitor.js';
 import {Page} from './page.js';
 
-const SETTINGS_KEYS = ['system-enabled', 'system-cpu', 'system-gpu', 'system-memory', 'system-network', 'system-interval'];
+const SETTINGS_KEYS = ['system-enabled', 'system-cpu', 'system-gpu', 'system-memory', 'system-network', 'system-network-graph',
+    'system-interval'];
 const SAMPLE = 'system-sample';
 /** The first two samples come this close (ms): a rate needs two, and a dash for a whole interval reads as broken. */
 const FIRST_GAP_MS = 500;
 /** The first sample waits (ms) for the page to slide in: a value arriving in those frames is restyled and laid out
  * in them, and they stutter. */
 const SETTLE_MS = 300;
+/** Samples in the network graph's window (about a minute at the usual interval); its busiest sets the scale. */
+const NET_WINDOW = 30;
 
 // A horizontal meter: the fill is `level` (0..1) of its width, amber when loaded and red when nearly full.
-const Meter = GObject.registerClass(
+// A new sample glides the fill to it (widgets.js LevelBar's pattern) instead of teleporting: the width is eased
+// while on screen, set at once off screen or with animations off.
+export const Meter = GObject.registerClass(
 class Meter extends St.Widget {
     _init() {
         super._init({style_class: 'isle-system-track', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-        this._fill = new St.Widget({style_class: 'isle-system-fill'});
+        this._fill = new St.Widget({style_class: 'isle-system-fill', width: 0});
         this.add_child(this._fill);
         this._level = 0;
         this._load = null;
+        /** The track's last allocated size (stage px, from `vfunc_allocate`). */
+        this._trackWidth = 0;
+        this._trackHeight = 0;
+        // The colour follows the bar as it glides across the thresholds, not the target it is heading for.
+        this._fill.connect('notify::width', () => this._syncLoad());
     }
 
-    /** 0..1. */
+    /** 0..1: glides there from wherever the fill is now. */
     set level(value) {
         const level = Math.min(1, Math.max(0, value || 0));
         if (Math.abs(level - this._level) < 0.001)
             return;
+        const from = this._displayed();
         this._level = level;
-        this.queue_relayout();
-        const load = Monitor.loadLevel(level);
+        const target = this._filledFor(level);
+        this._fill.remove_transition('width');
+        // A move of a pixel or two is not worth a glide's frames: CPU and memory wobble that much on most samples.
+        if (!this._trackWidth || !this.mapped || !St.Settings.get().enable_animations || Math.abs(target - this._fill.width) < 3) {
+            this._fill.width = target;
+            this._syncLoad();
+            return;
+        }
+        this._fill.ease({width: target, duration: Monitor.meterDuration(from, level), mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        this._syncLoad();
+    }
+
+    /** The fill's width for `level` at the track's current size, with a visible sliver so a nearly idle gauge
+     * still shows its colour. */
+    _filledFor(level) {
+        if (!(level > 0) || !this._trackWidth)
+            return 0;
+        return Math.max(this._trackHeight, Math.round(this._trackWidth * level));
+    }
+
+    /** The share on screen now: the easing fill over the track. */
+    _displayed() {
+        return this._trackWidth > 0 ? this._fill.width / this._trackWidth : this._level;
+    }
+
+    _syncLoad() {
+        const load = Monitor.loadLevel(this._displayed());
         if (load === this._load)
             return;
         if (this._load)
@@ -55,58 +91,245 @@ class Meter extends St.Widget {
     vfunc_allocate(box) {
         this.set_allocation(box);
         const [width, height] = box.get_size();
-        // A visible sliver, so a nearly idle gauge still shows its colour.
-        const filled = this._level > 0 ? Math.max(height, Math.round(width * this._level)) : 0;
+        const previous = this._trackWidth;
+        this._trackWidth = width;
+        this._trackHeight = height;
+        let filled;
+        if (this._fill.get_transition('width')) {
+            // Mid-glide the fill's width is the easing value; rescale it if the track changed size under it.
+            filled = previous > 0 && width !== previous ? Math.round(this._fill.width * width / previous) : this._fill.width;
+            if (this._level > 0 && filled > 0)
+                filled = Math.max(height, filled);
+        } else {
+            filled = this._filledFor(this._level);
+        }
         this._fill.allocate(Clutter.ActorBox.new(0, 0, filled, height));
+        this._syncLoad();
     }
 });
 
-// One metric line: its name, a meter and a value. The network line has no meter: its value takes the room.
+// The network line's graph: download as a filled area and upload as a dimmer line over it, both scaled to the
+// window's busiest sample either way (never under systemMonitor.js's floor), newest at the right edge. Each new
+// sample steps the line one point left in a single repaint, its scale with it: a slide would repaint the page for
+// most of every interval (about 7 frames/s at 2 s) to say what one step says, and an idle line does not move at
+// all. Painted with Cairo on repaint, as the seekbar's wave is (widgets.js). It takes the meters' old place: the
+// same column, 24 px tall centred in the 30 px row.
+const NetGraph = GObject.registerClass(
+class NetGraph extends St.DrawingArea {
+    _init() {
+        super._init({style_class: 'isle-system-graph', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        /** Plotted shares (0..1), oldest first; the page scales both series to one shared peak. */
+        this._down = [];
+        this._up = [];
+        this.connect('repaint', area => this._paint(area));
+    }
+
+    /** Plots new `down`/`up` shares; the same picture again repaints nothing. */
+    setSeries(down, up) {
+        const same = (a, b) => a.length === b.length && a.every((share, index) => share === b[index]);
+        if (same(down, this._down) && same(up, this._up))
+            return;
+        this._down = down;
+        this._up = up;
+        this.queue_repaint();
+    }
+
+    /** Nothing to plot (no reading): the baseline alone. */
+    clear() {
+        this.setSeries([], []);
+    }
+
+    _paint(area) {
+        const cr = area.get_context();
+        const [width, height] = area.get_surface_size();
+        if (width > 0 && height > 0) {
+            const color = area.get_theme_node().get_foreground_color();
+            const rgba = alpha => cr.setSourceRGBA(color.red / 255, color.green / 255, color.blue / 255, alpha);
+            const base = height - px(1);
+            // The zero line, so idle traffic reads as a flat line along the bottom, not an empty graph.
+            rgba(0.12);
+            cr.setLineWidth(px(1));
+            cr.moveTo(0, base - px(0.5));
+            cr.lineTo(width, base - px(0.5));
+            cr.stroke();
+            const step = width / (NET_WINDOW - 1);
+            const padX = px(2);
+            const head = height - px(3);
+            const pointsOf = samples => samples.map((share, index) => {
+                const x = width - padX - (samples.length - 1 - index) * step;
+                return [x, base - Math.min(1, Math.max(0, share)) * head];
+            });
+            const pathOf = points => {
+                cr.moveTo(points[0][0], points[0][1]);
+                for (const [x, y] of points.slice(1))
+                    cr.lineTo(x, y);
+            };
+            const line = px(1.5);
+            cr.setLineCap(1); // round
+            cr.setLineJoin(1); // round
+            cr.setLineWidth(line);
+            // Download: the area under its line, then the line itself.
+            const down = pointsOf(this._down);
+            if (down.length > 1) {
+                pathOf(down);
+                cr.lineTo(down.at(-1)[0], base);
+                cr.lineTo(down[0][0], base);
+                cr.closePath();
+                rgba(0.18);
+                cr.fill();
+                pathOf(down);
+                rgba(0.85);
+                cr.stroke();
+            }
+            // Upload: a dimmer line only, so the two stay told apart where they overlap.
+            const up = pointsOf(this._up);
+            if (up.length > 1) {
+                pathOf(up);
+                rgba(0.5);
+                cr.stroke();
+            }
+            // A dot on each series' newest point: where it is now.
+            for (const [points, alpha] of [[down, 0.85], [up, 0.5]]) {
+                if (!points.length)
+                    continue;
+                rgba(alpha);
+                cr.arc(points.at(-1)[0], points.at(-1)[1], px(1.8), 0, Math.PI * 2);
+                cr.fill();
+            }
+        }
+        cr.$dispose();
+    }
+});
+
+// One metric line: its name, a meter and a value — the figure itself, with any quieter detail (an amount, a
+// temperature) dimmer beside it. The network line instead has the two rates as its value: as words alone
+// ("↓ 1.2 MB/s   ↑ 40 KB/s"), or with Settings → Network graph after the graph, arrows dimmed.
 const SystemRow = GObject.registerClass(
 class SystemRow extends St.BoxLayout {
-    /** `meter`: false for the network line. */
-    _init(name, {meter = true} = {}) {
+    /** `network`: the network line, `graph` with its graph. */
+    _init(name, {network = false, graph = false} = {}) {
         super._init({style_class: 'isle-system-row'});
         this.add_child(label(name, 'isle-system-name'));
-        this._meter = meter ? new Meter() : null;
-        if (this._meter)
-            this.add_child(this._meter);
-        this._value = label('—', 'isle-system-value');
-        this._value.x_expand = !meter;
         this._unavailable = false;
         /** Whether it has shown a reading: on the page's next showing it stays until the new one, not a dash. */
         this.live = false;
-        this.add_child(this._value);
+        this._meter = null;
+        this._graph = null;
+        this._detail = null;
+        this._detailLevel = null;
+        if (network && !graph) {
+            this._value = label('—', 'isle-system-value', {x_expand: true});
+            this.add_child(this._value);
+            return;
+        }
+        if (network) {
+            this._graph = new NetGraph();
+            this.add_child(this._graph);
+            this._value = null;
+            this._downArrow = label('↓', 'isle-system-arrow');
+            this._downRate = label('—', 'isle-system-rate');
+            this._upArrow = label('↑', 'isle-system-arrow');
+            this._upRate = label('', 'isle-system-rate');
+            // Each arrow beside its own figure, the figure left-aligned in a fixed width: the upload pair stays put
+            // as the download's digits come and go.
+            const values = new St.BoxLayout({style_class: 'isle-system-net-value', y_align: Clutter.ActorAlign.CENTER});
+            for (const [arrow, rate] of [[this._downArrow, this._downRate], [this._upArrow, this._upRate]]) {
+                const pair = new St.BoxLayout({style_class: 'isle-system-net-pair'});
+                pair.add_child(arrow);
+                pair.add_child(rate);
+                values.add_child(pair);
+            }
+            this.add_child(values);
+            return;
+        }
+        this._meter = new Meter();
+        this.add_child(this._meter);
+        this._value = label('—', 'isle-system-value', {x_expand: true});
+        this._detail = label('', 'isle-system-detail');
+        this._detail.visible = false;
+        const values = new St.BoxLayout({style_class: 'isle-system-values'});
+        values.add_child(this._value);
+        values.add_child(this._detail);
+        this.add_child(values);
     }
 
-    /** Shows `share` (0..1) and `text`; `unavailable` dims the text. */
-    setLevel(share, text, {unavailable = false} = {}) {
-        if (this._meter)
-            this._meter.level = share;
+    /** Shows `share` (0..1), `text` and any quieter `detail` (in `detailLevel`'s colour when given);
+     * `unavailable` dims the figure. */
+    setLevel(share, text, {detail = '', detailLevel = null, unavailable = false} = {}) {
+        this._meter.level = share;
         this.live = !unavailable;
-        this._setText(text, unavailable);
-    }
-
-    /** Shows `text` alone (the network line). */
-    setText(text, {unavailable = false} = {}) {
-        this.setLevel(0, text, {unavailable});
-    }
-
-    _setText(text, unavailable) {
         if (this._value.text !== text)
             this._value.text = text;
+        this._setDetail(detail, detailLevel);
+        this._dim([this._value], unavailable);
+    }
+
+    /** The network line: the graph's series and the rates; `unavailable` dims the rates and hides the arrows. */
+    setNetwork(down, up, downText, upText, {unavailable = false} = {}) {
+        if (unavailable)
+            this._graph.clear();
+        else
+            this._graph.setSeries(down, up);
+        this.live = !unavailable;
+        if (this._downRate.text !== downText)
+            this._downRate.text = downText;
+        if (this._upRate.text !== upText)
+            this._upRate.text = upText;
+        this._downArrow.visible = this._upArrow.visible = !unavailable && downText !== '';
+        this._dim([this._downRate, this._upRate], unavailable);
+    }
+
+    /** The network line as words alone: `text`; `unavailable` dims it. */
+    setText(text, {unavailable = false} = {}) {
+        this.live = !unavailable;
+        if (this._value.text !== text)
+            this._value.text = text;
+        this._dim([this._value], unavailable);
+    }
+
+    /** Empties the network graph, if it has one, and leaves the rates as they are (they stay until the next
+     * reading). */
+    clearGraph() {
+        this._graph?.clear();
+    }
+
+    /** What it shows now, for Home's card: `{share, text, unavailable}`. */
+    get reading() {
+        return {share: this._meter?._level ?? 0, text: this._value?.text ?? '—', unavailable: this._unavailable};
+    }
+
+    _setDetail(text, level) {
+        if (this._detail.text !== text)
+            this._detail.text = text;
+        this._detail.visible = text !== '';
+        if (level === this._detailLevel)
+            return;
+        if (this._detailLevel)
+            this._detail.remove_style_class_name(this._detailLevel);
+        this._detailLevel = level;
+        if (level)
+            this._detail.add_style_class_name(level);
+    }
+
+    _dim(actors, unavailable) {
         if (unavailable === this._unavailable)
             return;
         this._unavailable = unavailable;
-        if (unavailable)
-            this._value.add_style_class_name('unavailable');
-        else
-            this._value.remove_style_class_name('unavailable');
+        for (const actor of actors) {
+            if (unavailable)
+                actor.add_style_class_name('unavailable');
+            else
+                actor.remove_style_class_name('unavailable');
+        }
     }
 });
 
-export const SystemPage = GObject.registerClass(
-class SystemPage extends Page {
+export const SystemPage = GObject.registerClass({
+    Signals: {
+        // A sample arrived (see `reading`).
+        'sampled': {},
+    },
+}, class SystemPage extends Page {
     /** `height` is the expanded island's page height. */
     _init(daemon, settings, {height}) {
         super._init(daemon, {
@@ -121,6 +344,9 @@ class SystemPage extends Page {
         this._running = false;
         /** Last successful CPU and network samples, and the clocks they were taken at. */
         this._previous = {cpu: null, net: null, gpuIdle: null, mono: null, wall: null};
+        /** Recent network rates, plotted in the network graph (see `NET_WINDOW`), and when the last came (µs,
+         * monotonic): kept between showings, so the graph reopens as it was and carries on. */
+        this._netHistory = {down: [], up: [], at: 0};
         /** How the GPU's use is read, once found (see `_probeGpu`); `probed` stops rescanning once nothing is. */
         this._gpu = {source: null, probed: false};
         /** The processor's temperature file, once found; `probed` likewise. */
@@ -133,6 +359,14 @@ class SystemPage extends Page {
             if (!SETTINGS_KEYS.includes(key))
                 return;
             this._readSettings();
+            // The network line made anew in the other look, its graph's samples forgotten while it has none.
+            if (this._rows && Boolean(this._rows.network._graph) !== this._networkGraph) {
+                const old = this._rows.network;
+                this._rows.network = this._networkRow();
+                this._list.replace_child(old, this._rows.network);
+                old.destroy();
+                this._netHistory = {down: [], up: [], at: 0};
+            }
             if (this._rows)
                 this._syncRows();
             this._stopCollection();
@@ -152,7 +386,7 @@ class SystemPage extends Page {
             cpu: new SystemRow('CPU'),
             memory: new SystemRow('Memory'),
             gpu: new SystemRow('GPU'),
-            network: new SystemRow('Network', {meter: false}),
+            network: this._networkRow(),
         };
         this._list = new St.BoxLayout({...VERTICAL, style_class: 'isle-system-list', x_expand: true});
         for (const row of Object.values(this._rows))
@@ -180,8 +414,14 @@ class SystemPage extends Page {
         this.add_child(stack);
     }
 
+    /** The network line as Settings → Network graph has it. */
+    _networkRow() {
+        return new SystemRow('Network', {network: true, graph: this._networkGraph});
+    }
+
     _readSettings() {
         this._enabled = this._settings.get_boolean('system-enabled');
+        this._networkGraph = this._settings.get_boolean('system-network-graph');
         this._flags = {
             cpu: this._settings.get_boolean('system-cpu'),
             gpu: this._settings.get_boolean('system-gpu'),
@@ -189,6 +429,23 @@ class SystemPage extends Page {
             network: this._settings.get_boolean('system-network'),
         };
         this._interval = Monitor.clampInterval(this._settings.get_int('system-interval'));
+    }
+
+    /** Whether Home shows its card: it samples meanwhile as it does while open (never both, one page shows). */
+    set homeShown(shown) {
+        if (shown === Boolean(this._homeShown))
+            return;
+        this._homeShown = shown;
+        if (shown) {
+            this._ensureBuilt();
+            this._readSettings();
+        }
+        this._syncCollection();
+    }
+
+    /** The latest reading of `name` ('cpu', 'memory'), or null while it is switched off in Settings. */
+    reading(name) {
+        return this._flags[name] && this._rows ? this._rows[name].reading : null;
     }
 
     _hasMetrics() {
@@ -238,7 +495,7 @@ class SystemPage extends Page {
     _syncCollection() {
         if (this._destroyed)
             return;
-        const wanted = this._enabled && this.active && !this.hidden && this._hasMetrics();
+        const wanted = this._enabled && (this.active || this._homeShown) && !this.hidden && this._hasMetrics();
         if (!wanted) {
             this._stopCollection();
             return;
@@ -252,6 +509,12 @@ class SystemPage extends Page {
         this._session++;
         this._running = true;
         this._previous = {cpu: null, net: null, gpuIdle: null, mono: null, wall: null};
+        // Away longer than the graph spans, its line is no longer the last minute: start it afresh, before the page
+        // shows, rather than show the old line and then cut it to one point.
+        if (GLib.get_monotonic_time() - this._netHistory.at > NET_WINDOW * this._interval * 1e6) {
+            this._netHistory = {down: [], up: [], at: 0};
+            this._rows?.network.clearGraph();
+        }
         // What was not found last time may be there now (a driver loaded, a card plugged in).
         if (!this._gpu.source)
             this._gpu.probed = false;
@@ -328,18 +591,19 @@ class SystemPage extends Page {
                     usage = Monitor.cpuUsage(previous.cpu, cpu);
                 this._previous.cpu = cpu;
             }
-            const heat = degrees ? ` · ${degrees}°C` : '';
+            const heat = degrees ? `${degrees}°C` : '';
+            const heatLevel = degrees ? Monitor.temperatureLevel(degrees) : null;
             if (usage !== null)
-                this._rows.cpu.setLevel(usage / 100, `${Math.round(usage)}%${heat}`);
+                this._rows.cpu.setLevel(usage / 100, `${Math.round(usage)}%`, {detail: heat, detailLevel: heatLevel});
             else if (!cpu || !keeps(this._rows.cpu))
-                this._rows.cpu.setLevel(0, cpu ? `—${heat}` : 'Unavailable', {unavailable: true});
+                this._rows.cpu.setLevel(0, cpu ? '—' : 'Unavailable', {detail: cpu ? heat : '', detailLevel: cpu ? heatLevel : null, unavailable: true});
         }
 
         if (flags.memory) {
             const memory = Monitor.parseMeminfo(memText);
             if (memory) {
                 const amount = Monitor.formatBytesOf(memory.usedKb * 1024, memory.totalKb * 1024);
-                this._rows.memory.setLevel(memory.share, `${amount} · ${Math.round(memory.share * 100)}%`);
+                this._rows.memory.setLevel(memory.share, `${Math.round(memory.share * 100)}%`, {detail: amount});
             } else {
                 this._rows.memory.setLevel(0, 'Unavailable', {unavailable: true});
             }
@@ -364,14 +628,35 @@ class SystemPage extends Page {
             } else {
                 this._previous.net = null;
             }
-            if (rate)
+            if (rate && !this._networkGraph) {
                 this._rows.network.setText(`↓ ${Monitor.formatRate(rate.rx)}   ↑ ${Monitor.formatRate(rate.tx)}`);
-            else if (interfaces.size === 0 || !keeps(this._rows.network))
-                this._rows.network.setText(interfaces.size > 0 ? '—' : 'Unavailable', {unavailable: true});
+            } else if (rate) {
+                const history = this._netHistory;
+                history.down.push(rate.rx);
+                history.up.push(rate.tx);
+                history.at = startedMono;
+                while (history.down.length > NET_WINDOW)
+                    history.down.shift();
+                while (history.up.length > NET_WINDOW)
+                    history.up.shift();
+                // One scale for both directions: the busiest sample in the window, either way, at least the floor.
+                const peak = Monitor.networkScale([...history.down, ...history.up]);
+                this._rows.network.setNetwork(
+                    history.down.map(sample => Monitor.networkLevel(sample, peak)),
+                    history.up.map(sample => Monitor.networkLevel(sample, peak)),
+                    Monitor.formatRate(rate.rx), Monitor.formatRate(rate.tx));
+            } else if (interfaces.size === 0 || !keeps(this._rows.network)) {
+                this._netHistory = {down: [], up: [], at: 0};
+                if (this._networkGraph)
+                    this._rows.network.setNetwork([], [], interfaces.size > 0 ? '—' : 'Unavailable', '', {unavailable: true});
+                else
+                    this._rows.network.setText(interfaces.size > 0 ? '—' : 'Unavailable', {unavailable: true});
+            }
         }
 
         this._previous.mono = startedMono;
         this._previous.wall = startedWall;
+        this.emit('sampled');
         this._scheduleNext(startedMono, session, first ? FIRST_GAP_MS : this._interval * 1000);
     }
 

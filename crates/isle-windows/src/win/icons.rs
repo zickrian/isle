@@ -21,6 +21,8 @@ macro_rules! icons {
 }
 
 icons![
+    "isle-home",
+    "isle-home-fill",
     "isle-music",
     "isle-music-fill",
     "isle-bell",
@@ -45,6 +47,7 @@ icons![
     "isle-output",
     "isle-output-fill",
     "isle-settings",
+    "isle-capture",
     "isle-play-symbolic",
     "isle-pause-symbolic",
     "isle-backward-symbolic",
@@ -59,6 +62,8 @@ icons![
     "isle-chevron-down-symbolic",
     "isle-chevron-up-symbolic",
     "isle-trash",
+    "isle-edit-symbolic",
+    "isle-clock-symbolic",
     "isle-info-symbolic",
     "isle-warning-symbolic",
     "isle-battery-symbolic",
@@ -114,9 +119,8 @@ icons![
     "isle-clipboard",
 ];
 
-/// The icons whose file cuts its shape out with an SVG mask, which Direct2D's SVG lacks (it would draw them uncut):
-/// the same shapes as plain paths, their cuts holes in them (even-odd), drawn from the files' own numbers. Rendered
-/// against the files they are the same to the pixel.
+/// The icons drawn here rather than from a file the extension ships: Settings' sections' own, in colour as
+/// Windows 11's Settings has one for each.
 static UNMASKED: &[(&str, &str)] = &[
     // Settings' sections, in colour, as Windows 11's Settings has its own: Isle's, drawn here.
     (
@@ -146,27 +150,6 @@ static UNMASKED: &[(&str, &str)] = &[
     (
         "isle-nav-about",
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 48 48"><defs><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8FD3FF"/><stop offset="1" stop-color="#2468D6"/></linearGradient></defs><circle cx="24" cy="24" r="19" fill="url(#b)"/><circle cx="24" cy="15" r="3" fill="#FFFFFF"/><rect x="21.5" y="20.5" width="5" height="15" rx="2.5" fill="#FFFFFF"/></svg>"##,
-    ),
-    (
-        "isle-timer-fill",
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#ffffff" fill-rule="evenodd" d="M8 3.1A6.1 6.1 0 1 0 8 15.3A6.1 6.1 0 1 0 8 3.1ZM7.2 6.4A.8.8 0 0 1 8.8 6.4V9.2A.8.8 0 0 1 7.2 9.2Z"/><path fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M6.3 1.5h3.4M12.3 4.6l1-1"/></svg>"##,
-    ),
-    (
-        "isle-tasks-fill",
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#ffffff" fill-rule="evenodd" d="M5.6 1.8H10.4A3.8 3.8 0 0 1 14.2 5.6V10.4A3.8 3.8 0 0 1 10.4 14.2H5.6A3.8 3.8 0 0 1 1.8 10.4V5.6A3.8 3.8 0 0 1 5.6 1.8ZM4.7343 8.7657L6.6343 10.6657A.8.8 0 0 0 7.7804 10.6506L11.4804 6.7506A.8.8 0 0 0 10.3196 5.6494L7.1852 8.9532L5.8657 7.6343A.8.8 0 0 0 4.7343 8.7657Z"/></svg>"##,
-    ),
-    (
-        "isle-calendar-fill",
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><path fill="#ffffff" fill-rule="evenodd" d="M1.9 7.9V5A3.1 3.1 0 0 1 5 1.9H6.9V5A1.1 1.1 0 0 0 9.1 5V1.9H14.9V5A1.1 1.1 0 0 0 17.1 5V1.9H19A3.1 3.1 0 0 1 22.1 5V7.9ZM1.9 10.1H22.1V19A3.1 3.1 0 0 1 19 22.1H5A3.1 3.1 0 0 1 1.9 19ZM6.75 13A1.25 1.25 0 1 0 9.25 13A1.25 1.25 0 1 0 6.75 13ZM10.75 13A1.25 1.25 0 1 0 13.25 13A1.25 1.25 0 1 0 10.75 13ZM14.75 13A1.25 1.25 0 1 0 17.25 13A1.25 1.25 0 1 0 14.75 13ZM6.75 17A1.25 1.25 0 1 0 9.25 17A1.25 1.25 0 1 0 6.75 17ZM10.75 17A1.25 1.25 0 1 0 13.25 17A1.25 1.25 0 1 0 10.75 17ZM14.75 17A1.25 1.25 0 1 0 17.25 17A1.25 1.25 0 1 0 14.75 17Z"/></svg>"##,
-    ),
-    (
-        // "Volume and output" lit: a white disc with the output sign cut through (GNOME's draws it in black).
-        "isle-output-fill",
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#ffffff" fill-rule="evenodd" d="M8 0.4A7.6 7.6 0 1 1 8 15.6A7.6 7.6 0 1 1 8 0.4ZM4.864 10.45A4.1 4.1 0 1 1 11.136 10.45L10.066 9.549A2.7 2.7 0 1 0 5.934 9.549ZM8 8.6L10.3 12.4H5.7Z"/></svg>"##,
-    ),
-    (
-        "isle-gauge-fill",
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path transform="translate(0 0.7)" fill="#ffffff" fill-rule="evenodd" d="M2.6 12.4H13.4A.8.8 0 0 0 14.12 11.9487A6.8 6.8 0 1 0 1.88 11.9487A.8.8 0 0 0 2.6 12.4ZM9.4477 9.1187L11.213 7.014A.8.8 0 0 0 9.987 5.986L8.1259 8.2049A1.6 1.6 0 1 0 9.4477 9.1187Z"/></svg>"##,
     ),
 ];
 

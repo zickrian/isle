@@ -6,7 +6,7 @@
 //! that isn't one of them; one another app holds already simply isn't there.
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey,
+    HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
 };
 
 use super::App;
@@ -15,6 +15,9 @@ use crate::layout::State;
 
 /// The hot keys' ids on the island's window, one a page in `PAGES`' order.
 pub const HOTKEY_BASE: usize = 0x1600;
+
+/// Esc's hot key on the island's window, held only while the island is open (`follow_escape`).
+pub const ESCAPE_HOTKEY: usize = 0x1620;
 
 /// Each page that can have one, by its name in Settings, and its letter.
 pub const PAGES: [(&str, Kind); 9] = [
@@ -82,7 +85,7 @@ impl App {
     /// Ctrl+PageDown/Up turns the tabs, Ctrl+1…9 picks one (controller.js's `_pageKey`). Whether it was one.
     pub(super) fn island_key(&mut self, key: u16) -> bool {
         use windows::Win32::UI::Input::KeyboardAndMouse::{
-            GetKeyState, VK_CONTROL, VK_ESCAPE, VK_MENU, VK_NEXT, VK_PRIOR, VK_SHIFT, VK_TAB,
+            GetKeyState, VK_CONTROL, VK_MENU, VK_NEXT, VK_PRIOR, VK_SHIFT, VK_TAB,
         };
         if !self.keys_open || self.island.state != State::Open {
             return false;
@@ -116,6 +119,9 @@ impl App {
         };
         if pages[next] != self.island.page() {
             self.island.show_page(pages[next]);
+            // Wider or narrower for the page now on (the lyrics, Home), as a tab's click does.
+            self.island
+                .go(&self.graphics, self.island.state, &self.settings);
             self.follow_ticks();
             let _ = self.island.draw(&self.graphics);
         }
@@ -141,6 +147,42 @@ impl App {
             self.island
                 .go(&self.graphics, State::Closed, &self.settings);
             self.follow_ticks();
+        }
+    }
+
+    /// Esc closes the open island however it was opened. Its window takes no keys for a hover or a click
+    /// (WS_EX_NOACTIVATE), so Esc is a hot key held only while it is open: no other key is taken from the app in
+    /// front, and none at all while it is closed. Let go while the island has the keys itself (opened from the
+    /// keyboard, a field typed in) or Settings records a shortcut: Esc keeps its meaning there.
+    pub(super) fn follow_escape(&mut self) {
+        let wanted = crate::layout::escape_closes(
+            self.island.state,
+            self.island.hidden,
+            self.keys_open || self.typing.held() || self.shortcuts_paused,
+        );
+        if wanted == self.escape_held {
+            return;
+        }
+        self.escape_held = wanted;
+        unsafe {
+            if wanted {
+                // Another app holding Esc as its own hot key keeps it.
+                let _ = RegisterHotKey(
+                    Some(self.island.hwnd),
+                    ESCAPE_HOTKEY as i32,
+                    MOD_NOREPEAT,
+                    u32::from(VK_ESCAPE.0),
+                );
+            } else {
+                let _ = UnregisterHotKey(Some(self.island.hwnd), ESCAPE_HOTKEY as i32);
+            }
+        }
+    }
+
+    /// Esc pressed while the island is open (`follow_escape`).
+    pub(super) fn escape_pressed(&mut self) {
+        if self.island.state == State::Open {
+            self.close_from_keys();
         }
     }
 

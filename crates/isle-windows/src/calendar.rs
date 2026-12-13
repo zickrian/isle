@@ -28,6 +28,16 @@ pub const OWN_COLOR: [u8; 3] = [255, 159, 10];
 /// timers' clock.
 pub const ALARM_NAP_MS: i64 = 30_000;
 
+/// An alarm's key is kept until this long after its event's start (REMINDER_LATE_MS); by then a reminder of the
+/// desktop's own, seen late, is no longer Isle's to stand in for.
+pub const REMINDER_LATE_MS: i64 = 15 * MINUTE_MS;
+/// Planned again this long after an event started (its events changed, the computer woke), its alert at the
+/// start still comes.
+pub const START_GRACE_MS: i64 = 60_000;
+/// The alert at an event's start is left out when the one before it came within this of the start: both would
+/// say "now" (START_ALERT_GAP_MS).
+pub const START_ALERT_GAP_MS: i64 = 30_000;
+
 const MONTHS: [&str; 12] = [
     "January",
     "February",
@@ -323,6 +333,8 @@ pub struct Listed<'a> {
     pub color: [u8; 3],
     /// One of Isle's own: its id, to remove it. None for Windows' calendars' events, which are only to read.
     pub own: Option<u64>,
+    /// An own event still waiting to be sent to a calendar: not alerted of, not editable (`pending`).
+    pub pending: bool,
     /// Windows' id of it, for its alarm; none for Isle's own.
     pub id: Option<&'a str>,
     pub link: Option<&'a str>,
@@ -331,10 +343,249 @@ pub struct Listed<'a> {
 }
 
 /// "HH:MM" in minutes after midnight.
-fn hhmm(text: &str) -> Option<i64> {
+pub fn hhmm(text: &str) -> Option<i64> {
     let (hours, minutes) = text.split_once(':')?;
     let (hours, minutes): (i64, i64) = (hours.parse().ok()?, minutes.parse().ok()?);
     ((0..24).contains(&hours) && (0..60).contains(&minutes)).then_some(hours * 60 + minutes)
+}
+
+/// The times picked in the time row (`_add`'s `_quickTime`), as `Parsed::from_fields` takes them: None while
+/// none is picked (the typed line's own time is read), else the start and end ("" for all day or no end), or
+/// what is wrong with them in GNOME's words. The row being open or closed doesn't matter: a time picked stays
+/// until cleared.
+pub fn picked_time(
+    all_day: bool,
+    start: &str,
+    end: &str,
+) -> Option<Result<(String, String), &'static str>> {
+    let (start, end) = (start.trim(), end.trim());
+    if all_day {
+        return Some(Ok((String::new(), String::new())));
+    }
+    if start.is_empty() && end.is_empty() {
+        return None;
+    }
+    let (at, to) = (hhmm(start), hhmm(end));
+    let field = |minutes: i64| format!("{:02}:{:02}", minutes / 60, minutes % 60);
+    let Some(at) = at.filter(|_| end.is_empty() || to.is_some()) else {
+        return Some(Err("Use HH:MM in 24-hour time"));
+    };
+    if to.is_some_and(|to| to <= at) {
+        return Some(Err("End time must be after start time"));
+    }
+    Some(Ok((field(at), to.map(field).unwrap_or_default())))
+}
+
+/// The Calendar's controls, in CSS px, the same numbers as GNOME's: fields and the buttons on their rows
+/// CONTROL_H tall, words FIELD_INSET in from a field's sides, controls CONTROL_GAP apart, a label LABEL_GAP above
+/// its field (its left edge on the field's words), a panel's controls PANEL_PADDING in from its edges.
+pub const CONTROL_H: f64 = 28.0;
+pub const FIELD_INSET: f64 = 10.0;
+pub const CONTROL_GAP: f64 = 8.0;
+pub const LABEL_GAP: f64 = 4.0;
+pub const PANEL_PADDING: f64 = 8.0;
+/// A time field: "09:00" (or its placeholder) and its insets.
+pub const TIME_FIELD_W: f64 = 62.0;
+
+/// The month's column and the room between it and the day's (CSS px).
+pub const MONTH_COLUMN: f64 = 196.0;
+pub const COLUMNS_GAP: f64 = 24.0;
+/// The add field's words start past its + and end this far before its end (CSS px).
+pub const ADD_TEXT: (f64, f64) = (34.0, 12.0);
+
+/// The open island's width (CSS px) for the Calendar page to show its add row whole: the month, then the field
+/// with its hint (`placeholder` wide) uncut, the Time button as it reads (`chip`) and Add (`add`), CONTROL_GAP
+/// apart, inside the page's 20 px sides. The island grows to it, as for the lyrics, up to its widest; past that
+/// the field says the short hint (`SHORT_HINT`).
+pub fn page_width(placeholder: f64, chip: f64, add: f64) -> f64 {
+    2.0 * crate::layout::PAGE_INSET
+        + MONTH_COLUMN
+        + COLUMNS_GAP
+        + ADD_TEXT.0
+        + placeholder
+        + ADD_TEXT.1
+        + CONTROL_GAP
+        + chip
+        + CONTROL_GAP
+        + add
+}
+
+/// The field's hint where the whole one doesn't fit.
+pub const SHORT_HINT: &str = "Add an event";
+
+/// A Home Calendar card's month: each day's column this wide at most (CSS px), the grid centred in a wider card.
+pub const HOME_COLUMN_MOST: f64 = 36.0;
+
+/// Where the Home Calendar card's month grid goes across a card's inside from `x`, `width` wide (pixels, at
+/// `scale`): all of it while seven columns of HOME_COLUMN_MOST fill it, else that much, centred.
+pub fn home_grid(x: f64, width: f64, scale: f64) -> (f64, f64) {
+    let most = 7.0 * HOME_COLUMN_MOST * scale;
+    if width <= most {
+        (x, width)
+    } else {
+        ((x + (width - most) / 2.0).round(), most)
+    }
+}
+
+/// Where `widths` start, laid left to right from `x`, CONTROL_GAP apart.
+pub fn pack(x: f64, widths: &[f64]) -> Vec<f64> {
+    let mut at = x;
+    widths
+        .iter()
+        .map(|w| {
+            let left = at;
+            at += w + CONTROL_GAP;
+            left
+        })
+        .collect()
+}
+
+/// The time row's parts as spans (left, width) from its own left edge, `width` wide: Start and its field, End and
+/// its field, and "All day" at the right on the same line when it fits, else on a second line under the fields.
+/// Every part of a line on one centre line (`line_middle`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimeRow {
+    pub fields: Vec<(f64, f64)>,
+    pub all_day: (f64, f64),
+    /// The line "All day" is on (0 or 1).
+    pub all_day_line: usize,
+    pub height: f64,
+}
+
+impl TimeRow {
+    /// The middle of line `line` (0 or 1) from the row's top.
+    pub fn line_middle(line: usize) -> f64 {
+        PANEL_PADDING + CONTROL_H / 2.0 + line as f64 * (CONTROL_H + CONTROL_GAP)
+    }
+
+    /// How tall a row of `lines` lines is.
+    pub fn height_of(lines: usize) -> f64 {
+        2.0 * PANEL_PADDING
+            + lines as f64 * CONTROL_H
+            + lines.saturating_sub(1) as f64 * CONTROL_GAP
+    }
+}
+
+/// The time row `width` wide for its words' widths: "Start", "End" and the "All day" button.
+pub fn time_row(width: f64, start: f64, end: f64, all_day: f64) -> TimeRow {
+    let widths = [start, TIME_FIELD_W, end, TIME_FIELD_W];
+    let fields: Vec<(f64, f64)> = pack(PANEL_PADDING, &widths)
+        .into_iter()
+        .zip(widths)
+        .collect();
+    let (x, w) = fields[3];
+    let one_line = x + w + CONTROL_GAP + all_day <= width - PANEL_PADDING;
+    let all_day_line = usize::from(!one_line);
+    TimeRow {
+        fields,
+        all_day: if one_line {
+            (width - PANEL_PADDING - all_day, all_day)
+        } else {
+            (PANEL_PADDING, all_day)
+        },
+        all_day_line,
+        height: TimeRow::height_of(1 + all_day_line),
+    }
+}
+
+/// The edit form `width` wide, its labels `label` tall: from its top, the title's field, the labels, the Date,
+/// Starts and Ends fields (Date takes what the two time fields leave), and its button row; spans and tops from
+/// its own left and top.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Form {
+    pub labels_top: f64,
+    pub fields_top: f64,
+    pub fields: [(f64, f64); 3],
+    pub buttons_top: f64,
+    pub height: f64,
+}
+
+pub fn form(width: f64, label: f64) -> Form {
+    let date = (width - 2.0 * (TIME_FIELD_W + CONTROL_GAP)).max(0.0);
+    let widths = [date, TIME_FIELD_W, TIME_FIELD_W];
+    let lefts = pack(0.0, &widths);
+    let labels_top = CONTROL_H + CONTROL_GAP;
+    let fields_top = labels_top + label + LABEL_GAP;
+    let buttons_top = fields_top + CONTROL_H + CONTROL_GAP;
+    Form {
+        labels_top,
+        fields_top,
+        fields: [
+            (lefts[0], widths[0]),
+            (lefts[1], widths[1]),
+            (lefts[2], widths[2]),
+        ],
+        buttons_top,
+        height: buttons_top + CONTROL_H,
+    }
+}
+
+/// A control's rect in device pixels (`[x, y, w, h]`) from where it is laid out (`x`, `y`, `w` in device pixels):
+/// its edges on whole pixels and every control as tall (CONTROL_H at `scale`, rounded once), however its top
+/// rounds, so a field, a button and a toggle side by side or one above another never differ by a pixel.
+pub fn control_rect(x: f64, y: f64, w: f64, scale: f64) -> [f64; 4] {
+    let left = x.round();
+    [
+        left,
+        y.round(),
+        (x + w).round() - left,
+        (CONTROL_H * scale).round(),
+    ]
+}
+
+/// The edit form's parts in device pixels, laid out from `x`, `y` across `w` (device px), its labels `label` tall
+/// (device px) at `scale`: the title over the whole width; Date, Starts and Ends under their labels, Starts and
+/// Ends equally wide and Ends ending where the title does, Date from the title's left edge; each label at its
+/// field's text inset, LABEL_GAP over it; the buttons' row top (its controls as tall as the fields).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FormRects {
+    pub title: [f64; 4],
+    pub labels: [(f64, f64); 3],
+    pub fields: [[f64; 4]; 3],
+    pub buttons_top: f64,
+    pub control_h: f64,
+}
+
+pub fn form_rects(x: f64, y: f64, w: f64, label: f64, scale: f64) -> FormRects {
+    let px = |v: f64| (v * scale).round();
+    let title = control_rect(x, y, w, scale);
+    let (left, right, h) = (title[0], title[0] + title[2], title[3]);
+    let (gap, time) = (px(CONTROL_GAP), px(TIME_FIELD_W));
+    let fields_top = title[1] + h + gap + label.round() + px(LABEL_GAP);
+    let ends = [right - time, fields_top, time, h];
+    let starts = [ends[0] - gap - time, fields_top, time, h];
+    let date = [left, fields_top, (starts[0] - gap - left).max(0.0), h];
+    let fields = [date, starts, ends];
+    FormRects {
+        title,
+        labels: fields.map(|f| {
+            (
+                f[0] + px(FIELD_INSET),
+                fields_top - px(LABEL_GAP) - label.round(),
+            )
+        }),
+        fields,
+        buttons_top: fields_top + h + gap,
+        control_h: h,
+    }
+}
+
+/// How much of the time row's height (`row`, CSS px) the island grows by: only what the day's events (`content`
+/// tall) would lose of the room they have without it (`list`); nothing while they still fit (GNOME's rule).
+pub fn time_row_growth(row: f64, list: f64, content: f64) -> f64 {
+    (content - (list - row)).clamp(0.0, row)
+}
+
+/// How much taller the open island grows on the Calendar page (CSS px) so nothing on it is cut: by the time row's
+/// room while it is open (`time_row`), so the day's events keep the room they have without it; with the edit form
+/// in their place (`form`, its height), by what it needs past that room (`list`). Never past `room`, what the
+/// display's top half has left (the Taller page's rule); whole pixels.
+pub fn page_growth(time_row: f64, form: Option<f64>, list: f64, room: f64) -> f64 {
+    let wanted = match form {
+        Some(form) => form - list,
+        None => time_row,
+    };
+    wanted.min(room).max(0.0).ceil()
 }
 
 /// Isle's own events on `day`: kept in day order, so found by halving.
@@ -362,6 +613,7 @@ pub fn events_on<'a>(day: Day, system: &'a [Appointment], own: &'a [Event]) -> V
             all_day: event.start <= begin && event.end >= end,
             color: event.color,
             own: None,
+            pending: false,
             id: Some(&event.id),
             link: event.link.as_deref(),
             alarm: !event.cancelled,
@@ -387,6 +639,7 @@ pub fn events_on<'a>(day: Day, system: &'a [Appointment], own: &'a [Event]) -> V
             all_day: start.is_none(),
             color: OWN_COLOR,
             own: Some(event.id),
+            pending: event.send.is_some(),
             id: None,
             link: None,
             alarm: true,
@@ -478,6 +731,26 @@ pub fn when(event: &Listed, day: Day, twelve: bool) -> String {
     }
 }
 
+/// Today's events still to come or under way at `now`, at most `most` (the Home card's): those all day first, as
+/// the day lists them.
+#[cfg(test)]
+pub fn upcoming<'a, 'b>(events: &'b [Listed<'a>], now: Wall, most: usize) -> Vec<&'b Listed<'a>> {
+    events
+        .iter()
+        .filter(|event| !ended(event, now))
+        .take(most)
+        .collect()
+}
+
+/// The Home card's day: its weekday ("Saturday") and its date ("12 December").
+#[cfg(test)]
+pub fn home_day(day: Day) -> (String, String) {
+    (
+        WEEKDAYS[day.weekday() as usize % 7].to_owned(),
+        format!("{} {}", day.day, MONTHS[(day.month as usize + 11) % 12]),
+    )
+}
+
 /// Whether a listed event is over: it recedes (`_eventRow`'s `over`).
 pub fn ended(event: &Listed, now: Wall) -> bool {
     !event.all_day && event.end.unwrap_or(event.start) < now
@@ -498,12 +771,13 @@ pub fn day_title(day: Day, today: Day) -> String {
     )
 }
 
-/// The add field's hint, with no other calendar to add to than Isle's own: an evening written as the clock is set.
+/// The add field's hint, with no other calendar to add to than Isle's own: a lunch written as the clock is set and
+/// as isle-core reads it. Short enough that the page needs no more than the usual open island (`page_width`).
 pub fn hint(twelve: bool) -> &'static str {
     if twelve {
-        "Add event \u{00b7} e.g. Dinner 8:00 PM"
+        "New event \u{00b7} \u{201c}Lunch 1 PM\u{201d}"
     } else {
-        "Add event \u{00b7} e.g. Dinner 20:00"
+        "New event \u{00b7} \u{201c}Lunch 12:30\u{201d}"
     }
 }
 
@@ -521,35 +795,108 @@ pub fn preview(typed: &str, day: Day, twelve: bool) -> String {
     }
 }
 
-/// An event's time as its alarm knows it: Windows' id (or the title) and its start (`occurrenceKey`).
+/// An event's occurrence as its alarms know it: Isle's own id ("isle:" and its id), Windows' id (or the title)
+/// for a calendar event, and its start (`occurrenceKey`).
 pub fn occurrence(event: &Listed) -> String {
-    format!("{}@{}", event.id.unwrap_or(event.title), event.start)
+    let id = match event.own {
+        Some(id) => format!("isle:{id}"),
+        None => event.id.unwrap_or(event.title).to_owned(),
+    };
+    format!("{id}@{}", event.start)
 }
 
-/// Forgets the alarms of events begun by `now`.
+/// One of an occurrence's two alarms (`alarmKey`'s `phase`): `lead` before the event's start, or as it starts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Phase {
+    Advance,
+    Start,
+}
+
+impl Phase {
+    /// Its word in an alarm key.
+    fn name(self) -> &'static str {
+        match self {
+            Phase::Advance => "advance",
+            Phase::Start => "start",
+        }
+    }
+}
+
+/// The key `phase`'s alarm of `occurrence` (see `occurrence`) is remembered by (`alarmKey`).
+pub fn alarm_key(occurrence: &str, phase: Phase) -> String {
+    format!("{}:{occurrence}", phase.name())
+}
+
+/// Forgets the alarms of events long enough begun that a reminder of the desktop's own is no longer Isle's to
+/// stand in for (`_scheduleAlarm`'s cleanup: each key until `REMINDER_LATE_MS` past the start).
 pub fn forget(alarmed: &mut HashSet<String>, now: Wall) {
     alarmed.retain(|key| {
         key.rsplit_once('@')
             .and_then(|(_, start)| start.parse::<Wall>().ok())
-            .is_some_and(|start| start >= now)
+            .is_some_and(|start| start + REMINDER_LATE_MS >= now)
     });
 }
 
-/// The next event with a time to alert of, `lead` before it: still to start, not yet alerted (`_scheduleAlarm`).
+/// The next alarm due among `events` (`nextEventAlarm`); none when there is none.
+pub struct Alarm<'a, 'b> {
+    pub event: &'b Listed<'a>,
+    /// 'advance' `lead` before an event with a time (never with a lead of 0, or once it has started), or 'start'
+    /// at its start.
+    pub phase: Phase,
+    /// When it goes, on the wall clock.
+    pub at: Wall,
+    /// What it is remembered by once gone (`alarm_key`).
+    pub key: String,
+}
+
+/// The next alarm due among `events`, or None: one already in `alarmed` is done, and nothing comes of an event
+/// whose start is `START_GRACE_MS` past (a computer that slept).
 pub fn next_alarm<'a, 'b>(
     events: &'b [Listed<'a>],
+    lead: Wall,
     now: Wall,
     alarmed: &HashSet<String>,
-) -> Option<&'b Listed<'a>> {
-    events
-        .iter()
-        .filter(|event| {
-            !event.all_day
-                && event.alarm
-                && event.start > now
-                && !alarmed.contains(&occurrence(event))
-        })
-        .min_by_key(|event| event.start)
+) -> Option<Alarm<'a, 'b>> {
+    let mut next: Option<Alarm<'a, 'b>> = None;
+    for event in events {
+        if event.all_day || event.pending || !event.alarm {
+            continue;
+        }
+        let phases: &[Phase] = if lead > 0 && event.start > now {
+            &[Phase::Advance, Phase::Start]
+        } else {
+            &[Phase::Start]
+        };
+        for &phase in phases {
+            let at = match phase {
+                Phase::Advance => event.start - lead,
+                Phase::Start => event.start,
+            };
+            let key = alarm_key(&occurrence(event), phase);
+            if event.start + START_GRACE_MS <= now || alarmed.contains(&key) {
+                continue;
+            }
+            if next.as_ref().is_none_or(|next| at < next.at) {
+                next = Some(Alarm {
+                    event,
+                    phase,
+                    at,
+                    key,
+                });
+            }
+        }
+    }
+    next
+}
+
+/// The alarms done as `occurrence`'s `phase` alarm goes at `now` (see `alarm_key`, `alarmsDone`): that one, and
+/// the one at its start too when the one before came within `START_ALERT_GAP_MS` of it.
+pub fn alarms_done(occurrence: &str, phase: Phase, start: Wall, now: Wall) -> Vec<String> {
+    let mut done = vec![alarm_key(occurrence, phase)];
+    if phase == Phase::Advance && start - now < START_ALERT_GAP_MS {
+        done.push(alarm_key(occurrence, Phase::Start));
+    }
+    done
 }
 
 /// An event's alert: "Standup in 5 min", or "Standup now" (alerts.js's `meeting`).
@@ -737,6 +1084,32 @@ mod tests {
         }
     }
 
+    #[test]
+    fn home_lists_the_next_two_events_not_yet_over() {
+        let today = day(2026, 12, 12);
+        assert_eq!(
+            home_day(today),
+            ("Saturday".to_owned(), "12 December".to_owned())
+        );
+        let system = vec![
+            appointment("Stand-up", at(today, 9, 0), at(today, 9, 15)),
+            appointment("Lunch", at(today, 12, 0), at(today, 13, 0)),
+            appointment("Review", at(today, 15, 0), at(today, 16, 0)),
+            appointment("Drinks", at(today, 18, 0), at(today, 19, 0)),
+        ];
+        let events = events_on(today, &system, &[]);
+        let titles = |now| {
+            upcoming(&events, now, 2)
+                .iter()
+                .map(|e| e.title)
+                .collect::<Vec<_>>()
+        };
+        // Lunch under way still shows; the stand-up is over.
+        assert_eq!(titles(at(today, 12, 30)), ["Lunch", "Review"]);
+        assert_eq!(titles(at(today, 18, 30)), ["Drinks"]);
+        assert!(titles(at(today, 20, 0)).is_empty());
+    }
+
     fn own(calendar: &mut Calendar, date: &str, text: &str) -> u64 {
         calendar.add(date, text).unwrap()
     }
@@ -896,15 +1269,120 @@ mod tests {
         assert_eq!(day_title(d.add(1), d), "Tomorrow, 27 November");
         assert_eq!(day_title(d.add(-1), d), "Yesterday, 25 November");
         assert_eq!(day_title(d.add(7), d), "Thursday, 3 December");
-        assert_eq!(hint(true), "Add event \u{00b7} e.g. Dinner 8:00 PM");
-        assert_eq!(hint(false), "Add event \u{00b7} e.g. Dinner 20:00");
+        assert_eq!(hint(true), "New event \u{00b7} \u{201c}Lunch 1 PM\u{201d}");
+        assert_eq!(
+            hint(false),
+            "New event \u{00b7} \u{201c}Lunch 12:30\u{201d}"
+        );
+        // The hint's own example reads as it says.
+        assert_eq!(preview("Lunch 1 PM", d, true), "1:00 PM");
+        assert_eq!(preview("Lunch 12:30", d, false), "12:30");
         assert_eq!(preview("Dinner 8pm", d, true), "8:00 PM");
         assert_eq!(preview("Trip", d, false), "All day");
         assert_eq!(preview("9:00", d, false), "");
     }
 
     #[test]
-    fn alarms_come_once_before_events_still_to_start() {
+    fn an_event_alerts_before_it_and_again_as_it_starts() {
+        let d = day(2026, 11, 26);
+        let lead = 5 * MINUTE_MS;
+        let system = [
+            appointment("Standup", at(d, 9, 0), at(d, 9, 15)),
+            appointment("Review", at(d, 10, 0), at(d, 11, 0)),
+        ];
+        let events = events_on(d, &system, &[]);
+        let first = next_alarm(&events, lead, at(d, 8, 0), &HashSet::new()).unwrap();
+        assert_eq!(first.event.title, "Standup");
+        assert_eq!(first.phase, Phase::Advance);
+        assert_eq!(first.at, at(d, 8, 55));
+        // Once alerted before: at its start, before the next event's.
+        let mut alarmed = HashSet::from([first.key.clone()]);
+        let second = next_alarm(&events, lead, at(d, 8, 55), &alarmed).unwrap();
+        assert_eq!(second.event.title, "Standup");
+        assert_eq!(second.phase, Phase::Start);
+        assert_eq!(second.at, at(d, 9, 0));
+        // Both done: nothing more; all-day events never alert.
+        alarmed.insert(second.key.clone());
+        let standup = &events[..1];
+        assert!(next_alarm(standup, lead, at(d, 9, 0), &alarmed).is_none());
+        let day_off = [appointment("Day off", at(d, 0, 0), at(d.add(1), 0, 0))];
+        assert!(
+            next_alarm(
+                &events_on(d, &day_off, &[]),
+                lead,
+                at(d, 8, 0),
+                &HashSet::new()
+            )
+            .is_none()
+        );
+        // Planned again a moment after the start (the events changed, the computer woke): the start's alert still
+        // comes, a minute past it no more does.
+        let before = HashSet::from([first.key.clone()]);
+        assert_eq!(
+            next_alarm(standup, lead, at(d, 9, 0) + 5_000, &before)
+                .unwrap()
+                .phase,
+            Phase::Start
+        );
+        assert!(next_alarm(standup, lead, at(d, 9, 0) + MINUTE_MS, &before).is_none());
+    }
+
+    #[test]
+    fn the_alert_at_the_start_is_left_out_when_the_one_before_came_as_it_started() {
+        let d = day(2026, 11, 26);
+        let system = [appointment("Standup", at(d, 9, 0), at(d, 9, 15))];
+        let events = events_on(d, &system, &[]);
+        let standup = occurrence(&events[0]);
+        // A minute's lead: a minute apart, both come.
+        assert_eq!(
+            alarms_done(&standup, Phase::Advance, at(d, 9, 0), at(d, 8, 59)),
+            [alarm_key(&standup, Phase::Advance)]
+        );
+        // Late (the computer slept, or Isle started then): it already said "now".
+        assert_eq!(
+            alarms_done(&standup, Phase::Advance, at(d, 9, 0), at(d, 9, 0) - 1_000),
+            [
+                alarm_key(&standup, Phase::Advance),
+                alarm_key(&standup, Phase::Start)
+            ]
+        );
+        assert_eq!(
+            alarms_done(&standup, Phase::Start, at(d, 9, 0), at(d, 9, 0)),
+            [alarm_key(&standup, Phase::Start)]
+        );
+    }
+
+    #[test]
+    fn a_lead_of_zero_alerts_only_as_an_event_starts() {
+        let d = day(2026, 11, 26);
+        let mut calendar = Calendar::default();
+        // Two of Isle's own at the same start: each its own alarm key.
+        let id = own(&mut calendar, "2026-11-26", "Standup 10:00-10:15");
+        let id2 = own(&mut calendar, "2026-11-26", "Review 10:00-10:30");
+        let events = events_on(d, &[], calendar.events());
+        assert_eq!(events[0].own, Some(id));
+        let first = next_alarm(&events, 0, at(d, 8, 0), &HashSet::new()).unwrap();
+        assert_eq!(first.phase, Phase::Start);
+        assert_eq!(first.at, at(d, 10, 0));
+        assert_eq!(first.key, format!("start:isle:{id}@{}", at(d, 10, 0)));
+        // A moment after the start the other still comes, a minute past it neither does.
+        let alarmed = HashSet::from([first.key.clone()]);
+        let second = next_alarm(&events, 30 * MINUTE_MS, at(d, 10, 0) + 100, &alarmed).unwrap();
+        assert_eq!(second.event.own, Some(id2));
+        assert_eq!(second.phase, Phase::Start);
+        assert!(
+            next_alarm(
+                &events[1..],
+                30 * MINUTE_MS,
+                at(d, 10, 0) + MINUTE_MS,
+                &HashSet::new()
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn alarms_come_once_for_events_still_to_start() {
         let d = day(2026, 11, 26);
         let system = vec![
             appointment("Standup", at(d, 9, 0), at(d, 9, 15)),
@@ -916,12 +1394,25 @@ mod tests {
         ];
         let events = events_on(d, &system, &[]);
         let mut alarmed = HashSet::new();
-        // Isle started at 9:02: the standup has begun, too late to remind of it.
-        let next = next_alarm(&events, at(d, 9, 2), &alarmed).unwrap();
-        assert_eq!(next.title, "Review");
-        alarmed.insert(occurrence(next));
-        assert!(next_alarm(&events, at(d, 9, 2), &alarmed).is_none());
-        forget(&mut alarmed, at(d, 11, 1));
+        // Isle started at 10:32: the standup and the cancelled one past, Review's advance next.
+        let next = next_alarm(&events, 5 * MINUTE_MS, at(d, 10, 32), &alarmed).unwrap();
+        assert_eq!(next.event.title, "Review");
+        assert_eq!(next.phase, Phase::Advance);
+        alarmed.extend(alarms_done(
+            &occurrence(next.event),
+            next.phase,
+            next.event.start,
+            at(d, 10, 55),
+        ));
+        // The advance done: its start's is next, then nothing.
+        let second = next_alarm(&events, 5 * MINUTE_MS, at(d, 10, 55), &alarmed).unwrap();
+        assert_eq!(second.phase, Phase::Start);
+        alarmed.insert(second.key.clone());
+        assert!(next_alarm(&events, 5 * MINUTE_MS, at(d, 10, 55), &alarmed).is_none());
+        // Its keys outlive the start by a quarter of an hour, no more.
+        forget(&mut alarmed, at(d, 11, 15));
+        assert!(!alarmed.is_empty());
+        forget(&mut alarmed, at(d, 11, 16));
         assert!(alarmed.is_empty());
         assert_eq!(
             alert_title("Review", at(d, 11, 0), at(d, 10, 55)),
@@ -1014,5 +1505,216 @@ mod tests {
             line.ends_with("calendar.json couldn\u{2019}t be read; Isle started without it")
         }));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_time_picked_is_used_until_cleared() {
+        // Nothing picked: the typed line's own time is read.
+        assert_eq!(picked_time(false, "", ""), None);
+        // Picked, whether the row is still open or not.
+        assert_eq!(
+            picked_time(false, "09:00", "10:00"),
+            Some(Ok(("09:00".to_owned(), "10:00".to_owned())))
+        );
+        assert_eq!(
+            picked_time(false, " 9:05 ", ""),
+            Some(Ok(("09:05".to_owned(), String::new())))
+        );
+        assert_eq!(
+            picked_time(true, "09:00", "10:00"),
+            Some(Ok((String::new(), String::new())))
+        );
+        assert_eq!(
+            picked_time(false, "9", ""),
+            Some(Err("Use HH:MM in 24-hour time"))
+        );
+        assert_eq!(
+            picked_time(false, "10:00", "09:30"),
+            Some(Err("End time must be after start time"))
+        );
+    }
+
+    #[test]
+    fn the_page_grows_so_no_event_is_cut_under_the_time_row_or_the_form() {
+        // The time row open: as much taller as it takes, so the events keep their room.
+        assert_eq!(page_growth(39.0, None, 0.0, 400.0), 39.0);
+        // Closed: as it is.
+        assert_eq!(page_growth(0.0, None, 0.0, 400.0), 0.0);
+        // The edit form fits the list's room: as it is; taller: by the difference, in whole pixels.
+        assert_eq!(page_growth(0.0, Some(98.0), 106.0, 400.0), 0.0);
+        assert_eq!(page_growth(0.0, Some(118.5), 106.0, 400.0), 13.0);
+        // Never past the display's top half, and never shorter.
+        assert_eq!(page_growth(39.0, None, 0.0, 20.0), 20.0);
+        assert_eq!(page_growth(39.0, None, 0.0, -5.0), 0.0);
+    }
+
+    /// Spans that sit apart: each one's right edge `gap` or more before the next's left.
+    fn apart(spans: &[(f64, f64)], gap: f64) -> bool {
+        spans
+            .windows(2)
+            .all(|pair| pair[0].0 + pair[0].1 + gap <= pair[1].0 + 1e-9)
+    }
+
+    #[test]
+    fn the_time_row_and_the_form_keep_their_parts_apart_and_in_line() {
+        // The narrowest the day's column gets (600 px island: 560 less the month and its gap), and the words as
+        // Segoe draws them at 12 px, with a button's 8 px each side.
+        let width = 560.0 - 196.0 - 24.0;
+        let row = time_row(width, 27.0, 21.0, 58.0);
+        // Every part CONTROL_GAP or more from the next, PANEL_PADDING or more in from the row's sides.
+        assert!(apart(&row.fields, CONTROL_GAP));
+        let last = *row.fields.last().unwrap();
+        assert!(row.fields[0].0 >= PANEL_PADDING);
+        // One line at the narrowest day's column: All day at the right, clear of the fields, on their centre line.
+        assert_eq!(row.all_day_line, 0);
+        assert!(
+            last.0 + last.1 + CONTROL_GAP <= row.all_day.0,
+            "the fields clear of All day"
+        );
+        assert!(row.all_day.0 + row.all_day.1 <= width - PANEL_PADDING + 1e-9);
+        assert_eq!(row.height, TimeRow::height_of(1));
+        // Too narrow for that (larger type): All day on a second line under the fields.
+        let narrow = time_row(260.0, 27.0, 21.0, 58.0);
+        assert_eq!(narrow.all_day_line, 1);
+        assert_eq!(narrow.all_day.0, PANEL_PADDING);
+        assert_eq!(narrow.height, TimeRow::height_of(2));
+        assert_eq!(
+            TimeRow::line_middle(1) - TimeRow::line_middle(0),
+            CONTROL_H + CONTROL_GAP
+        );
+        // A time field holds "09:00" (about 32 px) with its words FIELD_INSET from both sides.
+        const { assert!(TIME_FIELD_W - 2.0 * FIELD_INSET >= 34.0) };
+
+        let form = form(width, 15.0);
+        assert!(apart(&form.fields, CONTROL_GAP));
+        let (x, w) = form.fields[2];
+        assert_eq!(x + w, width, "Ends ends at the column's edge");
+        // Labels 4 px over their fields, rows CONTROL_GAP apart, nothing overlapping.
+        assert_eq!(form.fields_top - form.labels_top - 15.0, LABEL_GAP);
+        assert_eq!(form.labels_top, CONTROL_H + CONTROL_GAP);
+        assert_eq!(form.buttons_top, form.fields_top + CONTROL_H + CONTROL_GAP);
+        assert_eq!(form.height, form.buttons_top + CONTROL_H);
+        // The Date field holds "2026-12-13" (about 64 px) and its insets.
+        assert!(form.fields[0].1 - 2.0 * FIELD_INSET >= 64.0);
+    }
+
+    #[test]
+    fn the_calendar_is_as_wide_as_the_other_pages_until_its_row_needs_more() {
+        use crate::layout::{LYRICS_WIDTH, OPEN_WIDTH};
+        // As Segoe UI Variable draws them (CSS px, measured in the VM at 128%; a larger scale picks a tighter
+        // optical size, so no wider there): either hint at 13 px about 146, the Time button's words at 11 px with
+        // its 8 px sides, the clock's 13 and 5 px gap, and Add.
+        let button = |words: f64, icon: bool| 16.0 + if icon { 18.0 } else { 0.0 } + words;
+        let (hint, add) = (146.0, button(20.0, false));
+        // What the island asks of it (island.rs's `header_fit`), on whole pixels at each scale.
+        let island = |wanted: f64, scale: f64| {
+            ((wanted * scale).ceil() / scale)
+                .ceil()
+                .clamp(OPEN_WIDTH, LYRICS_WIDTH)
+        };
+        for scale in [1.0, 1.25, 1.5] {
+            // "Time": no wider than the other pages, with room to spare.
+            let wanted = page_width(hint, button(24.0, true), add);
+            assert!(wanted <= OPEN_WIDTH - 30.0, "{wanted}");
+            assert_eq!(island(wanted, scale), OPEN_WIDTH);
+            // A range picked ("9:00 AM – 10:00 AM", about 95): wider for it, within the widest.
+            let picked = island(page_width(hint, button(95.0, true), add), scale);
+            assert!(picked > OPEN_WIDTH && picked <= LYRICS_WIDTH, "{picked}");
+        }
+        // The hint the old page asked for (205 px, with the range's room) made it wider than the rest.
+        assert!(page_width(205.0, button(104.0, true), add) > OPEN_WIDTH);
+        // A hint too long for the widest: the short one fits at 600.
+        assert!(page_width(80.0, button(104.0, true), add) <= OPEN_WIDTH);
+    }
+
+    #[test]
+    fn a_title_with_a_time_picked_is_saved_at_that_time_never_all_day() {
+        // Typed "Lunch", Time 12:00–13:00, Add: what `calendar_add` hands isle-core.
+        let (start, end) = picked_time(false, "12:00", "13:00").unwrap().unwrap();
+        let parsed = isle_core::calendar::Parsed::from_fields("Lunch", &start, &end).unwrap();
+        let mut calendar = Calendar::default();
+        let id = calendar.add_parsed("2026-12-13", parsed).unwrap();
+        let event = calendar.events().iter().find(|e| e.id == id).unwrap();
+        assert_eq!(event.title, "Lunch");
+        assert_eq!(event.start.as_deref(), Some("12:00"));
+        assert_eq!(event.end.as_deref(), Some("13:00"));
+    }
+
+    #[test]
+    fn the_home_month_keeps_its_columns_narrow_and_centred() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            // A card of a 3 + 2 row's second row, about 420 px inside: the grid 7 × 36, in its middle.
+            let (x, w) = home_grid(100.0, 420.0 * scale, scale);
+            assert_eq!(w, 7.0 * HOME_COLUMN_MOST * scale);
+            assert!(((x - 100.0) - (100.0 + 420.0 * scale - (x + w))).abs() <= 1.0);
+            // A card no wider than that: as before.
+            assert_eq!(
+                home_grid(100.0, 200.0 * scale, scale),
+                (100.0, 200.0 * scale)
+            );
+        }
+    }
+
+    #[test]
+    fn the_time_row_grows_the_island_only_by_what_the_events_lose() {
+        // 84 px for the events without the row, the row 49 tall.
+        // Two events (55 px) in the 35 px the row leaves: 20 px more.
+        assert_eq!(time_row_growth(49.0, 84.0, 55.0), 20.0);
+        // One (26 px): room enough, nothing more.
+        assert_eq!(time_row_growth(49.0, 84.0, 26.0), 0.0);
+        // None: nothing more.
+        assert_eq!(time_row_growth(49.0, 84.0, 0.0), 0.0);
+        // Many: the row's height at most (the list scrolls as without it).
+        assert_eq!(time_row_growth(49.0, 84.0, 300.0), 49.0);
+    }
+
+    #[test]
+    fn the_edit_form_lines_up_to_the_pixel() {
+        // At every scale, from a page whose edges fall between pixels, the form's controls are as tall as each
+        // other (and as the time row's and the buttons'), and its edges line up.
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            for (x, y, w) in [
+                (343.0, 84.0, 562.0),
+                (343.4, 84.6, 561.3),
+                (520.75, 101.5, 700.2),
+            ] {
+                let label = (14.0 * scale + 0.3_f64).round();
+                let f = form_rects(x, y, w, label, scale);
+                let h = (CONTROL_H * scale).round();
+                let at = format!("{scale} {x} {y} {w}");
+                assert!(
+                    f.fields.iter().all(|r| r[3] == h) && f.title[3] == h,
+                    "{at}"
+                );
+                assert_eq!(f.control_h, h, "{at}");
+                assert_eq!(control_rect(x + 7.3, y + 0.5, 60.0, scale)[3], h, "{at}");
+                // Whole pixels everywhere.
+                assert!(
+                    f.fields
+                        .iter()
+                        .chain([&f.title])
+                        .flatten()
+                        .all(|v| v.fract() == 0.0),
+                    "{at}"
+                );
+                let [date, starts, ends] = f.fields;
+                // Title, Date on one left edge; Ends and the title on one right edge (the page's inset).
+                assert_eq!(date[0], f.title[0], "{at}");
+                assert_eq!(ends[0] + ends[2], f.title[0] + f.title[2], "{at}");
+                assert_eq!((x + w).round(), f.title[0] + f.title[2], "{at}");
+                // Starts and Ends as wide, CONTROL_GAP apart and after Date.
+                assert_eq!(starts[2], ends[2], "{at}");
+                let gap = (CONTROL_GAP * scale).round();
+                assert_eq!(starts[0] + starts[2] + gap, ends[0], "{at}");
+                assert_eq!(date[0] + date[2] + gap, starts[0], "{at}");
+                // Each label at its field's text inset, LABEL_GAP over it.
+                for (field, (lx, ly)) in f.fields.iter().zip(f.labels) {
+                    assert_eq!(lx, field[0] + (FIELD_INSET * scale).round(), "{at}");
+                    assert_eq!(ly + label + (LABEL_GAP * scale).round(), field[1], "{at}");
+                }
+                // The buttons' row CONTROL_GAP under the fields.
+                assert_eq!(f.buttons_top, date[1] + h + gap, "{at}");
+            }
+        }
     }
 }

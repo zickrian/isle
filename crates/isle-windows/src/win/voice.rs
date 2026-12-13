@@ -962,13 +962,20 @@ impl VoiceView {
                 size,
             );
             let hover = cx.hovered(close);
-            let fill = cx.hover_fill(close, |hover| match (cx.glass, hover) {
-                (true, false) => cx.white(0.2),
-                (true, true) => cx.white(0.28),
-                (false, false) => cx.rgba([0.227, 0.227, 0.235], 1.0),
-                (false, true) => cx.rgba([0.29, 0.29, 0.306], 1.0),
-            });
-            cx.pill(close, size / 2.0, fill);
+            let lit = cx.hover(close, super::pages::HOVER);
+            let flat = if cx.glass {
+                cx.white(0.2 + 0.08 * lit)
+            } else {
+                cx.rgba(
+                    [
+                        0.227 + 0.063 * lit,
+                        0.227 + 0.063 * lit,
+                        0.235 + 0.071 * lit,
+                    ],
+                    1.0,
+                )
+            };
+            cx.pill(close, size / 2.0, flat);
             let icon = px(CLOSE_ICON);
             let (mx, my) = close.middle();
             cx.icon(
@@ -991,15 +998,14 @@ impl VoiceView {
             let button = Rect::new(right - px(ROW_SIDE) - size, action_y, size, size);
             let hover = cx.hovered(button);
             let working = self.phase.working();
-            let fill = cx.hover_fill(button, |hover| match (working, cx.glass, hover) {
-                (true, true, _) => cx.white(0.2),
-                (true, false, _) => cx.white(0.14),
-                (false, true, false) => cx.white(0.14),
-                (false, true, true) => cx.white(0.2),
-                (false, false, false) => cx.white(0.08),
-                (false, false, true) => cx.white(0.15),
+            let lit = cx.hover(button, super::pages::HOVER);
+            let flat = cx.white(match (cx.glass, working) {
+                (true, true) => 0.2,
+                (true, false) => 0.14 + 0.06 * lit,
+                (false, true) => 0.14,
+                (false, false) => 0.08 + 0.07 * lit,
             });
-            cx.pill(button, size / 2.0, fill);
+            cx.pill(button, size / 2.0, flat);
             let (icon, icon_size, opacity, ask) = if working {
                 ("isle-stop-symbolic", 12.0, 1.0, Ask::Stop)
             } else {
@@ -1136,13 +1142,13 @@ impl VoiceView {
                         word.h + px(8.0 + 2.0),
                     );
                     let hover = cx.hovered(chip);
-                    let fill = cx.hover_fill(chip, |hover| match (cx.glass, hover) {
-                        (true, false) => cx.white(0.1),
-                        (true, true) => cx.white(0.16),
-                        (false, false) => cx.white(0.09),
-                        (false, true) => cx.white(0.13),
-                    });
-                    cx.pill(chip, chip.h / 2.0, fill);
+                    let lit = cx.hover(chip, super::pages::HOVER);
+                    let flat = if cx.glass {
+                        cx.white(0.1 + 0.06 * lit)
+                    } else {
+                        cx.white(0.09 + 0.04 * lit)
+                    };
+                    cx.pill(chip, chip.h / 2.0, flat);
                     let ink = if hover {
                         cx.white(1.0)
                     } else {
@@ -1239,13 +1245,13 @@ impl VoiceView {
 
     /// A `.isle-pill-small` button with `word` in it.
     fn pill_button(&self, cx: &Cx, button: Rect, word: &Para, ask: Ask) {
-        let fill = cx.hover_fill(button, |hover| match (cx.glass, hover) {
-            (true, false) => cx.white(0.14),
-            (true, true) => cx.white(0.2),
-            (false, false) => cx.rgba([0.173, 0.173, 0.18], 1.0),
-            (false, true) => cx.rgba([0.227, 0.227, 0.235], 1.0),
-        });
-        cx.pill(button, button.h / 2.0, fill);
+        let lit = cx.hover(button, super::pages::HOVER);
+        let flat = if cx.glass {
+            cx.white(0.14 + 0.06 * lit)
+        } else {
+            cx.control_fill(lit, 1.0)
+        };
+        cx.pill(button, button.h / 2.0, flat);
         draw_para(
             cx.context,
             word,
@@ -1260,12 +1266,12 @@ impl VoiceView {
     /// its end Send (an arrow up): quiet while it is empty, lit once there are words.
     fn draw_entry(&self, cx: &Cx, field: Rect) {
         let px = |v: f64| v * cx.scale;
-        let fill = match (cx.glass, self.focused) {
-            (true, false) => cx.white(0.1),
+        let flat = match (cx.glass, self.focused) {
             (true, true) => cx.white(0.12),
+            (true, false) => cx.white(0.1),
             (false, _) => cx.white(0.09),
         };
-        cx.pill(field, field.h / 2.0, fill);
+        cx.pill(field, field.h / 2.0, flat);
         if self.focused {
             let _ = paint::outline_pill(
                 cx.context,
@@ -1335,11 +1341,8 @@ impl VoiceView {
             cx.target(button, Action::Assistant(Ask::Send));
         } else {
             // Nothing to send yet: the same arrow, quiet.
-            cx.pill(
-                button,
-                send / 2.0,
-                cx.white(if cx.glass { 0.16 } else { 0.14 }),
-            );
+            let flat = cx.white(if cx.glass { 0.16 } else { 0.14 });
+            cx.pill(button, send / 2.0, flat);
             let s = px(SEND_ICON);
             let (mx, my) = button.middle();
             cx.icon("isle-send-symbolic", mx - s / 2.0, my - s / 2.0, s, 0.55);
@@ -1458,13 +1461,13 @@ impl VoiceView {
                 button,
             );
             let hover = cx.hovered(rect);
-            let fill = cx.hover_fill(rect, |hover| match (cx.glass, hover) {
-                (true, false) => cx.white(0.14),
-                (true, true) => cx.white(0.2),
-                (false, false) => cx.white(0.08),
-                (false, true) => cx.white(0.16),
-            });
-            cx.pill(rect, button / 2.0, fill);
+            let lit = cx.hover(rect, super::pages::HOVER);
+            let flat = if cx.glass {
+                cx.white(0.14 + 0.06 * lit)
+            } else {
+                cx.white(0.08 + 0.08 * lit)
+            };
+            cx.pill(rect, button / 2.0, flat);
             let s = px(13.0);
             let (mx, my) = rect.middle();
             let rest = if cx.glass { 0.83 } else { 0.75 };
@@ -1546,11 +1549,8 @@ impl VoiceView {
                             p.w + px(24.0),
                             p.h + px(12.0),
                         );
-                        cx.pill(
-                            bubble,
-                            px(15.0),
-                            cx.white(if cx.glass { 0.15 } else { 0.12 }),
-                        );
+                        let flat = cx.white(if cx.glass { 0.15 } else { 0.12 });
+                        cx.pill(bubble, px(15.0), flat);
                         draw_para(
                             cx.context,
                             p,
@@ -1620,6 +1620,7 @@ fn time_of_day(at: i64, twelve: bool) -> String {
     let moment = crate::clock::Moment {
         hour: u32::from(local.wHour),
         minute: u32::from(local.wMinute),
+        second: 0,
         weekday: u32::from(local.wDayOfWeek),
         day: u32::from(local.wDay),
         month: u32::from(local.wMonth),
@@ -1701,16 +1702,13 @@ fn draw_code_shading(cx: &Cx, p: &Para, x: f64, y: f64) {
                     .HitTestTextRange(start, length, 0.0, 0.0, Some(&mut rects), &mut count);
         }
         for r in rects.iter().take(count as usize) {
-            cx.pill(
-                Rect::new(
-                    x + f64::from(r.left),
-                    y + f64::from(r.top),
-                    f64::from(r.width),
-                    f64::from(r.height),
-                ),
-                cx.scale * 3.0,
-                cx.white(0.12),
+            let rect = Rect::new(
+                x + f64::from(r.left),
+                y + f64::from(r.top),
+                f64::from(r.width),
+                f64::from(r.height),
             );
+            cx.pill(rect, cx.scale * 3.0, cx.white(0.12));
         }
     }
 }

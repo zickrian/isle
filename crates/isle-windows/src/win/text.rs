@@ -49,6 +49,8 @@ pub enum Style {
     /// The song's title and its artist in the clock's place (`.isle-compact-song`, the artist at weight 400).
     Song,
     SongArtist,
+    /// The minutes left beside the closed island's ring (`.isle-compact-countdown`).
+    Countdown,
     /// A small line of 12 px, 600: a section's name, a count (`.isle-section-title`, `.isle-notif-app`).
     Small,
     /// 12 px, 400: a row's quieter line.
@@ -134,6 +136,7 @@ fn spec(style: Style) -> (f64, f32, f64) {
         Style::ClockSmall => (clock * 0.8, 600.0, 0.0),
         Style::Date => (clock, 500.0, tight),
         Style::Song => (song, 600.0, -0.1),
+        Style::Countdown => (13.5, 600.0, -0.3),
         Style::SongArtist => (song, 400.0, -0.1),
         Style::Tab => (13.0, 600.0, 0.0),
         Style::HeaderDate => (13.0, 400.0, 0.0),
@@ -433,8 +436,7 @@ fn wrap(
 ) -> Result<Text> {
     use windows::Win32::Graphics::DirectWrite::{
         DWRITE_LINE_METRICS, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWRITE_TRIMMING,
-        DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_EMERGENCY_BREAK,
-        IDWriteTextLayout1,
+        DWRITE_TRIMMING_GRANULARITY_WORD, DWRITE_WORD_WRAPPING_EMERGENCY_BREAK, IDWriteTextLayout1,
     };
     use windows::core::Interface;
     let wide: Vec<u16> = words.encode_utf16().collect();
@@ -466,9 +468,10 @@ fn wrap(
         if count > lines {
             layout.SetMaxHeight(height + 0.5)?;
             let sign = graphics.write.CreateEllipsisTrimmingSign(&layout)?;
+            // The last line ends after a whole word, then "…" (not "Pi…").
             layout.SetTrimming(
                 &DWRITE_TRIMMING {
-                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                    granularity: DWRITE_TRIMMING_GRANULARITY_WORD,
                     ..Default::default()
                 },
                 &sign,
