@@ -847,7 +847,8 @@ Online Accounts such as Google, in each calendar's own colour) and Isle's
 own (orange), kept by `isled` and forgotten after 400 days. Use **Accounts** in
 the header to connect or disconnect Google in Online Accounts. The pencil on a row opens
 a form for Isle events and non-repeating events on writable connected calendars.
-Multi-day events have a title field. Isle's own events also have a × to remove them.
+Multi-day events have a title field. Isle's own events have a × to remove them. A trash button on
+writable connected calendars asks before deleting a non-repeating event from its calendar.
 New events go to an account's calendar: a chip in
 the add field (its colour, its name, ⌄) shows which; clicking it lists every
 calendar that takes events (not a subscribed one, such as holidays) in the

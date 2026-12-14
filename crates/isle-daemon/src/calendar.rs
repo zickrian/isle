@@ -47,8 +47,8 @@ pub struct CalendarService {
     /// Minutes before its start an event sent to a desktop calendar reminds (its VALARM), as the extension's
     /// event alerts say: 0 at the start, -1 for none.
     alert_minutes: AtomicI32,
-    /// Held through an `EditDesktop`, read to write: two saves of one event never interleave.
-    desktop_edit: tokio::sync::Mutex<()>,
+    /// Serializes desktop edits and deletions from the initial read through the write.
+    desktop_change: tokio::sync::Mutex<()>,
 }
 
 impl CalendarService {
@@ -65,7 +65,7 @@ impl CalendarService {
             links: MeetingLinks::default(),
             waiting: Arc::default(),
             alert_minutes: AtomicI32::new(-1),
-            desktop_edit: tokio::sync::Mutex::default(),
+            desktop_change: tokio::sync::Mutex::default(),
         }
     }
 
@@ -288,12 +288,7 @@ impl CalendarService {
         end: &str,
         #[zbus(connection)] connection: &zbus::Connection,
     ) -> fdo::Result<()> {
-        let fits = |uid: &str| !uid.is_empty() && uid.len() <= MAX_UID;
-        if !fits(source) || !fits(uid) {
-            return Err(fdo::Error::InvalidArgs(
-                "a calendar and an event id are needed".into(),
-            ));
-        }
+        validate_desktop_ids(source, uid)?;
         let parsed =
             Parsed::from_fields(title, start, end).map_err(|error| invalid_event(error, date))?;
         let schedule = if date.is_empty() {
@@ -307,9 +302,9 @@ impl CalendarService {
                 })?,
             )
         };
-        let _edit = self.desktop_edit.lock().await;
-        eds::edit_event(connection, source, uid, |object| {
-            edit_ical(object, &parsed.title, schedule.as_deref(), Timestamp::now())
+        let _change = self.desktop_change.lock().await;
+        eds::change_event(connection, source, uid, |object| {
+            edit_ical(object, &parsed.title, schedule.as_deref(), Timestamp::now()).map(Some)
         })
         .await
         .map_err(|err| {
@@ -319,6 +314,32 @@ impl CalendarService {
                 err => {
                     warn!("could not change event {uid} in calendar {source}: {err}");
                     "the calendar couldn't save this event · check its access and try again".into()
+                }
+            })
+        })
+    }
+
+    /// Removes a non-repeating event from its writable desktop calendar.
+    async fn remove_desktop(
+        &self,
+        source: &str,
+        uid: &str,
+        #[zbus(connection)] connection: &zbus::Connection,
+    ) -> fdo::Result<()> {
+        validate_desktop_ids(source, uid)?;
+        let _change = self.desktop_change.lock().await;
+        eds::change_event(connection, source, uid, |object| {
+            validate_removal(object)?;
+            Ok(None)
+        })
+        .await
+        .map_err(|err| {
+            fdo::Error::Failed(match err {
+                zbus::Error::Failure(words) => words,
+                err => {
+                    warn!("could not remove event {uid} from calendar {source}: {err}");
+                    "the calendar couldn't delete this event · check its access and try again"
+                        .into()
                 }
             })
         })
@@ -647,6 +668,48 @@ fn ical_schedule(day: Date, event: &Parsed, zone: &TimeZone) -> Option<String> {
     })
 }
 
+fn validate_desktop_ids(source: &str, uid: &str) -> fdo::Result<()> {
+    if [source, uid]
+        .iter()
+        .any(|id| id.is_empty() || id.len() > MAX_UID)
+    {
+        return Err(fdo::Error::InvalidArgs(
+            "a calendar and an event id are needed".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_removal(object: &str) -> zbus::Result<()> {
+    // Unfold content lines so a folded recurrence property is checked too.
+    let unfolded = object
+        .replace("\r\n ", "")
+        .replace("\r\n\t", "")
+        .replace("\n ", "")
+        .replace("\n\t", "");
+    let mut starts = 0;
+    let mut ends = 0;
+    for line in unfolded.lines() {
+        let property = line.split([':', ';']).next().unwrap_or("");
+        if REPEATS
+            .iter()
+            .any(|name| property.eq_ignore_ascii_case(name))
+        {
+            return Err(zbus::Error::Failure(
+                "delete a repeating event in your calendar app".into(),
+            ));
+        }
+        starts += usize::from(line.eq_ignore_ascii_case("BEGIN:VEVENT"));
+        ends += usize::from(line.eq_ignore_ascii_case("END:VEVENT"));
+    }
+    if starts != 1 || ends != 1 {
+        return Err(zbus::Error::Failure(
+            "the calendar sent back no single event".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// `object` (a desktop calendar's VEVENT) with `title`, and with `schedule` its new times; everything else it
 /// holds stays (attendees, meeting links, reminders, a server's own properties). Stamped `now` (DTSTAMP,
 /// LAST-MODIFIED), and with new times one revision on (SEQUENCE), as RFC 5545 asks, so a server and anyone
@@ -809,6 +872,22 @@ mod tests {
             Err(send("home"))
         );
         assert_eq!(out_of_time(at(None, false, None), "u".into()), Err(None));
+    }
+
+    #[test]
+    fn only_a_single_non_repeating_event_can_be_deleted() {
+        let single = "BEGIN:VEVENT\r\nUID:test\r\nEND:VEVENT\r\n";
+        assert!(validate_removal(single).is_ok());
+        assert!(validate_removal(&single.repeat(2)).is_err());
+        assert!(validate_removal("BEGIN:VEVENT\r\nUID:test").is_err());
+        for property in [
+            "RRULE:FREQ=DAILY",
+            "rdate:20261218",
+            "RECURRENCE-\r\n ID:20261218",
+        ] {
+            let repeating = single.replace("UID:test", &format!("UID:test\r\n{property}"));
+            assert!(validate_removal(&repeating).is_err());
+        }
     }
 
     fn event(text: &str) -> String {

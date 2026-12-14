@@ -781,7 +781,7 @@ export const CalendarPage = GObject.registerClass({
         this._listedDay = day;
         const now = new Date();
         // Keep the same action slots in each row so their times line up.
-        const hasActions = events.some(event => event.ownId !== null);
+        const hasActions = events.some(event => event.ownId !== null || event.desktop);
         const hasEdits = events.some(editable);
         // The one just added, scrolled to once laid out: as added, or as its calendar lists it already.
         const reveal = this._reveal && (events.find(event => event.pending === this._reveal) ??
@@ -1020,7 +1020,7 @@ export const CalendarPage = GObject.registerClass({
         return row;
     }
 
-    /** A row: its calendar's colour as a dot, title, time, and × for Isle's own. */
+    /** A row with its calendar colour, title, time and any actions its calendar allows. */
     _eventRow(event, now, hasActions, hasEdits) {
         const row = new St.BoxLayout({style_class: 'isle-cal-event', reactive: event.ownId !== null});
         // Finished ones recede; one just added is faint until its calendar has it.
@@ -1063,10 +1063,45 @@ export const CalendarPage = GObject.registerClass({
                 await this.daemon.call('calendar', 'Remove', event.ownId);
                 removing = false;
             }, {size: ROW_ACTION_SIZE - 6, accessibleName: `Remove ${event.title}`}));
+        } else if (event.desktop) {
+            row.add_child(iconButton('isle-trash', 'isle-button-flat isle-task-remove',
+                () => this._confirmDesktopRemoval(event), {size: ROW_ACTION_SIZE - 6, accessibleName: `Delete ${event.title}`}));
         } else if (hasActions) {
             row.add_child(new St.Widget({width: px(ROW_ACTION_SIZE)}));
         }
         return row;
+    }
+
+    _confirmDesktopRemoval(event) {
+        const form = this._openForm('delete');
+        const title = label(`Delete “${event.title}”?`, 'isle-cal-event-title');
+        title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        form.add_child(title);
+
+        const {source, uid, name} = event.desktop;
+        const status = label(`Remove from ${name}`, 'isle-cal-field-label');
+        status.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        form.add_child(status);
+
+        const actions = new St.BoxLayout({style_class: 'isle-cal-controls', x_align: Clutter.ActorAlign.END});
+        const cancel = this._formButton('Cancel', () => this._closeForm());
+        const remove = this._formButton('Delete event', async () => {
+            setEnabled(remove, false);
+            status.text = 'Deleting…';
+            const {result, error} = await this.daemon.attemptQuietly('calendar', 'RemoveDesktop', source, uid);
+            if (this._destroyed || this._form.get_first_child() !== form)
+                return;
+            if (!result) {
+                status.text = error ? error[0].toUpperCase() + error.slice(1) : 'Could not delete event';
+                setEnabled(remove, true);
+                return;
+            }
+            this._closeForm();
+        });
+        actions.add_child(cancel);
+        actions.add_child(remove);
+        form.add_child(actions);
+        cancel.grab_key_focus();
     }
 
     _openAccounts() {
