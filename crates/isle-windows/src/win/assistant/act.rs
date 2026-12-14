@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What the assistant does on the island's thread, for the AI: the actions on Isle's own pages and lists (the
-//! timer, the music, to-dos, events, reminders), the sound, Windows' Settings pages, and the user's files and
-//! folders opened as a double click opens them. Each says how it went, in a few words that go back to the AI. A
-//! command the AI wants run is offered here too: Deny and Run, as an alert.
-
 use isle_core::calendar::format_time;
 use serde_json::Value;
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -173,12 +168,8 @@ impl App {
         ));
     }
 
-    /// While a command the island came to the front for runs: Windows' question for an administrator's leave,
-    /// asked by a program with no window of its own (winget starting an installer), waits as a minimised window
-    /// on the taskbar, its shield blinking, and shows only once that window is brought up. The user pressed Run a
-    /// moment ago and nothing has come in front since, so Isle brings it up as its taskbar button would; where
-    /// Windows keeps it down, the island says where it waits, for as long as it does. (The window's class is
-    /// Windows' own name for it, the same since Windows Vista; without it the shield blinks as before.)
+    /// While a command the island came to the front for runs: Windows' question for an administrator's leave, asked by
+    /// a program with no window of its own (winget starting an installer), waits as a minimised window on the taskbar.
     pub(super) fn assistant_prompt(&mut self) {
         let hwnd = self.island.hwnd;
         if !self.assistant.fronted {
@@ -248,11 +239,7 @@ impl App {
             .ok()
             .and_then(|mut shared| shared.offer.take());
         if let Some(offer) = offer {
-            // An installer that needs an administrator makes Windows ask (User Account Control). Windows shows
-            // that in front only when the program asking was started by the one in front; else it waits unseen,
-            // a shield blinking on the taskbar. The press was this window's, so it may come to the front while
-            // the command runs; the keys go back as it ends (`assistant_offer`), or as the user takes up another
-            // window.
+            // An installer that needs an administrator makes Windows ask (User Account Control).
             if run && offer.command.program == crate::desk::WINGET {
                 self.assistant.fronted = self.front();
                 if self.assistant.fronted {

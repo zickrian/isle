@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Keeps the Vulkan functions src/vulkan.rs defines private to the program: exported, they would
-//! stand in for the loader's and drivers' own once those are loaded.
-
 /// Hides every symbol behind a version script, only when the vulkan feature is on.
 fn main() {
     if std::env::var_os("CARGO_FEATURE_VULKAN").is_none() {

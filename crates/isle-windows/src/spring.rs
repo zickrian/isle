@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Damped springs, as the GNOME island's (gnome-extension/src/spring.js): every animation of the island is one,
-//! so it can be retargeted mid-flight, keeps its velocity, and never jolts.
-
 /// Stiffness and damping.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Config {
@@ -29,8 +26,7 @@ const REST_DISTANCE: f64 = 0.25;
 const REST_SPEED: f64 = 2.0;
 
 /// How long a frame steps the springs by: the time since the frame before while frames come one after another
-/// (spring.js's SpringDriver steps by the real time, and a new target mid-flight keeps its clock), a 60 Hz frame for
-/// the first after a rest (none before it, or none for longer than MAX_FRAME).
+/// (spring.js's SpringDriver steps by the real time, and a new target mid-flight keeps its clock).
 pub fn frame_step(since_last: Option<f64>) -> f64 {
     since_last
         .filter(|&gap| (0.0..=MAX_FRAME).contains(&gap))

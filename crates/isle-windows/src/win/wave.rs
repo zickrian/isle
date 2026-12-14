@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The seekbar's wave (`seekbar-wave`, off unless turned on, as GNOME's): what the computer plays, heard from
-//! Windows' default output (WASAPI's loopback: the mix as it goes out, nothing recorded, nothing kept), worked into
-//! cava's levels 60 times a second (crate::cava), as GNOME's Isle runs cava (gnome-extension/src/cava.js).
-//!
-//! As on GNOME, it is heard only while Settings wants it, the island is open on the player and a song plays: closed,
-//! on another page or paused, the hearing stops at once and the line is plain again. A thread of its own hears and
-//! works out the levels; the island takes the newest as it draws. One that couldn't hear (no output) isn't tried
-//! again for a minute (FAILED_PAUSE_MS).
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -44,9 +35,7 @@ const FAILED_PAUSE: Duration = Duration::from_secs(60);
 /// A frame (cava's 60 a second), in Windows' 100 ns; and the room Windows keeps for what it hands over meanwhile.
 const FRAME_HNS: i64 = 166_667;
 const BUFFER_HNS: i64 = 2_000_000;
-/// The output gone (another plugged in): heard again from the new default after this long. Another output made the
-/// default while the old one stays (headphones chosen in Windows' flyout) is looked for this often, as the frames
-/// go: the old one would be heard on, silent.
+/// The output gone (another plugged in): heard again from the new default after this long.
 const REOPEN: Duration = Duration::from_secs(1);
 const DEFAULT_LOOK: Duration = Duration::from_secs(1);
 /// Windows' sample formats: float and whole numbers (KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, _PCM; their tags).

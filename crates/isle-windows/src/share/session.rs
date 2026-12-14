@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! One sharing session: its secret token, the phones that asked and the answers they got, what was
-//! received, and when it ends. The server (server.rs) asks it everything; the island sees it as JSON.
-
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -645,9 +642,8 @@ impl Session {
         }
     }
 
-    /// Phones not heard from for `Limits::presence` are away: an allowed one is still in (listed dim, with
-    /// its ×) and back with its cookie without a new Allow; an ask whose page said goodbye ends, any other
-    /// lives its full time. True if any changed.
+    /// Phones not heard from for `Limits::presence` are away: an allowed one is still in (listed dim, with its ×) and
+    /// back with its cookie without a new Allow; an ask whose page said goodbye ends, any other lives its full time.
     pub fn sweep(&self) -> bool {
         let presence = self.config.limits.presence;
         let mut changed = false;

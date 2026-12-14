@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Drawing helpers on Direct2D: the island's outline as a geometry, text with the GNOME island's
-//! letter-spacing, and Isle's own SVG icons (the files the GNOME extension ships), drawn as they are.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -831,10 +828,8 @@ pub fn circle(
     Ok(())
 }
 
-/// The gradients' brushes made so far, on the Direct2D device they were made on: one for each pair of colours (at
-/// full strength, rounded to 8 bits), each moved and faded to where it is used. Their users draw on every frame
-/// of what shows them: the Home Music card's shade (five stretches), a segmented control's checked segment, an
-/// alert's badge; with the cache those make nothing new each frame, a fade only while it eases.
+/// The gradients' brushes made so far, on the Direct2D device they were made on: one for each pair of colours (at full
+/// strength, rounded to 8 bits), each moved and faded to where it is used.
 struct Gradients {
     device: usize,
     brushes: HashMap<[u8; 8], ID2D1LinearGradientBrush>,

@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Which cards the Notifications page builds, how tall it is with Taller page on, and how much of a notification's
-// text a card or an alert lays out, kept apart so tests run it anywhere (tests/).
-
 /** Cards built at first, newest first; as the list is scrolled near its end, as many again. */
 export const ROWS_AT_ONCE = 50;
 /** Characters of a notification's text given to a label: far more than its few lines show, while a whole
@@ -21,9 +18,8 @@ export const LARGE_CARD_STEP = 63;
 export const ABOVE_CARDS = 38;
 export const LARGE_ABOVE_CARDS = 40;
 
-/** The Notifications page's height (CSS px) with the others `normal` tall and `cards` notifications to show: as
- * many cards more as they need past `normal`, `MORE_CARDS` at most; fewer when only `room` is left of the display's
- * top half below the open island's header, none when not even one fits. */
+/** The Notifications page's height (CSS px) with the others `normal` tall and `cards` notifications to show: as many
+ * cards more as they need past `normal`, `MORE_CARDS` at most. */
 export function tallPageHeight(normal, room, large, cards = Infinity) {
     const step = large ? LARGE_CARD_STEP : CARD_STEP;
     const above = large ? LARGE_ABOVE_CARDS : ABOVE_CARDS;

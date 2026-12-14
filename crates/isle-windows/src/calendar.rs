@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Calendar page's rules, as GNOME's page has them (gnome-extension/src/pages/calendar.js, calendarRules.js,
-//! worldClocks.js, and alerts.js's `meeting`): days and months, what a day lists and how it is written, the days
-//! with events, the alert before an event, the world clocks' words, and Isle's own events kept in a file. Nothing
-//! here asks Windows, so its tests run anywhere.
-
 use std::collections::HashSet;
 use std::io;
 use std::path::Path;
 
-use isle_core::calendar::{Calendar, Event, parse};
+use isle_core::calendar::{Calendar, Event};
 
 pub const MINUTE_MS: i64 = 60_000;
 pub const DAY_MS: i64 = 24 * 60 * MINUTE_MS;
@@ -344,60 +339,69 @@ pub struct Listed<'a> {
 
 /// "HH:MM" in minutes after midnight.
 pub fn hhmm(text: &str) -> Option<i64> {
-    let (hours, minutes) = text.split_once(':')?;
+    let (hours, minutes) = text.trim().split_once(':')?;
+    // As GNOME's `timeMinutes`: one or two digits, then two for the minutes ("9:3" is still being typed).
+    let digits = |part: &str, sizes: &[usize]| {
+        sizes.contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit())
+    };
+    if !digits(hours, &[1, 2]) || !digits(minutes, &[2]) {
+        return None;
+    }
     let (hours, minutes): (i64, i64) = (hours.parse().ok()?, minutes.parse().ok()?);
     ((0..24).contains(&hours) && (0..60).contains(&minutes)).then_some(hours * 60 + minutes)
 }
 
-/// The times picked in the time row (`_add`'s `_quickTime`), as `Parsed::from_fields` takes them: None while
-/// none is picked (the typed line's own time is read), else the start and end ("" for all day or no end), or
-/// what is wrong with them in GNOME's words. The row being open or closed doesn't matter: a time picked stays
-/// until cleared.
+/// The times picked in the time row (`_add`'s `_quickTime`), as `Parsed::from_fields` takes them: the start and
+/// end, "" for all day, no time picked or no end. The typed title is never read for a time.
 pub fn picked_time(
     all_day: bool,
     start: &str,
     end: &str,
-) -> Option<Result<(String, String), &'static str>> {
+) -> Result<(String, String), &'static str> {
     let (start, end) = (start.trim(), end.trim());
-    if all_day {
-        return Some(Ok((String::new(), String::new())));
-    }
-    if start.is_empty() && end.is_empty() {
-        return None;
+    if all_day || (start.is_empty() && end.is_empty()) {
+        return Ok((String::new(), String::new()));
     }
     let (at, to) = (hhmm(start), hhmm(end));
-    let field = |minutes: i64| format!("{:02}:{:02}", minutes / 60, minutes % 60);
     let Some(at) = at.filter(|_| end.is_empty() || to.is_some()) else {
-        return Some(Err("Use HH:MM in 24-hour time"));
+        return Err("Use HH:MM in 24-hour time");
     };
     if to.is_some_and(|to| to <= at) {
-        return Some(Err("End time must be after start time"));
+        return Err("End time must be after start time");
     }
-    Some(Ok((field(at), to.map(field).unwrap_or_default())))
+    Ok((field_time(at), to.map(field_time).unwrap_or_default()))
 }
 
-/// The Calendar's controls, in CSS px, the same numbers as GNOME's: fields and the buttons on their rows
-/// CONTROL_H tall, words FIELD_INSET in from a field's sides, controls CONTROL_GAP apart, a label LABEL_GAP above
-/// its field (its left edge on the field's words), a panel's controls PANEL_PADDING in from its edges.
+/// The Calendar's controls, in CSS px, the same numbers as GNOME's: fields and the buttons on their rows CONTROL_H
+/// tall, words FIELD_INSET in from a field's sides, controls CONTROL_GAP apart, a label LABEL_GAP above its field.
 pub const CONTROL_H: f64 = 28.0;
 pub const FIELD_INSET: f64 = 10.0;
 pub const CONTROL_GAP: f64 = 8.0;
 pub const LABEL_GAP: f64 = 4.0;
 pub const PANEL_PADDING: f64 = 8.0;
-/// A time field: "09:00" (or its placeholder) and its insets.
-pub const TIME_FIELD_W: f64 = 62.0;
+/// The time row kept low: its fields and All day TIME_CONTROL_H tall, TIME_PADDING above and below them and
+/// TIME_GAP between its two lines when it takes two (its sides keep PANEL_PADDING).
+pub const TIME_CONTROL_H: f64 = 24.0;
+pub const TIME_PADDING: f64 = 4.0;
+pub const TIME_GAP: f64 = 4.0;
+/// A time field: "09:00" or its placeholder ("Optional") whole, and its insets (GNOME's .isle-cal-time-entry).
+pub const TIME_FIELD_W: f64 = 76.0;
 /// The day's column: its parts this far apart (`.isle-cal-agenda`).
 pub const AGENDA_SPACING: f64 = 5.0;
 /// A line of the page's small (11 px) words, held generously: Segoe UI Variable's is about 15 px.
 pub const SMALL_LINE: f64 = 22.0;
+/// The add field's title wraps to at most this many lines, each held at FIELD_LINE (13 px words; Segoe UI Variable's
+/// line is about 18 px).
+pub const TITLE_LINES: usize = 2;
+pub const FIELD_LINE: f64 = 22.0;
 
 /// The most the Calendar page makes the open island taller (CSS px), a line of its small words `small` tall: its
 /// time row on two lines with its error under it, or its edit form in the whole of the events' room
 /// (`page_growth`).
 pub fn most_growth(small: f64) -> f64 {
-    let time_row =
-        TimeRow::height_of(2) + small + CONTROL_GAP - PANEL_PADDING / 2.0 + AGENDA_SPACING;
-    time_row.max(form(0.0, small).height).ceil()
+    let time_row = TimeRow::height_of(2) + TimeRow::error_height(small) + AGENDA_SPACING;
+    let title = (TITLE_LINES - 1) as f64 * FIELD_LINE;
+    (time_row + title).max(form(0.0, small).height).ceil()
 }
 
 /// The month's column and the room between it and the day's (CSS px).
@@ -406,10 +410,8 @@ pub const COLUMNS_GAP: f64 = 24.0;
 /// The add field's words start past its + and end this far before its end (CSS px).
 pub const ADD_TEXT: (f64, f64) = (34.0, 12.0);
 
-/// The open island's width (CSS px) for the Calendar page to show its add row whole: the month, then the field
-/// with its hint (`placeholder` wide) uncut, the Time button as it reads (`chip`) and Add (`add`), CONTROL_GAP
-/// apart, inside the page's 20 px sides. The island grows to it, as for the lyrics, up to its widest; past that
-/// the field says the short hint (`SHORT_HINT`).
+/// The open island's width (CSS px) for the Calendar page to show its add row whole: the month, then the field with its
+/// hint (`placeholder` wide) uncut, the Time button saying "Time" (`chip`) and Add (`add`), CONTROL_GAP apart.
 pub fn page_width(placeholder: f64, chip: f64, add: f64) -> f64 {
     2.0 * crate::layout::PAGE_INSET
         + MONTH_COLUMN
@@ -423,8 +425,47 @@ pub fn page_width(placeholder: f64, chip: f64, add: f64) -> f64 {
         + add
 }
 
-/// The field's hint where the whole one doesn't fit.
-pub const SHORT_HINT: &str = "Add an event";
+/// The Time button's widest captions (`time_caption`): a time is being set, the page is measured with the widest of
+/// these so it never changes width as the times are typed.
+pub fn time_captions(twelve: bool) -> &'static [&'static str] {
+    if twelve {
+        &[
+            "Time",
+            "Check time",
+            "All day",
+            "10:00 AM \u{2013} 11:59 PM",
+            "12:00 AM \u{2013} 12:00 PM",
+        ]
+    } else {
+        &[
+            "Time",
+            "Check time",
+            "All day",
+            "23:59 \u{2013} 23:59",
+            "00:00 \u{2013} 00:00",
+        ]
+    }
+}
+
+/// The open island's width (CSS px) while a time is being set: the add row with the Time button at its widest
+/// caption (`widest`), and the time row (`time_row_width`) on one line in the day's column.
+pub fn timed_page_width(placeholder: f64, widest: f64, add: f64, time_row: f64) -> f64 {
+    page_width(placeholder, widest, add)
+        .max(2.0 * crate::layout::PAGE_INSET + MONTH_COLUMN + COLUMNS_GAP + time_row)
+}
+
+/// The width the add field's title is held to TITLE_LINES at, its own being `now`: while a time is being set, no more
+/// than its width with none (`narrow`, 0 if never drawn so), so a title kept while the page is wide fits once it narrows.
+pub fn title_fit(now: f64, timing: bool, narrow: f64) -> f64 {
+    if timing && narrow > 0.0 {
+        now.min(narrow)
+    } else {
+        now
+    }
+}
+
+/// The add field's hint: what is typed is the title as it is.
+pub const HINT: &str = "New event";
 
 /// A Home Calendar card's month: each day's column this wide at most (CSS px), the grid centred in a wider card.
 pub const HOME_COLUMN_MOST: f64 = 36.0;
@@ -453,9 +494,8 @@ pub fn pack(x: f64, widths: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-/// The time row's parts as spans (left, width) from its own left edge, `width` wide: Start and its field, End and
-/// its field, and "All day" at the right on the same line when it fits, else on a second line under the fields.
-/// Every part of a line on one centre line (`line_middle`).
+/// The time row's parts as spans (left, width) from its own left edge, `width` wide: Start and its field, End and its
+/// field, and "All day" at the right on the same line when it fits, else on a second line under the fields.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TimeRow {
     pub fields: Vec<(f64, f64)>,
@@ -468,15 +508,26 @@ pub struct TimeRow {
 impl TimeRow {
     /// The middle of line `line` (0 or 1) from the row's top.
     pub fn line_middle(line: usize) -> f64 {
-        PANEL_PADDING + CONTROL_H / 2.0 + line as f64 * (CONTROL_H + CONTROL_GAP)
+        TIME_PADDING + TIME_CONTROL_H / 2.0 + line as f64 * (TIME_CONTROL_H + TIME_GAP)
     }
 
     /// How tall a row of `lines` lines is.
     pub fn height_of(lines: usize) -> f64 {
-        2.0 * PANEL_PADDING
-            + lines as f64 * CONTROL_H
-            + lines.saturating_sub(1) as f64 * CONTROL_GAP
+        2.0 * TIME_PADDING
+            + lines as f64 * TIME_CONTROL_H
+            + lines.saturating_sub(1) as f64 * TIME_GAP
     }
+
+    /// How much taller the row is for its error under its controls, a line of small words `small` tall: the words
+    /// from half its bottom padding under the controls, TIME_GAP under them.
+    pub fn error_height(small: f64) -> f64 {
+        small + TIME_GAP - TIME_PADDING / 2.0
+    }
+}
+
+/// How wide the time row is on one line for its words' widths: "Start", "End" and the "All day" button.
+pub fn time_row_width(start: f64, end: f64, all_day: f64) -> f64 {
+    2.0 * PANEL_PADDING + start + end + 2.0 * TIME_FIELD_W + all_day + 4.0 * CONTROL_GAP
 }
 
 /// The time row `width` wide for its words' widths: "Start", "End" and the "All day" button.
@@ -486,8 +537,7 @@ pub fn time_row(width: f64, start: f64, end: f64, all_day: f64) -> TimeRow {
         .into_iter()
         .zip(widths)
         .collect();
-    let (x, w) = fields[3];
-    let one_line = x + w + CONTROL_GAP + all_day <= width - PANEL_PADDING;
+    let one_line = time_row_width(start, end, all_day) <= width;
     let all_day_line = usize::from(!one_line);
     TimeRow {
         fields,
@@ -501,9 +551,8 @@ pub fn time_row(width: f64, start: f64, end: f64, all_day: f64) -> TimeRow {
     }
 }
 
-/// The edit form `width` wide, its labels `label` tall: from its top, the title's field, the labels, the Date,
-/// Starts and Ends fields (Date takes what the two time fields leave), and its button row; spans and tops from
-/// its own left and top.
+/// The edit form `width` wide, its labels `label` tall: from its top, the title's field, the labels, the Date, Starts
+/// and Ends fields (Date takes what the two time fields leave), and its button row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Form {
     pub labels_top: f64,
@@ -533,23 +582,16 @@ pub fn form(width: f64, label: f64) -> Form {
     }
 }
 
-/// A control's rect in device pixels (`[x, y, w, h]`) from where it is laid out (`x`, `y`, `w` in device pixels):
-/// its edges on whole pixels and every control as tall (CONTROL_H at `scale`, rounded once), however its top
-/// rounds, so a field, a button and a toggle side by side or one above another never differ by a pixel.
-pub fn control_rect(x: f64, y: f64, w: f64, scale: f64) -> [f64; 4] {
+/// A control's rect in device pixels (`[x, y, w, h]`) from where it is laid out (`x`, `y`, `w` in device pixels), `h`
+/// CSS px tall (CONTROL_H, the time row's TIME_CONTROL_H): its edges on whole pixels and every control as tall (`h`
+/// at `scale`, rounded once), however its top rounds.
+pub fn control_rect(x: f64, y: f64, w: f64, h: f64, scale: f64) -> [f64; 4] {
     let left = x.round();
-    [
-        left,
-        y.round(),
-        (x + w).round() - left,
-        (CONTROL_H * scale).round(),
-    ]
+    [left, y.round(), (x + w).round() - left, (h * scale).round()]
 }
 
 /// The edit form's parts in device pixels, laid out from `x`, `y` across `w` (device px), its labels `label` tall
-/// (device px) at `scale`: the title over the whole width; Date, Starts and Ends under their labels, Starts and
-/// Ends equally wide and Ends ending where the title does, Date from the title's left edge; each label at its
-/// field's text inset, LABEL_GAP over it; the buttons' row top (its controls as tall as the fields).
+/// (device px) at `scale`: the title over the whole width; Date, Starts and Ends under their labels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FormRects {
     pub title: [f64; 4],
@@ -561,7 +603,7 @@ pub struct FormRects {
 
 pub fn form_rects(x: f64, y: f64, w: f64, label: f64, scale: f64) -> FormRects {
     let px = |v: f64| (v * scale).round();
-    let title = control_rect(x, y, w, scale);
+    let title = control_rect(x, y, w, CONTROL_H, scale);
     let (left, right, h) = (title[0], title[0] + title[2], title[3]);
     let (gap, time) = (px(CONTROL_GAP), px(TIME_FIELD_W));
     let fields_top = title[1] + h + gap + label.round() + px(LABEL_GAP);
@@ -583,16 +625,108 @@ pub fn form_rects(x: f64, y: f64, w: f64, label: f64, scale: f64) -> FormRects {
     }
 }
 
+/// An event's row: at least EVENT_ROW tall, its title on up to TITLE_LINES lines; ROWS_SPACING between rows and
+/// ROWS_BOTTOM under the last (`.isle-cal-event`, `.isle-cal-events`; CSS px).
+pub const EVENT_ROW: f64 = 26.0;
+pub const ROWS_SPACING: f64 = 3.0;
+pub const ROWS_BOTTOM: f64 = 2.0;
+
+/// Where each event row starts down the day's list, its rows `rows` tall (CSS px), and how tall they all are.
+pub fn event_rows(rows: &[f64]) -> (Vec<f64>, f64) {
+    let mut tops = Vec::with_capacity(rows.len());
+    let mut y = 0.0;
+    for row in rows {
+        tops.push(y);
+        y += row + ROWS_SPACING;
+    }
+    let content = if rows.is_empty() {
+        0.0
+    } else {
+        y - ROWS_SPACING + ROWS_BOTTOM
+    };
+    (tops, content)
+}
+
+/// Closer than this to a row's top is at it (CSS px).
+const AT_ROW: f64 = 0.5;
+
+/// How far the day's list, its rows starting at `tops` and `content` tall in all (CSS px, `event_rows`), scrolls at
+/// most in a view `height` tall: to the first row's top from which the rest show whole. The list rests only at a
+/// row's top, so no row is ever cut at its top edge (under the field or the time row); scrolled all the way, any
+/// room under the last row is left empty.
+pub fn rows_most(tops: &[f64], content: f64, height: f64) -> f64 {
+    let need = content - height;
+    if need <= AT_ROW {
+        return 0.0;
+    }
+    tops.iter()
+        .copied()
+        .find(|&top| top >= need - AT_ROW)
+        .or(tops.last().copied())
+        .unwrap_or(0.0)
+}
+
+/// Where the list rests for `scroll`: the row's top nearest it, `most` (`rows_most`) at most.
+pub fn rows_rest(tops: &[f64], most: f64, scroll: f64) -> f64 {
+    let scroll = scroll.clamp(0.0, most);
+    tops.iter()
+        .copied()
+        .filter(|&top| top <= most + AT_ROW)
+        .min_by(|a, b| (a - scroll).abs().total_cmp(&(b - scroll).abs()))
+        .unwrap_or(0.0)
+}
+
+/// Where the wheel takes the list from `from` toward `to`: the last row's top it reaches that way, at least the next
+/// one, within 0 and `most`.
+pub fn rows_wheel(tops: &[f64], most: f64, from: f64, to: f64) -> f64 {
+    let next = if to > from {
+        let on = || tops.iter().copied().filter(|&top| top > from + AT_ROW);
+        on().rfind(|&top| top <= to + AT_ROW)
+            .or(on().next())
+            .unwrap_or(most)
+    } else {
+        let back = || {
+            tops.iter()
+                .rev()
+                .copied()
+                .filter(|&top| top < from - AT_ROW)
+        };
+        back()
+            .rfind(|&top| top >= to - AT_ROW)
+            .or(back().next())
+            .unwrap_or(0.0)
+    };
+    next.clamp(0.0, most)
+}
+
+/// Where the list scrolls from `scroll` to show the row starting at `top`, `row` tall, whole in a view `height`
+/// tall: as little as it can, to a row's top (`_scrollTo`).
+pub fn rows_reveal(tops: &[f64], scroll: f64, (top, row): (f64, f64), height: f64) -> f64 {
+    let to = scroll.max(top + row - height).min(top).max(0.0);
+    tops.iter()
+        .copied()
+        .find(|&at| at >= to - AT_ROW)
+        .unwrap_or(top)
+}
+
+/// Whether the list at `scroll` starts at a row's top (none cut at its top edge).
+pub fn at_row(tops: &[f64], scroll: f64) -> bool {
+    tops.iter().any(|top| (top - scroll).abs() < AT_ROW)
+}
+
+/// An event's row for its title `title` tall (CSS px, one line or two): never under EVENT_ROW.
+pub fn event_row(title: f64) -> f64 {
+    title.max(EVENT_ROW)
+}
+
 /// How much of the time row's height (`row`, CSS px) the island grows by: only what the day's events (`content`
 /// tall) would lose of the room they have without it (`list`); nothing while they still fit (GNOME's rule).
 pub fn time_row_growth(row: f64, list: f64, content: f64) -> f64 {
     (content - (list - row)).clamp(0.0, row)
 }
 
-/// How much taller the open island grows on the Calendar page (CSS px) so nothing on it is cut: by the time row's
-/// room while it is open (`time_row`), so the day's events keep the room they have without it; with the edit form
-/// in their place (`form`, its height), by what it needs past that room (`list`). Never past `room`, what the
-/// display's top half has left (the Taller page's rule); whole pixels.
+/// How much taller the open island grows on the Calendar page (CSS px) so nothing on it is cut: by the time row's room
+/// while it is open (`time_row`), so the day's events keep the room they have without it.
 pub fn page_growth(time_row: f64, form: Option<f64>, list: f64, room: f64) -> f64 {
     let wanted = match form {
         Some(form) => form - list,
@@ -746,6 +880,45 @@ pub fn when(event: &Listed, day: Day, twelve: bool) -> String {
 
 /// Today's events still to come or under way at `now`, at most `most` (the Home card's): those all day first, as
 /// the day lists them.
+/// The Time row's first start and end, "HH:MM": now, and the next whole hour after it, so a new event never starts in
+/// the past; the end kept to the same day (23:59 at most), as the row's times are on the picked day
+/// (calendarRules.js's `suggestedTimes`).
+pub fn suggested_times(hour: u16, minute: u16) -> (String, String) {
+    let start = i64::from(hour * 60 + minute);
+    // At 23:59 no hour is left in the day: no end (GNOME's `nextWholeHour`), never an end that isn't after it.
+    let end = next_hour(start);
+    (
+        field_time(start),
+        if end > start {
+            field_time(end)
+        } else {
+            String::new()
+        },
+    )
+}
+
+/// The whole hour after `minutes` past midnight, 23:59 at most.
+fn next_hour(minutes: i64) -> i64 {
+    ((minutes / 60 + 1) * 60).min(23 * 60 + 59)
+}
+
+fn field_time(minutes: i64) -> String {
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// The end the time row's End takes as a start is typed: the next whole hour after a whole start ("HH:MM") while End
+/// is empty or not after it; none while the start is still being typed, End is already after it (or being typed
+/// itself), or no end can follow it on the day.
+pub fn end_for(start: &str, end: &str) -> Option<String> {
+    let at = hhmm(start)?;
+    let end = end.trim();
+    if !end.is_empty() && hhmm(end).is_none_or(|to| to > at) {
+        return None;
+    }
+    let to = next_hour(at);
+    (to > at).then(|| field_time(to))
+}
+
 #[cfg(test)]
 pub fn upcoming<'a, 'b>(events: &'b [Listed<'a>], now: Wall, most: usize) -> Vec<&'b Listed<'a>> {
     events
@@ -782,30 +955,6 @@ pub fn day_title(day: Day, today: Day) -> String {
         day.day,
         MONTHS[(day.month as usize + 11) % 12]
     )
-}
-
-/// The add field's hint, with no other calendar to add to than Isle's own: a lunch written as the clock is set and
-/// as isle-core reads it. Short enough that the page needs no more than the usual open island (`page_width`).
-pub fn hint(twelve: bool) -> &'static str {
-    if twelve {
-        "New event \u{00b7} \u{201c}Lunch 1 PM\u{201d}"
-    } else {
-        "New event \u{00b7} \u{201c}Lunch 12:30\u{201d}"
-    }
-}
-
-/// When the line typed takes place, as isle-core reads it: "All day", "8:00 PM", "9:00 – 9:15 AM"; nothing without
-/// a title yet (`_previewLine`).
-pub fn preview(typed: &str, day: Day, twelve: bool) -> String {
-    let Some(event) = parse(typed.trim()) else {
-        return String::new();
-    };
-    let at = |m: u32| day.start() + i64::from(m) * MINUTE_MS;
-    match (event.start, event.end) {
-        (None, _) => "All day".into(),
-        (Some(start), Some(end)) => range_text(at(start), at(end), twelve),
-        (Some(start), None) => time_text(at(start), twelve),
-    }
 }
 
 /// An event's occurrence as its alarms know it: Isle's own id ("isle:" and its id), Windows' id (or the title)
@@ -1042,9 +1191,8 @@ pub fn sky(hour: u32) -> &'static str {
     }
 }
 
-/// Isle's own events from `path`, and whether changes may be saved there: not when the file is there but could
-/// not be read (saving would replace what was never seen). A file that isn't the events is moved aside to
-/// `calendar.json.corrupt`, as isled's store does, and the events start afresh.
+/// Isle's own events from `path`, and whether changes may be saved there: not when the file is there but could not be
+/// read (saving would replace what was never seen).
 pub fn load(path: &Path) -> (Calendar, bool) {
     match std::fs::read(path) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
@@ -1282,17 +1430,6 @@ mod tests {
         assert_eq!(day_title(d.add(1), d), "Tomorrow, 27 November");
         assert_eq!(day_title(d.add(-1), d), "Yesterday, 25 November");
         assert_eq!(day_title(d.add(7), d), "Thursday, 3 December");
-        assert_eq!(hint(true), "New event \u{00b7} \u{201c}Lunch 1 PM\u{201d}");
-        assert_eq!(
-            hint(false),
-            "New event \u{00b7} \u{201c}Lunch 12:30\u{201d}"
-        );
-        // The hint's own example reads as it says.
-        assert_eq!(preview("Lunch 1 PM", d, true), "1:00 PM");
-        assert_eq!(preview("Lunch 12:30", d, false), "12:30");
-        assert_eq!(preview("Dinner 8pm", d, true), "8:00 PM");
-        assert_eq!(preview("Trip", d, false), "All day");
-        assert_eq!(preview("9:00", d, false), "");
     }
 
     #[test]
@@ -1522,28 +1659,31 @@ mod tests {
 
     #[test]
     fn a_time_picked_is_used_until_cleared() {
-        // Nothing picked: the typed line's own time is read.
-        assert_eq!(picked_time(false, "", ""), None);
+        // Nothing picked: all day.
+        assert_eq!(
+            picked_time(false, "", ""),
+            Ok((String::new(), String::new()))
+        );
         // Picked, whether the row is still open or not.
         assert_eq!(
             picked_time(false, "09:00", "10:00"),
-            Some(Ok(("09:00".to_owned(), "10:00".to_owned())))
+            Ok(("09:00".to_owned(), "10:00".to_owned()))
         );
         assert_eq!(
             picked_time(false, " 9:05 ", ""),
-            Some(Ok(("09:05".to_owned(), String::new())))
+            Ok(("09:05".to_owned(), String::new()))
         );
         assert_eq!(
             picked_time(true, "09:00", "10:00"),
-            Some(Ok((String::new(), String::new())))
+            Ok((String::new(), String::new()))
         );
         assert_eq!(
             picked_time(false, "9", ""),
-            Some(Err("Use HH:MM in 24-hour time"))
+            Err("Use HH:MM in 24-hour time")
         );
         assert_eq!(
             picked_time(false, "10:00", "09:30"),
-            Some(Err("End time must be after start time"))
+            Err("End time must be after start time")
         );
     }
 
@@ -1593,8 +1733,14 @@ mod tests {
         assert_eq!(narrow.height, TimeRow::height_of(2));
         assert_eq!(
             TimeRow::line_middle(1) - TimeRow::line_middle(0),
-            CONTROL_H + CONTROL_GAP
+            TIME_CONTROL_H + TIME_GAP
         );
+        // Kept low: one line of controls with 4 px above and below (it was 44 px), two 60 (was 80).
+        assert_eq!(TimeRow::height_of(1), 32.0);
+        assert_eq!(TimeRow::height_of(2), 60.0);
+        // Its 12 px time words (about 16 px a line in Segoe UI Variable) whole in a field, and its 11 px All day in
+        // the button, with room above and below.
+        const { assert!(TIME_CONTROL_H - 16.0 >= 6.0) };
         // A time field holds "09:00" (about 32 px) with its words FIELD_INSET from both sides.
         const { assert!(TIME_FIELD_W - 2.0 * FIELD_INSET >= 34.0) };
 
@@ -1612,38 +1758,106 @@ mod tests {
     }
 
     #[test]
-    fn the_calendar_is_as_wide_as_the_other_pages_until_its_row_needs_more() {
+    fn the_calendar_is_as_wide_as_the_other_pages_whatever_time_is_picked() {
         use crate::layout::{LYRICS_WIDTH, OPEN_WIDTH};
-        // As Segoe UI Variable draws them (CSS px, measured in the VM at 128%; a larger scale picks a tighter
-        // optical size, so no wider there): either hint at 13 px about 146, the Time button's words at 11 px with
-        // its 8 px sides, the clock's 13 and 5 px gap, and Add.
+        // As Segoe UI Variable draws them (CSS px, measured in the VM at 128%; a larger scale picks a tighter optical
+        // size, so no wider there): "New event · “Lunch 12:30”" at 13 px was about 146, so "New event" under 70.
         let button = |words: f64, icon: bool| 16.0 + if icon { 18.0 } else { 0.0 } + words;
-        let (hint, add) = (146.0, button(20.0, false));
+        let (hint, time, add) = (70.0, button(24.0, true), button(20.0, false));
         // What the island asks of it (island.rs's `header_fit`), on whole pixels at each scale.
         let island = |wanted: f64, scale: f64| {
             ((wanted * scale).ceil() / scale)
                 .ceil()
                 .clamp(OPEN_WIDTH, LYRICS_WIDTH)
         };
-        for scale in [1.0, 1.25, 1.5] {
-            // "Time": no wider than the other pages, with room to spare.
-            let wanted = page_width(hint, button(24.0, true), add);
-            assert!(wanted <= OPEN_WIDTH - 30.0, "{wanted}");
+        // With no time being set the width is measured with "Time" (`timed_page_width` while one is).
+        let wanted = page_width(hint, time, add);
+        assert!(wanted <= OPEN_WIDTH - 100.0, "{wanted}");
+        for scale in [1.0, 1.25, 1.5, 2.0] {
             assert_eq!(island(wanted, scale), OPEN_WIDTH);
-            // A range picked ("9:00 AM – 10:00 AM", about 95): wider for it, within the widest.
-            let picked = island(page_width(hint, button(95.0, true), add), scale);
-            assert!(picked > OPEN_WIDTH && picked <= LYRICS_WIDTH, "{picked}");
         }
-        // The hint the old page asked for (205 px, with the range's room) made it wider than the rest.
-        assert!(page_width(205.0, button(104.0, true), add) > OPEN_WIDTH);
-        // A hint too long for the widest: the short one fits at 600.
-        assert!(page_width(80.0, button(104.0, true), add) <= OPEN_WIDTH);
+        // At that width a range ("9:00 AM – 10:00 AM", about 95) still leaves the field its hint uncut.
+        let field = OPEN_WIDTH - (wanted - hint - time) - button(95.0, true);
+        assert!(field >= hint, "{field}");
+    }
+
+    #[test]
+    fn the_page_widens_while_a_time_is_set_so_nothing_on_its_rows_is_cut() {
+        use crate::layout::PAGE_INSET;
+        let d = day(2026, 12, 13);
+        // The widest captions are what the Time button can say.
+        assert!(
+            time_captions(true).contains(&range_text(at(d, 10, 0), at(d, 23, 59), true).as_str())
+        );
+        assert!(
+            time_captions(true).contains(&range_text(at(d, 0, 0), at(d, 12, 0), true).as_str())
+        );
+        assert!(
+            time_captions(false)
+                .contains(&range_text(at(d, 23, 59), at(d, 23, 59), false).as_str())
+        );
+        // Standard text and half again larger: CSS px as Segoe draws them, a button 8 px each side and its icon.
+        for size in [1.0, 1.5] {
+            let button = |words: f64| 16.0 + 18.0 + words * size;
+            let (hint, add, time) = (70.0 * size, 16.0 + 20.0 * size, button(24.0));
+            let (start, end, all_day) = (27.0 * size, 21.0 * size, button(40.0));
+            // "10:00 AM – 11:59 PM", the widest a twelve-hour clock says.
+            let widest = button(105.0);
+            let row = time_row_width(start, end, all_day);
+            let normal = page_width(hint, time, add);
+            let timed = timed_page_width(hint, widest, add, row);
+            assert!(timed >= normal);
+            // Whatever the button says, the field keeps its hint's room.
+            for caption in [24.0, 60.0, 105.0] {
+                let field = timed - (normal - hint - time) - button(caption);
+                assert!(field >= hint - 1e-9, "{size} {caption}: {field}");
+            }
+            // The time row on one line in the day's column.
+            let column = timed - 2.0 * PAGE_INSET - MONTH_COLUMN - COLUMNS_GAP;
+            assert_eq!(time_row(column, start, end, all_day).all_day_line, 0);
+        }
+        // `time_row_width` is where All day stops fitting beside the fields.
+        let row = time_row_width(27.0, 21.0, 58.0);
+        assert_eq!(time_row(row, 27.0, 21.0, 58.0).all_day_line, 0);
+        assert_eq!(time_row(row - 1.0, 27.0, 21.0, 58.0).all_day_line, 1);
+    }
+
+    #[test]
+    fn the_island_holds_room_for_the_title_s_second_line_and_the_time_row() {
+        let without = TimeRow::height_of(2) + TimeRow::error_height(SMALL_LINE) + AGENDA_SPACING;
+        let most = most_growth(SMALL_LINE);
+        assert!(most >= without + FIELD_LINE * (TITLE_LINES - 1) as f64);
+        assert!(most >= form(0.0, SMALL_LINE).height);
+    }
+
+    #[test]
+    fn a_title_kept_while_the_page_is_wide_fits_its_lines_once_it_narrows() {
+        // The page wider while a time is set, the field with it: the title held to the field's width with none.
+        let (narrow, wide) = (180.0, 240.0);
+        assert_eq!(title_fit(wide, true, narrow), narrow);
+        // A wide caption leaving the field narrower than with none: its own width.
+        assert_eq!(title_fit(150.0, true, narrow), 150.0);
+        assert_eq!(title_fit(wide, false, narrow), wide);
+        // Never drawn with no time being set: its own width.
+        assert_eq!(title_fit(wide, true, 0.0), wide);
+    }
+
+    #[test]
+    fn a_time_in_the_title_stays_in_the_title_and_the_event_is_all_day() {
+        // Typed "Lunch 12:30", no time picked, Add: what `calendar_add` hands isle-core.
+        let (start, end) = picked_time(false, "", "").unwrap();
+        let parsed = isle_core::calendar::Parsed::from_fields("Lunch 12:30", &start, &end).unwrap();
+        let mut calendar = Calendar::default();
+        let id = calendar.add_parsed("2026-12-13", parsed).unwrap();
+        let event = calendar.events().iter().find(|e| e.id == id).unwrap();
+        assert_eq!(event.title, "Lunch 12:30");
+        assert_eq!((event.start.as_deref(), event.end.as_deref()), (None, None));
     }
 
     #[test]
     fn a_title_with_a_time_picked_is_saved_at_that_time_never_all_day() {
         // Typed "Lunch", Time 12:00–13:00, Add: what `calendar_add` hands isle-core.
-        let (start, end) = picked_time(false, "12:00", "13:00").unwrap().unwrap();
+        let (start, end) = picked_time(false, "12:00", "13:00").unwrap();
         let parsed = isle_core::calendar::Parsed::from_fields("Lunch", &start, &end).unwrap();
         let mut calendar = Calendar::default();
         let id = calendar.add_parsed("2026-12-13", parsed).unwrap();
@@ -1682,6 +1896,67 @@ mod tests {
     }
 
     #[test]
+    fn the_day_s_list_rests_with_no_row_cut_at_its_top() {
+        // One line, then two two-line titles (15-04): 103.2 tall in a view of 95.
+        let (tops, content) = event_rows(&[EVENT_ROW, 34.6, 34.6]);
+        assert_eq!(tops, vec![0.0, 29.0, 66.6]);
+        let most = rows_most(&tops, content, 95.0);
+        // Not the 8.2 that would show all three with the first cut: the second row's top, the room under the last
+        // left empty.
+        assert_eq!(most, 29.0);
+        assert_eq!(rows_most(&tops, content, 200.0), 0.0);
+        // The last row added: revealed whole, and the top row whole too.
+        let to = rows_reveal(&tops, 0.0, (66.6, 34.6), 95.0);
+        assert_eq!(to, 29.0);
+        assert!(at_row(&tops, to));
+        // One already in view: the list stays.
+        assert_eq!(rows_reveal(&tops, 0.0, (29.0, 34.6), 95.0), 0.0);
+        // A row above the view: to its top.
+        assert_eq!(rows_reveal(&tops, 66.6, (0.0, 26.0), 40.0), 0.0);
+        // A view grown shorter (the time row opened) or the rows re-measured: back at the nearest row's top, never
+        // a sliver of the row before it.
+        assert_eq!(rows_rest(&tops, most, 31.0), 29.0);
+        assert_eq!(rows_rest(&tops, most, 5.0), 0.0);
+        assert_eq!(rows_rest(&tops, most, 80.0), 29.0);
+        assert_eq!(rows_rest(&tops, 0.0, 29.0), 0.0);
+        // A notch shorter than a row still moves a row; a long one as many rows as it reaches; never past the ends.
+        assert_eq!(rows_wheel(&tops, 66.6, 0.0, 20.8), 29.0);
+        assert_eq!(rows_wheel(&tops, 66.6, 0.0, 70.0), 66.6);
+        assert_eq!(rows_wheel(&tops, 29.0, 29.0, 49.8), 29.0);
+        assert_eq!(rows_wheel(&tops, 66.6, 66.6, 45.0), 29.0);
+        assert_eq!(rows_wheel(&tops, 66.6, 66.6, -10.0), 0.0);
+        assert_eq!(rows_wheel(&tops, 66.6, 0.0, -20.0), 0.0);
+        assert!(!at_row(&tops, 8.2));
+    }
+
+    #[test]
+    fn a_two_line_title_makes_its_row_taller_and_moves_the_rows_below() {
+        // One line (Segoe UI Variable's 13 px: about 17.3): the row's least; two lines: as tall as they are.
+        assert_eq!(event_row(17.3), EVENT_ROW);
+        assert_eq!(event_row(34.6), 34.6);
+        let rows = [EVENT_ROW, event_row(34.6), EVENT_ROW];
+        let (tops, content) = event_rows(&rows);
+        assert_eq!(tops, vec![0.0, 29.0, 29.0 + 34.6 + 3.0]);
+        assert_eq!(
+            content,
+            26.0 + 34.6 + 26.0 + 2.0 * ROWS_SPACING + ROWS_BOTTOM
+        );
+        // All on one line: as the rows always were, n × (ROW + spacing) − spacing + bottom.
+        let (_, one_line) = event_rows(&[EVENT_ROW; 4]);
+        assert_eq!(
+            one_line,
+            4.0 * (EVENT_ROW + ROWS_SPACING) - ROWS_SPACING + ROWS_BOTTOM
+        );
+        assert_eq!(event_rows(&[]), (Vec::new(), 0.0));
+        // The time row's growth reads the real rows: in the 35 px the row leaves of 84, one event fits on one
+        // line (28 px), not on two (36.6 px), and the island grows by what the second line takes.
+        let (_, one) = event_rows(&[event_row(17.3)]);
+        let (_, two) = event_rows(&[event_row(34.6)]);
+        assert_eq!(time_row_growth(49.0, 84.0, one), 0.0);
+        assert!((time_row_growth(49.0, 84.0, two) - 1.6).abs() < 1e-9);
+    }
+
+    #[test]
     fn the_edit_form_lines_up_to_the_pixel() {
         // At every scale, from a page whose edges fall between pixels, the form's controls are as tall as each
         // other (and as the time row's and the buttons'), and its edges line up.
@@ -1700,7 +1975,11 @@ mod tests {
                     "{at}"
                 );
                 assert_eq!(f.control_h, h, "{at}");
-                assert_eq!(control_rect(x + 7.3, y + 0.5, 60.0, scale)[3], h, "{at}");
+                assert_eq!(
+                    control_rect(x + 7.3, y + 0.5, 60.0, CONTROL_H, scale)[3],
+                    h,
+                    "{at}"
+                );
                 // Whole pixels everywhere.
                 assert!(
                     f.fields
@@ -1729,5 +2008,46 @@ mod tests {
                 assert_eq!(f.buttons_top, date[1] + h + gap, "{at}");
             }
         }
+    }
+
+    #[test]
+    fn the_time_row_starts_at_now_and_ends_on_the_next_whole_hour_within_the_day() {
+        assert_eq!(suggested_times(0, 26), ("00:26".into(), "01:00".into()));
+        assert_eq!(suggested_times(13, 0), ("13:00".into(), "14:00".into()));
+        assert_eq!(suggested_times(21, 37), ("21:37".into(), "22:00".into()));
+        assert_eq!(suggested_times(23, 0), ("23:00".into(), "23:59".into()));
+        assert_eq!(suggested_times(23, 30), ("23:30".into(), "23:59".into()));
+    }
+
+    #[test]
+    fn a_typed_start_fills_an_end_that_is_not_after_it() {
+        // Empty, or not after the start: the next whole hour after it.
+        assert_eq!(end_for("09:15", ""), Some("10:00".into()));
+        assert_eq!(end_for("13:00", "12:00"), Some("14:00".into()));
+        assert_eq!(end_for("13:00", "13:00"), Some("14:00".into()));
+        assert_eq!(end_for("23:10", ""), Some("23:59".into()));
+        // A valid end after the start is the user's: kept.
+        assert_eq!(end_for("09:15", "09:45"), None);
+        // A start still being typed, or an end being typed: nothing changes.
+        assert_eq!(end_for("9:1", ""), None);
+        assert_eq!(end_for("09:15", "1"), None);
+        // No end can follow 23:59 on the day.
+        assert_eq!(end_for("23:59", ""), None);
+    }
+
+    #[test]
+    fn a_time_needs_two_digits_for_its_minutes() {
+        assert_eq!(hhmm("9:30"), Some(570));
+        assert_eq!(hhmm("09:30"), Some(570));
+        assert_eq!(hhmm(" 23:59 "), Some(1439));
+        for typing in ["9:3", "9:", "930", "24:00", "9:60", "+9:30", "9:3a"] {
+            assert_eq!(hhmm(typing), None, "{typing}");
+        }
+    }
+
+    #[test]
+    fn at_the_day_s_last_minute_the_end_is_left_empty() {
+        assert_eq!(suggested_times(23, 59), ("23:59".into(), String::new()));
+        assert_eq!(suggested_times(23, 30), ("23:30".into(), "23:59".into()));
     }
 }

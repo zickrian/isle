@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (C) 2026 zickrian */
 
-/* Mirrors the island's Files tab (stylesheet.css), which this window replaces. */
-
 /* See-through: the island beneath is the background. The island's type too: Inter, which Isle
  * installs. */
 window.isle-shelf {
@@ -20,11 +18,8 @@ window.isle-shelf :drop(active) {
   outline: none;
 }
 
-/* Takes drops all over. Its border insets the tiles 1 px, as the island's row is (stylesheet.css). Outline, fill and
- * light are the island's beneath (files.js, dropLight.js):
- * GTK draws 1 px dashes as dots. The border keeps its room, and is never quite clear (0 or 1 of 255): with
- * nothing at all to draw GTK draws no frame, and the last one stayed up (a removed tile), or, on a first
- * show, none came (a black window). */
+/* Takes drops all over. Its border insets the tiles 1 px, as the island's row is (stylesheet.css). Outline, fill
+ * and light are the island's beneath (files.js, dropLight.js): GTK draws 1 px dashes as dots. */
 .drop-area {
   border-radius: 16px;
   border: 1px solid alpha(#ffffff, 0.003);

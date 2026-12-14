@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Turns events into alerts for the peek view (see peek.js for the format).
-
 import GLib from 'gi://GLib';
 
 import * as Format from './format.js';
@@ -10,7 +8,8 @@ import * as Playback from './playback.js';
 import {shownText} from './notificationRules.js';
 import {notificationIcon, plainBody} from './notifications.js';
 import * as Theme from './theme.js';
-import {LOW_BATTERY, deviceIcon} from './widgets.js';
+import {LOW_BATTERY} from './batteryRules.js';
+import {deviceIcon} from './widgets.js';
 
 const OSD_DURATION = 1500;
 const STATUS_DURATION = 2600;
@@ -283,8 +282,7 @@ function bannersOn(item) {
 }
 
 /** A GNOME notification, in place of GNOME's own banner, for `seconds` unless critical or passing; `onShown` once on
- * screen, `onSeen` once someone is there to see it, `onWithdrawn(key)` once its app takes it back. While the screen
- * is `shared`, only who it is from shows. */
+ * screen, `onSeen` once someone is there to see it, `onWithdrawn(key)` once its app takes it back. */
 export function notification(item, urgent, seconds, {onShown, onSeen, onWithdrawn}, shared = false) {
     if (!numbers.has(item))
         numbers.set(item, ++lastNumber);

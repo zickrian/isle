@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Isle's icon in the notification area (bottom right of the taskbar), and its menu: where Isle lives on Windows.
-//! The icon is Isle's own, the one its program and its Settings window carry: the same in every place Windows shows
-//! Isle.
-
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;

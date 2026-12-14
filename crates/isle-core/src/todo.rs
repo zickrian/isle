@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! A plain to-do list: write it down, tick it off. Finished tasks are cleared
-//! the next day.
-
 use serde::{Deserialize, Serialize};
 
 // Older lists also stored due times and alert flags; serde skips them.

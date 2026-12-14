@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What Isle knows, as the AI is told it with a request (isled's `assistant/system.rs` and `agenda.rs`, for
-//! Windows): the computer (the system, the battery, the disk and memory), what goes on now (the app in front, the
-//! music, the focus timer, the sound, Do not disturb) and the user's day (open to-dos, the week's events, timed
-//! reminders, each with the [#id] the AI changes it by). Here are the words; `win/assistant` gathers the facts.
-
 use std::fmt::Write;
 
 use isle_assistant::request::one_line;
@@ -193,9 +188,8 @@ pub fn windows(open: &[(String, String)]) -> String {
     text
 }
 
-/// The user's day, as isled words it: open to-dos, the events from today through `DAYS_AHEAD` (Isle's own with
-/// their ids; those of Windows' calendars only to read) and the timed reminders. `now` is the wall clock;
-/// `utc_offset_ms` what it is ahead of UTC, for the reminders' times.
+/// The user's day, as isled words it: open to-dos, the events from today through `DAYS_AHEAD` (Isle's own with their
+/// ids; those of Windows' calendars only to read) and the timed reminders.
 pub fn agenda(
     todos: &[TodoItem],
     own: &[Event],

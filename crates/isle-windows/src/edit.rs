@@ -1,18 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Typing in a field on the island: its words, the caret and what is selected, and what each key does to them.
-//! What GNOME's fields do (ClutterText: a word selected by a double click, the line by a triple click), with the
-//! keys a Windows field has (Ctrl+arrows to the start of a word, Shift+Delete and Ctrl+Insert, Shift+Insert).
-//!
-//! Positions are byte offsets into the words, always where one character as the reader sees it (a grapheme
-//! cluster) meets the next: a letter and its accents, an emoji and its skin tone or the emoji joined to it, a
-//! flag's pair of letters move and go as one. Clusters are found without Unicode's tables, by a few rules: marks
-//! of Latin, Greek, Cyrillic, Hebrew, Arabic, Devanagari, Bengali and Thai, Hangul's jamo, variation selectors,
-//! skin tones, tags, the zero-width joiner, and flags in pairs. What they leave out: an Indic conjunct (a virama
-//! joining two consonants) is moved through a letter at a time, marks of scripts not named above are a cluster of
-//! their own, and a run of Chinese or Japanese is one word.
-
 use std::ops::Range;
 
 /// The zero-width joiner: what comes after it is part of the cluster before (an emoji sequence: a family, a flag
@@ -27,6 +15,10 @@ pub struct Edit {
     caret: usize,
     anchor: usize,
     max: usize,
+    /// Something typed was refused for want of room: nothing more goes in until the words get shorter. Taking
+    /// characters one at a time instead would let a narrower one through after a wider was refused, and a word
+    /// typed on would be stored with letters missing from its middle.
+    full: bool,
 }
 
 impl Edit {
@@ -37,6 +29,7 @@ impl Edit {
             caret: 0,
             anchor: 0,
             max,
+            full: false,
         }
     }
 
@@ -66,6 +59,7 @@ impl Edit {
         self.text = clip(&clean(text), self.max);
         self.caret = self.text.len();
         self.anchor = self.caret;
+        self.full = false;
     }
 
     pub fn clear(&mut self) {
@@ -125,10 +119,18 @@ impl Edit {
         self.place(self.text.len(), extend);
     }
 
+    /// Some of what was typed did not fit (the field's lines): refuse what is typed next until the words get shorter.
+    pub fn fill(&mut self) {
+        self.full = true;
+    }
+
     /// Typed or pasted words in place of what is selected (on one line, as much as there is room for); whether
-    /// anything changed.
+    /// anything changed. Once full, only over a selection (which makes room first).
     pub fn insert(&mut self, typed: &str) -> bool {
         let range = self.selection();
+        if range.is_empty() && self.full {
+            return false;
+        }
         let kept = self.text.chars().count() - self.text[range.clone()].chars().count();
         let typed = clip(&clean(typed), self.max.saturating_sub(kept));
         if typed.is_empty() && range.is_empty() {
@@ -137,6 +139,7 @@ impl Edit {
         self.text.replace_range(range.clone(), &typed);
         self.caret = range.start + typed.len();
         self.anchor = self.caret;
+        self.full = false;
         true
     }
 
@@ -190,6 +193,7 @@ impl Edit {
         self.text.replace_range(range.clone(), "");
         self.caret = range.start;
         self.anchor = range.start;
+        self.full = false;
         true
     }
 }
@@ -420,6 +424,31 @@ fn snap_char(text: &str, at: usize) -> usize {
     at
 }
 
+/// Where a paste of which only `typed[..fits]` has room is cut: after its last whole word that fits (a word ends at
+/// whitespace, or where the paste ends), else at `fits` itself (one long word: as many of its characters as fit).
+pub fn word_cut(typed: &str, fits: usize) -> usize {
+    if fits >= typed.len() {
+        return typed.len();
+    }
+    let ends_word = typed[fits..].starts_with(char::is_whitespace);
+    let upto = if ends_word {
+        fits
+    } else {
+        typed[..fits].rfind(char::is_whitespace).unwrap_or(0)
+    };
+    match typed[..upto].trim_end().len() {
+        0 => fits,
+        cut => cut,
+    }
+}
+
+/// Whether words wrapped onto `lines` lines, ending `end` across their last, are held to a field of `most` lines
+/// `width` wide. DirectWrite never wraps whitespace at a line's end: it hangs past the width, so spaces typed at the
+/// end of a full last line would go on unseen (the caret drifting past the words) rather than start another line.
+pub fn held(lines: usize, most: usize, end: f64, width: f64) -> bool {
+    lines < most || (lines == most && end <= width + 0.01)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -590,5 +619,84 @@ mod tests {
         // Inside a character, a place snaps back to its start.
         assert_eq!(snap(text, 3), 1);
         assert_eq!(snap("e\u{301}", 2), 0);
+    }
+
+    #[test]
+    fn once_full_nothing_more_goes_in_until_the_words_get_shorter() {
+        let mut edit = typed("the w");
+        // "h" was refused: a narrower "l" after it must not slip in.
+        edit.fill();
+        assert!(!edit.insert("l"));
+        assert!(!edit.insert(" "));
+        edit.home(false);
+        assert!(!edit.insert("x"));
+        assert_eq!(edit.text(), "the w");
+        // Shorter by a character: typing goes in again.
+        edit.end(false);
+        assert!(edit.backspace(false));
+        assert!(edit.insert("x"));
+        assert_eq!(edit.text(), "the x");
+        // Typing over a selection makes room first; Delete, a cut and clearing it too.
+        let shorter: [fn(&mut Edit) -> bool; 4] = [
+            |e| {
+                e.left(false, true);
+                e.insert("y")
+            },
+            |e| {
+                e.home(false);
+                e.delete(false)
+            },
+            |e| {
+                e.select_all();
+                e.cut().is_some()
+            },
+            |e| {
+                e.clear();
+                true
+            },
+        ];
+        for shorter in shorter {
+            let mut edit = typed("abc");
+            edit.fill();
+            assert!(shorter(&mut edit));
+            edit.end(false);
+            assert!(edit.insert("z"), "{}", edit.text());
+        }
+        // A caret moved, or nothing to delete, leaves it full.
+        let mut edit = typed("abc");
+        edit.fill();
+        edit.left(true, false);
+        edit.home(false);
+        assert!(!edit.backspace(false));
+        assert!(!edit.insert("z"));
+    }
+
+    #[test]
+    fn a_paste_too_long_is_cut_after_a_whole_word() {
+        let paste = "meet the partners";
+        // Room up to the middle of "partners": cut after "the".
+        assert_eq!(&paste[..word_cut(paste, "meet the par".len())], "meet the");
+        // Room up to a space: the word before it.
+        assert_eq!(&paste[..word_cut(paste, "meet the ".len())], "meet the");
+        assert_eq!(&paste[..word_cut(paste, "meet the".len())], "meet the");
+        // Room for all of it.
+        assert_eq!(word_cut(paste, paste.len()), paste.len());
+        // One long word: as many characters as fit; no room: nothing.
+        assert_eq!(word_cut("partners", 3), 3);
+        assert_eq!(word_cut(paste, 0), 0);
+        assert_eq!(word_cut("  partners", 4), 4);
+    }
+
+    #[test]
+    fn spaces_past_a_full_last_line_are_refused() {
+        // Two lines of a field of two, the end within the width: held; the end hanging past it (spaces typed after
+        // a full line, which DirectWrite never wraps): refused.
+        assert!(held(2, 2, 150.0, 200.0));
+        assert!(held(2, 2, 200.0, 200.0));
+        assert!(!held(2, 2, 274.0, 200.0));
+        // On a line before the last, hanging spaces are fine: what is typed next starts the next line.
+        assert!(held(1, 2, 260.0, 200.0));
+        // More lines than the field has: refused however they end.
+        assert!(!held(3, 2, 10.0, 200.0));
     }
 }

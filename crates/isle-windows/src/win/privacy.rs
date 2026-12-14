@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What the privacy dots show, as Windows keeps it: each app that uses the camera or the microphone has its last
-//! use's start and stop recorded under the user's consent store (Settings → Privacy & security shows the same
-//! record as "Recent activity"), its stop 0 while it is in use. A thread of its own waits on Windows to say that
-//! record changed (no polling), reads it again, and tells the island when a dot comes or goes.
-
 use std::sync::{Arc, Mutex};
 
 use windows::Win32::Foundation::{
@@ -230,9 +225,8 @@ fn app_in_use(key: HKEY, name: &str) -> bool {
     in_use(read(w!("LastUsedTimeStart")), read(w!("LastUsedTimeStop")))
 }
 
-/// Leaves `window` out of screenshots, recordings and shared screens (`hide`), or lets it show in them again:
-/// Windows' own display affinity, which the compositor honours for every way of capturing the screen. Windows tells
-/// no app that its screen is being shared, so this is the user's to switch (Settings), not Isle's to guess.
+/// Leaves `window` out of screenshots, recordings and shared screens (`hide`), or lets it show in them again: Windows'
+/// own display affinity, which the compositor honours for every way of capturing the screen.
 pub fn hide_from_capture(window: HWND, hide: bool) {
     use windows::Win32::UI::WindowsAndMessaging::{
         SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,

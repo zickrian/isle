@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! AI plan usage for the island (Claude, ChatGPT/Codex, Grok, Antigravity, OpenCode Go, Qwen Code).
-
 mod opencode;
 mod qwen;
 

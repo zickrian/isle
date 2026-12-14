@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The clipboard history on Windows: what isled's Clipboard1 keeps on Linux (crates/isle-daemon/src/clipboard.rs),
-//! kept here with isle-core's rules (at most 20 recent items and 10 pinned, text up to 512 KB, pictures by their
-//! content), saved beside Settings; and what GNOME's clipboard.js and Shelf page do with it: a copy kept as Windows
-//! says the clipboard changed, unless it is Isle's own, private, or from a program left out; a password manager's
-//! copy cleared soon after leaves the history too; an item put back, pinned, handed to Files, removed or cleared.
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -122,9 +116,7 @@ impl History {
         }
     }
 
-    /// Saved on a thread of its own: whole or not at all, written beside it, then moved over it. Two copies close
-    /// together are two saves: written one after the other, never both into the same file at once, and an older
-    /// one never over a newer.
+    /// Saved on a thread of its own: whole or not at all, written beside it, then moved over it.
     pub fn save(&self) {
         if !self.writable {
             return;
@@ -499,9 +491,8 @@ impl App {
         }
     }
 
-    /// What the search field said: Enter copies the first card shown (to paste where the keys go back to), Esc
-    /// puts the search away, the keys gone elsewhere put an empty one away (`_closeSearch`), and a search left
-    /// with its words is let go once the Shelf no longer shows.
+    /// What the search field said: Enter copies the first card shown (to paste where the keys go back to), Esc puts the
+    /// search away, the keys gone elsewhere put an empty one away (`_closeSearch`).
     pub(in crate::win) fn clips_search_field(&mut self, said: super::super::field::Said) -> bool {
         use super::super::field::Said;
         match said {

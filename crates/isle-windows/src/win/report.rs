@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The facts of `crate::report` as Windows says them, gathered once when Settings' "Copy a bug report" is pressed:
-//! nothing is kept, and nothing is read but what describes the computer.
-
 use windows::Win32::Foundation::{FILETIME, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
     DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplayMonitors, EnumDisplaySettingsW, GetMonitorInfoW,
@@ -38,9 +35,7 @@ thread_local! {
 }
 
 /// As Isle starts (on the island's thread): the error the last run ended on taken for this run's report (and its file
-/// away, so it is told of only after the run it ended); from now on an error that ends Isle is kept for the next:
-/// what went wrong and where in Isle's code, nothing more. One on another thread ends only that thread, and Isle goes
-/// on: it is noted among this run's troubles instead. Windows' own handling of it goes on as before.
+/// away, so it is told of only after the run it ended); from now on an error that ends Isle is kept for the next.
 pub fn keep_last_error() {
     let path = stopped_path();
     let last = std::fs::read_to_string(&path).unwrap_or_default();
@@ -188,9 +183,8 @@ fn this_isle() -> (f64, u64) {
     }
 }
 
-/// Everything the report says of this computer and this Isle; `graphics` is the card Isle draws with and whether
-/// it is Windows' software renderer, `blur` whether Windows gave the island its blur and whether it blurs now,
-/// `update` where updating stands in Settings' words.
+/// Everything the report says of this computer and this Isle; `graphics` is the card Isle draws with and whether it is
+/// Windows' software renderer, `blur` whether Windows gave the island its blur and whether it blurs now.
 pub fn facts(graphics: (String, bool), blur: (bool, bool), update: String) -> Facts {
     let build = registry_text(HKEY_LOCAL_MACHINE, VERSION_KEY, w!("CurrentBuild"));
     let revision = registry_number(HKEY_LOCAL_MACHINE, VERSION_KEY, w!("UBR"));

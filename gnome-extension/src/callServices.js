@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Telling a web call's window by its title, needing nothing of GNOME, kept apart so tests run it anywhere (tests/).
-
 /** Call services named in window titles, for calls in a browser. */
 const SERVICES = [
     [/google meet|\bmeet\b/i, 'Google Meet'],
@@ -84,9 +82,8 @@ export function serviceOf(title) {
     return SERVICES.find(([pattern]) => pattern.test(title ?? ''))?.[1] ?? null;
 }
 
-/** Of `windows` ({title, focused}, most recently used first), the index of the one a call that just began
- * is in, or -1 when none names a service. WhatsApp Web open all day must not take a Meet call: a title showing
- * a call under way comes first, then the window in front, then the most recently used. */
+/** Of `windows` ({title, focused}, most recently used first), the index of the one a call that just began is in, or
+ * -1 when none names a service. */
 export function callWindowIndex(windows) {
     let best = -1, bestScore = 0;
     windows.forEach(({title, focused}, index) => {

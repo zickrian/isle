@@ -267,7 +267,9 @@ with the wheel or touchpad and never show a scrollbar.
   another extension moves the bar off its top (to the bottom of the screen, say), or keeps it for the
   overview alone (Just Perfection with the panel off); Isle then leaves the bar's colour and height as that
   extension has them. A bar slid away for a moment (Hide Top Bar) is still the top bar: the island keeps its
-  place in it. Where the bar is drawn counts, so a bar inside another extension's panel (Dash to Panel at
+  place in it. While the bar is away, slid out or under a full-screen app, the island has no black bar to grow
+  out of and hangs from the screen's top edge, with no band above its shoulders, until the bar is back.
+  Where the bar is drawn counts, so a bar inside another extension's panel (Dash to Panel at
   the top) holds the island, drawn over that panel, and one at the bottom of the screen does not.
 - Other items another extension puts in the bar's centre (Vitals, Top Bar Organizer) line up beside the
   island, clear of it and its shoulders: the room Isle keeps there grows on the side with fewer items, so the
@@ -303,8 +305,9 @@ with the wheel or touchpad and never show a scrollbar.
   bottom corners 3 px round and no content, in the look's own material (black, or its glass); notch-like
   whatever the shape, so a pill rises to the top edge as it shrinks, over the bar. Only the tab's band
   (its width, as deep as the bar or the 2 px edge band, at least the tab) takes the pointer: pointing
-  there brings the closed island back without opening it, and after the wait it shrinks to the tab
-  again. Alerts, the open island and the assistant grow out of the tab through the usual morph. Copies
+  there for 100 ms opens the island in one move, from the tab straight to the open island (no stop at the
+  closed island; a pointer only passing along the top edge goes on by); once closed and left, after the wait
+  it shrinks to the tab again. Alerts, the open island and the assistant grow out of the tab through the usual morph. Copies
   on other displays rest as tabs too; the clock's place in the bar stays empty as above.
 - A top bar another extension shows over a full-screen app (Just Perfection, Hide Top Bar's reveal;
   #83, #116) holds the island as on any desktop: the island shows in it, takes the pointer and alerts,
@@ -827,15 +830,17 @@ weekends dimmer); the chosen day in a circle, red when it is today and grey
 otherwise, and a dot under days with events. The weeks share 105 px, 21 px each for
 five, while a six-week month takes 17 px rows and days so it fits the page. Right: the chosen day ("Today, 20
 October"; "Tomorrow", "Yesterday", or its weekday), a **Today** pill when
-away from it, a field to add an event in one line (for example,
-"Dinner 8:00 pm", "Standup 9:00-9:15", "Gym at 7pm", "Dinner 1930" (four
-digits last, not a year such as 2015); without a time it is all day), a clock
-button that opens the Time row (Start and End fields and an All day toggle on one line; All day and Add stay
-dimmed until the field has a title), then the
-day's events as grey rows with a dot of their calendar's colour: title, and
-"All day" or the time on the right ("9:00 – 10:00 AM" on a 12-hour clock). As
-a line is typed, the field shows, grey, before the chip, when it takes place as
-it will be read ("8:00 PM", "All day"; nothing for a time alone). Finished events recede. Enter clears the
+away from it, a field for the event's title ("New event"; what is typed is the title as it is, a time in it
+included; without a time from the Time row it is all day; it wraps to two lines at most, a third refused, a paste
+made one line; Enter adds), a clock
+button that opens the Time row (Start and End fields and an All day toggle on one line, as tall as the add field,
+first filled with now and the next whole hour, the end kept within the day; a valid Start with no End after it gets
+the next whole hour as its End; All day and Add stay dimmed until the field has a title; while a time is
+being set the page widens to fit the button's widest caption and the row whole, fixed while times are typed, and
+back after Add, Esc or closing with no time), then the
+day's events as grey rows with a dot of their calendar's colour: title (up to two lines, "…" only at the end of the
+second, the row as tall as its lines), and "All day" or the time on the right, centred on the row ("9:00 – 10:00 AM"
+on a 12-hour clock). Finished events recede. Enter clears the
 field at once and shows the event, faint, until its calendar lists it (or 30
 seconds at most), so a slow server never invites a second Enter. With the
 account's calendar out of reach (offline, its server down) the event is kept in
@@ -847,7 +852,8 @@ Online Accounts such as Google, in each calendar's own colour) and Isle's
 own (orange), kept by `isled` and forgotten after 400 days. Use **Accounts** in
 the header to connect or disconnect Google in Online Accounts. The pencil on a row opens
 a form for Isle events and non-repeating events on writable connected calendars.
-Multi-day events have a title field. Isle's own events also have a × to remove them.
+Multi-day events have a title field. Isle's own events have a × to remove them. A trash button on
+writable connected calendars asks before deleting a non-repeating event from its calendar.
 New events go to an account's calendar: a chip in
 the add field (its colour, its name, ⌄) shows which; clicking it lists every
 calendar that takes events (not a subscribed one, such as holidays) in the
@@ -889,9 +895,10 @@ they connected: the device's icon (Isle's own for headphones, a speaker, a
 mouse, a keyboard, a controller…; Bluetooth's for a kind it has none for) in
 white on a 32 px grey tile, 10 px from the card's edge (8 px corners within the
 card's 12); its name, and under it a green dot and "Connected" ("Low battery"
-and the dot in red at 20% or less); then its battery on its side, filled from
-the left to the level in green, and the level ("72%", tabular figures,
-right-aligned in a fixed width so the batteries line up), both red when low. A
+and the dot in red at 20% or less); then its battery: a small battery (30 × 14)
+with its percentage inside ("72", tabular figures), filled from the left to the
+level in white, red at 20% or less, the number dark over the fill and white past
+it, right-aligned so the batteries line up (#135). A
 device that reports no battery says "No battery info" there instead. The
 battery and the level keep their width and the name gives way ("…"), so
 nothing overlaps. Only how the cards sit changes with how many there are,

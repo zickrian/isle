@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The island's look: Isle's own black, or glass (or clear glass) over what is behind it. What Cairo paints in the
-// island's colour asks here; CSS does the rest. Settings loads it too: no shell imports.
-
 import {AI} from './palette.js';
 
 // What is behind is blurred and toned in one pass (glass.js): its lightness mapped to lo + span × l^gamma, its
@@ -11,16 +8,13 @@ import {AI} from './palette.js';
 const LOOKS = {
     black: {fill: [0, 0, 0, 1], solid: [0, 0, 0], edge: null, blur: null},
     // Clear glass, thick at its edge: what is behind it lightly blurred, its shapes and colours still there, a little
-    // darkened; a light backdrop held deeper from a fifth of the way up (a white page ends a dark grey, white text reads
-    // at about 9:1); the edge bending what is behind it, its colours parting into a thin rainbow, and catching the
-    // light, brightest up and left, again down and right.
+    // darkened; a light backdrop held deeper from a fifth of the way up.
     glass: {fill: [0.03, 0.04, 0.05, 0.22], solid: [0.12, 0.13, 0.15],
         edge: {color: [1, 1, 1], top: 0.16, bottom: 0.1},
         blur: {radius: 14, brightness: 1, small: 0.95, large: 1.15, lo: 0.03, span: 0.64, gamma: 1, deep: 0.52,
             knee: 0.22, sheen: 0.03, glow: 0.05, lens: 26, band: 24, spread: 0.7, rim: 0.5, rimWidth: 1.1}},
     // Clear Glass (#81): the same blur and edge under a much thinner smoke, more of what is behind let through, its
-    // colours as they are; a light backdrop still held deeper from a quarter of the way up, less than Glass holds it
-    // (a white page ends a mid grey, white text reads at about 5:1).
+    // colours as they are; a light backdrop still held deeper from a quarter of the way up, less than Glass holds it.
     clear: {fill: [0.02, 0.025, 0.035, 0.07], solid: [0.12, 0.13, 0.15],
         edge: {color: [1, 1, 1], top: 0.16, bottom: 0.1},
         blur: {radius: 14, brightness: 1, small: 1.0, large: 1.15, lo: 0.02, span: 0.88, gamma: 1, deep: 0.58,
@@ -28,8 +22,7 @@ const LOOKS = {
 };
 
 // Glass at its darkest (Settings' tint at 100): dark smoked glass, as GNOME's blurred menus look: what is behind
-// blurred, its light dimmed to about two fifths and its colour kept, under a thin dark smoke; a faint rim. Every tone
-// the clear glass sets is set here too, so at 100 it is this glass exactly, whatever the clear one is.
+// blurred, its light dimmed to about two fifths and its colour kept, under a thin dark smoke; a faint rim.
 const DARK_GLASS = {fill: [0.02, 0.025, 0.03, 0.3], solid: [0.06, 0.07, 0.07],
     edge: {top: 0.07, bottom: 0.04},
     blur: {radius: 40, small: 0.7, large: 0.85, lo: 0, span: 0.48, gamma: 1, deep: 0.25, knee: 0.55, sheen: 0, glow: 0,

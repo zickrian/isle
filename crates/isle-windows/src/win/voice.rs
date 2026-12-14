@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The assistant's view on the island (gnome-extension/src/voice.js, chat.js and their stylesheet rules): the face at
-//! the left, what was heard above the answer, the field a request is typed in, the round button at the row's end
-//! (type instead, or stop), and the conversation that opens above; the island's edge lit by the bot's glow as it
-//! listens, thinks and answers (glow.js's `paintRim`). Its numbers are voice.js's and the `.isle-voice-*`,
-//! `.isle-chat-*` rules', with their `.isle-translucent` (glass) overrides.
-//!
-//! What it shows is laid out once per change (its texts measured with DirectWrite) and kept: a frame while it moves
-//! only draws.
-
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
@@ -38,7 +29,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 use super::graphics::Graphics;
 use super::pages::{Action, Cx, Rect};
 use super::paint::{self, Format};
-use crate::bot::{self, Bot, Form, Gesture, Icon};
+use crate::bot::{self, Bot, Form, Icon};
 use crate::settings::Settings;
 use crate::shape::Outline;
 use crate::spring::Surge;
@@ -154,11 +145,8 @@ enum ChatRow {
     Command(usize, usize),
 }
 
-/// New messages rise RISE px into place as they fade in over RISE_LENGTH, eased out cubically, each RISE_STAGGER
-/// after the one before (chat.js's `_sync`); the conversation fades in CHAT_FADE_DELAY after it opens, over
-/// CHAT_FADE (voice.js's `openChat`); the answer and its steps fade in TEXT_FADE_DELAY after they change, over
-/// TEXT_FADE (voice.js's `fadeIn`); send pops from SEND_FROM of its size over SEND_POP as it lights for the first
-/// word and dims with the last (ease-out-back).
+/// New messages rise RISE px into place as they fade in over RISE_LENGTH, eased out cubically, each RISE_STAGGER after
+/// the one before (chat.js's `_sync`); the conversation fades in CHAT_FADE_DELAY after it opens, over CHAT_FADE.
 const RISE: f64 = 10.0;
 const RISE_LENGTH: Duration = Duration::from_millis(260);
 const RISE_STAGGER: Duration = Duration::from_millis(60);
@@ -444,12 +432,6 @@ impl VoiceView {
             self.chat_open = false;
             self.changed();
         }
-    }
-
-    /// A nod for Run, a shake for a no; a hop is the form's own.
-    #[allow(dead_code)]
-    pub fn gesture(&mut self, gesture: Gesture) {
-        self.bot.gesture(gesture);
     }
 
     /// With animations off nothing bursts and an answer is white as it comes.
@@ -1938,8 +1920,7 @@ thread_local! {
 }
 
 /// Fills the faint light's reach inside `body` (left, right, top, bottom) with `brush` faded by `fade` from the edge
-/// `depth` inwards: the sides and the bottom through the fall-off's pictures, the rounded corners (radius `r`) by a
-/// radial fade round each corner's middle.
+/// `depth` inwards: the sides and the bottom through the fall-off's pictures, the rounded corners.
 fn fall_off(
     context: &ID2D1DeviceContext5,
     brush: &ID2D1Brush,
@@ -2091,9 +2072,8 @@ fn fall_off(
     }
 }
 
-/// The assistant's light (glow.js's `paintRim`): rising from the island's edge, brightest along the bottom and gone
-/// by the top of the sides, its colours flowing round; `time` moves it, `level` swells it, `work` brightens its
-/// streaks, `bloom` sends it up through the island. Faded with the view.
+/// The assistant's light (glow.js's `paintRim`): rising from the island's edge, brightest along the bottom and gone by
+/// the top of the sides, its colours flowing round; `time` moves it, `level` swells it, `work` brightens its streaks.
 fn draw_glow(
     cx: &Cx,
     outline: &Outline,

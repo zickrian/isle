@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The user's own to-dos, events and reminders, summed up for the AI so it can answer
-//! "what do I have today?".
-
 use std::fmt::Write;
 
 use isle_core::calendar::Event;

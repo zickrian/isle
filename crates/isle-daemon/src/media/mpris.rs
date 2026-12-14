@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Watches every MPRIS player on the session bus and publishes the active one.
-
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -333,9 +331,8 @@ pub async fn watch(
     }
 }
 
-/// The player to show: the one picked by hand while it has something to show, else one with a track
-/// (playing first), else the one playing, else the one that played last (each with when it started, and
-/// whether it rests: see [`rests`]).
+/// The player to show: the one picked by hand while it has something to show, else one with a track (playing first),
+/// else the one playing, else the one that played last.
 fn pick<'a, N: PartialEq + 'a>(
     players: impl Iterator<Item = (&'a N, &'a Snapshot, u64, bool)> + Clone,
     chosen: Option<&N>,

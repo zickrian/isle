@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The island's 'aura' light, as gnome-extension/src/glow.js's `paintRim` draws it: light rising from the island's
-//! edge, brightest along the bottom and gone by the top of the sides, its colours flowing round, with two brighter
-//! streaks passing each other. GNOME draws it with a shader on the island and with Cairo in Settings; here Direct2D
-//! draws the Cairo version, the island's shape keeping it inside.
-
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP,
 };
@@ -42,9 +37,8 @@ struct Flow {
     streaks: Option<f64>,
 }
 
-/// Paints the light in `colors` at `time` (s) and `level` (0..1, how swollen), `bloom` (0..1) of a burst up through
-/// the shape, faded to `strength`; `glass` keeps it
-/// to the edge, as on GNOME's glass; `scale` is the display's.
+/// Paints the light in `colors` at `time` (s) and `level` (0..1, how swollen), `bloom` (0..1) of a burst up through the
+/// shape, faded to `strength`; `glass` keeps it to the edge, as on GNOME's glass; `scale` is the display's.
 #[allow(clippy::too_many_arguments)]
 pub fn paint(
     context: &ID2D1DeviceContext5,

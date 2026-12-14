@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! An AI CLI's JSON events, a line at a time (isled's `child::Events`, without its async): lines that cannot matter
-//! are skipped unparsed, and one too long to keep (a whole file it read, say) is never held in memory. And who
-//! hears what an AI does as it answers.
-
 use std::io::BufRead;
 
 use serde_json::Value;

@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Isle's requests on Windows, for the lyrics and the AI plans' usage: a GET with WinRT's HttpClient, on the thread
-//! that asks (never the island's), carrying the headers given and nothing else. No cookies are kept or sent, no
-//! answer is cached (a sign-in's token rides on some), and Windows never asks for a password of its own: as isled's
-//! requests (crates/isle-daemon/src/http.rs). Each waits at most its time, then is cancelled.
-
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
@@ -65,8 +60,7 @@ fn made(redirects: bool) -> Option<HttpClient> {
 }
 
 /// GETs `url` with `headers`; `Err` when no answer came within `timeout` (offline, a name not found, a server that
-/// never answers), or its body is larger than any of these answers is (`fetch::MOST_BODY`). An answer with an error
-/// status is still an answer. Its body is read as UTF-8, as every server asked writes it.
+/// never answers), or its body is larger than any of these answers is (`fetch::MOST_BODY`).
 pub fn get(
     client: &HttpClient,
     url: &str,

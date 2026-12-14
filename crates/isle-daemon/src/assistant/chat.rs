@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The conversation the island shows: what the user said, the commands that ran, and the answers. Only the
-//! current one is kept (chat.json), deleted with the AI's copy at midnight or once quiet as long as Settings says.
-
 use std::collections::HashSet;
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -22,9 +19,8 @@ const MAX_IMAGE_PIXELS: u64 = 40_000_000;
 /// The longest side a picture is sent at: the most Claude looks at (its high-resolution limit); a bigger one only
 /// costs upload and is scaled down by the AI anyway.
 const SENT_EDGE: u32 = 2576;
-/// The largest PNG sent: 5 MB once base64-encoded, the strictest per-image limit Claude documents (on Amazon
-/// Bedrock; its own API takes 10 MB). A picture over it is scaled down until it fits, so a large screenshot is
-/// answered instead of refused after the wait.
+/// The largest PNG sent: 5 MB once base64-encoded, the strictest per-image limit Claude documents (on Amazon Bedrock;
+/// its own API takes 10 MB).
 const SENT_BYTES: usize = 5_000_000 / 4 * 3;
 /// The bubble's thumbnail: its 96×72 px frame (stylesheet.css `.isle-chat-image`) at 2×.
 const THUMB: (u32, u32) = (192, 144);

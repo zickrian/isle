@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The agent loop (isled's `assistant/agent.rs`, for Windows' threads): tools that only look and actions Isle runs
-//! go back to the AI step by step until it is done; its last step runs before it answers too, so a failure is never
-//! answered as done. The AI and the computer are reached through `Ask` and `Desk`, so the whole of it is tested here.
-
 use std::time::Duration;
 
 use isle_assistant::answer::{Answer, line_in_text};

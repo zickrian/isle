@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What Windows says of how things look now, for the island to follow as Windows' own surfaces do: the user's
-//! accent colour, a contrast theme's colours, the text size, and dark menus. Read as Isle starts and again each time
-//! Windows tells its windows that a setting changed (WM_SETTINGCHANGE, WM_THEMECHANGED,
-//! WM_DWMCOLORIZATIONCOLORCHANGED, and the text size's own event); never polled.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use windows::Foundation::TypedEventHandler;
@@ -31,9 +26,7 @@ pub fn system(index: SYS_COLOR_INDEX) -> [f64; 3] {
 }
 
 /// Takes Windows' looks as they are now for the island's (`look::accent`, `look::contrast`): the accent in the shade
-/// its dark surfaces show (their buttons, sliders and switches: "light 2" of the user's colour), written on in
-/// black; under a contrast theme that theme's highlight and its text, and its window's colours for the island.
-/// Whether anything changed.
+/// its dark surfaces show (their buttons, sliders and switches: "light 2" of the user's colour), written on in black.
 pub fn follow_looks() -> bool {
     if high_contrast() {
         let accent = look::set_accent(system(COLOR_HIGHLIGHT), Some(system(COLOR_HIGHLIGHTTEXT)));
@@ -100,11 +93,8 @@ pub fn watch_text_size(hwnd: HWND) {
     }
 }
 
-/// uxtheme's calls a Win32 program makes for menus that follow Windows' dark mode (Notepad++, foobar2000,
-/// AutoHotkey among many; Wine answers them for the programs that make them): they have no names, only these numbers,
-/// unchanged from Windows 10 1903 to Windows 11 25H2. The first says which of light and dark this program's menus may be, and is made
-/// before the first window; the others have uxtheme read the mode again and menus already made take it up. Where one
-/// is missing, it is not called: the menu stays light, as it was, or keeps the mode it had; so outside `VOUCHED`.
+/// uxtheme's calls a Win32 program makes for menus that follow Windows' dark mode (Notepad++, foobar2000, AutoHotkey
+/// among many; Wine answers them for the programs that make them): they have no names, only these numbers.
 const SET_PREFERRED_APP_MODE: usize = 135;
 const FLUSH_MENU_THEMES: usize = 136;
 /// Reads Windows' light or dark mode for apps afresh: uxtheme keeps it from when it was first asked.
@@ -112,10 +102,9 @@ const REFRESH_IMMERSIVE_COLOR_POLICY_STATE: usize = 104;
 /// "Follow Windows' mode for apps": dark menus while that is dark, light while light.
 const ALLOW_DARK: i32 = 1;
 
-/// The builds of Windows these numbers are known to be those calls on: Windows 11's first (22000) to 26H2 (26300,
-/// where the menu was seen dark, light and following a change). On a later build a number may name something else,
-/// so none is called there and the menu stays light until this range is checked again.
-const VOUCHED: std::ops::RangeInclusive<u32> = 22000..=26300;
+/// The builds of Windows these numbers are known to be those calls on: Windows 10's 2004 (19041) to Windows 11's 26H2 (26300, where
+/// the menu was seen dark, light and following a change).
+const VOUCHED: std::ops::RangeInclusive<u32> = 19041..=26300;
 
 /// One of uxtheme's numbered calls, from the copy in Windows' own folder (loaded once, and kept: every themed
 /// program has it); `None` where it has none, or on a build outside `VOUCHED`.

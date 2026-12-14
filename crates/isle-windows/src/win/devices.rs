@@ -1,16 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What the Devices page knows on Windows, the battery's and Bluetooth's alerts, and the privacy dots.
-//!
-//! - Bluetooth: Windows' own lists of paired devices (classic and Bluetooth LE) say which are connected, and change
-//!   as they do; for each connected device, a list of its parts (all of one device share its container) reads its
-//!   battery, which Windows keeps as the parts' `{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2` and changes as the device
-//!   reports it. No polling: Windows calls as anything changes, on threads of its own, and the island is told.
-//! - The computer's battery: Windows sends the island's window a power message when the charger or the level
-//!   changes; the level is then read (GetSystemPowerStatus).
-//! - The privacy dots: `privacy.rs`.
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -389,8 +379,7 @@ fn braced(guid: &GUID) -> String {
 }
 
 /// `change` made to what is seen; then each connected device's battery read (a list of its present parts with the
-/// battery property) and those no longer connected let go, those lists started and stopped once `seen` is free
-/// again (so none of their news ever waits on it); and the island told.
+/// battery property) and those no longer connected let go, those lists started and stopped once `seen` is free again.
 fn changed(shared: &Arc<Mutex<Seen>>, window: isize, change: impl FnOnce(&mut Seen)) {
     let (start, stop) = {
         let Ok(mut seen) = shared.lock() else {

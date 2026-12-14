@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Shelf's Clipboard tab (gnome-extension/src/pages/clips.js): a sideways strip of cards, pinned first, then
-//! newest; each its picture, its file, its link or its text, its pin, program and age at its top left, and under the
-//! pointer pin, a hand-off to Files and × at its top right. A click copies one back. In the bar, filters by kind and
-//! the trash, which asks "Clear all" before it clears.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -69,9 +64,8 @@ pub const REMOVE: Duration = Duration::from_millis(150);
 const FEEDBACK_FADE: Duration = Duration::from_millis(200);
 /// The strip fades out over 18 px at an end with more beyond it (`-st-hfade-offset`).
 const FADE: f64 = 18.0;
-/// The filters' icons (13 px, 5 px above and below and 7 at their sides) and the bar's buttons: Search's 13 px and
-/// the trash's 14, 6 px round (`.isle-button-small`); "Clear all" 5 px above and below, 12 at its sides; how long it
-/// waits for its click (CONFIRM_MS).
+/// The filters' icons (13 px, 5 px above and below and 7 at their sides) and the bar's buttons: Search's 13 px and the
+/// trash's 14, 6 px round (`.isle-button-small`); "Clear all" 5 px above and below, 12 at its sides.
 const FILTER_ICON: f64 = 13.0;
 const FILTER_PADDING: (f64, f64) = (5.0, 7.0);
 const TRASH_ICON: f64 = 14.0;
@@ -114,9 +108,8 @@ pub enum ClipAsk {
     Search,
 }
 
-/// The search (`.isle-shelf-field`): a field 29 px tall in place of its button, 12 px in either side, its 12 px
-/// glass at the left 6 px before the words; its button round, its icon 13; 8 px between the controls
-/// (`.isle-shelf-controls`).
+/// The search (`.isle-shelf-field`): a field 29 px tall in place of its button, 12 px in either side, its 12 px glass
+/// at the left 6 px before the words; its button round, its icon 13; 8 px between the controls.
 const SEARCH_HEIGHT: f64 = 29.0;
 const SEARCH_PADDING: f64 = 12.0;
 const SEARCH_ICON: f64 = 12.0;

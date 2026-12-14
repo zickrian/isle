@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Drives `isle-shelf`, the GTK window over the Files tab that does drag and drop
-// (shell actors cannot); started as a drag begins, shown once the island covers it.
-
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -58,9 +55,7 @@ const CANNOT_START = [
 const DRAG_PROXIMITY = 120;
 /** How soon a new place for the window is looked at again; see `sync`. */
 const RECHECK_MS = 24;
-/** The helper's window fades in over the island's own tiles for this long (ms), then takes over from them. Shown at
- * once, a window that came up again could show its last, empty frame for one more before GTK's new one reached the
- * screen: the tiles beneath, already gone, left the tab blank for that frame. */
+/** The helper's window fades in over the island's own tiles for this long (ms), then takes over from them. */
 const FADE_IN_MS = 120;
 /** A helper from before 1.5 never says it has drawn: its window shows this long (ms) after its first frame. */
 const DRAWN_WAIT_MS = 300;

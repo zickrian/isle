@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Antigravity CLI (`agy`) in stream-json print mode, as isled drives it
-//! (crates/isle-daemon/src/assistant/agy.rs): one process per conversation, one turn per request, in a home of
-//! Isle's own, held to searching and reading the web by a hook. Here is what it is started with, said to it and
-//! read from it, and the hook's own judgement; starting it and its home are Windows' (`win/assistant/agy.rs`).
-
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -22,12 +17,7 @@ const ALLOWED: [&str; 4] = ["search_web", "read_url_content", "finish", "wait"];
 /// What Isle itself is started with to judge a tool call (`guard`).
 pub const GUARD_ARGUMENT: &str = "--agy-guard";
 
-/// agy may only search and read the web: its own settings may let it run anything unasked. Every tool call is put
-/// to Isle itself (`isle.exe --agy-guard`, see `guard`), `program` being the file name Isle runs as. agy on Windows
-/// hands a hook's line to cmd.exe: Isle is named bare and found first on the PATH agy is given (its folder put
-/// before all others), so no folder's name (a space, an ampersand, a bracket) has to pass cmd.exe's reading of the
-/// line, whichever way the line is given to it. A name cmd.exe would read apart is quoted, and kept whole while
-/// it has no space.
+/// agy may only search and read the web: its own settings may let it run anything unasked.
 pub fn hooks(program: &str) -> String {
     let program = if program.is_empty() {
         "isle.exe"
@@ -57,9 +47,8 @@ pub const LOGINS: [&str; 2] = [
     ".gemini/jetski-standalone-oauth-token",
 ];
 
-/// What agy says on stderr when it is not signed in: in print mode on Windows it then opens the sign-in page and
-/// waits a minute for a code pasted on its stdin, which is Isle's pipe. It is ended at these words, and the island
-/// offers the sign-in (`explain` reads "authentication").
+/// What agy says on stderr when it is not signed in: in print mode on Windows it then opens the sign-in page and waits
+/// a minute for a code pasted on its stdin, which is Isle's pipe.
 pub const WAITS_FOR_SIGN_IN: [&str; 2] = ["Authentication required", "Waiting for authentication"];
 
 /// Where agy keeps its conversations, under its home.
@@ -230,9 +219,8 @@ pub fn forget(store: &Path, id: &str) -> bool {
     gone
 }
 
-/// Deletes what is left in agy's `store` from before `cutoff` (isled's `prune`): whole conversations last used
-/// before it, all their files together, and the log agy writes per run. Isle's conversations never outlive their
-/// day, and each is deleted as it ends (`forget`): this takes what a crash or a file held open left behind.
+/// Deletes what is left in agy's `store` from before `cutoff` (isled's `prune`): whole conversations last used before
+/// it, all their files together, and the log agy writes per run.
 pub fn prune(store: &Path, cutoff: SystemTime) {
     let before = |entry: &std::fs::DirEntry| {
         entry
@@ -484,9 +472,8 @@ mod tests {
         };
         touch("conversations/old.db", 3);
         touch("brain/old/plan.md", 3);
-        // A conversation's folder is as old as what was last written in it.
-        // Windows opens a folder only when asked to (FILE_FLAG_BACKUP_SEMANTICS) and dates it only if it may write;
-        // elsewhere a folder is opened to read.
+        // A conversation's folder is as old as what was last written in it. Windows opens a folder only when asked to
+        // (FILE_FLAG_BACKUP_SEMANTICS) and dates it only if it may write; elsewhere a folder is opened to read.
         let mut folder = std::fs::File::options();
         #[cfg(windows)]
         std::os::windows::fs::OpenOptionsExt::custom_flags(folder.write(true), 0x0200_0000);

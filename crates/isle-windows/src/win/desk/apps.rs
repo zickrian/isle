@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Apps, as the assistant opens, finds and closes them: the Start menu's list (Windows' "Applications" folder,
-//! which holds desktop programs and Store apps alike) is what is installed, an app is started the way a click
-//! there starts it, and closed by asking its windows to close, as their X does. Also music (Spotify's own links,
-//! else the web) and a browser's profiles.
-
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

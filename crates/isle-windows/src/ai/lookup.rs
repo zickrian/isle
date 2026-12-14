@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Which of the three AIs are on this computer, how each starts and whether it is signed in, looked for on a short
-//! thread of its own and kept: looking reads the disk in every PATH folder and installer's folder, and a folder
-//! elsewhere (a profile on a server) may keep it waiting, so the island's thread only ever reads what was last
-//! found. It is looked for again when it is a while old, when Windows' environment changed (an installer adding
-//! its folder to the PATH) or when a page asks anew (`stale`); at rest nothing is looked at.
-
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 

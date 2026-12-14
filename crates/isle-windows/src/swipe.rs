@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The wheel over an alert (controller.js's `_onAlertScroll`): turned down it puts the alert away, turned up it
-//! opens it. A mouse's notch counts at once; a touchpad's swipe comes as many small turns, added up until they make
-//! one and a half notches (ALERT_SWIPE), and then the rest of that swipe is spent, however far it goes, so one
-//! swipe never puts the alert away and opens the next.
-
 /// One notch of a mouse's wheel, as Windows counts it (WHEEL_DELTA).
 pub const NOTCH: i32 = 120;
 /// A touchpad's swipe counts once past this (ALERT_SWIPE: 1.5 of GNOME's smooth steps).

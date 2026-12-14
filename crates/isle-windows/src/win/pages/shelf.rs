@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Shelf page (gnome-extension/src/pages/shelf.js): a bar with its tabs as a segmented control and, at its
-//! right, what the tab shown says; under it the tab's view. Files (pages/files.js, and its drag-and-drop helper's
-//! tiles, crates/isle-shelf/src/tile.rs and style.css, which GNOME shows over it): a tile per file, newest first,
-//! its preview, × to take it off, ↓ on the Shelf's own copies, its name in two lines; a dashed drop zone while a
-//! file comes in or the shelf is empty. While a file comes in, the island lights up from its edge (dropLight.js,
-//! glow.js), drawn by `draw_light`.
-
 mod clips;
 mod glow;
 mod phone;
@@ -44,19 +37,16 @@ use crate::win::paint::{self, Format, Text, color};
 use crate::win::shelf::previews::{Look, Made, Pixels};
 use crate::win::text::Style;
 
-/// The tabs' segmented control: 3 px round its segments, 2 between them; a segment 3 px above and below its word
-/// and 10 at its sides, 23 tall at 12 px (`.isle-segmented`, `.isle-segment`: "the filters and the tabs line up at
-/// 29"); the bar's parts 8 apart, and the view 8 under it (`.isle-shelf-bar`, `.isle-shelf-column`).
+/// The tabs' segmented control: 3 px round its segments, 2 between them; a segment 3 px above and below its word and 10
+/// at its sides, 23 tall at 12 px (`.isle-segmented`, `.isle-segment`: "the filters and the tabs line up at 29").
 const SEGMENTED_PADDING: f64 = 3.0;
 const SEGMENTED_SPACING: f64 = 2.0;
 const SEGMENT_PADDING: f64 = 10.0;
 const SEGMENT_LINE: f64 = 17.0;
 const BAR_SPACING: f64 = 8.0;
 const COLUMN_SPACING: f64 = 8.0;
-/// A tile (files.js, tile.rs): 84 wide, 6 px above and below its box, its corners 14; its preview 52 square, 6 px
-/// under the frame's top (room for the ×), its corners 12; a file's own icon 46; the × an 18 px disc with a 10 px
-/// cross, its centre a few pixels inside the preview's corner; the name 76 wide, two lines of 2.5 em, 4 px under the
-/// frame; tiles 6 apart, the row 1 px in at its sides (`.isle-shelf-tiles`).
+/// A tile (files.js, tile.rs): 84 wide, 6 px above and below its box, its corners 14; its preview 52 square, 6 px under
+/// the frame's top (room for the ×), its corners 12; a file's own icon 46; the × an 18 px disc with a 10 px cross.
 const TILE_WIDTH: f64 = 84.0;
 const TILE_PADDING: f64 = 6.0;
 const TILE_RADIUS: f64 = 14.0;
@@ -78,17 +68,15 @@ const FILE_SIGN_OPACITY: f64 = 160.0 / 255.0;
 const COPIED_ICON: f64 = 18.0;
 const COPIED: Duration = Duration::from_millis(1100);
 const COPIED_FADE: Duration = Duration::from_millis(200);
-/// A new file drops into place (style.css's `arrive`, 560 ms), the ↓ fades with the pointer (SAVE_FADE_MS), the
-/// views cross-fade (TAB_FADE_MS), a landing flashes the outline (LANDED_MS), the hint says a file was added
-/// (ADDED_MS).
+/// A new file drops into place (style.css's `arrive`, 560 ms), the ↓ fades with the pointer (SAVE_FADE_MS), the views
+/// cross-fade (TAB_FADE_MS), a landing flashes the outline (LANDED_MS), the hint says a file was added (ADDED_MS).
 const ARRIVE: Duration = Duration::from_millis(560);
 const SAVE_FADE: Duration = Duration::from_millis(120);
 const TAB_FADE: Duration = Duration::from_millis(150);
 const LANDED: Duration = Duration::from_millis(650);
 const ADDED: Duration = Duration::from_millis(2200);
 /// The drop zone: its corners, its dashes, and its outline's and fill's white at rest, a file on its way, a file over
-/// it (ZONE_RADIUS, DASH, ZONE); the light rising in it, blue into violet until the drop light gives its colours
-/// (ZONE_GLOW, ZONE_GLOW_ALPHA); turned away, its outline red.
+/// it (ZONE_RADIUS, DASH, ZONE); the light rising in it, blue into violet until the drop light gives its colours.
 const ZONE_RADIUS: f64 = 16.0;
 const DASH: [f32; 2] = [4.0, 3.0];
 const ZONE_IDLE: (f64, f64) = (0.22, 0.025);

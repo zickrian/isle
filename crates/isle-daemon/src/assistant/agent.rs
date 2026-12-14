@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The agent loop: tools isled runs (find_files, check…) and desktop actions the extension runs go back to the AI
-//! step by step until it is done; its last step runs before it answers too, so a failure is never answered as done.
-
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -363,7 +360,6 @@ async fn ask_in_time_with_images(
 
 /// Asks the AI and runs each step until it answers; the answer's own actions run too, bar those for after the island
 /// closes (`checked` once all worked; a failure goes back). `activity` hears each step; empty means thinking.
-/// Tests and the eval ask this way; the daemon always has a list of images, empty or not.
 #[cfg(test)]
 pub async fn think(
     brain: &mut impl Ask,

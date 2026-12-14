@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The D-Bus interface the GNOME extension uses to place the window.
-
 use gtk::{gio, glib, prelude::*};
 use gtk4 as gtk;
 

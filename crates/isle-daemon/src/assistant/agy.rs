@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Antigravity CLI (`agy`) in stream-json print mode: one process per voice session,
-//! started while the user speaks so its start-up is hidden, and one turn per request.
-
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
@@ -78,9 +75,6 @@ pub fn signed_in() -> bool {
 }
 
 // Antigravity's plan usage (Settings → AI Usage → Antigravity, off by default), after @naufalgholib's work (#32).
-// Read with the official agy only, `agy --print /usage`, which since agy 1.1.11 answers from the quota without
-// starting a model turn or spending any of it; an older agy is never asked. usage.rs asks only when the Usage page
-// opens, at most every 30 minutes.
 
 /// `--print /usage` takes at most this long (3 seconds as a rule, more on a slow network); then agy and all it
 /// started are killed.

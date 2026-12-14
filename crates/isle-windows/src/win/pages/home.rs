@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Home: a card for each page turned on, in one row in the tabs' order (crate::home has the rules). A card says
-//! its page's name under its icon, shows the little that page is about now, and opens the page when clicked; its
-//! buttons (play, the timer's start, a reminder's ring) act in place. Every card reads what its page already holds:
-//! nothing is read or kept for Home of its own, and nothing moves on it but a song's seekbar and the timer.
-
 use std::cell::Cell;
 
 use super::apps::AppsPage;
@@ -46,6 +41,9 @@ const TIMER_GAP: f64 = 8.0;
 const TIMER_NAME_GAP: f64 = 3.0;
 /// A reminder's ring, and a row of the lists (reminders, events, devices, plans).
 const TICK: f64 = 14.0;
+/// The dot in a ticked ring, and the line through its words (the Reminders page's, to this ring's size).
+const DOT: f64 = 8.0;
+const STRIKE: f64 = 1.5;
 const ROW: f64 = 22.0;
 const BAR: f64 = 4.0;
 /// The most rows a card lists.
@@ -305,7 +303,7 @@ impl HomePage {
         let left = (playing.length_ms > 0.0)
             .then(|| {
                 cx.line(
-                    &format!("\u{2212}{}", media::duration(playing.length_ms - position)),
+                    &format!("\u{2212}{}", media::left(playing.length_ms - position)),
                     Style::Time,
                 )
             })
@@ -427,9 +425,8 @@ fn quiet(cx: &Cx) -> D2D1_COLOR_F {
     cx.white(if cx.glass { 0.7 } else { 0.55 })
 }
 
-/// `words` laid out in one text at most `width` wide, broken between words, on at most `most` lines, the last
-/// ending in "…" after a whole word when there is more; and how many lines it takes. One layout each, kept by
-/// the island's texts: nothing measured afresh each frame.
+/// `words` laid out in one text at most `width` wide, broken between words, on at most `most` lines, the last ending in
+/// "…" after a whole word when there is more; and how many lines it takes.
 fn wrap(cx: &Cx, words: &str, style: Style, width: f64, most: usize) -> (Option<Text>, usize) {
     let lines = cx
         .texts
@@ -582,10 +579,15 @@ fn reminders(cx: &Cx, body: Rect, page: &RemindersPage) {
     let room = ((body.h + cx.px(4.0)) / (line + cx.px(4.0))).floor() as usize;
     let mut spare = room.saturating_sub(shown + usize::from(more.is_some()));
     let mut y = body.y - cx.px(2.0);
+    let orange = reminders::orange(cx.glass);
     for item in open.iter().take(shown) {
         let most = if spare > 0 { 2 } else { 1 };
         let title = wrap(cx, &item.title, Style::RowBody, body.right() - x, most);
         spare -= title.1.saturating_sub(1);
+        // Ticked here as on the Reminders page: the dot pops in, the words are struck through and dim, it lingers
+        // (a second tap undoes it), then fades and the rows below close up.
+        let ticked = page.ticked(item.id, cx.now).unwrap_or_default();
+        let here = 1.0 - ticked.folded;
         let middle = y + line / 2.0;
         let ring = Rect::around(body.x + tick / 2.0, middle, tick, tick);
         let lit = cx.hover(ring.grown(cx.px(4.0)), super::HOVER_RING);
@@ -596,14 +598,36 @@ fn reminders(cx: &Cx, body: Rect, page: &RemindersPage) {
             tick / 2.0 - cx.px(0.75),
             cx.px(1.5),
             1.0,
-            cx.white(0.55 + 0.45 * lit),
+            super::mix(
+                cx.white((0.55 + 0.45 * lit) * here),
+                cx.rgba(orange, here),
+                ticked.ring,
+            ),
             cx.white(0.0),
         );
+        if ticked.dot > 0.001 {
+            let _ = paint::circle(
+                cx.context,
+                ring.x + tick / 2.0,
+                middle,
+                cx.px(DOT) / 2.0 * ticked.dot,
+                cx.rgba(orange, here),
+            );
+        }
         cx.target(
             ring.grown(cx.px(4.0)),
-            Action::Reminders(reminders::Ask::Done(item.id)),
+            Action::Reminders(reminders::Ask::Tick(item.id)),
         );
-        y = put(cx, &title, x, y, cx.white(0.95)) + cx.px(4.0);
+        let done = if cx.glass { 0.58 } else { 0.38 };
+        let ink = cx.white((0.95 + (done - 0.95) * ticked.title) * here);
+        let below = put(cx, &title, x, y, ink) + cx.px(4.0);
+        if ticked.strike > 0.001
+            && let Some(text) = &title.0
+        {
+            let length = item.title.encode_utf16().count() as u32;
+            strike(cx, text, length, x, y, ticked.strike.min(1.0), here);
+        }
+        y += (below - y) * here;
     }
     if let Some(more) = more {
         words(
@@ -614,6 +638,42 @@ fn reminders(cx: &Cx, body: Rect, page: &RemindersPage) {
             y + line / 2.0 - cx.px(2.0),
             body.w,
             quiet(cx),
+        );
+    }
+}
+
+/// The line through a ticked reminder's words, drawn `share` of the way from the left: each line of a title on two
+/// struck in turn, as wide as its own words.
+fn strike(cx: &Cx, text: &Text, length: u32, x: f64, y: f64, share: f64, opacity: f64) {
+    use windows::Win32::Graphics::DirectWrite::DWRITE_HIT_TEST_METRICS;
+    let mut boxes = [DWRITE_HIT_TEST_METRICS::default(); 16];
+    let mut count = 0u32;
+    if unsafe {
+        text.layout
+            .HitTestTextRange(0, length, 0.0, 0.0, Some(&mut boxes), &mut count)
+    }
+    .is_err()
+    {
+        return;
+    }
+    let lines = &boxes[..(count as usize).min(boxes.len())];
+    let whole: f64 = lines.iter().map(|line| f64::from(line.width)).sum();
+    let mut left = whole * share;
+    for line in lines {
+        if left <= 0.0 {
+            break;
+        }
+        let width = f64::from(line.width).min(left);
+        left -= width;
+        cx.pill(
+            Rect::new(
+                x + f64::from(line.left),
+                y + f64::from(line.top) + f64::from(line.height) / 2.0 - cx.px(STRIKE) / 2.0,
+                width,
+                cx.px(STRIKE),
+            ),
+            0.0,
+            cx.white(if cx.glass { 0.6 } else { 0.45 } * opacity),
         );
     }
 }

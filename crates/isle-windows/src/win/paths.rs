@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Isle's two folders, found one way everywhere (Windows' known folders, which follow a folder the user or their
-//! organisation moved, where the environment's variables may not): %APPDATA%\Isle for what is the user's (its
-//! settings, reminders, events, the clipboard's history), roaming with them; %LOCALAPPDATA%\Isle for what this
-//! computer can fetch or make again (lyrics, downloaded updates, the assistant's workspace). Without
-//! either, the temporary folder, so Isle still runs.
-
 use std::path::PathBuf;
 
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -58,9 +52,8 @@ pub fn network(dir: &std::path::Path) -> bool {
     unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) == DRIVE_REMOTE }
 }
 
-/// The PATH as Windows has it now: the computer's, then the user's, each from the registry, where an installer
-/// writes it (their `%NAMES%` filled in). Isle's own environment holds the PATH from when it started, so a program
-/// installed since (an AI's command line) is found only here.
+/// The PATH as Windows has it now: the computer's, then the user's, each from the registry, where an installer writes
+/// it (their `%NAMES%` filled in).
 pub fn path_now() -> Vec<PathBuf> {
     let machine = w!(r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment");
     [

@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Apps page (gnome-extension/src/pages/apps.js): "App Usage" with the period's total and a Today / 7 days /
-//! 30 days switch over the list, each app a row with its icon, its name, a bar against the most used, and its time.
-//! Nothing timed yet: an empty state in the list's place. Its tab shows while Settings → Pages → Apps is on.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::Instant;

@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Answering Claude Code and Codex from the island, as GNOME's controller.js does (`_onAgentAsking`,
-//! `_onAgentEvent`, `_syncAgents`, `_hookAgent`): an AI's ask shows at once with Deny, Always and Allow, unless no
-//! one would see it (the island hidden, the screen locked, the AI's own window in front: then it asks in its
-//! terminal); it waits through the island opening and comes back after. Its hooks follow Settings' switches.
-
 pub mod hook;
 mod pipe;
 mod service;
@@ -320,9 +315,8 @@ impl App {
         self.agents_post(alert, false);
     }
 
-    /// Claude Code or Codex asks a permission: an alert to answer it, unless the user would not see it (its
-    /// window in front, the island hidden, the screen locked, its alerts off); then it asks in its own terminal
-    /// (`_onAgentAsking`).
+    /// Claude Code or Codex asks a permission: an alert to answer it, unless the user would not see it (its window in
+    /// front, the island hidden, the screen locked, its alerts off); then it asks in its own terminal.
     fn agent_asking(&mut self, request: Request) {
         let now = Instant::now();
         self.agents
@@ -622,9 +616,8 @@ fn locked() -> bool {
     locked.unwrap_or(false)
 }
 
-/// The window (a terminal, an editor) the agent runs in: one of the hook's parent processes' (`pids`), the one
-/// naming the project if that process has several; else the latest whose title names the project. None when
-/// unsure, so nothing is held back or sent there by mistake (`_agentWindow`).
+/// The window (a terminal, an editor) the agent runs in: one of the hook's parent processes' (`pids`), the one naming
+/// the project if that process has several; else the latest whose title names the project.
 fn agent_window(pids: &[u32], project: &str) -> Option<HWND> {
     let mut windows: Vec<(HWND, u32, String)> = Vec::new();
     unsafe {

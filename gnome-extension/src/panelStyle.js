@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Isle's declarations in the top bar's inline style, needing nothing of GNOME, kept apart so tests run it
-// anywhere (tests/). Other extensions write that style too: only Isle's own declarations are ever touched.
-
 /** The declarations of `style`: each one's text without its `;`, and where it starts and ends (`;` and the
  * spaces after it included). A `;` inside quotes or brackets doesn't end one. */
 function declarations(style) {
@@ -46,11 +43,8 @@ function property(text) {
     return text.split(':', 1)[0].trim().toLowerCase();
 }
 
-/**
- * `style` with each of `wanted` in effect (the last of its property) and none of Isle's others left: the very
- * same string when it already is so, however the rest is spelt or ordered. `isOwn(normalized)` tells Isle's
- * declarations. Another's text is kept as it is; Isle's moves to the end only when another's would win.
- */
+/** `style` with each of `wanted` in effect (the last of its property) and none of Isle's others left: the very same
+ * string when it already is so, however the rest is spelt or ordered. */
 export function restyle(style, wanted, isOwn) {
     const current = style ?? '';
     const found = declarations(current);

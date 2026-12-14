@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Isle's hooks in a JSON hooks file of the shape Claude Code's settings.json and Codex's hooks.json share.
-//! Everything else in the file is left as it was, in its order (serde_json keeps it: `preserve_order`). Reading and
-//! writing the file is each system's own (isled's agents/json_hooks.rs, Isle for Windows' agents); what changes in
-//! it is here.
-
 use std::fmt;
 use std::path::Path;
 

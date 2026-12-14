@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! OpenCode Go quota from the OpenCode 2 Console API or Go's API-key endpoint.
-
 use std::path::Path;
 use std::time::Duration;
 

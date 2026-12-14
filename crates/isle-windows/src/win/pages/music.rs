@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Music page (gnome-extension/src/pages/media.js): the cover; beside it the title and artist with the lyrics'
-//! toggle, the seekbar with its times, and previous, play or pause, next. With nothing playing, "Nothing playing"
-//! and a hint. With the lyrics on, the island widens: the player in a column at the left, the synced lines at the
-//! right (pages/lyrics.js), the sung one bright and large, the rest dimmer, gliding up as the song goes; the cover's
-//! colour washes the island behind them. Their pin keeps the island open on them with the pointer away.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
@@ -35,9 +29,8 @@ use crate::win::paint;
 use crate::win::paint::Text;
 use crate::win::text::Style;
 
-/// The cover (104 px), its corners, the gap to the column, the times' least
-/// width and their gap to the seekbar, the seekbar's line and its row, and the transport's buttons (an icon and
-/// 6 px round it) and their gaps (media.js and the stylesheet).
+/// The cover (104 px), its corners, the gap to the column, the times' least width and their gap to the seekbar, the
+/// seekbar's line and its row, and the transport's buttons (an icon and 6 px round it) and their gaps.
 const COVER: f64 = 104.0;
 const COVER_RADIUS: f64 = 16.0;
 const PLAYER_SPACING: f64 = 20.0;
@@ -49,19 +42,14 @@ const PLAY_ICON: f64 = 22.0;
 const SKIP_ICON: f64 = 18.0;
 const BUTTON_PADDING: f64 = 6.0;
 const TRANSPORT_SPACING: f64 = 20.0;
-/// The lyrics' toggle by the title: an 18 px icon, 5 px round it, 8 from the title (`.isle-player-modes
-/// .isle-button`, `.isle-player-head`), its padding hanging 6 px past the page's edge under the header's gear
-/// (media.js's `modes.translation_x`).
+/// The lyrics' toggle by the title: an 18 px icon, 5 px round it, 8 from the title (`.isle-player-modes .isle-button`,
+/// `.isle-player-head`), its padding hanging 6 px past the page's edge under the header's gear.
 const MODE_ICON: f64 = 18.0;
 const MODE_PADDING: f64 = 5.0;
 const HEAD_SPACING: f64 = 8.0;
 const MODES_PAST: f64 = 6.0;
-/// The lyrics' layout: the player's column 248 wide, 26 from the lines (`.isle-lyrics-side`,
-/// `.isle-lyrics-layout`), its parts 8 apart; at its top a 64 px cover (12 round) 12 from the title, the artist 1
-/// below, the bars 11 tall 5 below that (`.isle-lyrics-side .isle-player-top`, `.isle-player-texts`,
-/// `.isle-side-bars`); the pin 13 px with 2 round it, 4 from the title (`.isle-lyrics-pin`,
-/// `.isle-lyrics-title-line`); the seekbar 2 below (`.isle-lyrics-side .isle-player-progress`); the buttons 4 apart,
-/// the transport's 14 (`.isle-lyrics-controls`), the toggle 6 round its icon (`.isle-button`).
+/// The lyrics' layout: the player's column 248 wide, 26 from the lines (`.isle-lyrics-side`, `.isle-lyrics-layout`),
+/// its parts 8 apart; at its top a 64 px cover (12 round) 12 from the title, the artist 1 below.
 const SIDE_WIDTH: f64 = 248.0;
 const LAYOUT_SPACING: f64 = 26.0;
 const SIDE_SPACING: f64 = 8.0;
@@ -87,17 +75,15 @@ const PAUSED_BARS: f64 = 110.0 / 255.0;
 const UNCOVER_FADE: f64 = 24.0;
 const PAGE_INSET: f64 = 20.0;
 /// The sung line sits this far down the view (ANCHOR); scrolled by hand, the lines hold still this long
-/// (MANUAL_SCROLL_HOLD_MS). The others rest this much smaller (RESTING_SCALE), and ease to their brightness and
-/// size, and the view to its line, over these (LINE_EASE_MS, SCROLL_EASE_MS); new lyrics fade in over LYRICS_IN_MS.
+/// (MANUAL_SCROLL_HOLD_MS).
 const ANCHOR: f64 = 0.36;
 const MANUAL_HOLD: Duration = Duration::from_millis(4000);
 const RESTING_SCALE: f64 = 0.93;
 const LINE_EASE: Duration = Duration::from_millis(380);
 const SCROLL_EASE: Duration = Duration::from_millis(520);
 const LYRICS_IN: Duration = Duration::from_millis(320);
-/// A line's 3 px above and below, 2 between lines, 72 of room after the last so it too reaches the reading line,
-/// and the view's edges faded over 26 (`.isle-lyric-line`, `.isle-lyrics-column`, `.isle-lyrics-end`,
-/// `.isle-lyrics-scroll`).
+/// A line's 3 px above and below, 2 between lines, 72 of room after the last so it too reaches the reading line, and
+/// the view's edges faded over 26.
 const LINE_PADDING: f64 = 3.0;
 const LINES_SPACING: f64 = 2.0;
 const LINES_END: f64 = 72.0;
@@ -157,9 +143,8 @@ pub enum Ask {
     Output(String),
 }
 
-/// The player's head's buttons: 8 px apart (`.isle-player-modes`), the ×'s icon 14 px (its `size`), the switch's
-/// app icon 16 (`icon_size`); the app's badge on the cover: its icon at most 22 px, 30% of the cover, in a 2 px black
-/// ring, over the corner by 5 px (`.isle-app-badge`, `_art`).
+/// The player's head's buttons: 8 px apart (`.isle-player-modes`), the ×'s icon 14 px (its `size`), the switch's app
+/// icon 16 (`icon_size`); the app's badge on the cover: its icon at most 22 px, 30% of the cover, in a 2 px black ring.
 const MODES_SPACING: f64 = 8.0;
 const DISMISS_ICON: f64 = 14.0;
 const SWITCH_ICON: f64 = 16.0;
@@ -180,9 +165,7 @@ const OUTPUT_FILL: [f64; 3] = [
     0x1e as f64 / 255.0,
 ];
 /// "Volume and output" (`.isle-audio-layout` and its parts): 2 px from the top, 8 between the volume and the outputs;
-/// the volume's row 6 px in, its parts 8 apart, its words 12 px at least 46 wide; the outputs 4 apart, each a 12 px
-/// rounded row 6 px in and 12 across, its icon 18, its parts 12 apart, the check 14; #1c1c1e behind the current one and
-/// one under the pointer (on glass, white at 8%, 10% and 12% for both).
+/// the volume's row 6 px in, its parts 8 apart, its words 12 px at least 46 wide; the outputs 4 apart.
 const AUDIO_TOP: f64 = 2.0;
 const AUDIO_SPACING: f64 = 8.0;
 const VOLUME_INSET: f64 = 6.0;
@@ -203,6 +186,8 @@ type CoverOf = Weak<Vec<u8>>;
 #[derive(Default)]
 pub struct Music {
     pub playing: Option<Playing>,
+    /// Where the held seekbar is (0..1): shown instead of the song's place while it is dragged.
+    pub scrub: Option<f64>,
     /// The cover decoded, which bytes it is, and the drawing device it is on (a new one, after the graphics card
     /// was reset, can't draw the old one's).
     cover: RefCell<Option<(CoverOf, ID2D1Device, ID2D1Bitmap1)>>,
@@ -282,9 +267,8 @@ impl Music {
             .map(|(_, name)| name.clone())
     }
 
-    /// The drawing device was made anew (the graphics card reset or replaced): the cover decoded on the old one is
-    /// let go of, and decoded again on the new one as it is next drawn. (Its colour, and the lyrics' wash and fades,
-    /// made on each frame, are no device's.)
+    /// The drawing device was made anew (the graphics card reset or replaced): the cover decoded on the old one is let
+    /// go of, and decoded again on the new one as it is next drawn.
     pub fn forget_device(&self) {
         self.cover.replace(None);
     }
@@ -517,8 +501,7 @@ impl Music {
         let (x, y, side) = at.cover;
         self.draw_cover(cx, x, y, side, cx.px(COVER_RADIUS));
         // The head's buttons at its right, the last under the header's gear (`.isle-player-modes`): the switch to the
-        // next player (with more than one), the lyrics, "Volume and output", and while paused the ×. The title and
-        // artist up to them.
+        // next player (with more than one), the lyrics, "Volume and output", and while paused the ×.
         let toggle = cx.px(MODE_ICON + 2.0 * MODE_PADDING);
         let ink = if cx.glass { 0.83 } else { 0.75 };
         let middle = at.texts + toggle / 2.0;
@@ -893,15 +876,14 @@ impl Music {
     }
 
     /// The seekbar: the line, the played part, the times either side (`_progress`); `left` where the elapsed time
-    /// starts, the line from `x0` to `x1` on `row`.
-    /// Returns the strip it drew in.
+    /// starts, the line from `x0` to `x1` on `row`. Returns the strip it drew in.
     fn draw_progress(
         &self,
         cx: &Cx,
         playing: &Playing,
         (left, x0, x1, row): (f64, f64, f64, f64),
     ) -> Rect {
-        let fraction = playing.fraction_at(cx.now);
+        let fraction = self.scrub.unwrap_or_else(|| playing.fraction_at(cx.now));
         let track_y = row - cx.px(TRACK) / 2.0;
         cx.pill(
             Rect::new(x0, track_y, x1 - x0, cx.px(TRACK)),
@@ -943,14 +925,16 @@ impl Music {
             self.track_ends.set(Some((x0, x1)));
         }
         let ink = cx.white(if cx.glass { 0.73 } else { 0.6 });
-        let position = playing.position_at(cx.now);
+        let position = self
+            .scrub
+            .map_or_else(|| playing.position_at(cx.now), |at| at * playing.length_ms);
         let mut half = cx.px(SLIDER) / 2.0;
         if let Some(elapsed) = cx.line(&media::duration(position), Style::Time) {
             let _ = elapsed.draw(cx.context, left, row - elapsed.height / 2.0, ink);
             half = half.max(elapsed.height / 2.0);
         }
         // What is left, with a minus sign; nothing for a stream with no length (`_tickProgress`).
-        let left_ms = format!("\u{2212}{}", media::duration(playing.length_ms - position));
+        let left_ms = format!("\u{2212}{}", media::left(playing.length_ms - position));
         if let Some(remaining) = (playing.length_ms > 0.0)
             .then(|| cx.line(&left_ms, Style::Time))
             .flatten()
@@ -1543,10 +1527,7 @@ pub(super) fn transport_button(cx: &Cx, rect: Rect, icon: &'static str, command:
 }
 
 /// One of Music's toggles (the lyrics', the pin): a flat round button, its icon at `ink`; lit while `on`
-/// (`.isle-mode-toggle.on`: 0.16, on glass 0.22 under the pointer and a hairline of light along its top), else only
-/// under the pointer (`.isle-button:hover`: 0.12, 0.16 on glass).
-/// The switch to the next player: its app's icon (or a note where it has none), lit under the pointer as the other
-/// head buttons are (`.isle-player-switch`).
+/// (`.isle-mode-toggle.on`: 0.16, on glass 0.22 under the pointer and a hairline of light along its top).
 fn switch_button(cx: &Cx, rect: Rect, logo: Option<&ID2D1Bitmap1>, ink: f64, action: Action) {
     let lit = cx.hover(rect, super::HOVER);
     let fill = if cx.glass { 0.16 } else { 0.12 } * lit;
@@ -1977,8 +1958,7 @@ fn draw_empty(cx: &Cx, area: Rect) {
 }
 
 /// The played part, `played` pixels from `x0` along the seekbar's `row` (`_drawWave` in widgets.js): the plain line,
-/// its lower edge still, its upper edge rising in soft swells as loud as the music is, which drift along and sink to
-/// nothing at both ends, up to the slider's own top less a pixel.
+/// its lower edge still, its upper edge rising in soft swells as loud as the music is.
 fn draw_wave(cx: &Cx, x0: f64, row: f64, played: f64, levels: &[f64; LEVELS], phase: f64) {
     let line = cx.px(TRACK);
     cx.pill(

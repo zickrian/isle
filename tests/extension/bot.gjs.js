@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The assistant's shapes and colours, drawn with Cairo: `gjs -m tests/extension/bot.gjs.js`.
-
 import {Bot, NATURAL, SHAPES, paletteFor} from '../../gnome-extension/src/bot.js';
 
 let failures = 0;
@@ -24,9 +22,8 @@ function inside(points, x, y) {
     return within;
 }
 
-// In body radii at an eye size of 1, as bot.js places them (and scripts/bot-mascots.py fits them): each eye's
-// middle half the distance between them from the face's middle; how far they travel as it looks about; half an
-// eye at its largest (surprised, a loud voice).
+// In body radii at an eye size of 1, as bot.js places them (and scripts/bot-mascots.py fits them): each eye's middle
+// half the distance between them from the face's middle; how far they travel as it looks about.
 const APART = 0.318, TRAVEL = [0.34, 0.29], HALF = [0.2, 0.36], DIAGONAL = 0.85;
 
 for (const [name, {outline, eyes: {x, y, size}}] of Object.entries(SHAPES)) {

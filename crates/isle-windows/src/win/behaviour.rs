@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! How the island behaves beyond opening and closing, as GNOME's Settings sets it: turning to a tab the pointer rests
-//! on (`hover-tabs`), tucking the closed island away (`auto-hide`), showing alerts over a full-screen app
-//! (`alerts-over-fullscreen`), and following the display in use (`island-monitor`).
-
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::HWND;
@@ -25,8 +21,7 @@ use crate::settings::{AutoHide, Monitor};
 pub const HOVER_TAB_TIMER: usize = 7;
 pub const TUCK_TIMER: usize = 8;
 /// Brought out over a full-screen app, the island goes back once the pointer has been off it this long while it is
-/// closed (a pill hangs clear of the screen's edge: the pointer needs the time to reach it); looked at again each
-/// time while it is in use.
+/// closed (a pill hangs clear of the screen's edge: the pointer needs the time to reach it).
 pub const UNREVEAL_TIMER: usize = 69;
 const UNREVEAL_MS: u32 = 900;
 /// A tab turns after the pointer rests on it this long, and not this soon after the island opens (HOVER_TAB_MS,
@@ -129,9 +124,8 @@ impl App {
         }
     }
 
-    /// Waiting over a full-screen app, the island's window is hidden and takes no pointer: the app under it gets
-    /// every event at the top edge. Raw mouse motion is asked for only then, to read a push against that edge
-    /// (`crate::push`); otherwise a moving mouse costs Isle nothing.
+    /// Waiting over a full-screen app, the island's window is hidden and takes no pointer: the app under it gets every
+    /// event at the top edge.
     pub(super) fn listen_for_push(&mut self, on: bool) {
         let device = RAWINPUTDEVICE {
             usUsagePage: 0x01,
@@ -151,9 +145,8 @@ impl App {
         self.push = crate::push::Push::default();
     }
 
-    /// A mouse moved while waiting over a full-screen app (WM_INPUT): out on a push up against the screen's top
-    /// edge within the island's span (controller.js's `_revealsOverFullscreen`, GNOME's pressure barrier). A
-    /// tablet's or a pen's absolute motion can't push past the edge, so only a mouse's or a touchpad's counts.
+    /// A mouse moved while waiting over a full-screen app (WM_INPUT): out on a push up against the screen's top edge
+    /// within the island's span (controller.js's `_revealsOverFullscreen`, GNOME's pressure barrier).
     pub(super) fn raw_motion(&mut self, input: HRAWINPUT) {
         if !self.lurking {
             return;
@@ -249,8 +242,7 @@ impl App {
     }
 
     /// Auto-hide as it should be now (controller.js's `_syncAutoHideOf`): back at once when it isn't wanted or the
-    /// pointer is on the island; when it is, away after Settings' wait (once: a window dragged along the top doesn't
-    /// put it off each time it moves).
+    /// pointer is on the island; when it is, away after Settings' wait.
     pub(super) fn sync_tuck(&mut self) {
         // Hidden by a full-screen app, the strip at the screen's top stays whatever auto-hide wants.
         if self.lurking {

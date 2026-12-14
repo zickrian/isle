@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The assistant's character, drawn with Cairo alone so Settings can draw it too: its body, its eyes, its glow.
-// Shapes and expressions after bloub (MIT, © 2026 Jérémy Perret, github.com/jeremy-prt/bloub); the object shapes
-// (botMascots.js) after open-bot-avatar (MIT, © 2026 Dominik Scholz, github.com/DominikScholz/open-bot-avatar).
-
 import Cairo from 'cairo';
 
 import {MASCOTS} from './botMascots.js';

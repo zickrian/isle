@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! `isled --agent-hook claude|codex`: run by the AI, it passes its hook events to isled and asks the island
-//! about permissions. With no answer (no isled, no reply in time) it prints nothing: the AI asks in its terminal.
-//! What it reads and answers is isle-core's (agents/payload.rs), the same on Windows; here it goes on D-Bus.
-
 use std::path::PathBuf;
 
 use isle_core::agents::payload::{

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What phone sharing knows of files: safe names for what a phone sends, types, and how a file is offered.
-
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -11,9 +9,8 @@ const NAME_BYTES: usize = 200;
 /// A name with nothing usable left.
 const FALLBACK: &str = "File from phone";
 
-/// A file name from a phone made safe to save: its last part only, no control, invisible or
-/// direction-changing characters, no leading dots (no hidden files, no `..`), at most `NAME_BYTES` with
-/// its extension kept.
+/// A file name from a phone made safe to save: its last part only, no control, invisible or direction-changing
+/// characters, no leading dots (no hidden files, no `..`), at most `NAME_BYTES` with its extension kept.
 pub fn sanitize(raw: &str) -> String {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or_default();
     let cleaned: String = base

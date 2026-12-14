@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The microphone, through PipeWire's `pw-record`: 16 kHz mono 16-bit chunks.
-
 use std::process::Stdio;
 use std::sync::OnceLock;
 
@@ -15,9 +13,7 @@ use tokio::task::JoinHandle;
 pub const RATE: u32 = 16_000;
 const CHUNK_SAMPLES: usize = (RATE * CHUNK_MS / 1000) as usize;
 
-/// Whether this `pw-record` takes `--raw`, asked once. PipeWire 1.4 and newer write a sound file (AU) to
-/// stdout unless told `--raw`, and its samples need not be the ones asked for; 1.2 and older have no
-/// `--raw` and write bare samples anyway.
+/// Whether this `pw-record` takes `--raw`, asked once.
 static RAW: OnceLock<bool> = OnceLock::new();
 
 /// Whether `pw-record --help` lists `--raw`.

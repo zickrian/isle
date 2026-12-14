@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// GNOME's Text Size (Settings → Accessibility) for the whole island, as far as the displays hold it (#92): a copy of
-// the stylesheet at that zoom in place of Isle's own, and code's sizes at the same zoom (compat.js). At the usual
-// size Isle's own stylesheet stays, as GNOME loaded it.
-
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
@@ -37,9 +33,7 @@ function tabCount(settings) {
 }
 
 /** The zoom for GNOME's Text Size (`desktop`: org.gnome.desktop.interface) on these displays, at Settings → Size:
- * the open island at its widest (lyrics, Home's least, or the header with every tab these settings give) and tallest,
- * with its shoulders, must fit each display, and at its usual width take no more than half of one (see
- * textSizeRules.js). Home itself leaves out the cards that don't fit, so it never needs more than its least. */
+ * the open island at its widest. */
 export function wantedZoom(settings, desktop) {
     const scale = displayScale();
     const large = settings.get_string('open-size') === 'large';

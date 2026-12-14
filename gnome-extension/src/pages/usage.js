@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Usage: how much of each AI plan's limits is used (Claude, ChatGPT as Codex saw it, Grok), a bar per
-// limit. One provider at a time, scrolled through like a widget stack, or all on the page at once (Settings), in
-// the order chosen there; no tab without any.
-
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
@@ -27,8 +23,7 @@ const own = id => id.split('-')[0];
 const FALLBACK = Palette.BLUE;
 
 /** With every plan on the page, Antigravity's pools as one plan: a limit for each pool, the one most used of its
- * windows, named short enough for a column ("Gemini 5h", "Claude/GPT wk"); one at a time, each pool keeps its own
- * card with every window. */
+ * windows, named short enough for a column ("Gemini 5h", "Claude/GPT wk"); one at a time. */
 function grouped(providers) {
     const pools = providers.filter(provider => own(provider.id) === 'agy' && provider.windows.length);
     if (pools.length < 2)
@@ -459,9 +454,7 @@ class UsagePage extends Page {
         return columns;
     }
 
-    // A limit: its name, then when it resets and its share; the bar below. With every provider on the page (`where`
-    // a 'row' or a 'column', '-roomy' with room to spare) it is smaller, and says when it resets only with room:
-    // in a row under its bar, in a column beside its share.
+    // A limit: its name, then when it resets and its share; the bar below.
     _limit({label: name, percent, resets_at_ms: resetsAt}, accent, where = 'single') {
         const used = Math.max(0, Math.min(100, percent));
         // Its colour from the number shown: "80%" is never left white for a 79.6.

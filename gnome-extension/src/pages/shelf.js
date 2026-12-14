@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The Shelf page: Clipboard (copy history; Super+V to search, ← → ↑ ↓ to choose, Enter to paste),
-// Files (dropped files to drag or copy into any app) and, while sharing, Phone (a QR code to scan).
-
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';

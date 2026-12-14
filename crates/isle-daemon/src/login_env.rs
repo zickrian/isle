@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What the login shell sets that isled, started by systemd, lacks: the PATH of nvm or Homebrew, and
-//! the AI CLIs' keys, config folders and proxies. Asked once at start; what systemd sets wins.
-
 use std::ffi::OsString;
 use std::io::Read;
 use std::os::unix::ffi::OsStringExt;
@@ -231,9 +228,8 @@ mod tests {
         std::fs::write(&shell, "#!/bin/sh\nsleep 30 &\nexec /bin/sh -c \"$4\"\n").unwrap();
         std::fs::set_permissions(&shell, std::os::unix::fs::PermissionsExt::from_mode(0o755))
             .unwrap();
-        // Other tests start programs meanwhile: a script just written can be "busy" for a moment (a forked child
-        // still holds it open for writing), so it is tried again after a pause. Each try that answers must not
-        // have waited for the job.
+        // Other tests start programs meanwhile: a script just written can be "busy" for a moment (a forked child still
+        // holds it open for writing), so it is tried again after a pause.
         let env = (0..8)
             .find_map(|attempt| {
                 if attempt > 0 {

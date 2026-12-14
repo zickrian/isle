@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// GNOME's notifications via the island, which replaces the clock where GNOME shows them. Hides GNOME's
-// banners and emits `banner` by GNOME's rules; Do Not Disturb is GNOME's own "show banners" setting.
-
 import Gio from 'gi://Gio';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -131,9 +128,8 @@ export class NotificationCenter extends Signals.EventEmitter {
         this.emit('changed');
     }
 
-    /** Whether `notification` is a calendar reminder Isle's own event alert stands in for: clicked, they
-     * opened a window of their own, and came on top of Isle's, which has the meeting's Join. Under Do Not
-     * Disturb Isle alerts of nothing, so the reminder stays; see `CalendarPage.remindsOf` for which others. */
+    /** Whether `notification` is a calendar reminder Isle's own event alert stands in for: clicked, they opened a
+     * window of their own, and came on top of Isle's, which has the meeting's Join. */
     _standsInFor(source, notification) {
         const app = source.policy?.id ?? source.app?.get_id?.()?.replace(/\.desktop$/, '');
         if (!CALENDAR_REMINDERS.includes(app) || !this._isleSettings.get_boolean('event-alerts') || this.dnd)
@@ -218,9 +214,8 @@ export class NotificationCenter extends Signals.EventEmitter {
     }
 }
 
-// GNOME's banners are hidden by keeping the tray's `bannerBlocked` set. The calendar and overview set
-// it too, so their requests are remembered and applied again when the extension stops. Kept here, not by a
-// centre: held across the lock screen, the block outlives the one that set it.
+// GNOME's banners are hidden by keeping the tray's `bannerBlocked` set. The calendar and overview set it too, so their
+// requests are remembered and applied again when the extension stops.
 const block = {on: false, requested: false, held: false, centres: 0};
 
 function blockBanners(tray) {
@@ -248,11 +243,8 @@ function unblockBanners(tray) {
     tray.bannerBlocked = block.requested;
 }
 
-/** While held (the screen is locked, the island taken down until it unlocks), GNOME's banners stay blocked with
- * no centre there: unlocked, GNOME would else show what waited as its own banners before the island is back
- * (#106). The centre built as it unlocks lets go by itself; let go with none there (Isle turned off while locked),
- * they are GNOME's again. `blocking`: held with no centre to have blocked them (Isle turned on while locked, as
- * GNOME does when another extension is turned off at the lock), they are blocked here. */
+/** While held (the screen is locked, the island taken down until it unlocks), GNOME's banners stay blocked with no
+ * centre there: unlocked, GNOME would else show what waited as its own banners before the island is back (#106). */
 export function holdBanners(held, blocking = false) {
     block.held = held;
     if (held && blocking && !block.on)

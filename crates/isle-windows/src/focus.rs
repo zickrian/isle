@@ -1,14 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Do Not Disturb while focusing (gnome-extension/src/focusMode.js, focusRules.js), as far as Windows lets Isle go.
-//! On GNOME a focus session turns Do Not Disturb on, and GNOME then holds back notifications' banners and the
-//! island's own alerts that aren't urgent (the network, Caps Lock, a new song: `_postSystemAlert`, `_onNowPlaying`
-//! in controller.js). Windows 11 lets an app start and stop its Focus (and with it Do Not Disturb) only with a
-//! token Microsoft grants (FocusSessionManager's TryStartFocusSession and DeactivateFocus are a Limited Access
-//! Feature), so Isle can't switch Windows' own; what it can do is hold back those same alerts of its own while a
-//! focus session is under way. There is nothing to give back afterwards: the session over, they come again.
-
 use isle_core::pomodoro::{Phase, PomodoroView};
 
 /// The focus session under way, by when it started (epoch ms; 0 when that isn't known), or none (`focusSession`):

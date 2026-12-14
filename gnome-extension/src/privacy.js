@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Mic, camera (from isled), screen sharing and recording; all event driven.
-// Mic streams that only meter input (sound settings) are ignored, as GNOME does, and so are those that record
-// a speaker's sound rather than a microphone (an app's equaliser or visualizer).
-
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 

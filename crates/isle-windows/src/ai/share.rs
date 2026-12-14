@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The user's sign-in, shared into Isle's home for a CLI (Codex, agy), as isled's `sign_in.rs` shares it. There it
-//! is a symbolic link; Windows makes those only for administrators or in Developer Mode, so here Isle's is a hard
-//! link to the user's file (one file under two names: what either side writes into it, both have), and where that
-//! cannot be (another drive) a copy. A CLI that renews its sign-in by replacing the file leaves Isle's name with a
-//! file of its own: the newer of the two then goes over the other, so neither side is left holding a token the
-//! server has since replaced. Signing out is the user's alone: with their file gone, Isle's goes too.
-
 use std::fs;
 use std::io::Write;
 use std::path::Path;

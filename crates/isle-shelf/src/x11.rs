@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Turning GTK's window into an override-redirect X11 window and placing it.
-
 use std::cell::RefCell;
 
 use gtk::prelude::*;

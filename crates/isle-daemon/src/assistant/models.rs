@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Which models each AI's plan allows, by their own names, and the plan: Claude Code's cached catalog,
-//! Codex's `model/list`, `agy models`, `grok models`, `opencode models`. Looked at only when due (see `due`);
-//! kept in models.json. What every system reads and keeps alike is the shared crate's (`isle_assistant::models`);
-//! here are the files and programs isled reads them from, and the lists only isled has (Grok, opencode, Pi).
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -381,9 +376,8 @@ fn grok_catalog(listed: &str, cache: &Value, settings: &Value) -> Catalog {
 /// Most of the user's recent opencode models offered.
 const OPENCODE_RECENT: usize = 8;
 
-/// `opencode models`, kept to what the user uses: the models they used last in opencode, OpenCode's free
-/// ones, and their plan's (Zen's; Go's as OpenCode Go lists them now, `go`, when known). Never a model opencode
-/// doesn't list now. The default is their own pick.
+/// `opencode models`, kept to what the user uses: the models they used last in opencode, OpenCode's free ones, and
+/// their plan's (Zen's; Go's as OpenCode Go lists them now, `go`, when known). Never a model opencode doesn't list now.
 fn opencode_catalog(
     listed: &str,
     preferred: &[String],
@@ -475,10 +469,8 @@ fn version(id: &str) -> f64 {
         .unwrap_or(0.0)
 }
 
-/// What Pi can answer with: each model of the providers the user can use there (`provider/model`, as Pi takes
-/// it), named with its provider; the user's own Pi's model first and the default, else Pi's own choice. Pi has no
-/// plan of its own. Its ChatGPT sign-in (`openai-codex`) takes only the models Codex lists for that account
-/// (`codex`, when known).
+/// What Pi can answer with: each model of the providers the user can use there (`provider/model`, as Pi takes it),
+/// named with its provider; the user's own Pi's model first and the default, else Pi's own choice.
 fn pi_catalog(
     listed: &[(String, String)],
     user: Option<&str>,

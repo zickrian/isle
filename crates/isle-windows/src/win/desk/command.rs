@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The commands the assistant may run once the user pressed Run (`desk::command` says which: winget for one named
-//! package, restart, shut down, sleep), and the terminal it opens with a command typed for the user to run
-//! themselves. A command is a program in Windows' own place started with its arguments as they are, never a line
-//! a shell reads; what it prints is followed to its end, and it can be stopped.
-
 use std::os::windows::process::CommandExt;
 use std::sync::atomic::AtomicBool;
 
@@ -65,8 +60,7 @@ pub fn run(command: &Command, stop: &AtomicBool) -> Outcome {
         ran = capture(&path, &full, MOST_SECONDS, Some(stop));
     }
     // An app installed for everyone is removed by Windows Installer, which shown nothing cannot ask for an
-    // administrator and fails: then once more as Settings > Apps removes one, the app's own uninstaller showing
-    // and Windows asking.
+    // administrator and fails: then once more as Settings > Apps removes one.
     if command.program == desk::WINGET
         && command.arguments.first().map(String::as_str) == Some(desk::UNINSTALL)
         && command.arguments.iter().any(|flag| flag == desk::SILENT)

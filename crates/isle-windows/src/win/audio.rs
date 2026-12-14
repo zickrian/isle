@@ -1,14 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Music page's "Volume and output" (media.js's audio mode, GNOME's mixer): the default output's volume and mute,
-//! and the outputs to choose from, read from Windows' own audio endpoints (IMMDeviceEnumerator) as the page shows
-//! them. The volume and mute are set on the default output (IAudioEndpointVolume). An output is made the default as
-//! Windows' own Sound settings and the volume mixers people install do it (the policy configuration Windows' sound
-//! control panel uses, IPolicyConfig: undocumented but unchanged since Windows 7, used by EarTrumpet from Microsoft's
-//! Store); where Windows declines, its Sound settings open instead. Nothing here needs an administrator, hooks
-//! anything or reaches another process.
-
 // IPolicyConfig's methods keep Windows' names.
 #![allow(non_snake_case)]
 

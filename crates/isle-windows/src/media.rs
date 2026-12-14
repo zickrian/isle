@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What plays, as the island needs it: the song, whether it plays, and where it is, kept as a sample (a position
-//! at a moment, and the speed it moves at) so the seekbar moves on by itself between what the player says, as the
-//! GNOME island does (gnome-extension/src/playback.js).
-
 use std::time::Instant;
 
 /// A song as the player tells it.
@@ -69,9 +65,8 @@ impl Playing {
         }
     }
 
-    /// Whether `other` (read later) says nothing new: the same song, playing or not alike, and its place where this
-    /// one has it by then (within a second and a half: players say their place late, and roughly). Players tell
-    /// their place often; only what changed is shown.
+    /// Whether `other` (read later) says nothing new: the same song, playing or not alike, and its place where this one
+    /// has it by then (within a second and a half: players say their place late, and roughly).
     pub fn same_as(&self, other: &Playing) -> bool {
         self.song == other.song
             && self.playing == other.playing
@@ -101,10 +96,6 @@ impl Playing {
 }
 
 /// "1:46", "−2:31", "1:02:03": a time as the seekbar shows it (playback.js and format.js's duration).
-/// How long (real milliseconds, at its speed) until what the player shows of `playing` changes at `now`: its
-/// elapsed time or its time left turning over a second, or its seekbar, `track` pixels long, filling one pixel more
-/// (GNOME's slider lays out again only then, widgets.js). At most a second; none to wait for while it is paused, or
-/// held at its end.
 pub fn next_change_ms(playing: &Playing, now: Instant, track: Option<f64>) -> Option<f64> {
     if !playing.playing {
         return None;
@@ -127,6 +118,12 @@ pub fn next_change_ms(playing: &Playing, now: Instant, track: Option<f64>) -> Op
         }
     }
     Some((wait / rate(playing.rate)).clamp(1.0, 1000.0))
+}
+
+/// A song's time left as players show it: whole seconds to go, so "−0:00" only once it has ended (GNOME's
+/// `songTimes`).
+pub fn left(ms: f64) -> String {
+    duration((ms.max(0.0) / 1000.0).ceil() * 1000.0)
 }
 
 pub fn duration(ms: f64) -> String {
@@ -154,9 +151,8 @@ pub enum SongLead {
     Wait,
 }
 
-/// What a new song's alert leads with, `has_cover` whether the song's cover is in and `waited` how long since the
-/// song came: its own cover as soon as it is there, its player's logo once COVER_WAIT is up without one; never
-/// another song's cover, nor the plain music sign while its own may come.
+/// What a new song's alert leads with, `has_cover` whether the song's cover is in and `waited` how long since the song
+/// came: its own cover as soon as it is there, its player's logo once COVER_WAIT is up without one.
 pub fn song_lead(has_cover: bool, waited: std::time::Duration) -> SongLead {
     if has_cover {
         SongLead::Cover
@@ -310,5 +306,10 @@ mod tests {
         assert_eq!(duration(106_000.0), "1:46");
         assert_eq!(duration(3_723_000.0), "1:02:03");
         assert_eq!(duration(-5.0), "0:00");
+        // Time left: "−0:00" only at the very end.
+        assert_eq!(left(500.0), "0:01");
+        assert_eq!(left(1_000.0), "0:01");
+        assert_eq!(left(1_001.0), "0:02");
+        assert_eq!(left(0.0), "0:00");
     }
 }

@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The 'aura' light along the island's edges (gnome-extension/src/glow.js's `paintRim`, which GNOME draws in Cairo
-//! for Settings and in a shader on the island), drawn by Direct2D on a layer of its own over the island's shape.
-//! GNOME draws it under the alert, so a button is never tinted by it: here it is drawn round the buttons, and
-//! shows through one only as much as that button lets it (a frosted one on glass).
-
 use std::mem::ManuallyDrop;
 
 use windows::Win32::Graphics::Direct2D::Common::{

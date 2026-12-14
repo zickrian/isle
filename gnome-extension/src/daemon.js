@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Client for isled, the Rust service that does the actual work. Each interface's state comes as
-// JSON string properties, parsed here into plain objects on `Daemon.state`.
-
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
@@ -100,6 +97,7 @@ const INTERFACES = {
             <method name="AddTo"><arg name="calendar" type="s" direction="in"/><arg name="date" type="s" direction="in"/><arg name="text" type="s" direction="in"/><arg type="s" direction="out"/></method>
             <method name="AddDetails"><arg name="calendar" type="s" direction="in"/><arg name="date" type="s" direction="in"/><arg name="title" type="s" direction="in"/><arg name="start" type="s" direction="in"/><arg name="end" type="s" direction="in"/><arg type="s" direction="out"/></method>
             <method name="Update"><arg name="id" type="t" direction="in"/><arg name="date" type="s" direction="in"/><arg name="title" type="s" direction="in"/><arg name="start" type="s" direction="in"/><arg name="end" type="s" direction="in"/></method>
+            <method name="RemoveDesktop"><arg name="source" type="s" direction="in"/><arg name="uid" type="s" direction="in"/></method>
             <method name="EditDesktop"><arg name="source" type="s" direction="in"/><arg name="uid" type="s" direction="in"/><arg name="title" type="s" direction="in"/><arg name="date" type="s" direction="in"/><arg name="start" type="s" direction="in"/><arg name="end" type="s" direction="in"/></method>
             <method name="Calendars"><arg type="s" direction="out"/></method>
             <method name="Colors"><arg type="s" direction="out"/></method>

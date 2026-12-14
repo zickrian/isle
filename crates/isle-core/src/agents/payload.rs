@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What Isle's hook reads from Claude Code or Codex and what it answers them: `<isle> --agent-hook claude|codex`,
-//! run by the AI with its JSON on stdin (or, Codex's older `notify`, as its last argument). A permission becomes a
-//! `Request` the island asks about, the rest an `Event` it shows; the user's answer goes back as the AI's own
-//! hook output. With no answer the hook prints nothing, and the AI asks in its terminal. How the hook reaches the
-//! island is each system's (D-Bus to isled on Linux, a named pipe to Isle on Windows).
-
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -308,9 +302,8 @@ pub fn watches_transcript(ai: Option<&str>) -> bool {
     matches!(ai, Some("claude" | "grok"))
 }
 
-/// Looks, once a second, whether a permission was answered in Claude Code's own terminal: the transcript has
-/// the call's result. Found for FIND_CALL_FOR tries at most; never answered without a transcript or the call
-/// in it.
+/// Looks, once a second, whether a permission was answered in Claude Code's own terminal: the transcript has the call's
+/// result. Found for FIND_CALL_FOR tries at most; never answered without a transcript or the call in it.
 pub struct Transcript {
     path: Option<PathBuf>,
     tool: Value,

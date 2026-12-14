@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The shelf's previews and colours (gnome-extension/src/thumbnails.js), made on a thread of their own that lives
-//! while there is work: a picture decoded small by Windows' imaging, cut to its middle square; a document's page or
-//! a video's frame from Windows' own thumbnails (as GNOME asks the desktop's thumbnailers), a page kept whole on a
-//! clear square; and with neither, the file's own icon from Windows, as Files shows it. Each is made once, at the
-//! size the tile shows it, and only its pixels come back.
-
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 

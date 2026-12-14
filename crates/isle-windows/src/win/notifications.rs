@@ -1,29 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The notifications in Windows' own list, for the Notifications page and its alerts. Windows' notification
-//! listener gives them to an app with a package identity (Isle's, `identity.rs`) once the person allows it, asked
-//! once from the island's thread. They are read on a thread of their own whenever Windows says one came or went, and
-//! handed to the island with a message when they changed. Windows may not tell a desktop app of changes at all: until
-//! its word has come once, the list is looked at every half minute, and every 2 s from the moment a look finds what
-//! Windows didn't say (or from the start, where it refuses to tell). Each app's logo is read once.
-//!
-//! An Isle without that identity (not signed) is turned away by the listener. It may read the same list where
-//! Windows keeps it (`toasts.rs`), once the person turned that on (the page offers it, Settings has its switch):
-//! the same thread's place, the same messages, and beyond the listener's the notification's own picture, link,
-//! buttons and urgency, which only its XML holds. With an identity the listener is the way, and this is not
-//! offered. Windows' own banners are Windows' in either case: Isle neither hides nor answers them.
-//!
-//! A new one shows as an alert (alerts.js's `notification`): its app's logo, its title and what it says, for
-//! NOTIFICATION_DURATION; not when Settings leaves notifications to Windows' own banners, nor under Windows' Do Not
-//! Disturb, nor while the island is open (the page shows them) or hidden by something full screen. One that must
-//! not be missed (an alarm, a reminder, a call, one its app marked urgent) shows in red, longer, and under Do Not
-//! Disturb too, as Windows' own does. Past three waiting their turn they come as one ("5 new notifications"), each
-//! still unread in the list; one put away (here, in Windows' own list, or by its app) takes its alert with it. Do
-//! Not Disturb is Windows' own: its notifications' mode as Windows tells it (ToastNotificationManager's
-//! NotificationMode, and its word of each change; no app may switch it), its switch is in Windows' notification
-//! settings.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -89,8 +66,7 @@ const URGENT_MS: u32 = 20_000;
 /// The notifications put away in Isle while Windows' own list still holds them (`toasts.rs`), beside Settings.
 pub(super) const PUT_AWAY: &str = "notifications-put-away";
 /// Each notification's alert, its number as its id (alerts.js's `notification:<n>`): one coming behind another waits
-/// its turn, the same one again replaces itself. Past MOST_WAITING waiting, they come as one, the summary
-/// (MAX_QUEUED_NOTIFICATIONS in controller.js, alerts.js's `notificationsSummary`).
+/// its turn, the same one again replaces itself.
 const KEY: &str = "notification";
 const SUMMARY: &str = "notifications-summary";
 const MOST_WAITING: usize = 3;
@@ -154,8 +130,7 @@ pub struct Service {
 
 impl Service {
     /// Starts it for the island's window `hwnd`, its files in `dir` (beside Settings): with Isle's identity, asks
-    /// Windows for the notifications (the question once, if never answered); without, reads Windows' own list
-    /// where it is kept if the person turned that on (`direct`), else leaves it offered.
+    /// Windows for the notifications (the question once, if never answered); without.
     pub fn start(hwnd: HWND, dir: &Path, direct: bool) -> Self {
         let window = Window(hwnd.0 as usize);
         let mut service = Self {
@@ -737,9 +712,8 @@ impl App {
     }
 }
 
-/// `label` for an alert's one button, whose word lives as long as Isle (as its own alerts' are written into it):
-/// each word kept once, and only the first few dozen apps use; past that none, and the button goes under the words
-/// with its own.
+/// `label` for an alert's one button, whose word lives as long as Isle (as its own alerts' are written into it): each
+/// word kept once, and only the first few dozen apps use; past that none.
 fn word(label: &str) -> Option<&'static str> {
     const MOST: usize = 48;
     static WORDS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
@@ -845,9 +819,6 @@ fn follow_mode(window: Window) {
 }
 
 /// The reading thread: reads Windows' list when asked or told it changed, and puts away what the island asks.
-/// Windows' word of changes may never come to a desktop app, though it takes the handler: until it has come once,
-/// the list is looked at every CHECK; a look finding a change it didn't tell of means it won't, and from then on the
-/// list is looked at every POLL, as where it refuses the handler.
 fn run(window: Window, inbox: Receiver<Work>, again: Sender<Work>, read: Arc<Mutex<Option<Read>>>) {
     unsafe {
         if RoInitialize(RO_INIT_MULTITHREADED).is_err() {

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Quota for the Alibaba Cloud plans used in Qwen Code, via the Bailian CLI's Console sign-in.
-
 use std::path::PathBuf;
 
 use serde_json::Value;

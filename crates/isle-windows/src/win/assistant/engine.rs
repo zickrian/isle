@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What every AI Isle asks on Windows has in common: it is a program of the user's own, started hidden in a job that
-//! ends everything it started, giving way to what the user does; it is asked one request at a time and says what it
-//! does and writes as it goes. Each AI's own way of being driven is a module beside this one (`claude.rs`,
-//! `codex.rs`, `agy.rs`).
-
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader};
 use std::os::windows::io::AsRawHandle;

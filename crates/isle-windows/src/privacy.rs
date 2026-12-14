@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The privacy dots, apart from Windows: what is in use (privacy.js), when Windows' record of an app's use of the
-//! camera or the microphone says it is in use now, and how wide the dots are on the closed island (compact.js's
-//! PrivacyDots, `.isle-privacy-dot`).
-
 /// A dot, 7 px round, 4 px apart (`.isle-privacy-dot`, `.isle-privacy-dots`); 6 px after the right end's sign
 /// (`.isle-compact-trail`).
 pub const DOT: f64 = 7.0;

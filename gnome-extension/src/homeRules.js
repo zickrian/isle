@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The Home page's cards and the open island's width for them, needing nothing of GNOME, kept apart so tests run it
-// anywhere (tests/) and Isle for Windows can follow the same rules. Sizes in CSS px (logical px at the usual Text Size).
-
 /** Per Settings → Size: the page's height and the open island's least width (expanded.js's EXPANDED_WIDTH,
  * LARGE_WIDTH). */
 export const SIZES = {
@@ -12,10 +9,7 @@ export const SIZES = {
 };
 
 /** Each card's `[minimum, preferred]` widths in CSS px. The row fills all space after meeting preferences. None is
- * narrower than its ideal (its least): a card that doesn't fit goes to another row. A regular card's 10 px padding
- * leaves it 132 px inside (148 on Large, its type 12% larger): a caption and its count, the timer's two buttons, a
- * battery's 100% beside a device's name. The calendar's month needs 7 days of 20 px (22 on Large); the music card,
- * the seekbar between both times and the three buttons. */
+ * narrower than its ideal (its least): a card that doesn't fit goes to another row. */
 export const WIDTHS = {
     standard: {card: [152, 168], calendar: [164, 176], music: [224, 256]},
     large: {card: [168, 188], calendar: [180, 196], music: [248, 288]},
@@ -34,8 +28,7 @@ const evenUp = n => Math.ceil(n / 2) * 2;
 const evenDown = n => Math.floor(n / 2) * 2;
 
 /** The widest the open island's body may be on a display `monitor` logical px wide at Text Size's `zoom`, in CSS px
- * (even): `side` logical px clear each side beyond its `shoulder`s (CSS px; 0 for a pill), never less than SIDE_ROOM;
- * more beside the top bar's own items (see the controller's `_panelSide`). Every page keeps to it. */
+ * (even): `side` logical px clear each side beyond its `shoulder`s (CSS px; 0 for a pill). */
 export function islandRoom({monitor, zoom = 1, shoulder = 0, side = SIDE_ROOM}) {
     return evenDown((monitor - 2 * Math.max(SIDE_ROOM, side)) / zoom - 2 * shoulder);
 }
@@ -72,16 +65,8 @@ export function balancedRows(cards, count) {
     return rows;
 }
 
-/**
- * The Home page's cards and the open island's size (CSS px, even width) for `pages` (the picked pages with a card
- * now, in tab order), on a display `monitor` logical px wide at Text Size's `zoom`, beside a header `header` px wide, the page
- * no taller than `height` (the middle of the display, as Settings → Alerts → Taller page). The cards go in one row;
- * only where the display can't hold them at their least widths, in as few rows as do, as even as can be, the island
- * taller by each row; only past `height` are cards left out, whole, from the end of the order.
- * None is cut or made narrower, nothing scrolls. The island is as wide as its widest row at its cards' preferred
- * widths (every row then fills it), at least as the header and the usual open island, and never past `islandRoom`.
- * Returns `{cards, rows, width, height}`, `height` the page's.
- */
+/** The Home page's cards and the open island's size (CSS px, even width) for `pages` (the picked pages with a card
+ * now, in tab order), on a display `monitor` logical px wide at Text Size's `zoom`. */
 export function homeLayout({pages, monitor, header = 0, large = false, zoom = 1, shoulder = 0, side, height = Infinity}) {
     const room = islandRoom({monitor, zoom, shoulder, side});
     const size = large ? SIZES.large : SIZES.standard;
@@ -109,9 +94,7 @@ export function homeLayout({pages, monitor, header = 0, large = false, zoom = 1,
     };
 }
 
-/**
- * Share space up to preferred widths first, then divide the rest without widening the page margins.
- */
+/** Share space up to preferred widths first, then divide the rest without widening the page margins. */
 export function placeCards(cards, {width, edge = EDGE, gap = GAP}) {
     const sizes = cards.map(([ideal]) => ideal);
     const natural = sizes.reduce((sum, each) => sum + each, 0) + gap * Math.max(0, cards.length - 1);
@@ -137,9 +120,7 @@ export function placeCards(cards, {width, edge = EDGE, gap = GAP}) {
     });
 }
 
-/** Home's narrowest (CSS px): the usual open island, or one card (the music card) with its edges. Text Size's zoom
- * keeps the open island at its widest within each display; Home only needs this, as it puts cards that don't fit in
- * further rows (see `homeLayout`). */
+/** Home's narrowest (CSS px): the usual open island, or one card (the music card) with its edges. */
 export function homeLeast(large = false) {
     const size = large ? SIZES.large : SIZES.standard;
     return Math.max(size.least, 2 * EDGE + cardWidth('music', large));

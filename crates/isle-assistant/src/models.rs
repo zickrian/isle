@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Which models each AI's plan allows, by their own names, and the plan, as each system reads them and keeps them in
-//! models.json: Claude Code's cached catalog, Codex's `account/read` and `model/list`, `agy models`; when each is
-//! looked at again (`due`); what is kept (`Saved`: the catalogs, every model's name once listed, the models an AI
-//! refused, the stand-ins told of). Reading the files and starting the AIs is each system's own (isled's
-//! models.rs, Isle for Windows' win/assistant/models.rs).
-
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -406,9 +400,8 @@ pub fn codex_plan(plan: &str) -> String {
     }
 }
 
-/// Makes `wanted`, the model the user's own CLI uses (its config, or agy's settings by name), the catalog's
-/// default when the catalog lists it, so Settings' "Default (…)" names the model a turn really uses. A model the
-/// account doesn't have leaves the CLI's own default.
+/// Makes `wanted`, the model the user's own CLI uses (its config, or agy's settings by name), the catalog's default
+/// when the catalog lists it, so Settings' "Default (…)" names the model a turn really uses.
 pub fn prefer(catalog: &mut Catalog, wanted: Option<&str>) {
     let Some(wanted) = wanted.map(str::trim).filter(|w| !w.is_empty()) else {
         return;

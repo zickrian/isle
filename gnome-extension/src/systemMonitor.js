@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Reading and arithmetic for the System page: /proc/stat, /proc/meminfo, /proc/net/dev, the processor's
-// temperature sensor and the GPU's own counters (AMD, Intel, NVIDIA). Pure parsing and rate functions, plus non-blocking file reads; the page owns the
-// timers, cancellation and widgets.
-
 import Gio from 'gi://Gio';
 
 export const MIN_INTERVAL = 1;

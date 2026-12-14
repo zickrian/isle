@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Whether a camera is in use, counted from inotify opens and closes of `/dev/video*`.
-//! A change only counts after [`SETTLE`], to ignore quick probes by udev or PipeWire.
-
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};

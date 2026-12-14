@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The glass's blur in the island's shape: Windows' host backdrop (the desktop behind the window, blurred by
-//! Windows) cut out by the island's own outline. The compositor masks a backdrop only through an effect (a mask
-//! brush takes no backdrop as its source), so this is Direct2D's alpha mask effect described for the compositor:
-//! its first source the backdrop, its second the outline, whose alpha it keeps. Under it the backdrop's colour is
-//! lifted a little first (Direct2D's saturation), as GNOME's glass keeps it vivid (theme.js's `saturation`).
-
 use windows::Foundation::{IPropertyValue, PropertyValue};
 use windows::Graphics::Effects::{
     IGraphicsEffect, IGraphicsEffect_Impl, IGraphicsEffectSource, IGraphicsEffectSource_Impl,
@@ -15,7 +9,10 @@ use windows::UI::Composition::{
     CompositionBrush, CompositionEffectSourceParameter, CompositionSurfaceBrush, Compositor,
 };
 use windows::Win32::Foundation::{E_BOUNDS, E_INVALIDARG};
-use windows::Win32::Graphics::Direct2D::{CLSID_D2D1AlphaMask, CLSID_D2D1Saturation};
+use windows::Win32::Graphics::Direct2D::{
+    CLSID_D2D1AlphaMask, CLSID_D2D1ArithmeticComposite, CLSID_D2D1GammaTransfer,
+    CLSID_D2D1Grayscale, CLSID_D2D1Invert, CLSID_D2D1Saturation,
+};
 use windows::Win32::System::WinRT::Graphics::Direct2D::{
     GRAPHICS_EFFECT_PROPERTY_MAPPING, IGraphicsEffectD2D1Interop, IGraphicsEffectD2D1Interop_Impl,
 };
@@ -25,18 +22,28 @@ use windows::core::{GUID, HSTRING, Interface, PCWSTR, Result, implement};
 const BACKDROP: &str = "backdrop";
 const OUTLINE: &str = "outline";
 
-/// Direct2D's alpha mask, as the compositor reads an effect: an id, no properties, two sources.
+/// One of an effect's properties, as Direct2D numbers them.
+#[derive(Clone, Copy)]
+enum Property {
+    Number(f32),
+    Numbers([f32; 4]),
+    Flag(bool),
+}
+
+/// One of Direct2D's effects, as the compositor reads an effect: an id, its properties in order, its sources.
 #[implement(IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectD2D1Interop)]
-struct AlphaMask {
-    sources: [IGraphicsEffectSource; 2],
+struct Effect {
+    id: GUID,
+    properties: Vec<Property>,
+    sources: Vec<IGraphicsEffectSource>,
 }
 
 // The compositor reads an effect once, on the thread that builds the factory; its sources are composition's own
 // effect parameters, which any thread may hold.
-unsafe impl Send for AlphaMask {}
-unsafe impl Sync for AlphaMask {}
+unsafe impl Send for Effect {}
+unsafe impl Sync for Effect {}
 
-impl IGraphicsEffect_Impl for AlphaMask_Impl {
+impl IGraphicsEffect_Impl for Effect_Impl {
     fn Name(&self) -> Result<HSTRING> {
         Ok(HSTRING::new())
     }
@@ -46,11 +53,11 @@ impl IGraphicsEffect_Impl for AlphaMask_Impl {
     }
 }
 
-impl IGraphicsEffectSource_Impl for AlphaMask_Impl {}
+impl IGraphicsEffectSource_Impl for Effect_Impl {}
 
-impl IGraphicsEffectD2D1Interop_Impl for AlphaMask_Impl {
+impl IGraphicsEffectD2D1Interop_Impl for Effect_Impl {
     fn GetEffectId(&self) -> Result<GUID> {
-        Ok(CLSID_D2D1AlphaMask)
+        Ok(self.id)
     }
 
     fn GetNamedPropertyMapping(
@@ -63,11 +70,16 @@ impl IGraphicsEffectD2D1Interop_Impl for AlphaMask_Impl {
     }
 
     fn GetPropertyCount(&self) -> Result<u32> {
-        Ok(0)
+        Ok(self.properties.len() as u32)
     }
 
-    fn GetProperty(&self, _index: u32) -> Result<IPropertyValue> {
-        Err(E_BOUNDS.into())
+    fn GetProperty(&self, index: u32) -> Result<IPropertyValue> {
+        match self.properties.get(index as usize) {
+            Some(Property::Number(number)) => PropertyValue::CreateSingle(*number)?.cast(),
+            Some(Property::Numbers(numbers)) => PropertyValue::CreateSingleArray(numbers)?.cast(),
+            Some(Property::Flag(flag)) => PropertyValue::CreateBoolean(*flag)?.cast(),
+            None => Err(E_BOUNDS.into()),
+        }
     }
 
     fn GetSource(&self, index: u32) -> Result<IGraphicsEffectSource> {
@@ -82,100 +94,115 @@ impl IGraphicsEffectD2D1Interop_Impl for AlphaMask_Impl {
     }
 }
 
-/// How much more colour the glass keeps of what is behind it (GNOME's clear glass: 0.95 closed, 1.15 open).
+/// How much more colour the glass keeps of what is behind it where its light isn't held (GNOME's clear glass: 0.95
+/// closed, 1.15 open).
 const SATURATION: f32 = 1.1;
 
-/// Direct2D's saturation, as the compositor reads an effect: an id, one property (how much), one source.
-#[implement(IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectD2D1Interop)]
-struct Saturation {
-    source: IGraphicsEffectSource,
-    amount: f32,
+fn effect(
+    id: GUID,
+    properties: Vec<Property>,
+    sources: Vec<IGraphicsEffectSource>,
+) -> Result<IGraphicsEffectSource> {
+    let effect: IGraphicsEffect = Effect {
+        id,
+        properties,
+        sources,
+    }
+    .into();
+    effect.cast()
 }
 
-// As AlphaMask.
-unsafe impl Send for Saturation {}
-unsafe impl Sync for Saturation {}
-
-impl IGraphicsEffect_Impl for Saturation_Impl {
-    fn Name(&self) -> Result<HSTRING> {
-        Ok(HSTRING::new())
-    }
-
-    fn SetName(&self, _name: &HSTRING) -> Result<()> {
-        Ok(())
-    }
-}
-
-impl IGraphicsEffectSource_Impl for Saturation_Impl {}
-
-impl IGraphicsEffectD2D1Interop_Impl for Saturation_Impl {
-    fn GetEffectId(&self) -> Result<GUID> {
-        Ok(CLSID_D2D1Saturation)
-    }
-
-    fn GetNamedPropertyMapping(
-        &self,
-        _name: &PCWSTR,
-        _index: *mut u32,
-        _mapping: *mut GRAPHICS_EFFECT_PROPERTY_MAPPING,
-    ) -> Result<()> {
-        Err(E_INVALIDARG.into())
-    }
-
-    fn GetPropertyCount(&self) -> Result<u32> {
-        Ok(1)
-    }
-
-    fn GetProperty(&self, index: u32) -> Result<IPropertyValue> {
-        if index != 0 {
-            return Err(E_BOUNDS.into());
-        }
-        PropertyValue::CreateSingle(self.amount)?.cast()
-    }
-
-    fn GetSource(&self, index: u32) -> Result<IGraphicsEffectSource> {
-        if index == 0 {
-            Ok(self.source.clone())
-        } else {
-            Err(E_BOUNDS.into())
-        }
-    }
-
-    fn GetSourceCount(&self) -> Result<u32> {
-        Ok(1)
-    }
-}
-
-/// The blurred backdrop cut to `outline`'s alpha, its colour lifted; without the lift where the compositor won't
-/// take it; an error where it can't at all (no blur to give: the glass is then its tinted solid).
+/// The blurred backdrop cut to `outline`'s alpha, toned as GNOME's glass tones it, and whether it is: its light held
+/// down (bright things behind the island more than dark ones: `reach` × (1 - (1 - light)^`curve`), so white words
+/// read over a white window), its colour kept round that light, `colour` times as far from it. Else the backdrop as
+/// it is, where the compositor won't take that; an error where it can't at all (no blur to give).
 pub fn brush(
     compositor: &Compositor,
     outline: &CompositionSurfaceBrush,
-) -> Result<CompositionBrush> {
+    [curve, reach, colour]: [f32; 3],
+) -> Result<(CompositionBrush, bool)> {
     let source = |name: &str| -> Result<IGraphicsEffectSource> {
         CompositionEffectSourceParameter::Create(&HSTRING::from(name))?.cast()
     };
-    let saturated: IGraphicsEffect = Saturation {
-        source: source(BACKDROP)?,
-        amount: SATURATION,
-    }
-    .into();
-    let vivid: IGraphicsEffect = AlphaMask {
-        sources: [saturated.cast()?, source(OUTLINE)?],
-    }
-    .into();
-    let plain: IGraphicsEffect = AlphaMask {
-        sources: [source(BACKDROP)?, source(OUTLINE)?],
-    }
-    .into();
-    let factory = compositor
-        .CreateEffectFactory(&vivid)
-        .or_else(|_| compositor.CreateEffectFactory(&plain))?;
+    let saturated = |from: IGraphicsEffectSource, amount: f32| {
+        effect(
+            CLSID_D2D1Saturation,
+            vec![Property::Number(amount)],
+            vec![from],
+        )
+    };
+    let cut = |from: IGraphicsEffectSource| -> Result<IGraphicsEffect> {
+        effect(
+            CLSID_D2D1AlphaMask,
+            Vec::new(),
+            vec![from, source(OUTLINE)?],
+        )?
+        .cast()
+    };
+    // a × `first` + b × `second`, kept within black and white.
+    let sum = |a: IGraphicsEffectSource, first: f32, b: IGraphicsEffectSource, second: f32| {
+        effect(
+            CLSID_D2D1ArithmeticComposite,
+            vec![
+                Property::Numbers([0.0, first, second, 0.0]),
+                Property::Flag(true),
+            ],
+            vec![a, b],
+        )
+    };
+    let held = || -> Result<IGraphicsEffect> {
+        let light = || effect(CLSID_D2D1Grayscale, Vec::new(), vec![source(BACKDROP)?]);
+        let inverted = effect(CLSID_D2D1Invert, Vec::new(), vec![light()?])?;
+        // Red, green and blue each: amplitude, exponent, offset, left alone; alpha left alone; clamped.
+        let bent = |amplitude: f32, exponent: f32| {
+            [
+                Property::Number(amplitude),
+                Property::Number(exponent),
+                Property::Number(0.0),
+                Property::Flag(false),
+            ]
+        };
+        let alpha = [
+            Property::Number(1.0),
+            Property::Number(1.0),
+            Property::Number(0.0),
+            Property::Flag(true),
+        ];
+        let transfer = |from: IGraphicsEffectSource, amplitude: f32, exponent: f32| {
+            let colour = bent(amplitude, exponent);
+            let properties = [colour, colour, colour, alpha]
+                .concat()
+                .into_iter()
+                .chain([Property::Flag(true)])
+                .collect();
+            effect(CLSID_D2D1GammaTransfer, properties, vec![from])
+        };
+        let held = effect(
+            CLSID_D2D1Invert,
+            Vec::new(),
+            vec![transfer(inverted, 1.0, curve)?],
+        )?;
+        // Scaled here and not in the sum, which would scale how solid it is too.
+        let held = transfer(held, reach, 1.0)?;
+        // The colour over its light and under it apart: neither can be less than nothing on the way.
+        let over = sum(source(BACKDROP)?, 1.0, light()?, -1.0)?;
+        let under = sum(light()?, 1.0, source(BACKDROP)?, -1.0)?;
+        cut(sum(sum(held, 1.0, over, colour)?, 1.0, under, -colour)?)
+    };
+    let (factory, is_held) = match held().and_then(|held| compositor.CreateEffectFactory(&held)) {
+        Ok(factory) => (factory, true),
+        Err(_) => {
+            let vivid = cut(saturated(source(BACKDROP)?, SATURATION)?)?;
+            let plain = cut(source(BACKDROP)?)?;
+            let factory = compositor
+                .CreateEffectFactory(&vivid)
+                .or_else(|_| compositor.CreateEffectFactory(&plain))?;
+            (factory, false)
+        }
+    };
     let brush = factory.CreateBrush()?;
-    brush.SetSourceParameter(
-        &HSTRING::from(BACKDROP),
-        &compositor.CreateHostBackdropBrush()?,
-    )?;
+    let backdrop: CompositionBrush = compositor.CreateHostBackdropBrush()?.cast()?;
+    brush.SetSourceParameter(&HSTRING::from(BACKDROP), &backdrop)?;
     brush.SetSourceParameter(&HSTRING::from(OUTLINE), outline)?;
-    brush.cast()
+    Ok((brush.cast()?, is_held))
 }

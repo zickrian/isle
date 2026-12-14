@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The agent loop's two ends on Windows (`crate::ai::think` is the loop), both on the assistant's worker: the AI,
-//! asked with a limit on how long one answer may take, and the computer. Tools that only read files run here on
-//! the worker; what `win::desk` does runs here too; what touches the island (its lists, its pages, the sound) is
-//! handed to the island's thread with a message and waited for, as isled hands the extension its actions; a command
-//! is offered there and, once the user says Run, run here to its end.
-
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};

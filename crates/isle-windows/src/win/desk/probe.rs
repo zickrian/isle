@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! A test build's own door to the desk (the cargo feature `probe`, never in a release): `isle.exe --desk file.json`
-//! does what the file asks, on a thread of its own as the assistant's worker would, writes what came of it to
-//! `file.json.out`, and leaves. The file holds one of `{"act": {…}}`, `{"tool": {…}}`, `{"run": {…}}` (the command
-//! is made by `desk::command` and run at once, the tester being the one who pressed Run; with `"dry": true` only
-//! made, with `"stop_after": seconds` stopped then, as Stop does) or `{"names": true}`.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;

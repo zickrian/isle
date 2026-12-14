@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What phone sharing knows of files: safe names for what a phone sends, types, and how a file is offered.
-//! Copied from isled (crates/isle-daemon/src/share/files.rs); Windows' own are `rename_new` and the names Windows
-//! would take otherwise (`sanitize`: the characters it refuses, a name's end, devices' names).
-
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -16,11 +12,8 @@ const FALLBACK: &str = "File from phone";
 /// What Windows refuses in a file's name, beside control characters and the two slashes.
 const REFUSED: [char; 7] = ['<', '>', ':', '"', '|', '?', '*'];
 
-/// A file name from a phone made safe to save: its last part only, no control, invisible or
-/// direction-changing characters, no leading dots (no hidden files, no `..`), at most `NAME_BYTES` with
-/// its extension kept. And a name Windows takes as it is: none of the characters it refuses (`C:x` would
-/// name a file elsewhere on the drive, `a:b` a hidden stream of `a`), no dots or spaces at its end (Windows
-/// drops them, so "a.exe." would show as one name and be another), and no device's name ("NUL", "COM1").
+/// A file name from a phone made safe to save: its last part only, no control, invisible or direction-changing
+/// characters, no leading dots (no hidden files, no `..`), at most `NAME_BYTES` with its extension kept.
 pub fn sanitize(raw: &str) -> String {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or_default();
     let cleaned: String = base

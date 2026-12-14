@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Clipboard history over D-Bus: the shell reports copies, isled keeps the list and images.
-//! Images are stored once per hash in `~/.local/share/isle/clips`, each with a thumbnail.
-
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Cursor};
@@ -31,9 +28,8 @@ const MAX_FILES: usize = 1000;
 /// File names a files item's preview lists at most: the card shows a few; Search still looks through them all.
 const PREVIEW_NAMES: usize = 50;
 
-/// Thumbnails are a card's picture at twice its pixels, sharp at 1× and 2×: Standard's card (136 CSS px wide,
-/// about 105 tall) and, with Settings → Size on Large, its taller card (166×162). CARD_PICTURE and LARGE_PICTURE in
-/// clipRules.js say how the cards show them.
+/// Thumbnails are a card's picture at twice its pixels, sharp at 1× and 2×: Standard's card (136 CSS px wide, about 105
+/// tall) and, with Settings → Size on Large, its taller card (166×162).
 const CARD_THUMB: (u32, u32) = (272, 216);
 const LARGE_THUMB: (u32, u32) = (332, 324);
 
@@ -615,9 +611,8 @@ impl ClipFiles {
     }
 }
 
-/// What of an image becomes a thumbnail of `thumb` pixels (`CARD_THUMB` or `LARGE_THUMB`): its middle cut to
-/// that shape and scaled down to it, or, for an image too small or thin to fill it, its middle at its own
-/// pixels, for the island to show sharp rather than blown up.
+/// What of an image becomes a thumbnail of `thumb` pixels (`CARD_THUMB` or `LARGE_THUMB`): its middle cut to that shape
+/// and scaled down to it, or, for an image too small or thin to fill it, its middle at its own pixels.
 #[derive(Debug, PartialEq, Eq)]
 struct ThumbPlan {
     x: u32,

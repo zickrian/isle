@@ -1,24 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! A toast as its app wrote it: Windows keeps each notification as the XML its app sent (the toast schema), and
-//! an Isle without a package identity reads them from Windows' own list (`win/toasts.rs`). Here is what that XML
-//! says, as far as a card and an alert show it: its words, the picture that leads it, the link a click opens, how
-//! urgent it is, and the buttons Isle can really press. Also which of Windows' rows are notifications to show,
-//! and which the user put away in Isle (Windows' list is only read, never written).
-//!
-//! Read with a small scanner of its own: the payloads are a few hundred bytes of plain elements and attributes, and
-//! one that is not well formed gives what was read before it broke, never an error.
-
 use crate::notifications::Button;
 
 /// At most this many buttons show, as GNOME's banner has them (MAX_NOTIFICATION_BUTTONS in alerts.js).
 pub const MOST_BUTTONS: usize = 3;
 /// A link longer than this is no link.
 const MOST_LINK: usize = 2048;
-/// Links any toast may have opened: the web, mail, and Windows' own settings. Any other scheme only where Windows
-/// registered it to the very app that sent the toast (`parse`'s `own`): an app may hand over to itself, never to a
-/// third program through a scheme of that program's (search, troubleshooters, help files, Office's).
+/// Links any toast may have opened: the web, mail, and Windows' own settings.
 const OPENED: [&str; 4] = ["http", "https", "mailto", "ms-settings"];
 /// Links never opened, whoever claims them: they name a file or run a script rather than hand over to an app.
 const NEVER: [&str; 8] = [
@@ -199,9 +188,8 @@ struct Binding {
     first_image: String,
 }
 
-/// The toast in `xml`. `data` holds what its app bound to it since (`{progressValue}`): a value written as
-/// `{key}` reads as that key's. `own` says whether a link's scheme is the sending app's own, as Windows registered
-/// it: only such a link, or one of OPENED, is kept.
+/// The toast in `xml`. `data` holds what its app bound to it since (`{progressValue}`): a value written as `{key}`
+/// reads as that key's.
 pub fn parse(xml: &str, data: &[(String, String)], own: &dyn Fn(&str) -> bool) -> Toast {
     let bound = |value: &str| -> String {
         value
@@ -374,9 +362,8 @@ fn progress(title: &str, status: &str, value: &str, said: &str) -> String {
         .join(" \u{b7} ")
 }
 
-/// A toast's `<action>` as a button Isle can press: one that opens a link, or Windows' own "dismiss". The others
-/// are answered by the app itself, which only Windows can reach: they are left out, never shown dead. One in the
-/// toast's menu (`contextMenu`) is no button.
+/// A toast's `<action>` as a button Isle can press: one that opens a link, or Windows' own "dismiss". The others are
+/// answered by the app itself, which only Windows can reach: they are left out, never shown dead.
 fn button(
     content: &str,
     arguments: &str,
@@ -427,9 +414,8 @@ pub fn link<'a>(text: &'a str, own: &dyn Fn(&str) -> bool) -> Option<&'a str> {
     (named && !never && opened && !rest.is_empty()).then_some(text)
 }
 
-/// Where a toast's picture is on this computer, if it is a file here: a path, a `file:` link, or the app's own
-/// folder (`ms-appdata:///local/…`, for the packaged app `app`); `local` is %LOCALAPPDATA%. One on the web is never
-/// fetched, and one inside the app's package is left to its logo.
+/// Where a toast's picture is on this computer, if it is a file here: a path, a `file:` link, or the app's own folder
+/// (`ms-appdata:///local/…`, for the packaged app `app`); `local` is %LOCALAPPDATA%.
 pub fn picture_file(
     picture: &str,
     app: &str,

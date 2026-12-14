@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The island's type: each style the GNOME stylesheet gives its words (size, weight, letter-spacing), at the
-//! display's scale and the island's size, and every line laid out once and kept: a frame while the island moves
-//! draws what it already has instead of laying its words out again.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -77,18 +73,16 @@ pub enum Style {
     AppsName,
     AppsTime,
     Segment,
-    /// A device's card: its name, its status ("Connected", "No battery info") and its level (`.isle-device-name`,
-    /// `.isle-device-status`, `.isle-device-level`); a touch smaller with three rows to the page
-    /// (`.isle-devices-dense`).
+    /// A device's card: its name and its status ("Connected", "No battery info") (`.isle-device-name`,
+    /// `.isle-device-status`); a touch smaller with three rows to the page.
     DeviceName,
     DeviceStatus,
-    DeviceLevel,
     DeviceNameDense,
     DeviceStatusDense,
-    DeviceLevelDense,
+    /// A battery's figure inside it (bold), sized to where it shows.
+    Battery(crate::battery::Place),
     /// The Usage page: `.isle-usage-name`, `.isle-usage-plan`, `.isle-usage-stamp` (and `.isle-usage-reset`,
-    /// `.isle-usage-plan-plain`, all 11 px), `.isle-usage-window`, `.isle-usage-percent`, `.isle-usage-empty`, and
-    /// the smaller ones with every plan on the page (`.small`).
+    /// `.isle-usage-plan-plain`, all 11 px), `.isle-usage-window`, `.isle-usage-percent`, `.isle-usage-empty`.
     UsageName,
     UsagePlan,
     UsageSmall,
@@ -126,8 +120,7 @@ pub enum Style {
 }
 
 /// The size (CSS px), weight and GNOME's letter-spacing (CSS px; drawn as `tracking` says) of `style`, at GNOME's
-/// Standard size (Windows has only it). The closed island's type is as in the top bar (`.isle-compact-in-bar`): the
-/// clock 16 px, its AM or PM 12.8, the song 13.5.
+/// Standard size (Windows has only it).
 fn spec(style: Style) -> (f64, f32, f64) {
     let (clock, tight) = (16.0, -0.15);
     let song = 13.5;
@@ -175,10 +168,9 @@ fn spec(style: Style) -> (f64, f32, f64) {
         Style::Segment => (12.0, 600.0, 0.0),
         Style::DeviceName => (14.0, 600.0, 0.0),
         Style::DeviceStatus => (12.0, 400.0, 0.0),
-        Style::DeviceLevel => (13.0, 600.0, 0.0),
         Style::DeviceNameDense => (13.0, 600.0, 0.0),
         Style::DeviceStatusDense => (11.0, 400.0, 0.0),
-        Style::DeviceLevelDense => (12.0, 600.0, 0.0),
+        Style::Battery(place) => (place.figure(), 700.0, 0.0),
         Style::UsageName => (15.0, 700.0, -0.2),
         Style::UsagePlan => (11.0, 600.0, 0.0),
         Style::UsageSmall => (11.0, 400.0, 0.0),
@@ -206,10 +198,7 @@ fn spec(style: Style) -> (f64, f32, f64) {
     }
 }
 
-/// The letter-spacing `style` is drawn with (CSS px). GNOME's numbers in `spec` are tuned for Inter, which runs
-/// loose; Segoe UI Variable's optical sizes are spaced for each size already, and Windows 11's type ramp (Caption
-/// 12, Body 14, Subtitle 20, Title 28) sets none. So none below 20 px, where Inter's tightening only crowds Segoe's
-/// letters; above, where Segoe's Display cut still sets large figures a little open, half of GNOME's.
+/// The letter-spacing `style` is drawn with (CSS px).
 fn tracking(style: Style) -> f64 {
     let (size, _, gnome) = spec(style);
     if size >= 20.0 { gnome / 2.0 } else { 0.0 }
@@ -311,6 +300,23 @@ impl Texts {
     pub fn unkept(&self, graphics: &Graphics, words: &str, style: Style) -> Result<Text> {
         let format = self.format(graphics, style)?;
         Text::new(graphics, words, &format, tracking(style) * self.scale)
+    }
+
+    /// `words` in `style` wrapped by word at `width` pixels, laid out now and not kept (a field's words on more than
+    /// one line), and how many lines that is.
+    pub fn unkept_wrapped(
+        &self,
+        graphics: &Graphics,
+        words: &str,
+        style: Style,
+        width: f64,
+    ) -> Result<(Text, usize)> {
+        let format = self.format(graphics, style)?;
+        let spacing = tracking(style) * self.scale;
+        let text = Text::wrapped(graphics, words, &format, spacing, width.max(1.0))?;
+        let mut count = 0u32;
+        let _ = unsafe { text.layout.GetLineMetrics(None, &mut count) };
+        Ok((text, count.max(1) as usize))
     }
 
     /// `words` in `style`, wrapped to `width` pixels on at most `lines` lines, the last ending in "…" when there is

@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! AI agent alerts, the same on every system: Claude Code and Codex run Isle's hook when they need the user or
-//! finish, and the island shows it. What a hook reads and answers (`payload`), Isle's hooks in the AIs' own JSON
-//! files (`hooks`), and here what the island is sent, checked and cut to size. isled carries it on D-Bus on Linux,
-//! Isle itself on a named pipe on Windows; the rules are these, once.
-
 pub mod hooks;
 pub mod payload;
 

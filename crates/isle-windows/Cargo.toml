@@ -1,6 +1,6 @@
 [package]
 name = "isle-windows"
-description = "Isle for Windows 11: the island, drawn by Windows' own compositor"
+description = "Isle for Windows: the island, drawn by Windows' own compositor"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

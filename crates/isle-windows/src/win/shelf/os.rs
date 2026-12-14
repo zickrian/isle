@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What the Shelf's files ask of Windows. Files dropped on the island come by OLE drag and drop, the island's
-//! window a drop target (GNOME has its GTK helper window, crates/isle-shelf, for this); a file dragged out goes as
-//! Explorer's own data for it (its path as CF_HDROP and the shell's formats), so any app takes it as if from
-//! Explorer, as a copy (the shelf never moves files: DROPEFFECT_COPY, as the helper's gdk::DragAction::COPY). A
-//! file copied, opened, shown in its folder or saved into Downloads is done on a thread of its own: a slow disk or
-//! a network share never holds the island up.
-
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -114,9 +107,7 @@ fn dropped_paths(data: &IDataObject) -> Option<Vec<String>> {
     }
 }
 
-/// The island's window as a drop target: what comes and goes is the app's to answer (`App::shelf_drag_*`). Windows'
-/// drag image helper is told of each step, so the picture of what is dragged (a file's icon, its name) stays under
-/// the pointer over the island as it does over Explorer.
+/// The island's window as a drop target: what comes and goes is the app's to answer (`App::shelf_drag_*`).
 #[implement(IDropTarget)]
 pub struct Target {
     hwnd: HWND,
@@ -274,9 +265,7 @@ pub struct ClipboardImage {
 }
 
 /// Copies the file at `path`: a PNG as the picture (chats paste it as one), anything else as the file, as Explorer
-/// copies it (files.js's `_copy`). A picture is read on a thread and handed to the island's window (`message`,
-/// `kind` as its wParam) to put on the clipboard, which wants a window; a file goes there from its own thread.
-/// A picture read for the clipboard, and whether it is a history item put back (left out of the history then).
+/// copies it (files.js's `_copy`).
 pub type Picture = Arc<Mutex<Option<(ClipboardImage, bool)>>>;
 
 pub fn copy(hwnd: HWND, path: &str, message: u32, kind: usize, picture: Picture) {

@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Home: a card for each page with a tab, side by side in the tabs' order, each the page at a glance. A card's body
-// opens its page; its controls (play, the timer's start, a reminder's tick) act in place. Which cards fit and how wide
-// the island is are homeRules.js's. Cards ask for nothing while Home is closed: each listens, and the pages that read
-// (Music's position, System's samples, Apps' totals) read for it, only while Home shows. See docs/product-spec.md.
-
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
@@ -13,6 +8,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {LOW_BATTERY} from '../batteryRules.js';
 import {timerColor} from '../compact.js';
 import {VERTICAL, iconSize, px} from '../compat.js';
 import {LARGE_PAGE_HEIGHT, PAGE_HEIGHT, TABS} from '../expanded.js';
@@ -22,7 +18,7 @@ import {MonthGrid, startOfDay} from '../monthGrid.js';
 import {showsClosed} from '../playback.js';
 import {notificationIcon, plainBody} from '../notifications.js';
 import {shownText} from '../notificationRules.js';
-import {LOW_BATTERY, Lines, Ring, deviceIcon, icon, iconButton, label, setButtonIcon, wrapLines} from '../widgets.js';
+import {Lines, Ring, deviceIcon, icon, iconButton, label, setButtonIcon, wrapLines} from '../widgets.js';
 import {notificationBadge} from './notifications.js';
 import {Page} from './page.js';
 import {DEFAULT_STATE, remainingMs} from './timer.js';
@@ -36,6 +32,8 @@ const MAX_ROWS = 3;
 const MAX_NEWS = 2;
 /** A ticked reminder waits this long before it is done, so a second tap undoes it (as on the Reminders page). */
 const TICK_LINGER_MS = 900;
+/** The line drawn through a ticked reminder's words (the Reminders page's). */
+const STRIKE_MS = 180;
 /** A caption's icon, as bright as its name (0.6). */
 const CAPTION_ICON_OPACITY = 153;
 /** The stylesheet's room in a card (CSS px): a card's padding, the caption line (Large's taller) and the space under
@@ -468,19 +466,56 @@ export const HomePage = GObject.registerClass({
             ticked.delete(id);
             this.daemon.call('todo', 'SetDone', id, true);
         };
-        const tick = (task, check) => {
+        // Each line of the title struck in turn, as wide as its own words (the Reminders page strikes its one line).
+        const strike = (title, strikes) => {
+            // Its lines as drawn: the label's own layout, wrapped and cut as shown, at the display's scale (a fresh
+            // layout breaks a long title elsewhere on a 200% display). An iterator: GNOME 46's GJS throws on a line.
+            const text = title.child.clutter_text;
+            const scale = text.get_resource_scale();
+            // What it was given: its `width` is what it would like, while a new style waits to be laid out.
+            const room = Math.floor(title.child.get_allocation_box().get_width());
+            const lines = [];
+            const each = text.get_layout().get_iter();
+            do {
+                const [, {y, width, height}] = each.get_line_extents();
+                if (width > 0)
+                    lines.push({width: Math.min(room, width / Pango.SCALE / scale), middle: (y + height / 2) / Pango.SCALE / scale});
+            } while (lines.length < 2 && each.next_line());
+            const widths = lines.map(line => line.width);
+            const count = lines.length;
+            const whole = widths.reduce((sum, width) => sum + width, 0) || 1;
+            let delay = 0;
+            strikes.destroy_all_children();
+            widths.forEach((width, i) => {
+                const line = new St.Widget({style_class: 'isle-reminder-strike', scale_x: 0, width,
+                    x: 0, y: Math.round(lines[i].middle - 0.75)});
+                line.set_pivot_point(0, 0.5);
+                strikes.add_child(line);
+                const duration = Math.round(STRIKE_MS * width / whole);
+                line.ease({scale_x: 1, delay, duration, mode: count > 1 ? Clutter.AnimationMode.LINEAR : Clutter.AnimationMode.EASE_OUT_QUAD});
+                delay += duration;
+            });
+        };
+        const tick = (task, check, title, strikes) => {
             if (ticked.has(task.id)) {
                 ticked.delete(task.id);
                 this.cancel(`tick-${task.id}`);
                 check.remove_style_pseudo_class('checked');
                 check.accessible_name = `Mark “${task.title}” as done`;
                 check.child.scale_x = check.child.scale_y = 0;
+                title.child.remove_style_class_name('done');
+                for (const line of strikes.get_children()) {
+                    line.remove_transition('scale-x');
+                    line.ease({scale_x: 0, duration: STRIKE_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+                }
                 return;
             }
             ticked.set(task.id, check);
             check.add_style_pseudo_class('checked');
             check.accessible_name = `“${task.title}” is done: undo`;
             check.child.ease({scale_x: 1, scale_y: 1, duration: 200, mode: Clutter.AnimationMode.EASE_OUT_BACK});
+            title.child.add_style_class_name('done');
+            strike(title, strikes);
             this.later(`tick-${task.id}`, TICK_LINGER_MS, () => done(task.id));
         };
         const update = () => {
@@ -497,11 +532,19 @@ export const HomePage = GObject.registerClass({
                     dot.set_pivot_point(0.5, 0.5);
                     const check = new St.Button({style_class: 'isle-reminder-check', child: dot,
                         accessible_name: `Mark “${task.title}” as done`, can_focus: true, y_align: Clutter.ActorAlign.START});
-                    check.connect('clicked', () => tick(task, check));
                     const row = new St.BoxLayout({style_class: 'isle-home-reminder'});
                     row.add_child(check);
-                    // On up to two lines, as many reminders as the card holds whole.
-                    row.add_child(wrapped(task.title, 'isle-home-row-title', 2));
+                    // On up to two lines, as many reminders as the card holds whole; the strike lies over them.
+                    const title = wrapped(task.title, 'isle-home-row-title', 2);
+                    // Over the whole title, and no part of how wide the row asks to be.
+                    const strikes = new Clutter.Actor({layout_manager: new Clutter.FixedLayout(), x_expand: true,
+                        y_expand: true, min_width: 0, natural_width: 0, min_height: 0, natural_height: 0});
+                    const titleBox = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true,
+                        y_align: Clutter.ActorAlign.START});
+                    titleBox.add_child(title);
+                    titleBox.add_child(strikes);
+                    row.add_child(titleBox);
+                    check.connect('clicked', () => tick(task, check, title, strikes));
                     rows.add_child(row);
                 }
                 rows._fitted = this._fitRows('reminders', rows, open.length, more);

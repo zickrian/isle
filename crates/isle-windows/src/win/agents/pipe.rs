@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The named pipe between an AI's hook and the running Isle: `\\.\pipe\isle-agents-<user's SID>-<session>`, which
-//! only this user can open, never from another computer, one JSON line each way. Each end checks the other is this
-//! user: a pipe of that name made first by someone else is never answered by, nor told anything.
-
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{

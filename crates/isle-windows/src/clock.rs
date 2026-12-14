@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The island's clock as words, as the GNOME island writes it (gnome-extension/src/format.js): "18:06", or "6:06"
-//! and "PM" beside it with a 12-hour clock; the day as "Thu 26", and in the open island's header "Thu 26 Nov".
-
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",

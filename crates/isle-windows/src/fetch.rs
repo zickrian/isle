@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! How much of a server's answer Isle takes (win/http.rs, and the update's download in win/updates.rs): a body is
-//! read a piece at a time, and dropped once it is larger than its use needs or than the server said it would be.
-
 /// The most of a body read for the lyrics, the AI plans' usage and the update check: JSON, the largest GitHub's
 /// list of 30 releases (533 KB on 2026-12-02).
 pub const MOST_BODY: u64 = 8 << 20;

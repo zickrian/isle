@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The resting island: the clock, a moon before it in Do Not Disturb, between one sign on each side. Left: the first
-// live activity (recording, call, music, the timer's ring). Right: a warning, a call's muted microphone, the next
-// activity's sign, or what goes with the first (the song's bars); then the privacy dots. It is as wide as what it
-// shows: both sides as wide as the wider, each sign as far in from its end as from the top and bottom.
-
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
@@ -25,10 +20,8 @@ import {watchClock} from './wallClock.js';
 import {leftOf} from './timerRules.js';
 import {Art, Bars, PrivacyDots, RecordingDot, Ring, icon, restsAt} from './widgets.js';
 
-/** Sizes hanging below the top bar, and inside it with smaller text, in CSS pixels. `clock` is the
- * island with nothing beside the clock, and the least it gets beside an activity. The timer's ring and the music bars
- * are as wide as the cover (see barRules.js `fitSigns`); every size is even, as the island's heights are, so each sign
- * is centred to the pixel. */
+/** Sizes hanging below the top bar, and inside it with smaller text, in CSS pixels. `clock` is the island with
+ * nothing beside the clock, and the least it gets beside an activity. */
 const SIZES = {
     hanging: {clock: 152, art: 24, artRadius: 6, moon: 14, call: 16, bot: 19.5},
     // In the bar (34 px with the island in it, see the stylesheet) a sign is 3 px clear of the island above and
@@ -78,8 +71,7 @@ const MEASURE_SCALE = 8;
 let measureContext = null;
 
 /** How wide `label`'s text is in its stylesheet's px (Text Size's zoom already in them), as St draws it (its font,
- * figures and letter spacing), but the same at every display scale: at 2, the drawn time is hinted a few pixels wider
- * than at 1, and the island was with it. */
+ * figures and letter spacing), but the same at every display scale: at 2. */
 function textWidth(label) {
     measureContext ??= PangoCairo.FontMap.get_default().create_context();
     const node = label.get_theme_node();

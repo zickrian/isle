@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Isle's Settings window: GSettings for the island and the assistant, plus what isled keeps itself
-// (clipboard history, AI models, and the timer's lengths when every setting is reset), over D-Bus.
-
 import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
@@ -1083,8 +1080,7 @@ function setPageShortcut(settings, page, accelerator) {
 }
 
 /** The Shelf's or the Calendar's shortcut, one shortcut a page: Super+V shows on the page it opens. Given another,
- * that page lets Super+V go to the other one (Clipboard, or Calendar); given Super+V, it takes it from the other. The
- * Clipboard page's Super+V choice is the same setting. */
+ * that page lets Super+V go to the other one (Clipboard, or Calendar); given Super+V, it takes it from the other. */
 function superVPageRow(settings, name, title) {
     const key = `shortcut-${name}`;
     const row = new Adw.ActionRow({title, activatable: true});

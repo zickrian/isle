@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// App usage: times the application in front and sends its stretches to isled, which keeps the days.
-// Event driven: focus changes, the five-minute idle pause and its wake, and the Apps page asking move
-// the session; stretches wait in the extension and go at most once a minute. See docs/product-spec.md.
-
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';

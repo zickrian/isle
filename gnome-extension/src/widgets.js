@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Small building blocks shared by the island's views.
-
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import GdkPixbuf from 'gi://GdkPixbuf';
@@ -11,9 +9,12 @@ import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
 import Graphene from 'gi://Graphene';
 import Pango from 'gi://Pango';
+import PangoCairo from 'gi://PangoCairo';
 import St from 'gi://St';
 
 import {cssLength, displayScale, iconSize, onUiScale, px, uiScale} from './compat.js';
+import {BATTERY_COLORS, BATTERY_OUTLINE, batteryGeometry, batteryName, batteryState, boltPath, boltWidth, shownPercent}
+    from './batteryRules.js';
 import {backgroundScale} from './pictureRules.js';
 import * as Theme from './theme.js';
 import {loudestOf, waveLevel} from './cavaCore.js';
@@ -96,9 +97,6 @@ export function deviceIcon(name) {
     return hasOwnIcon(name) ? name : 'isle-bluetooth-symbolic';
 }
 
-/** At or under this percentage a battery is low: its ring turns red. */
-export const LOW_BATTERY = 20;
-
 /** `gicon` in Isle's own style when Isle draws it (GNOME's OSD and device icons), else as it is. */
 export function ownIcon(gicon) {
     const names = gicon instanceof Gio.ThemedIcon ? gicon.get_names() : [];
@@ -152,11 +150,14 @@ class Lines extends St.Bin {
     /** How many lines `words` take at `width` stage px, wrapped as the label wraps them. */
     _lineCount(words, width) {
         const text = this.child.clutter_text;
-        const layout = text.create_pango_layout(words);
-        // From its name: the text's own description is not ours to hold.
-        layout.set_font_description(Pango.font_description_from_string(text.font_name));
+        // A copy of its own layout: its type and attributes at the display's scale, as the label lays it out (one made
+        // from the font's name at scale 1 could wrap a line that fits only just).
+        const layout = text.get_layout().copy();
+        layout.set_text(words, -1);
+        layout.set_ellipsize(Pango.EllipsizeMode.NONE);
+        layout.set_height(-1);
         layout.set_wrap(Pango.WrapMode.WORD_CHAR);
-        layout.set_width(Math.floor(width * Pango.SCALE));
+        layout.set_width(Math.floor(width * text.get_resource_scale() * Pango.SCALE));
         return layout.get_line_count();
     }
 
@@ -168,9 +169,8 @@ class Lines extends St.Bin {
         this._endAtWord(Math.floor(content.get_width()));
     }
 
-    /** Past its lines, the text ends in "…" after a whole word, where Pango would cut one: the words that fit
-     * with it found once per width (a few layouts, halving the count each time), never per frame. A single word
-     * too long for the lines is left to Pango. */
+    /** Past its lines, the text ends in "…" after a whole word, where Pango would cut one: the words that fit with
+     * it found once per width (a few layouts, halving the count each time), never per frame. */
     _endAtWord(width) {
         const label = this.child;
         if (!label || width <= 0)
@@ -267,8 +267,7 @@ export function iconButton(iconName, styleClass, onClick, {size = 16, accessible
 const GEAR_ICON = 15;
 
 /** Centres `button`, the last on a page's right edge, under the header's gear, whose icon ends on that edge: a
- * button wider than that icon hangs past the edge by half the difference, so every page's last icon and the gear
- * share one middle, down the island. `when` (optional) says whether it is the last just now. */
+ * button wider than that icon hangs past the edge by half the difference. */
 export function underGear(button, when = () => true) {
     const hang = () => {
         // Not measured before it is on the stage (St can't style it there): its first width, laid out, comes later.
@@ -619,6 +618,155 @@ export const Ring = GObject.registerClass({
     }
 });
 
+/** A rounded rectangle's outline as the current path. */
+function roundedRect(cr, x, y, width, height, radius) {
+    const r = Math.min(radius, width / 2, height / 2);
+    cr.newSubPath();
+    cr.arc(x + width - r, y + r, r, -Math.PI / 2, 0);
+    cr.arc(x + width - r, y + height - r, r, 0, Math.PI / 2);
+    cr.arc(x + r, y + height - r, r, Math.PI / 2, Math.PI);
+    cr.arc(x + r, y + r, r, Math.PI, 3 * Math.PI / 2);
+    cr.closePath();
+}
+
+/** A battery on its side with its percentage inside, the level filling it from the left (batteryRules.js); a bolt
+ * beside the number while charging. Drawn again only when what it shows or its size changes. */
+export const BatteryPill = GObject.registerClass(
+class BatteryPill extends St.DrawingArea {
+    /** `size`: the body's [width, height] in CSS px (BATTERY_SIZES). */
+    _init([width, height]) {
+        super._init({y_align: Clutter.ActorAlign.CENTER});
+        this._width = width;
+        this._height = height;
+        this._percent = null;
+        this._charging = false;
+        onUiScale(this, scale => this.set_size(Math.ceil(batteryGeometry(width, height, 0).total * scale), height * scale));
+    }
+
+    /** Shows `value` (a reported level, rounded), charging or not; null hides it. */
+    setLevel(value, charging = false) {
+        const percent = shownPercent(value);
+        this.visible = percent !== null;
+        if (percent === this._percent && charging === this._charging)
+            return;
+        this._percent = percent;
+        this._charging = charging;
+        this.accessible_name = percent === null ? '' : batteryName(percent, charging);
+        this.queue_repaint();
+    }
+
+    vfunc_repaint() {
+        const cr = this.get_context();
+        // Off the stage it has no font yet; St draws it again once it is styled there.
+        if (this._percent !== null && this.get_stage())
+            this.drawOn(cr, this.get_surface_size()[1]);
+        cr.$dispose();
+    }
+
+    /** Draws it on `cr`, `surfaceHeight` px tall (on its own surface, or one a test reads back). */
+    drawOn(cr, surfaceHeight) {
+        // Drawn in CSS px, whatever the display's scale and Text Size.
+        cr.scale(surfaceHeight / this._height, surfaceHeight / this._height);
+        const g = batteryGeometry(this._width, this._height, this._percent);
+        const color = BATTERY_COLORS[batteryState(this._percent, this._charging)];
+
+        if (g.full) {
+            cr.setSourceRGBA(...color);
+            roundedRect(cr, 0, 0, this._width, this._height, g.radius);
+            cr.fill();
+        } else {
+            cr.setSourceRGBA(...BATTERY_OUTLINE);
+            cr.setLineWidth(g.line);
+            roundedRect(cr, g.line / 2, g.line / 2, this._width - g.line, this._height - g.line, g.radius - g.line / 2);
+            cr.stroke();
+            if (g.fill > 0) {
+                cr.save();
+                roundedRect(cr, g.inner.x, g.inner.y, g.inner.width, g.inner.height, g.inner.radius);
+                cr.clip();
+                cr.setSourceRGBA(...color);
+                cr.rectangle(g.inner.x, g.inner.y, g.fill, g.inner.height);
+                cr.fill();
+                cr.restore();
+            }
+        }
+        // The cap, square against the body and round at its end.
+        const {cap} = g;
+        const round = Math.min(cap.width, cap.height / 2);
+        cr.setSourceRGBA(...(g.full ? color : BATTERY_OUTLINE));
+        cr.moveTo(cap.x, cap.y);
+        cr.arc(cap.x + cap.width - round, cap.y + round, round, -Math.PI / 2, 0);
+        cr.arc(cap.x + cap.width - round, cap.y + cap.height - round, round, 0, Math.PI / 2);
+        cr.lineTo(cap.x, cap.y + cap.height);
+        cr.closePath();
+        cr.fill();
+
+        const glyphs = this._glyphs(cr, g);
+        // The number and bolt in white over the empty part, in the island's own dark over the fill, so they read
+        // at any level and in any colour.
+        const edge = g.full ? this._width : g.inner.x + g.fill;
+        cr.save();
+        cr.rectangle(edge, 0, this._width - edge, this._height);
+        cr.clip();
+        glyphs();
+        cr.setSourceRGBA(1, 1, 1, 1);
+        cr.fill();
+        cr.restore();
+        cr.save();
+        cr.rectangle(0, 0, edge, this._height);
+        cr.clip();
+        glyphs();
+        cr.setSourceRGBA(...Theme.solid(), 1);
+        cr.fill();
+        cr.restore();
+    }
+
+    /** Lays out the number (and bolt) centred in the body, smaller if it would not fit; returns what adds them to
+     * the path. */
+    _glyphs(cr, g) {
+        const layout = PangoCairo.create_layout(cr);
+        const font = this.get_theme_node().get_font().copy();
+        font.set_weight(Pango.Weight.BOLD);
+        const attributes = new Pango.AttrList();
+        attributes.insert(Pango.attr_font_features_new('tnum'));
+        layout.set_attributes(attributes);
+        layout.set_text(String(this._percent), -1);
+        const measure = size => {
+            font.set_absolute_size(size * Pango.SCALE);
+            layout.set_font_description(font);
+            const [ink] = layout.get_extents();
+            const scale = Pango.SCALE;
+            const text = {x: ink.x / scale, y: ink.y / scale, width: ink.width / scale, height: ink.height / scale};
+            const gap = this._charging ? 0.08 * this._height : 0;
+            const bolt = this._charging ? boltWidth(text.height * 1.05) : 0;
+            return {text, gap, bolt, width: text.width + gap + bolt};
+        };
+        let fit = measure(g.fontSize);
+        const room = g.inner.width - 2;
+        if (fit.width > room)
+            fit = measure(g.fontSize * room / fit.width);
+        const {text, gap, bolt} = fit;
+        const left = (this._width - fit.width) / 2;
+        const top = (this._height - text.height) / 2;
+        return () => {
+            cr.moveTo(left - text.x, top - text.y);
+            PangoCairo.layout_path(cr, layout);
+            if (!bolt)
+                return;
+            const height = text.height * 1.05;
+            for (const [op, ...args] of boltPath(left + text.width + gap, (this._height - height) / 2, height)) {
+                if (op === 'M')
+                    cr.moveTo(...args);
+                else if (op === 'L')
+                    cr.lineTo(...args);
+                else if (op === 'C')
+                    cr.curveTo(...args);
+                else
+                    cr.closePath();
+            }
+        };
+    }
+});
+
 /** One equaliser bar. It tells Clutter it draws across its whole row, so the bars' redraws make one rectangle a
  * frame: four small ones apart cost the shell half as much again to paint. */
 const Bar = GObject.registerClass(
@@ -897,8 +1045,7 @@ export function forEachChild(path, callback, cancellable = null) {
 }
 
 /** What to show of the cover at `path`: a small copy, decoded and saved off the main thread (St decodes a background
- * image whole in the frame that first paints it, tens of milliseconds for a big cover); `path` itself when no copy
- * could be saved; or null for none, or one that is unreadable or too big, which is then never loaded again. */
+ * image whole in the frame that first paints it, tens of milliseconds for a big cover). */
 export const smallCover = memoByFile(async path => {
     if (!path)
         return null;
@@ -979,9 +1126,7 @@ export const smallCover = memoByFile(async path => {
 });
 
 /** A PNG file drawn over its `frame` as St draws a `background-image` there: sized by `size` ('cover', 'contain',
- * '<w>px' or 'auto <h>px', in CSS px), centred, filling the frame's rounded box. St keeps every picture file it
- * loads for a background, and a GLib source watching it, until GNOME Shell ends (about 140 KB each on GNOME 50):
- * a cover per song and a card per copied picture added up. This keeps one surface, let go with the picture. */
+ * '<w>px' or 'auto <h>px', in CSS px), centred, filling the frame's rounded box. */
 export const Picture = GObject.registerClass(
 class Picture extends St.DrawingArea {
     _init(frame) {
@@ -1029,8 +1174,7 @@ class Picture extends St.DrawingArea {
     }
 
     /** As St's `st_theme_node_prerender_background`: the picture as a pattern scaled and centred, filling the
-     * frame's outline with its corners' radii. A repaint asked for off the stage (a new cover for a sign not on show:
-     * the canvas draws at once) waits: its frame has no style there, and it is drawn again as it gets one. */
+     * frame's outline with its corners' radii. */
     vfunc_repaint() {
         const cr = this.get_context();
         const [width, height] = this.get_surface_size();
@@ -1586,8 +1730,7 @@ export const Slider = GObject.registerClass({
     }
 
     /** The played part, from the left to the knob: the plain line, its lower edge still, its upper edge rising in
-     * soft swells as loud as the music is, which drift along and sink to nothing at both ends, so it meets the start
-     * and the knob as the plain line does. Silent, it is the plain line. */
+     * soft swells as loud as the music is, which drift along and sink to nothing at both ends. */
     _drawWave(area) {
         const cr = area.get_context();
         const [width, height] = area.get_surface_size();

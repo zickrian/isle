@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The focus timer on Windows: `isle-core`'s Pomodoro (the same as isled's on Linux), its lengths and its progress
-//! saved beside Settings (`timer.json`), so a running or paused session outlives a restart, and the words the
-//! island shows for it (the Timer page's, timer.js; its alerts', alerts.js).
-
 use std::path::Path;
 
 use isle_core::pomodoro::{Phase, Pomodoro, PomodoroConfig, PomodoroView, TimerState, Transition};
@@ -130,9 +126,7 @@ pub struct Timer {
 }
 
 impl Timer {
-    /// The timer as saved at `path`, or a fresh one; and whether it was read whole (or there was none). A file that
-    /// isn't the timer is moved aside to `timer.json.corrupt`, so the lengths it held are not lost to the next save;
-    /// one there but unreadable is never saved over.
+    /// The timer as saved at `path`, or a fresh one; and whether it was read whole (or there was none).
     pub fn load(path: &Path) -> (Self, bool) {
         let (mut saved, writable, whole): (Saved, bool, bool) = match std::fs::read(path) {
             Ok(bytes) => match serde_json::from_slice(&bytes) {

@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The island's sizes in each state, in CSS pixels (scaled by the display's DPI before drawing): open, an alert and
-//! the assistant as the GNOME island has them on a display without a top bar; closed, as it is in the top bar (a
-//! 30 px notch, or a 28 px pill 3 px from the top), the compact island GNOME's users see (gnome-extension/src/
-//! controller.js, compact.js, expanded.js and peek.js).
-
 use crate::settings::{Settings, Shape};
 use crate::shape::Outline;
 
@@ -45,9 +40,8 @@ pub fn voice(settings: &Settings, width: f64, height: f64) -> Target {
 /// The tallest the assistant gets: the conversation at its tallest (voice.js's CHAT_MAX_HEIGHT) below a pill's gap.
 pub const VOICE_TALLEST: f64 = PILL_GAP + crate::voice::CHAT_MAX_HEIGHT;
 
-/// The closed notch hangs this deep below the screen's top, as in GNOME's top bar (its 30 px there); its bottom
-/// corners and its shoulders too (IN_BAR_RADIUS, IN_BAR_SHOULDER). One height on Windows, Isle's own: Settings
-/// has no "Island height" there (docs/platforms.md).
+/// The closed notch hangs this deep below the screen's top, as in GNOME's top bar (its 30 px there); its bottom corners
+/// and its shoulders too (IN_BAR_RADIUS, IN_BAR_SHOULDER).
 pub const CLOSED_HEIGHT: f64 = 30.0;
 pub const CLOSED_RADIUS: f64 = 10.0;
 pub const CLOSED_SHOULDER: f64 = 7.0;
@@ -59,9 +53,7 @@ pub const PILL_CLOCK: f64 = 116.0;
 pub const PILL_GAP: f64 = 8.0;
 pub const PILL_CLOSED_GAP: f64 = 3.0;
 pub const PILL_HEIGHT: f64 = 28.0;
-/// An alert: at most this wide, this tall, its shoulders (peek.js, PEEK_SHOULDER). Its corners are a third of its
-/// height, as the closed notch's and the assistant's are of theirs: hung from the screen's edge it reads as the
-/// notch grown, not as half a capsule. A pill's alert floats, and is the capsule GNOME's is (PEEK_RADIUS).
+/// An alert: at most this wide, this tall, its shoulders (peek.js, PEEK_SHOULDER).
 pub const ALERT_MAX_WIDTH: f64 = 380.0;
 /// The narrowest a song's alert gets (CSS px): a short title and artist ("20 Min", "Lil Uzi Vert") keep a
 /// notification's room, the cover at the left and the words after it, rather than shrinking to a sliver.
@@ -77,16 +69,14 @@ pub fn alert_width(content: f64, song: bool) -> f64 {
     }
 }
 /// An alert that asks (a command to run, an agent's permission) is as wide as its words and its buttons on one line
-/// need, up to this (decision.rs; peek.js's ACTIONS_WIDTH): the island grows as wide as the alert it shows, never
-/// narrower, so nothing of it is cut at the island's edge.
+/// need, up to this (decision.rs; peek.js's ACTIONS_WIDTH): the island grows as wide as the alert it shows.
 pub const ASKING_MAX_WIDTH: f64 = 560.0;
 pub const ALERT_HEIGHT: f64 = 50.0;
 pub const ALERT_RADIUS: f64 = 18.0;
 pub const PILL_ALERT_RADIUS: f64 = 28.0;
 pub const ALERT_SHOULDER: f64 = 13.0;
-/// Open: its width, the header of tabs above the page, the page's height, its corners and shoulders
-/// (EXPANDED_WIDTH, HEADER_WITHOUT_BAR, PAGE_HEIGHT, EXPANDED_RADIUS, EXPANDED_SHOULDER), and the room round the page
-/// (20 px from the sides and the bottom).
+/// Open: its width, the header of tabs above the page, the page's height, its corners and shoulders (EXPANDED_WIDTH,
+/// HEADER_WITHOUT_BAR, PAGE_HEIGHT, EXPANDED_RADIUS, EXPANDED_SHOULDER), and the room round the page.
 pub const OPEN_WIDTH: f64 = 600.0;
 pub const HEADER: f64 = 32.0;
 pub const PAGE_HEIGHT: f64 = 150.0;
@@ -113,8 +103,7 @@ pub fn small_tab(shape: Shape) -> Target {
 }
 
 /// How far in from the closed island's ends its signs sit, in pixels, for a body `body` px tall with corners of
-/// `corner`, a cover `square` px with corners of `art_radius`: as far as from the top and bottom, and no nearer the
-/// corner than its radius less the cover's (compact.js's `_fit`, the row's padding).
+/// `corner`, a cover `square` px with corners of `art_radius`: as far as from the top and bottom.
 pub fn closed_inset(body: f64, corner: f64, square: f64, art_radius: f64) -> f64 {
     ((body - square) / 2.0)
         .round()
@@ -122,9 +111,8 @@ pub fn closed_inset(body: f64, corner: f64, square: f64, art_radius: f64) -> f64
         .max(0.0)
 }
 
-/// The least room between the closed island's ends and the ink of a word or a thin sign at them (the ring, the
-/// minutes, the bars, a glyph, the privacy dots), in CSS px: never cramped against the edge. A cover keeps the
-/// island's own inset, which follows its corner.
+/// The least room between the closed island's ends and the ink of a word or a thin sign at them (the ring, the minutes,
+/// the bars, a glyph, the privacy dots), in CSS px: never cramped against the edge.
 pub const MIN_INK: f64 = 6.0;
 
 /// How far in from its end a closed end's content starts, in pixels: the island's `inset`, or more, so that ink
@@ -152,9 +140,8 @@ pub fn minutes_slot(square: f64, words: f64) -> f64 {
     square + 2.0 * ((words - square) / 2.0).ceil().max(0.0)
 }
 
-/// Where the minutes left start so their ink (not their advance) ends at `end`, the island's end less its inset,
-/// as far in as the ring's ink opposite begins (compact.js's `InkEndLayout`): `width` their advance, `after` the
-/// room their last figure leaves after its ink. Whole pixels.
+/// Where the minutes left start so their ink (not their advance) ends at `end`, the island's end less its inset, as far
+/// in as the ring's ink opposite begins (compact.js's `InkEndLayout`): `width` their advance.
 pub fn minutes_x(end: f64, width: f64, after: f64) -> f64 {
     (end - width + after).round()
 }
@@ -171,10 +158,8 @@ pub fn split_parted(since: std::time::Duration) -> f64 {
     crate::motion::Curve::OutCubic.at(since.as_secs_f64() / SPLIT_PART.as_secs_f64())
 }
 
-/// A split pill's capsules after the first, one for each of the `next` activities (the second and third,
-/// compact.js's `_secondary` and `_tertiary`): circles `diameter` across, the pill's height, SPLIT_GAP apart,
-/// joined as far as `parted` has come. None while Split pills is off, on a notch, or with one activity only (it,
-/// its companion, and the clock keep the one capsule).
+/// A split pill's capsules after the first, one for each of the `next` activities (the second and third, compact.js's
+/// `_secondary` and `_tertiary`): circles `diameter` across, the pill's height, SPLIT_GAP apart.
 pub fn split(
     shape: Shape,
     on: bool,
@@ -216,12 +201,8 @@ pub const OPEN_SHARE: f64 = 0.4;
 /// open island is `OPEN_SHARE` of it at most, and room for it at its tallest.
 pub const FULL_SIZE_FROM: (f64, f64) = (OPEN_WIDTH / OPEN_SHARE, 720.0);
 
-/// The island fitted to its display, on top of Windows' scale for it. Isle follows that scale as every Windows
-/// program does: its type is as large as Windows' own, larger as the user turns the scale up. Where that would
-/// make the open island more than `OPEN_SHARE` of the screen's width (a small laptop at a high scale: 1920×1080 at
-/// 150%), the island and its type are smaller by as much as the screen falls short, so it keeps its proportion to
-/// the screen; never under 70%, where its words would stop being readable (Windows' Text size makes them larger:
-/// `zoom`). `width` and `height` are the display's in Windows' own pixels.
+/// The island fitted to its display, on top of Windows' scale for it. Isle follows that scale as every Windows program
+/// does: its type is as large as Windows' own, larger as the user turns the scale up.
 pub fn fit(width: f64, height: f64) -> f64 {
     if width <= 0.0 || height <= 0.0 {
         return 1.0;
@@ -235,10 +216,8 @@ pub fn fit(width: f64, height: f64) -> f64 {
 /// again, the open island would cover most of a laptop's screen for a strip that sits over everything.
 pub const TEXT_MOST: f64 = 1.5;
 
-/// How much larger the island is drawn for Windows' Text size `text` (1 to 2.25): all of it together, its words and
-/// the shapes that hold them, so nothing in it is laid out anew; at most `TEXT_MOST`, and only as far as the display
-/// (`width` × `height` of the island's own pixels, its scale and fit already taken) still holds the island's window
-/// at its largest (`room`). Never smaller than without.
+/// How much larger the island is drawn for Windows' Text size `text` (1 to 2.25): all of it together, its words and the
+/// shapes that hold them, so nothing in it is laid out anew; at most `TEXT_MOST`, and only as far as the display.
 pub fn zoom(text: f64, width: f64, height: f64, room: (f64, f64)) -> f64 {
     if room.0 <= 0.0 || room.1 <= 0.0 || !text.is_finite() {
         return 1.0;
@@ -383,9 +362,8 @@ pub fn outline(
     }
 }
 
-/// The widest and tallest the island ever gets with `settings`, in CSS pixels, shoulders included: the window's
-/// size, so it is made once and never resized while the island moves (springs overshoot a little: room for it).
-/// How much past its size the window leaves room for the springs' overshoot.
+/// The widest and tallest the island ever gets with `settings`, in CSS pixels, shoulders included: the window's size,
+/// so it is made once and never resized while the island moves (springs overshoot a little: room for it).
 pub const OVERSHOOT: f64 = 1.06;
 
 pub fn room(settings: &Settings) -> (f64, f64) {
@@ -411,12 +389,8 @@ pub fn room(settings: &Settings) -> (f64, f64) {
     )
 }
 
-/// How far below its display's top (`top`) the island's window hangs, in pixels: from where the work area begins,
-/// below the toolbars other apps keep at the top, but never below the start of Isle's own strip (`own`, which
-/// Windows puts below theirs: the island hangs in it). A closed pill (`pill`: its scale) that fits in their strip
-/// with its gap above and below, as GNOME's pill sits in its top bar (PILL_IN_BAR_GAP), sits in the middle of it
-/// instead, as far from its top as from its bottom to the pixel (a pixel more on one side, at most); opened, it grows
-/// down from there as from the screen's top.
+/// How far below its display's top (`top`) the island's window hangs, in pixels: from where the work area begins, below
+/// the toolbars other apps keep at the top, but never below the start of Isle's own strip.
 pub fn below_bars(top: i32, work_top: i32, own: Option<i32>, pill: Option<f64>) -> i32 {
     let kept = (own.map_or(work_top, |own| own.min(work_top)) - top).max(0);
     match pill {
@@ -435,9 +409,8 @@ pub fn below_bars(top: i32, work_top: i32, own: Option<i32>, pill: Option<f64>) 
     }
 }
 
-/// Whether Esc is taken to close the island: while it is open and showing however it was opened, unless the
-/// island has the keys itself (`own_keys`: opened from the keyboard, a field typed in, a shortcut recorded), where
-/// Esc reaches what has them. Closed, an alert or the assistant: Esc stays the app's in front.
+/// Whether Esc is taken to close the island: while it is open and showing however it was opened, unless the island has
+/// the keys itself (`own_keys`: opened from the keyboard, a field typed in, a shortcut recorded).
 pub fn escape_closes(state: State, hidden: bool, own_keys: bool) -> bool {
     state == State::Open && !hidden && !own_keys
 }
@@ -765,9 +738,8 @@ mod tests {
 
     #[test]
     fn a_timer_alone_has_its_ring_and_its_minutes_as_far_from_each_end() {
-        // Notch (30 px body, corners 10) and pill (28 px, round); the ring fills the cover's square from the inset,
-        // the minutes' ink ends the inset before the other end. "25m" and "9m" as Segoe draws them at 13.5 px: the
-        // advance, and the room after the last figure's ink.
+        // Notch (30 px body, corners 10) and pill (28 px, round); the ring fills the cover's square from the inset, the
+        // minutes' ink ends the inset before the other end. "25m" and "9m" as Segoe draws them at 13.5 px: the advance.
         for (body, corner, art, at_100) in [(30.0, 10.0, 24.0, 4.0), (28.0, 14.0, 22.0, 8.0)] {
             assert_eq!(closed_inset(body, corner, art, 6.0), at_100);
             for scale in [1.0, 1.25, 1.5, 2.0] {

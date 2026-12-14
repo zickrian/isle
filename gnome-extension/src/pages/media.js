@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Now playing: cover on the left; title, artist, scrubber and controls beside it.
-// With lyrics on, a wider island with synced lyrics on the right. See docs/product-spec.md, section 5.
-
 import Clutter from 'gi://Clutter';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import GObject from 'gi://GObject';
@@ -332,8 +329,7 @@ export const MediaPage = GObject.registerClass({
         this._lyricsBars.add_style_class_name('isle-side-bars');
         texts.add_child(this._lyricsBars);
         // The lyrics' pin, right of the title, small so the title keeps most of the line (it is cut short only just
-        // before it). Off until pressed: the open island covers the top of the windows below it, so it never stays
-        // by itself.
+        // before it).
         this._pin = iconButton('isle-pin', 'isle-button-flat isle-mode-toggle isle-lyrics-pin', () => (this.pinned = !this._pinned),
             {size: 13, accessibleName: 'Keep the lyrics open'});
         this._pin.set({x_expand: false, y_align: Clutter.ActorAlign.CENTER});
@@ -659,16 +655,17 @@ export const MediaPage = GObject.registerClass({
             return;
         const position = Playback.positionMs(nowPlaying);
         const length = Playback.lengthMs(nowPlaying);
-        const elapsed = Format.duration(position);
-        // A minus sign, not a hyphen.
-        const remaining = length > 0 ? `\u2212${Format.duration(length - position)}` : '';
+        const [elapsed, remaining] = Format.songTimes(position, length);
         this._elapsed.forEach(text => (text.text = elapsed));
         this._remaining.forEach(text => (text.text = remaining));
         for (const scrubber of this._scrubbers)
             scrubber.value = length > 0 ? position / length : 0;
 
-        if ((this.active || this._homeShown) && Playback.isPlaying(nowPlaying))
-            this.later('progress', PROGRESS_REFRESH_MS, () => this._tickProgress());
+        // Just after the shown second turns, if that comes before the scrubber's next step: the player's second.
+        if ((this.active || this._homeShown) && Playback.isPlaying(nowPlaying)) {
+            const turn = Playback.msUntilSecondTurns(nowPlaying) ?? Infinity;
+            this.later('progress', Math.min(PROGRESS_REFRESH_MS, Math.ceil(turn) + 2), () => this._tickProgress());
+        }
     }
 
     // The Home page's card: the cover as a banner under a thin shade, the small cover with the artist and album, the title

@@ -1,23 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The island's window at the top of the display: a borderless window always on top that never takes the keyboard
-//! (typing in a game or a document is never cut short), takes the pointer only within its shape (the rest of its
-//! box lets clicks through to what is below), and is drawn by Windows' compositor: what the island looks like is
-//! one surface, drawn again only while it moves or when what it shows changes. The music bars beside a closed
-//! island are the compositor's own, so they dance without Isle drawing a frame.
-//!
-//! Closed it shows the clock, and beside it what is going on (a song, the timer); for a moment it grows into an
-//! alert; open, a header of tabs over one of its pages (`pages`).
-
 use std::cell::RefCell;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use isle_core::pomodoro::Phase;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::{
-    AnimationIterationBehavior, CompositionDrawingSurface, CompositionStretch, ContainerVisual,
-    SpriteVisual,
+    AnimationIterationBehavior, CompositionDrawingSurface, CompositionStretch,
+    CompositionSurfaceBrush, ContainerVisual, SpriteVisual,
 };
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
@@ -82,17 +73,14 @@ const TAB_OPACITY: [f64; 3] = [1.0, 200.0 / 255.0, 140.0 / 255.0];
 const TAB_BADGE: f64 = 6.0;
 /// Between the header's clock and the gear, and between the day and the time (`.isle-header-clock`).
 const HEADER_SPACING: f64 = header::SPACING;
-/// The header's status items (the privacy dots, the music's bars, the ✦) stand this far apart
-/// (`.isle-header-status`), the timer's ring this far before the date (`.isle-header-clock`); the ring is 15 px round
-/// a 2.5 px line and the bars 14 px tall, as GNOME's header has them (expanded.js's `_headerRing`, `_headerBars`).
+/// The header's status items (the privacy dots, the music's bars, the ✦) stand this far apart (`.isle-header-status`),
+/// the timer's ring this far before the date (`.isle-header-clock`).
 const STATUS_SPACING: f64 = header::STATUS_SPACING;
 const HEADER_RING: f64 = header::RING;
 const HEADER_RING_LINE: f64 = 2.5;
 const HEADER_BARS: f64 = 14.0;
-/// The closed island's parts, as in the top bar (compact.js's SIZES.inBar and pillInBar): the cover's
-/// side and corner, the bars' height, the timer's ring and a glyph, each side's gap to the clock
-/// (`.isle-compact-in-bar .isle-compact-start`'s padding), and the room each side of a clock alone
-/// (CLOCK_SIDE.inBar). A sign is 3 px clear of the island above and below.
+/// The closed island's parts, as in the top bar (compact.js's SIZES.inBar and pillInBar): the cover's side and corner,
+/// the bars' height, the timer's ring and a glyph, each side's gap to the clock.
 struct Signs {
     art: f64,
     art_radius: f64,
@@ -229,10 +217,8 @@ fn slot(view: State) -> usize {
     }
 }
 
-/// A new sign on the closed island fades in over SIGN_IN (`_swap`); the clock and the song's title take each
-/// other's place, the one coming in over CROSS_IN as the other goes over CROSS_OUT (`_crossfade`); another song's
-/// cover and title wait for the last one's to fade out over SONG_OUT, then fade in SONG_IN_DELAY later over SONG_IN;
-/// what rests while paused dims over DIM (compact.js, all eased out quadratically).
+/// A new sign on the closed island fades in over SIGN_IN (`_swap`); the clock and the song's title take each other's
+/// place, the one coming in over CROSS_IN as the other goes over CROSS_OUT (`_crossfade`).
 const SIGN_IN: Duration = Duration::from_millis(200);
 const CROSS_IN: Duration = Duration::from_millis(200);
 const CROSS_OUT: Duration = Duration::from_millis(150);
@@ -360,8 +346,7 @@ pub struct Island {
     gap: Spring,
     pub state: State,
     /// What shows, a view a state (the closed island's, the open one's, an alert's, the assistant's), fading and
-    /// sliding in as it takes over from the one before (island.js's `_showView`); and each view's size as last laid
-    /// out, as a view is drawn at its own size, still on screen as the shape springs round it (`_placeView`).
+    /// sliding in as it takes over from the one before (island.js's `_showView`).
     views: Views<State>,
     sizes: [Option<Target>; 4],
     /// The alert last drawn and its light: what the alert's view shows as it fades out, the alert gone; since when
@@ -395,7 +380,7 @@ pub struct Island {
     hours: Hours,
     show_date: bool,
     now: Moment,
-    texts: Texts,
+    pub(super) texts: Texts,
     icons: Icons,
     pub home: HomePage,
     pub music: Music,
@@ -439,14 +424,20 @@ pub struct Island {
     /// Whether the compositor can blur what is behind the glass at all, and whether Windows does now
     /// (`backdrop_on`).
     blurs: bool,
-    /// Drawn with Microsoft's software renderer (no graphics card), and, there, whether transparency is on: the
-    /// glass then shows what is behind it unblurred, smoked.
-    software: bool,
+    /// Without that blur (no graphics card, Windows 10), whether transparency is on: the glass then shows what is
+    /// behind it unblurred, smoked.
     see_through: bool,
+    /// The glass's outline as its brush reads it, whether that brush holds bright things down (`glass::brush`) and
+    /// by what curve.
+    mask_brush: CompositionSurfaceBrush,
+    held: bool,
+    curve: [f64; 3],
     backdrop: bool,
     /// Tucked away by auto-hide (`auto-hide`): drawn as nothing, a strip along the screen's top edge left to bring
     /// it back.
     pub tucked: bool,
+    /// Opening straight from the small tab: the closed island's clock and icons are never drawn on the way.
+    pub from_tab: bool,
     /// Up in the screen's edge the same way, but waiting there over a full-screen app for the pointer
     /// (`reveal-in-fullscreen`): the island's own, never a copy's (its display may have no such app).
     pub edge: bool,
@@ -526,14 +517,21 @@ impl Island {
         let glass = compositor.CreateSpriteVisual()?;
         let mask_brush = compositor.CreateSurfaceBrushWithSurface(&mask)?;
         mask_brush.SetStretch(CompositionStretch::None)?;
-        // Without Windows' blur to give (no graphics card: a virtual machine, a remote session), the glass is its
-        // tinted solid.
+        // Without Windows' blur to give (no graphics card: a virtual machine, a remote session; Windows 10, whose
+        // compositor gives a program's window none), the glass is its tinted solid.
         let software = graphics.software();
-        let blurs = !software
-            && match super::glass::brush(compositor, &mask_brush) {
-                Ok(brush) => glass.SetBrush(&brush).is_ok(),
-                Err(_) => false,
-            };
+        let build = super::windows_build();
+        let host = build == 0 || build >= super::WINDOWS_11;
+        let curve = look::paint(settings.look, settings.glass_tint)
+            .glass
+            .map_or([1.0; 3], |tone| {
+                [tone.curve, tone.top - tone.lo, tone.colour]
+            });
+        let held = (!software && host)
+            .then(|| super::glass::brush(compositor, &mask_brush, curve.map(|c| c as f32)).ok())
+            .flatten()
+            .and_then(|(brush, held)| glass.SetBrush(&brush).ok().map(|()| held));
+        let blurs = held.is_some();
         root.Children()?.InsertAtBottom(&glass)?;
         root.Children()?.InsertAtTop(&body)?;
         let aura_surface = graphics.surface(1, 1)?;
@@ -628,9 +626,12 @@ impl Island {
             hidden: false,
             blurs,
             backdrop: blurs && backdrop_on(),
-            software,
-            see_through: software && backdrop_on(),
+            see_through: !blurs && backdrop_on(),
+            mask_brush,
+            held: held.unwrap_or(false),
+            curve,
             tucked: false,
+            from_tab: false,
             edge: false,
             monitor: None,
             display: RECT::default(),
@@ -754,9 +755,8 @@ impl Island {
         Ok(())
     }
 
-    /// Hung under the toolbars other apps keep at the top of its display, a closed pill in their middle where it
-    /// fits (`layout::below_bars`); at the top itself while something is `full` screen there, which they go under.
-    /// `own`: where Isle's own strip begins there.
+    /// Hung under the toolbars other apps keep at the top of its display, a closed pill in their middle where it fits
+    /// (`layout::below_bars`); at the top itself while something is `full` screen there, which they go under.
     pub fn hang(&mut self, full: bool, own: Option<i32>) {
         let display = self.display;
         let (below, on_bar) = if full {
@@ -813,12 +813,14 @@ impl Island {
         }
         self.look = wanted;
         self.paint = look::paint(wanted, tint);
+        // The brush holds the curve of the look and tint it was made for: Settings may have changed either.
+        self.hold_glass();
     }
 
     /// Windows' blur behind the glass came or went (transparency effects, energy saver): without it the glass is
     /// its tinted solid.
     pub fn set_backdrop(&mut self, graphics: &Graphics, on: bool) {
-        let see_through = self.software && on;
+        let see_through = !self.blurs && on;
         let on = on && self.blurs;
         if on == self.backdrop && see_through == self.see_through {
             return;
@@ -838,6 +840,25 @@ impl Island {
             .glass
             .SetIsVisible(self.look.translucent() && self.backdrop);
         let _ = self.draw(graphics);
+    }
+
+    /// The glass's brush anew where the look or tint asks another curve of it.
+    fn hold_glass(&mut self) {
+        let Some(curve) = self
+            .paint
+            .glass
+            .map(|tone| [tone.curve, tone.top - tone.lo, tone.colour])
+            .filter(|curve| self.held && *curve != self.curve)
+        else {
+            return;
+        };
+        if let Ok(compositor) = self.glass.Compositor()
+            && let Ok((brush, true)) =
+                super::glass::brush(&compositor, &self.mask_brush, curve.map(|c| c as f32))
+            && self.glass.SetBrush(&brush).is_ok()
+        {
+            self.curve = curve;
+        }
     }
 
     /// The glass's mask as big as the window while Windows blurs behind the glass; else a pixel (it is never
@@ -1033,6 +1054,9 @@ impl Island {
                 self.switch = None;
             }
         }
+        if state == State::Closed && self.state != State::Closed {
+            self.from_tab = false;
+        }
         self.state = state;
         self.last_settings = settings.clone();
         // Opened again, the Music page starts on its player, not "Volume and output" (`onDeactivate`).
@@ -1103,7 +1127,7 @@ impl Island {
             && self.state == State::Open
             && self.switch.is_none()
             && match self.page {
-                Kind::Reminders => self.reminders.animating(Instant::now()),
+                Kind::Reminders | Kind::Home => self.reminders.animating(Instant::now()),
                 _ => false,
             }
     }
@@ -1141,9 +1165,8 @@ impl Island {
         self.scale
     }
 
-    /// The page on show (or last shown).
-    /// Whether Windows gave the island its blur for Glass, and whether it blurs behind the island now (not with
-    /// transparency effects off, energy saver on, or over Remote Desktop).
+    /// The page on show (or last shown). Whether Windows gave the island its blur for Glass, and whether it blurs
+    /// behind the island now (not with transparency effects off, energy saver on, or over Remote Desktop).
     pub fn blur(&self) -> (bool, bool) {
         (self.blurs, self.backdrop)
     }
@@ -1448,8 +1471,7 @@ impl Island {
     }
 
     /// A copy of the island on another display (Settings → Display → All displays, mirror.js) made to show what
-    /// `island` shows closed, or its alert (a copy never opens: pointing at it brings the island there). At its
-    /// own display's scale; drawn again only when something it shows changed.
+    /// `island` shows closed, or its alert (a copy never opens: pointing at it brings the island there).
     pub fn follow(&mut self, graphics: &Graphics, island: &Island, settings: &Settings) {
         let mut changed = false;
         let echo = Echo {
@@ -1822,9 +1844,8 @@ impl Island {
         }
     }
 
-    /// A bar's dance, as the GNOME bars bounce (widgets.js's `_bounce`): to a height between a quarter of the
-    /// tallest and all of it, over 180 to 400 ms, eased in and out (sine), then to another, and so on. The
-    /// compositor plays it, a long uneven run of bounces looping, so Isle draws nothing for it.
+    /// A bar's dance, as the GNOME bars bounce (widgets.js's `_bounce`): to a height between a quarter of the tallest
+    /// and all of it, over 180 to 400 ms, eased in and out (sine), then to another, and so on.
     fn bar_animation(
         &self,
         index: usize,
@@ -1896,9 +1917,8 @@ impl Island {
         Ok(animation)
     }
 
-    /// The outline as it is now, in window pixels.
-    /// Whether a point in the window's pixels is on the island's shape as drawn now (not the box the window may take
-    /// while it springs).
+    /// The outline as it is now, in window pixels. Whether a point in the window's pixels is on the island's shape as
+    /// drawn now (not the box the window may take while it springs).
     pub fn contains(&self, x: i32, y: i32) -> bool {
         if self.shape_points.len() < 3 {
             return false;
@@ -2046,6 +2066,11 @@ impl Island {
             .replace(start)
             .map_or(0.0, |last| start.duration_since(last).as_secs_f64());
         let drawn = self.draw_now(graphics);
+        // The Calendar's title took or gave back a line as it was drawn: the island grows or shrinks for it.
+        if self.state == State::Open && self.page == Kind::Calendar && self.calendar.refit() {
+            let settings = self.last_settings.clone();
+            self.go(graphics, self.state, &settings);
+        }
         frames::note(since, start.elapsed(), || {
             format!(
                 "{} {:?} {:.0}x{:.0}",
@@ -2059,9 +2084,7 @@ impl Island {
     }
 
     /// A tick of what counts the seconds (TICK_TIMER), at rest: on the Music page's player only the seekbar and its
-    /// times change, so only their strip is drawn again, the rest of the island left as the last drawing made it
-    /// (four drawings a second of the whole open island cost the graphics card, or the processor without one, far
-    /// more than the strip); anything else is drawn whole.
+    /// times change, so only their strip is drawn again, the rest of the island left as the last drawing made it.
     pub fn tick(&mut self, graphics: &Graphics) -> Result<()> {
         let settled = !self.hidden
             && self.state == State::Open
@@ -2094,6 +2117,7 @@ impl Island {
         let glass = self.look.translucent();
         let backdrop = self.backdrop;
         let see_through = self.see_through;
+        let held = self.held;
         let pill_on_black = !glass && self.shape == Shape::Pill;
         let scale = self.scale;
         let (_, _, _, bottom) = outline.bounds();
@@ -2138,8 +2162,9 @@ impl Island {
             match paint.glass {
                 Some(tone) if backdrop => {
                     // What shows through, toned down as GNOME's glass tones it: its light to lo + span of what it
-                    // was.
-                    let _ = paint::fill(context, &shape, color(0.0, 0.0, 0.0, 1.0 - tone.span));
+                    // was; held down by the brush already where it holds bright things down.
+                    let span = if held { 1.0 } else { tone.span };
+                    let _ = paint::fill(context, &shape, color(0.0, 0.0, 0.0, 1.0 - span));
                     let _ = paint::fill(context, &shape, color(1.0, 1.0, 1.0, tone.lo));
                     let [r, g, b, a] = paint.fill;
                     let _ = paint::fill(context, &shape, color(r, g, b, a));
@@ -2219,7 +2244,8 @@ impl Island {
                         self.voice.draw_light(&cx(alpha, live, 0.0), &outline);
                     }
                     translated(context, 0.0, shift, || match view {
-                        State::Closed if self.tucked && self.last_settings.small_tab => {}
+                        State::Closed
+                            if self.from_tab || (self.tucked && self.last_settings.small_tab) => {}
                         State::Closed => {
                             // The split only once the island rests as its capsule pair (`_splitEnd`); the
                             // closed view's outline then parts as the frame's does.
@@ -2284,9 +2310,8 @@ impl Island {
                             }
                         }
                         State::Open => {
-                            // On its way to another width the header's sides stay at the island's, so what is in
-                            // it moves as the edges do. The music page with its lyrics coming or going keeps its
-                            // left side at the island's, as wide as it will be; another stays where it will be.
+                            // On its way to another width the header's sides stay at the island's, so what is in it
+                            // moves as the edges do.
                             let (header, area) = if self.riding {
                                 let header = crate::shape::Outline {
                                     left: outline.left,
@@ -2449,9 +2474,8 @@ impl Island {
         self.lit_kept.clone().map(|lit| (lit, shown))
     }
 
-    /// The light along the alert's edges, when it has one (an agent's ask, or done): drawn over the shape, round
-    /// its buttons; one waiting on an answer breathes a few times, by the compositor alone (island.js's
-    /// `breathing`); else none, and its surface back to a pixel.
+    /// The light along the alert's edges, when it has one (an agent's ask, or done): drawn over the shape, round its
+    /// buttons; one waiting on an answer breathes a few times, by the compositor alone (island.js's `breathing`).
     fn light(
         &mut self,
         graphics: &Graphics,
@@ -2629,9 +2653,8 @@ impl Island {
         }
     }
 
-    /// The pages Home has a card for: those picked in Settings → Pages → Home whose tab is on (Music's with a
-    /// track), in the tabs' order; all of them, in as few rows as fit, unless the display's height runs out first
-    /// (`crate::home::rows`).
+    /// The pages Home has a card for: those picked in Settings → Pages → Home whose tab is on (Music's with a track),
+    /// in the tabs' order; all of them, in as few rows as fit, unless the display's height runs out first.
     pub fn home_cards(&self) -> Vec<Kind> {
         self.home_layout().0
     }
@@ -2709,10 +2732,8 @@ impl Island {
         let _ = self.draw(graphics);
     }
 
-    /// The bars at the closed island's right end, faded with the clock, while a song is on and nothing else takes
-    /// that end.
-    /// The music's bars: beside the closed island's clock, or in the open header (`header_bars_at`); the same four,
-    /// as the two never show at once (the closed signs are gone before the open island's come in).
+    /// The bars at the closed island's right end, faded with the clock, while a song is on and nothing else takes that
+    /// end.
     fn place_bars(
         &self,
         graphics: &Graphics,
@@ -2831,10 +2852,8 @@ impl Island {
     /// The pointer goes to the island only within its shape (a pixel wider, for its soft edge).
     fn clip(&mut self, outline: &crate::shape::Outline) {
         let tucked = self.state == State::Closed && self.lift.away(Instant::now());
-        // While the shape springs (opening, closing, growing for an alert): a box round where it is and where it
-        // goes, set once and kept while the shape stays inside it, rather than the shape anew each frame (each
-        // region set makes Windows' compositor take the window anew, which costs a frame on some graphics cards).
-        // At rest, the shape itself again.
+        // While the shape springs (opening, closing, growing for an alert): a box round where it is and where it goes,
+        // set once and kept while the shape stays inside it, rather than the shape anew each frame.
         let springing = ![
             &self.width,
             &self.height,
@@ -2997,9 +3016,8 @@ impl Island {
         )
     }
 
-    /// What the closed island shows beside its clock (compact.js's `_refresh`): the first of the music and the
-    /// timer leads at the left; at the right, the next one's sign, else what goes with the first (the song's
-    /// bars, the timer's minutes left).
+    /// What the closed island shows beside its clock (compact.js's `_refresh`): the first of the music and the timer
+    /// leads at the left; at the right, the next one's sign, else what goes with the first.
     fn closed_shows(&self) -> (Lead, End) {
         let (lead, end) = self.closed_activity();
         // The assistant at work takes the right end before any activity's sign (compact.js's `_refresh`).
@@ -3011,8 +3029,7 @@ impl Island {
     }
 
     /// The second and third activities' signs for capsules of their own, with Split pills on the pill shape
-    /// (compact.js's `_secondary` and `_tertiary`): the activities after the leading one, in order — a call's,
-    /// the music's, the timer's.
+    /// (compact.js's `_secondary` and `_tertiary`): the activities after the leading one, in order — a call's.
     fn closed_split(&self) -> Option<(End, Option<End>)> {
         if self.shape != Shape::Pill || !self.last_settings.split_pills || self.tucked {
             return None;
@@ -3150,9 +3167,7 @@ impl Island {
     }
 
     /// The closed island's two ends as (inset, content width) in pixels (`layout::closed_width`): at the left the
-    /// lead's square; at the right the end's sign (the minutes' slot, the bars' row) and the privacy dots after it,
-    /// or the dots alone in a sign's square. Each end inset as the island is, or further so the ink of a word or a
-    /// thin sign is MIN_INK from the edge (`layout::end_inset`); a cover keeps the island's inset.
+    /// lead's square; at the right the end's sign (the minutes' slot, the bars' row) and the privacy dots after it.
     fn closed_ends(&self, graphics: &Graphics) -> [(f64, f64); 2] {
         let scale = self.scale;
         let signs = self.signs();
@@ -3846,14 +3861,14 @@ impl Island {
         let least = if self.page == Kind::Music && self.music.wide() {
             layout::LYRICS_WIDTH
         } else if self.page == Kind::Calendar {
-            // Wide enough for its add row whole, up to the lyrics' width (past it, the field's short hint).
+            // Wide enough for its add row whole (and its time row while a time is set), up to the lyrics' width.
             let measure = |words: &str, kind| {
                 self.texts
                     .line(graphics, words, Style::Calendar(kind))
                     .map_or(0.0, |text| text.width / self.scale)
             };
             self.calendar
-                .wanted_width(self.hours.twelve, measure)
+                .wanted_width(measure, self.hours.twelve)
                 .ceil()
                 .clamp(layout::OPEN_WIDTH, layout::LYRICS_WIDTH)
         } else {
@@ -3871,8 +3886,7 @@ impl Island {
     }
 
     /// The open island's header: a tab per page at the left, the open one lit with its name (or its icon alone,
-    /// Settings → Icon-only tabs); the day, the time
-    /// and the gear at the right.
+    /// Settings → Icon-only tabs); the day, the time and the gear at the right.
     fn draw_header(&self, cx: &Cx, outline: &crate::shape::Outline) {
         let scale = self.scale;
         let middle = self.header_top() + HEADER * scale / 2.0;
@@ -4233,9 +4247,8 @@ fn ease_out(t: f64) -> f64 {
     1.0 - (1.0 - t).powi(3)
 }
 
-/// Whether Windows draws the blur behind glass: transparency effects on (Settings → Personalisation → Colours),
-/// energy saver off, and the desktop not seen over Remote Desktop (which sends no blur); else its host backdrop is a
-/// flat colour, and the island draws its own.
+/// Whether Windows draws the blur behind glass: transparency effects on (Settings → Personalisation → Colours), energy
+/// saver off, and the desktop not seen over Remote Desktop (which sends no blur).
 pub fn backdrop_on() -> bool {
     use windows::System::Power::{EnergySaverStatus, PowerManager};
     use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION};
@@ -4247,9 +4260,8 @@ pub fn backdrop_on() -> bool {
     effects && !saving && !remote
 }
 
-/// For a tester measuring how smoothly the island moves: with `ISLE_FRAMES` set to a file's path, each frame's
-/// time since the last and how long drawing it took (ms), why it was drawn, the island's state and size (px) are
-/// added to that file, a line each; and what the pointer did, on lines starting `#`. Nothing otherwise.
+/// For a tester measuring how smoothly the island moves: with `ISLE_FRAMES` set to a file's path, each frame's time
+/// since the last and how long drawing it took (ms), why it was drawn, the island's state and size.
 pub mod frames {
     use std::io::Write;
     use std::sync::{Mutex, OnceLock};

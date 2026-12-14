@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Speech to text: `isle-whisper` (whisper.cpp, on the GPU through Vulkan or on the processor).
-
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

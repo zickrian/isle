@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Text formatting shared by the island's views.
-
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
@@ -52,18 +50,14 @@ export function gnomeShowsSeconds() {
 }
 
 /** The clock's two parts: {time: "14:05"} or, with a 12-hour clock, {time: "2:05", meridiem: "PM"} (none where the
- * language has no such word, or with Show AM/PM off). Two labels show them, the second smaller and dimmer (see
- * stylesheet.css). Times in lists keep AM or PM (`timeOfDay`): "8:00" alone there could be either. With seconds on
- * (`showsSeconds`, #114), "14:05:09", the clocks called each second (wallClock.js). */
+ * language has no such word, or with Show AM/PM off). */
 export function clockParts(dateTime = GLib.DateTime.new_now_local(), twelveHour = uses12Hour(), seconds = showsSeconds()) {
     const time = dateTime.format(`${twelveHour ? '%l:%M' : '%H:%M'}${seconds ? ':%S' : ''}`).trim();
     const meridiem = twelveHour && showMeridiem ? dateTime.format('%p').trim() : '';
     return {time, meridiem};
 }
 
-/** A Date as a GLib.DateTime, to format it the locale's way. Built from the Date's own fields: after the time zone
- * changes in a running session GLib's local zone and JS's can differ for a while, and the day or time named must be
- * the one the Date (and the grid built from Dates) holds (#113). */
+/** A Date as a GLib.DateTime, to format it the locale's way. */
 export function localDateTime(date) {
     return GLib.DateTime.new_local(date.getFullYear(), date.getMonth() + 1, date.getDate(),
         date.getHours(), date.getMinutes(), date.getSeconds());
@@ -103,6 +97,13 @@ export function duration(ms) {
     return hours > 0
         ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}`
         : `${minutes}:${seconds}`;
+}
+
+/** A song's elapsed and remaining times as players show them: whole seconds gone ("0:59" until 1:00 is reached),
+ * and whole seconds left ("−0:00" only at the end); no time left without a length. */
+export function songTimes(positionMs, lengthMs) {
+    const elapsed = duration(Math.floor(positionMs / 1000) * 1000);
+    return [elapsed, lengthMs > 0 ? `\u2212${duration(Math.ceil((lengthMs - positionMs) / 1000) * 1000)}` : ''];
 }
 
 /** How long ago a GLib.DateTime was: "now", "5m", "2h", or "Mon". */

@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The rules of an app usage session, apart from GNOME: which app is timed and for how long. The
-// extension wires this to focus signals and isled (see appUsage.js); `node --test` checks it here.
-// Input, or its absence, never pauses the clock by itself: appUsage.js ends the session after five
-// idle minutes, or keeps it while something holds the session awake.
-
 /** A focused app's running time; `now` is a monotonic clock and `wall` the epoch clock, in milliseconds. */
 export class AppUsageSession {
     constructor(now, wall = now) {
@@ -17,10 +12,8 @@ export class AppUsageSession {
         this._sinceWall = 0;
     }
 
-    /**
-     * Times `app` ({id, name}), or nothing with null. The same app keeps the session it has, so two
-     * of its windows do not split the time. Returns the previous app's stretch, if any.
-     */
+    /** Times `app` ({id, name}), or nothing with null. The same app keeps the session it has, so two of its windows
+     * do not split the time. Returns the previous app's stretch, if any. */
     switchTo(app, now = this._now(), wall = this._wall()) {
         const id = app?.id ?? null;
         if (id === this._id)

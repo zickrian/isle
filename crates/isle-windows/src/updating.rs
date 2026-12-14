@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What Settings' About page says of updates on Windows (prefs.js's `updateRows`): where updating stands, when
-//! GitHub last answered, and why an update did not go in, in plain words. `win/updates.rs` does the work and
-//! `package.rs` has its rules; here are only the words, platform-free and tested on Linux.
-
 /// Why an update did not go in, as Settings says it (prefs.js's `updateFailure`, for what can go wrong on Windows).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
@@ -50,9 +46,8 @@ pub enum Updating {
     Failed(String, Why),
 }
 
-/// What Settings knows about updates beyond the switch: where updating stands, whether Isle is asking GitHub now,
-/// when GitHub last answered (seconds since 1970, 0 for never), whether its last look reached it, and whether
-/// GitHub turned it away for its limit (`limited`: until when, 0 when it didn't say).
+/// What Settings knows about updates beyond the switch: where updating stands, whether Isle is asking GitHub now, when
+/// GitHub last answered (seconds since 1970, 0 for never), whether its last look reached it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UpdateNote {
     pub updating: Updating,
@@ -63,8 +58,7 @@ pub struct UpdateNote {
 }
 
 /// Whether GitHub turned a request away for its rate limit (403 or 429 with `x-ratelimit-remaining` 0, as its API
-/// answers 60 unsigned requests an hour from one address): until when (`x-ratelimit-reset`, seconds since 1970),
-/// 0 when it didn't say. Any other failure is not a limit.
+/// answers 60 unsigned requests an hour from one address): until when (`x-ratelimit-reset`, seconds since 1970).
 pub fn rate_limited(status: u16, remaining: Option<&str>, reset: Option<&str>) -> Option<u64> {
     let spent = remaining.is_some_and(|left| left.trim() == "0");
     (matches!(status, 403 | 429) && spent)
@@ -84,9 +78,8 @@ fn limited_words(until: u64, now: u64) -> String {
     )
 }
 
-/// The About page's update row (prefs.js's `updateRows`): its title, the line under it and its button's word, if
-/// it has one. `on` is whether Isle looks for new versions; `now` and `offset` (how far the clock here is ahead of
-/// UTC) in seconds.
+/// The About page's update row (prefs.js's `updateRows`): its title, the line under it and its button's word, if it has
+/// one.
 pub fn update_row(
     note: &UpdateNote,
     on: bool,

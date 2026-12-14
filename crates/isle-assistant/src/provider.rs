@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The AI CLIs the assistant can ask (agy, Claude Code, Codex, Grok, opencode or Pi): who each is, how it signs in,
-//! and what a failure of each means, in the words the island shows. Where each is installed, and whether it is
-//! signed in, is each system's own to find (isled's `Installed`, Isle for Windows' own).
-
 /// An AI CLI the assistant can run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
@@ -16,10 +12,8 @@ pub enum Provider {
     Pi,
 }
 
-/// Tried in this order when the user picked "auto", signed-in ones first. agy comes last: its terms bar
-/// third-party tools, so it answers only when it is all there is, or picked.
-/// How hard every AI thinks: medium, for each the same, and not a setting. Where a model has no medium (or
-/// its CLI no such choice), it thinks as the model does by default.
+/// Tried in this order when the user picked "auto", signed-in ones first. agy comes last: its terms bar third-party
+/// tools, so it answers only when it is all there is, or picked.
 pub const EFFORT: &str = "medium";
 
 const AUTO: [Provider; 6] = [

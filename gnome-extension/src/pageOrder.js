@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The order of the open island's tabs (Settings → Island → Pages), needing nothing of GNOME, kept apart so tests
-// run it anywhere (tests/). The Call tab is not among them: it comes first, and only during a call.
-
 /** The pages that can be moved, in Isle's own order (Home first, then the order they had before it was a setting):
  * the order with none set. */
 export const DEFAULT_ORDER = ['home', 'music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar', 'apps', 'devices',
@@ -12,10 +9,8 @@ export const DEFAULT_ORDER = ['home', 'music', 'notifications', 'focus', 'remind
 /** The AI plans on the Usage page, in Isle's own order (Settings → AI Usage → Order may give another). */
 export const PROVIDER_ORDER = ['claude', 'codex', 'grok', 'agy', 'opencode', 'qwen'];
 
-/**
- * `wanted` (the `page-order` setting) made whole: names not in `defaults` and repeats are dropped, and each page it
- * leaves out (one new in this version, say) goes back after the page it follows by default, or first.
- */
+/** `wanted` (the `page-order` setting) made whole: names not in `defaults` and repeats are dropped, and each page it
+ * leaves out (one new in this version, say) goes back after the page it follows by default, or first. */
 export function pageOrder(wanted, defaults = DEFAULT_ORDER) {
     const order = [];
     for (const name of wanted ?? []) {

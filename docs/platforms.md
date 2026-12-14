@@ -1,7 +1,7 @@
 # Isle on each system
 
 How Isle is laid out for the systems it runs on, how a release is made for them, and how each finds its updates.
-GNOME is the first; Windows 11 is the second; KDE comes after, and takes its place here without anything above
+GNOME is the first; Windows is the second; KDE comes after, and takes its place here without anything above
 it moving.
 
 ## The parts
@@ -13,7 +13,7 @@ it moving.
 | `crates/isle-shelf`, `crates/isle-whisper` | The Shelf's drag-and-drop window (GTK), and speech recognition (whisper.cpp) for the assistant. | Linux |
 | `crates/isle-assistant` | The assistant's rules both systems run: what the AIs answer and how it is read, who they are, Claude Code's arguments. | All |
 | `gnome-extension/` | The island on GNOME Shell (GJS). Talks to `isled` on D-Bus. | GNOME 46 to 51 |
-| `crates/isle-windows` | Isle for Windows 11: the island, drawn by Windows' own compositor, and its work, in one program. Its platform-free parts (the island's shape, springs, sizes, look, clock, settings) build and are tested on Linux too. | Windows 11 |
+| `crates/isle-windows` | Isle for Windows: the island, drawn by Windows' own compositor, and its work, in one program. Its platform-free parts (the island's shape, springs, sizes, look, clock, settings) build and are tested on Linux too. | Windows 10 (2004+), 11 |
 | `kde/` (later) | The island on KDE Plasma. It will talk to the same `isled` as GNOME. | KDE Plasma |
 
 What a system shows is its own (GNOME's extension, Windows' program, KDE's later); what it knows comes from
@@ -29,7 +29,8 @@ same files where they can be (icons) and copied, with the file and the name they
 follows that system, so Isle is at home on it and not a copy set down there:
 
 - **Type.** GNOME's island is set in Inter (`data/fonts`), which Isle brings. Windows' is set in Windows 11's own
-  Segoe UI Variable, as the taskbar's clock and Settings are; Isle for Windows carries no font.
+  Segoe UI Variable, as the taskbar's clock and Settings are (Segoe UI on Windows 10, which hasn't it); Isle for
+  Windows carries no font.
 - **Size.** On Windows the island follows Windows' scale for its display (Settings → Display → Scale), as every
   Windows program does: its type is as large as Windows' own, and both change the moment the scale does. Open,
   it takes two fifths of the screen's width at most (`layout::OPEN_SHARE`, about what a notch's panel takes of a
@@ -119,7 +120,7 @@ newest that is out and has its own package (`isle-core`'s `release::newest`):
 
 ## Building and releasing for Windows
 
-- `packaging/windows/isle.iss` is the setup (Inno Setup 6.6 or newer): Windows 11 and x64 only, for the user alone,
+- `packaging/windows/isle.iss` is the setup (Inno Setup 6.6 or newer): Windows 10 (version 2004, build 19041) or newer and x64 only, for the user alone,
   no administrator, in `%LOCALAPPDATA%\Programs\Isle`, a Start menu entry and an uninstaller; Isle's settings are
   in `%APPDATA%\Isle`, what it keeps on this computer in `%LOCALAPPDATA%\Isle`. It closes a running Isle itself
   (its window asked to close, as Quit does) and starts it again afterwards. CI compiles it on each push.
@@ -155,7 +156,7 @@ newest that is out and has its own package (`isle-core`'s `release::newest`):
 
 ## Installing, updating and removing Isle on Windows
 
-- **Installing.** Isle needs Windows 11 (x64; Windows 11 on Arm runs it as x64). Download
+- **Installing.** Isle runs on Windows (x64; Windows on Arm runs it as x64; version 2004 or newer). Download
   `isle-<version>-windows-x64-setup.exe` from the newest release on GitHub and open it. It installs for you alone,
   without asking for an administrator. It shows Isle's license (free software: there is nothing to accept), asks
   whether Isle should start when you sign in to Windows (on: Isle is part of your desktop, as it is on GNOME; you
@@ -239,7 +240,7 @@ show over it, while Do Not Disturb turned on by hand or on a schedule (Windows' 
 
 The same pages, alerts and settings as GNOME's, drawn to GNOME's sizes: Music (with synced lyrics, the pin and the
 seekbar's wave), Notifications, Timer, Reminders, Shelf (files, clipboard history, sharing with
-a phone), Calendar (Windows' own calendars and Isle's events — added with the time row or a line, edited with the
+a phone), Calendar (Windows' own calendars and Isle's events — a title, its time from the time row, edited with the
 pencil, and alerted of before and as they start), Apps, Devices, Usage (Claude, ChatGPT through
 Codex, and Antigravity), the Call tab during a call, the assistant (the bot, chat), answering Claude Code and Codex,
 and the alerts for the volume and brightness, the battery, Bluetooth, the network and Caps Lock. Where Windows

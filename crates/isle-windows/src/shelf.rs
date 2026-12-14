@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Shelf's rules on Windows that need no window: files kept by their `file://` address as isled keeps them
-//! (isle-core's `Shelf`, saved beside Settings), what the Files tab says and when it turns files away
-//! (gnome-extension/src/pages/shelf.js and files.js), a file's colour for the drop light (colors.js), and the names
-//! a save into Downloads tries (downloads.js).
-
 use std::path::Path;
 
 use isle_core::shelf::{CAPACITY, Shelf};
@@ -17,9 +12,8 @@ pub enum Refusal {
     Room,
 }
 
-/// Why files dragged in can't all land: `dragged` is every file the drag carries as a `file://` address (empty when
-/// it carries none, as a link or a file online), or `None` before they are read; files already on the shelf only
-/// move to the front.
+/// Why files dragged in can't all land: `dragged` is every file the drag carries as a `file://` address (empty when it
+/// carries none, as a link or a file online), or `None` before they are read.
 pub fn refusal(shelf: &[String], dragged: Option<&[String]>) -> Option<Refusal> {
     let fresh = match dragged {
         Some([]) => return Some(Refusal::Local),
@@ -116,9 +110,7 @@ pub fn empty_words(
 }
 
 /// The shelf saved at `path` (none yet, an empty one), whether it may be saved there, and whether the Shelf's own
-/// copies it doesn't list may be tidied away. One that isn't a shelf is moved aside to `shelf.json.corrupt` and the
-/// shelf starts empty; while that is kept, nothing is tidied (the copies may be those it listed). One there but
-/// unreadable (held by another program) is neither saved over nor tidied after.
+/// copies it doesn't list may be tidied away.
 pub fn load(path: &Path) -> (Shelf, bool, bool) {
     let aside = path.with_extension("json.corrupt");
     match std::fs::read(path) {
@@ -254,9 +246,8 @@ pub fn numbered(name: &str, n: usize) -> String {
     }
 }
 
-/// `name` for a tile's two lines: one too long for a line whose part before the extension fits breaks after the
-/// dot ("MuriSugi12." over "txt"), not inside the word (files.js's `splitAtExtension`); `fits` says whether a text
-/// fits one line.
+/// `name` for a tile's two lines: one too long for a line whose part before the extension fits breaks after the dot
+/// ("MuriSugi12." over "txt"), not inside the word (files.js's `splitAtExtension`).
 pub fn split_at_extension(name: &str, fits: impl Fn(&str) -> bool) -> String {
     let Some(dot) = name.rfind('.') else {
         return name.to_owned();

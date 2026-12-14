@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Formatting that needs GLib but not GNOME Shell: `gjs -m tests/extension/format.gjs.js`.
-
 import GLib from 'gi://GLib';
 
-import {answerPlain, clockParts, gnomeShowsSeconds, hoursMinutes, localDateTime, setClockFormat, showsSeconds, shortcutLabel, timeOfDay, uses12Hour, weekendDays} from '../../gnome-extension/src/format.js';
+import {answerPlain, clockParts, gnomeShowsSeconds, hoursMinutes, localDateTime, setClockFormat, showsSeconds, shortcutLabel, songTimes, timeOfDay, uses12Hour, weekendDays} from '../../gnome-extension/src/format.js';
 
 let failures = 0;
 // Prints a failure and counts it; JSON compares arrays by value.
@@ -88,6 +86,18 @@ imports.system.clearDateCaches();
 check('both zones moved', localDateTime(new Date(Date.UTC(2026, 11, 7, 18, 30))).format('%-d %H:%M'), '7 18:30');
 GLib.unsetenv('TZ');
 imports.system.clearDateCaches();
+
+// A song's times as its player shows them: whole seconds gone, and whole seconds left ("−0:00" only at the end).
+check('song start', songTimes(0, 354_000), ['0:00', '\u22125:54']);
+check('song half a second in', songTimes(500, 354_000), ['0:00', '\u22125:54']);
+check('song just before a second', songTimes(59_999, 354_000), ['0:59', '\u22124:55']);
+check('song on a second', songTimes(60_000, 354_000), ['1:00', '\u22124:54']);
+check('song in its last second', songTimes(353_999, 354_000), ['5:53', '\u22120:01']);
+check('song at its end', songTimes(354_000, 354_000), ['5:54', '\u22120:00']);
+check('song of 5:54.6 near its end', songTimes(354_200, 354_600), ['5:54', '\u22120:01']);
+check('song of 5:54.6 at its end', songTimes(354_600, 354_600), ['5:54', '\u22120:00']);
+check('song of an hour', songTimes(3_599_500, 3_600_000), ['59:59', '\u22120:01']);
+check('stream with no length', songTimes(61_500, 0), ['1:01', '']);
 
 if (failures)
     imports.system.exit(1);

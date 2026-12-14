@@ -1,14 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The AIs' models on Windows, read where each keeps them, as isled reads them (models.rs): Claude Code's catalog
-//! from its own cache, Codex's from a short-lived app server of Isle's, `agy models` (only with reason to think agy
-//! is signed in: signed out, it opens a sign-in page). Looked at only when Settings' Assistant page opens or the
-//! assistant asks, and then only when due (`isle_assistant::models::due`), one AI at a time in a thread that ends
-//! once nothing is left to look at; never at rest, never on a timer. Kept in %APPDATA%\Isle\models.json. The
-//! choice each request is asked with (`crate::ai::models`) is made here, a model the AI refuses is asked again once
-//! with the plan's default, and the island tells of a model used instead (alerts.js's `modelSwitched`).
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Child;
@@ -309,8 +301,7 @@ fn refuses_model(provider: Provider, why: &str) -> bool {
 }
 
 /// What a request `answered`, or, when the AI refused its model, the answer to it asked `again` once with the plan's
-/// default (isled's `retry_model`): the model refused is not asked for again (see `ai::models::choice`), its list is
-/// looked at again, and the island tells of the model used instead.
+/// default (isled's `retry_model`): the model refused is not asked for again (see `ai::models::choice`).
 pub(super) fn or_again<T>(
     answered: Result<T, String>,
     running: &mut Option<Box<dyn Engine>>,
@@ -411,8 +402,7 @@ fn own(provider: Provider) -> Option<String> {
 }
 
 /// The model `request` is asked with, for the pick it carries (Settings' choice for its AI; `ai::models::choice`),
-/// worked out on the assistant's worker: a pick the plan lacks is told of, once (`MESSAGE`), and the AI's list is
-/// looked at again as it is due.
+/// worked out on the assistant's worker: a pick the plan lacks is told of, once (`MESSAGE`).
 pub(super) fn resolve(request: &mut Request) {
     load();
     let provider = request.provider;

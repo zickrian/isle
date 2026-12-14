@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! `crate::desk` done on Windows. Every function here may be called from any thread (the assistant's worker): it
-//! touches none of the island's state, and readies whatever of Windows it needs (COM, WinRT) itself. Nothing runs
-//! through a shell: a program is started by its own path in Windows' folder with its arguments as they are, hidden,
-//! for a bounded time, in a job that ends whatever it started only when it is stopped or takes too long. What touches
-//! the shell (opening, the Start menu's list, apps' names) runs on a short single-threaded apartment of its own, as
-//! Windows asks, whatever thread called.
-
 mod apps;
 mod command;
 mod look;
@@ -112,8 +105,6 @@ pub fn run(command: &Command, stop: &AtomicBool) -> Outcome {
 
 /// Every app the Start menu lists, by name: what the AI is told is installed. Kept between calls (read anew in the
 /// background when the Start menu changed or ten minutes passed), so only the very first call reads it.
-/// At most `apps::MOST_ALL` of them, as `find_apps` names: the AI's instructions go on a command line, which Windows
-/// keeps under 32,767 characters.
 pub fn app_names() -> Vec<String> {
     ready();
     apps::installed()
@@ -234,9 +225,8 @@ struct Ran {
     stopped: bool,
 }
 
-/// Runs `path` with `arguments`, hidden, until it ends, `seconds` pass or `stop` is set (then it and all it
-/// started are ended). What it started and left running when it ended by itself goes on: an installer may start the
-/// app it installed.
+/// Runs `path` with `arguments`, hidden, until it ends, `seconds` pass or `stop` is set (then it and all it started are
+/// ended).
 fn capture(
     path: &Path,
     arguments: &[String],

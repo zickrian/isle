@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The assistant's answer as it is written (GNOME's `textGlow.js`): its newest words come in the colours of its
-//! glow, each turning white as the writing moves on. The arithmetic only: which characters carry which colour and
-//! how far the white has come; `win/voice.rs` owns the text and the frame clock.
-
 /// This many characters behind the newest still carry colour, less the further back.
 pub const GLOW_BAND: f64 = 26.0;
 /// One turn through the glow's colours takes this many characters.

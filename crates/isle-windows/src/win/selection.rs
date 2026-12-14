@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What a request may carry beyond its words (voice.js's `voiceContext`): the text selected in the window in front
-//! (Settings → Use selected text), read through UI Automation's text pattern of the focused element, never from a
-//! terminal or a password manager; and the latest notifications (Settings → Read notifications), from Windows' own
-//! list of them. Both are gathered off the island's thread as the assistant opens, before anything can move the
-//! selection, and an app slow to answer is not waited for long. Also the clipboard's text, for pasting into the field.
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -69,9 +63,7 @@ pub struct Gathered {
     pub notifications: Option<Vec<Note>>,
 }
 
-/// Gathers what Settings allows, in a thread of its own; it lands in what this returns. The selection is read
-/// before this returns (up to SELECTION_WAIT): UI Automation reads it from the element with the keyboard's focus,
-/// which is the island's once it takes the keys, as it does right after.
+/// Gathers what Settings allows, in a thread of its own; it lands in what this returns.
 pub fn gather(selection: bool, notifications: bool) -> Arc<Mutex<Gathered>> {
     let gathered = Arc::new(Mutex::new(Gathered::default()));
     // The window in front now, before the island takes the keys.

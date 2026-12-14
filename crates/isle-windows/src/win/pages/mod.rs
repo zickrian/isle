@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The open island's pages, each the GNOME page of its name (gnome-extension/src/pages), and what they draw with.
-//!
-//! A page draws itself into the area under the header (`Area`), with `Cx`: the device, the island's type and icons,
-//! the scale, the look, how far it has faded in, and where the pointer is. What can be clicked it says as it draws
-//! (`Cx::target`), so a click lands on what is on screen, and a hover lights what it is over.
-
 pub mod apps;
 pub mod calendar;
 pub mod call;
@@ -32,8 +26,7 @@ use super::paint::{self, Text, color};
 use super::text::{Style, Texts};
 
 /// The pages, in Isle's own order (`page-order`'s description: home, music, notifications, focus, reminders, shelf,
-/// calendar, apps, devices, usage), with their tab's icon and name (expanded.js's TABS). The Call's comes first, and
-/// only during a call.
+/// calendar, apps, devices, usage), with their tab's icon and name (expanded.js's TABS).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     Call,
@@ -242,9 +235,8 @@ pub fn mix(a: D2D1_COLOR_F, b: D2D1_COLOR_F, t: f64) -> D2D1_COLOR_F {
     }
 }
 
-/// How long the pointer's light takes to come and go on a button or a pill (`.isle-button`, `.isle-pill`, the
-/// output and call buttons, a day, a tile, a segment, a card), on a tab (`.isle-tab`), and on a reminder's ring
-/// (`.isle-reminder-check`).
+/// How long the pointer's light takes to come and go on a button or a pill (`.isle-button`, `.isle-pill`, the output
+/// and call buttons, a day, a tile, a segment, a card), on a tab (`.isle-tab`), and on a reminder's ring.
 pub const HOVER: Duration = Duration::from_millis(120);
 pub const HOVER_TAB: Duration = Duration::from_millis(150);
 pub const HOVER_RING: Duration = Duration::from_millis(160);
@@ -308,8 +300,7 @@ impl Cx<'_> {
     }
 
     /// How lit `spot` is (0 to 1), `on` or not, a change eased over `length` along `curve`: for what is kept by
-    /// something other than where it is drawn (a tab, which widens as it opens), or eases as a widget's own
-    /// property rather than its style.
+    /// something other than where it is drawn (a tab, which widens as it opens).
     pub fn light(
         &self,
         spot: crate::motion::Spot,

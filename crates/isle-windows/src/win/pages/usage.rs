@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Usage page (gnome-extension/src/pages/usage.js): how much of each AI plan's limits is used (Claude, ChatGPT
-//! as Codex sees it, Antigravity), a bar per limit. One plan at a time, moved through with the wheel or the
-//! dots at the right like a stack of widgets, or every plan on the page at once, in rows or side by side (Settings),
-//! in the order chosen there. No tab without a plan to show.
-
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
@@ -31,9 +26,8 @@ const DOT_EASE: Duration = Duration::from_millis(200);
 /// A pause this long between wheel turns starts a new one (GESTURE_GAP_MS); a wheel's notch is 120.
 const GESTURE_GAP: Duration = Duration::from_millis(180);
 const NOTCH: i32 = 120;
-/// `.isle-usage-content`: 14 px between the head and the limits; `.isle-usage-head`'s 8 between its
-/// parts; `.isle-usage-limits` 11 apart (9 in a column), each `.isle-usage-limit` 5 from its bar, its
-/// `.isle-usage-line` parts 10 apart; the percent at least 40 wide (one plan at a time).
+/// `.isle-usage-content`: 14 px between the head and the limits; `.isle-usage-head`'s 8 between its parts;
+/// `.isle-usage-limits` 11 apart (9 in a column), each `.isle-usage-limit` 5 from its bar.
 const CONTENT_SPACING: f64 = 14.0;
 /// One plan, or the plans in rows, start this far under the header, as the other pages' boxes do (`.isle-page`'s
 /// padding): at the top, however little they show, not centred with an empty band above them.
@@ -57,8 +51,7 @@ const PLAN_PADDING: (f64, f64) = (1.0, 7.0);
 const BAR: f64 = 5.0;
 const BAR_RADIUS: f64 = 3.0;
 /// Rows: 18 px apart (22 with room), 16 from the name to the limits, the limits 18 apart (`.isle-usage-rows`,
-/// `.isle-usage-row`, `.isle-usage-meters`); columns 28 apart, 14 from the top, 12 from the head to the limits
-/// (`.isle-usage-columns`, `.isle-usage-column`).
+/// `.isle-usage-row`, `.isle-usage-meters`); columns 28 apart, 14 from the top, 12 from the head to the limits.
 const ROWS_SPACING: [f64; 2] = [18.0, 22.0];
 const ROW_SPACING: f64 = 16.0;
 const METERS_SPACING: f64 = 18.0;

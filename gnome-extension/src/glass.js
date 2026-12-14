@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The glass theme's backdrop: copies of what lies under the island (wallpaper, windows, top bar; in the overview,
-// the overview), each redrawn only there, blurred by GNOME Shell's blur and cut to the island's shape by a shader.
-
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import Graphene from 'gi://Graphene';
@@ -22,8 +19,7 @@ const SHAPE = ['width', 'height', 'bottom', 'left', 'right', 'radius', 'shoulder
 // colour scaled, a sheen and a glow inside the body's edge, `reach` deep (see theme.js).
 const TONE = ['saturation', 'lo', 'span', 'gamma', 'deep', 'sheen', 'glow'];
 // And: from how light (`knee`, 0..1) a backdrop is held deeper; near the edge, `band` px deep, what is behind bent in
-// by up to `lens` px, its red and blue `spread` apart (a thin rainbow where it bends most); the edge lit by `rim`, over
-// about `rimWidth` px. No lens, no rim: none of that is done.
+// by up to `lens` px, its red and blue `spread` apart (a thin rainbow where it bends most); the edge lit by `rim`.
 const LENS = ['knee', 'lens', 'band', 'spread', 'rim', 'rimWidth'];
 
 // How far `p` is inside the outline's sides, bottom and corners. Beside a shoulder the side is its arc, so the edge
@@ -431,10 +427,7 @@ class GlassBackdrop extends St.Widget {
     }
 
     /** Hides the copies of windows wholly under others, as GNOME found them at the last frame (`is-obscured`), so
-     * what changes in them blurs nothing again, and GNOME may let them rest: a window covered on screen is asked to
-     * draw no frames, but one that is copied is drawn here, so it would draw on (a video behind a maximised window,
-     * 60 frames a second). What covers them is copied above them, so the glass looks the same. Not while an
-     * override-redirect window (not copied) reaches under the island. */
+     * what changes in them blurs nothing again, and GNOME may let them rest. */
     _prune() {
         const rect = this._frameRect();
         if (!this._on || !rect || this._overrides.some(place => overlaps(place, rect)))
@@ -570,11 +563,8 @@ class GlassBackdrop extends St.Widget {
         });
     }
 
-    /**
-     * Over `width` × `height` at `stageX`, `stageY`: the body `left` to `right` and down to `bottom`, its bottom corners
-     * `radius` round and its top ones `crown` (a pill, a bubble), shoulders `shoulder` wide, its glow `reach` deep, `open` 0..1;
-     * all of it `drop` below the top (above for less than 0), over the same blurred frame.
-     */
+    /** Over `width` × `height` at `stageX`, `stageY`: the body `left` to `right` and down to `bottom`, its bottom
+     * corners `radius` round and its top ones `crown` (a pill, a bubble), shoulders `shoulder` wide. */
     place({stageX, stageY, width, height, bottom = height, left, right, radius, shoulder = 0, crown = 0,
         reach, open, drop = 0, split = 0, separation = 0, goo = 0}) {
         if (!this._on)

@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Claude Code (`claude`) in stream-json print mode, as every system reads it: what it may use, how it is told to
-//! answer, what its events say it does, its answer, and which of the user's settings say how they sign in. Starting
-//! it and reading its output are each system's own (isled's tokio, Isle for Windows' threads).
-
 use std::path::PathBuf;
 
 use serde::Deserialize;
@@ -16,9 +12,8 @@ use crate::provider::EFFORT;
 /// The tools it may use: the web, nothing on this computer.
 pub const TOOLS: &str = "WebSearch,WebFetch";
 
-/// What every Claude Code Isle starts is told: stream-json both ways with its words as they come, only the web
-/// tools, none of the user's settings, hooks, CLAUDE.md or MCP servers, Isle's job as its system prompt, the answer
-/// as Isle's JSON, and Isle's effort. Its sign-in settings, the model and the conversation to resume come after.
+/// What every Claude Code Isle starts is told: stream-json both ways with its words as they come, only the web tools,
+/// none of the user's settings, hooks, CLAUDE.md or MCP servers, Isle's job as its system prompt.
 pub fn arguments(instructions: &str) -> Vec<String> {
     [
         "-p",
@@ -104,9 +99,8 @@ fn encode_base64(bytes: &[u8]) -> String {
     out
 }
 
-/// The events worth parsing (each with its quotes): its first event and its answer carry the conversation's id;
-/// tool results, the bulk, are skipped. Its answer is written into the StructuredOutput tool: that JSON, as it
-/// comes, is the draft.
+/// The events worth parsing (each with its quotes): its first event and its answer carry the conversation's id; tool
+/// results, the bulk, are skipped.
 pub const EVENTS: [&str; 4] = [
     "\"init\"",
     "\"result\"",

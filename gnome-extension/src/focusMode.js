@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Turns Do Not Disturb on for focus sessions, and only ever undoes what it did (see focusRules.js).
-// That is saved, so it survives the lock screen (DND stays on) and shell crashes.
-
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {focusSession, focusStep} from './focusRules.js';

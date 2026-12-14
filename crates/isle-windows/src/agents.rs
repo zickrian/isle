@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Answering Claude Code and Codex from the island, on Windows: what is the same on every system is isle-core's
-//! (agents: what a hook sends, how it is checked, Isle's hooks in the AIs' files); here is what Windows has of its
-//! own. The AIs run `isle.exe --agent-hook claude|codex` (Claude Code without a shell, Codex through its own), the
-//! hook talks to the running Isle on a named pipe of this user and session, one JSON line each way, and the
-//! island's words are GNOME's (gnome-extension/src/alerts.js).
-
 use std::path::{Path, PathBuf};
 
 use isle_core::agents::hooks::{self, Spec};
@@ -95,9 +89,8 @@ impl Agent {
                 .any(|dir| self.programs().iter().any(|name| dir.join(name).is_file()))
     }
 
-    /// The hook it runs, for Isle at `exe` (`short`, its 8.3 name if it has one): Claude Code runs a program as it
-    /// is with its arguments (no shell, so a folder with a space needs no quoting); Codex runs a command line in
-    /// its shell, so the program is written as cmd.exe and PowerShell both read it.
+    /// The hook it runs, for Isle at `exe` (`short`, its 8.3 name if it has one): Claude Code runs a program as it is
+    /// with its arguments (no shell, so a folder with a space needs no quoting).
     pub fn hook(self, exe: &str, short: Option<&str>) -> (String, &'static [&'static str]) {
         match self {
             Agent::Claude => (exe.to_owned(), &["--agent-hook", "claude"]),
@@ -420,8 +413,7 @@ pub fn names_project(title: &str, project: &str) -> bool {
 }
 
 /// The first sentence of an AI's last words, cut to a line's worth (alerts.js's `firstSentence`): its words first
-/// (`{"say":"…"}` is that sentence), then the first line that says something, not a heading alone ("## Summary"),
-/// code or a rule, unless that is all there is; Markdown's marks taken off.
+/// (`{"say":"…"}` is that sentence), then the first line that says something, not a heading alone ("## Summary").
 pub fn first_sentence(text: &str) -> String {
     let words = spoken(text);
     let lines_of = |part: &str| -> Vec<String> {
@@ -569,8 +561,7 @@ fn unmarked(text: &str, mark: char) -> String {
 }
 
 /// How an AI's hooks file stood (when it was last written, and its length; none while there is no such file): a hook
-/// refused is tried again once this changes, the user having fixed the file, and not for Isle's own try that failed
-/// nor for the AI's other files changing beside it.
+/// refused is tried again once this changes, the user having fixed the file.
 pub type Stamp = Option<(Option<std::time::SystemTime>, u64)>;
 
 pub fn stamp(file: &Path) -> Stamp {
@@ -579,10 +570,8 @@ pub fn stamp(file: &Path) -> Stamp {
         .map(|file| (file.modified().ok(), file.len()))
 }
 
-/// Whether an AI's hook is put in or taken out as Isle hears of the AIs anew (`_syncAgents`, `_hookNewAgents`): at
-/// the first word (`was_found` none), as its switch (`on`) says, a hook left behind going when it is off; after,
-/// only to hook one whose switch is on and that isn't hooked: just installed, or `refused` before (tried again as
-/// anything about the AIs changes). A hook the user took out by hand stays out. Never a change to the switch.
+/// Whether an AI's hook is put in or taken out as Isle hears of the AIs anew (`_syncAgents`, `_hookNewAgents`): at the
+/// first word (`was_found` none), as its switch (`on`) says, a hook left behind going when it is off; after.
 pub fn hook_now(
     was_found: Option<bool>,
     found: bool,

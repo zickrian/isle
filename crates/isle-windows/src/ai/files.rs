@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The assistant's file tools (isled's `assistant/files.rs`, for a Windows user's folders): search by name, a
-//! folder's contents, the files opened lately and the start of a small text file. Bounded in time, depth and size,
-//! so none loads the computer for long; kept to the user's own folders and other drives, and never where keys,
-//! passwords, sign-ins or apps' own data are. Where the folders are (Windows may have moved Documents, Desktop or
-//! Pictures into OneDrive) is `Places`, filled by `win/assistant`.
-
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
@@ -259,9 +253,8 @@ fn secret(name: &str) -> bool {
     SECRET.contains(&name.to_lowercase().as_str())
 }
 
-/// A path the AI gave, as a path here: from ~ (`~/Downloads`, `~\Downloads`), by a folder's name alone
-/// ("Downloads", "Documents/Work": where Windows keeps that folder now), or whole (`D:\Photos`). Kept to the user's
-/// folder, Windows' own folders for their files and the other drives, and never where keys or sign-ins are.
+/// A path the AI gave, as a path here: from ~ (`~/Downloads`, `~\Downloads`), by a folder's name alone ("Downloads",
+/// "Documents/Work": where Windows keeps that folder now), or whole (`D:\Photos`).
 pub fn root(within: &str, places: &Places) -> Result<PathBuf, String> {
     let within = within.trim().trim_matches('"');
     let rest = within

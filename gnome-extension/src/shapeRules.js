@@ -1,18 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The island's outline as rows of whole pixels, for the pointer; kept apart so tests run it anywhere (tests/).
-
 /** The views are picked again for each box of the body: its rounded corners are cut this many rows at a time, at the
  * width of the group's top row, so an open island's large corners cost a few boxes, never a box a row. */
 const CORNER_ROWS = 4;
 
-/**
- * The island's shape (see `_box` in island.js), `height` tall, as boxes {x1, y1, x2, y2} in its own pixels: `shape`,
- * where it is drawn (a pixel at least half inside), and `body`, the same cut to its body, where its views are. Beside
- * it (beside a hanging notch's body below its shoulders, past its rounded corners) nothing is, so the pointer reaches
- * what is under it there. A pill keeps the room above it and its top corners, which take the pointer at the top.
- */
+/** The island's shape (see `_box` in island.js), `height` tall, as boxes {x1, y1, x2, y2} in its own pixels:
+ * `shape`, where it is drawn (a pixel at least half inside), and `body`, the same cut to its body. */
 export function pickBoxes({height, left, right, top, radius, shoulder, pill = false}) {
     const shape = [];
     const body = [];

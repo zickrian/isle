@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Which model the AI that answers uses on Windows, as isled chooses it: the one picked in Settings while the plan
-//! has it, else the plan's default, never left stuck on one the AI refused (isled's `Session::choice` and
-//! `refuse`). And Settings' model row, as GNOME's Settings shows it: the plan's models by their own names, "Default"
-//! first, a pick the plan lacks marked so, the plan named; honest words where no list is known. What each plan
-//! allows is read and kept as isled reads and keeps it (`isle_assistant::models`, models.json); reading it is
-//! Windows' own (`win/assistant/models.rs`). All of it platform-free, tested on Linux.
-
 use std::sync::{Mutex, PoisonError};
 
 use isle_assistant::models::{CLAUDE_ALIASES, Catalog, Saved, agy_medium, fallback, is_fable};
@@ -56,9 +49,8 @@ fn catalog_of(known: &Known, provider: Provider) -> Option<&Catalog> {
         .filter(|c| !c.models.is_empty())
 }
 
-/// The model `provider` answers with for `picked` (Settings' choice for it, "" for its default), and the pick it
-/// stands in for when the plan lacks it or the AI refused it (isled's `Session::choice`). Settings' pick is never
-/// changed: it comes back once allowed. `own` is the model the user's own Codex uses, Codex's default here.
+/// The model `provider` answers with for `picked` (Settings' choice for it, "" for its default), and the pick it stands
+/// in for when the plan lacks it or the AI refused it (isled's `Session::choice`).
 pub fn choice(
     known: &Known,
     provider: Provider,
@@ -115,9 +107,8 @@ pub fn choice(
     (used, Some(picked.to_owned()).filter(|p| !p.is_empty()))
 }
 
-/// `provider` refused `ran`, the model a request for `picked` was asked with, at `now` (ms): not asked for again
-/// (see `choice`), and left out of Settings' list a while. The model it was and the one to ask with instead; `None`
-/// when it was its CLI's own default, with nothing else to try (isled's `Session::refuse`).
+/// `provider` refused `ran`, the model a request for `picked` was asked with, at `now` (ms): not asked for again (see
+/// `choice`), and left out of Settings' list a while.
 pub fn refuse(
     known: &mut Known,
     provider: Provider,
@@ -139,9 +130,7 @@ pub fn refuse(
 }
 
 /// Whether there is reason to think `provider` is signed in, so its models may be asked of it: its sign-in found
-/// (`signed_in`), or, for Antigravity, whose sign-in Windows may keep where Isle does not look, a list it gave
-/// before or an answer since Isle started. A signed-out agy opens a sign-in page in the browser: it is never asked
-/// for no reason.
+/// (`signed_in`), or, for Antigravity, whose sign-in Windows may keep where Isle does not look.
 pub fn may_ask(known: &Known, provider: Provider, signed_in: bool) -> bool {
     let id = provider.id();
     signed_in
@@ -192,9 +181,8 @@ fn about(provider: Provider) -> &'static str {
     }
 }
 
-/// The model row for `provider` with `picked` set (prefs.js's `fillModel`): the plan's models by their own names
-/// once listed. `installed` and `signed_in` are what was found of it here. Never an empty list: "Default" is always
-/// there, and the pick, so the row says what is set.
+/// The model row for `provider` with `picked` set (prefs.js's `fillModel`): the plan's models by their own names once
+/// listed. `installed` and `signed_in` are what was found of it here.
 pub fn row(
     known: &Known,
     provider: Provider,

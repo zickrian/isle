@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Evolution Data Server, where GNOME keeps the desktop's calendars (its own and those of Online Accounts
-//! such as Google): opening one for isled, and the calendars a new event can go to.
-
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -28,7 +25,7 @@ const SOURCE: &str = "org.gnome.evolution.dataserver.Source";
 /// Calendars no event can be added to (birthdays from contacts, the weather, a subscribed web
 /// calendar), and EDS's own one on this computer, which Isle's own calendar stands for.
 const LEFT_OUT: [&str; 4] = ["contacts", "weather", "webcal", "local"];
-/// `E_CAL_OPERATION_FLAG_CONFLICT_FAIL` and `…_DISABLE_ITIP_MESSAGE`, for `ModifyObjects`.
+/// `E_CAL_OPERATION_FLAG_CONFLICT_FAIL` and `…_DISABLE_ITIP_MESSAGE`, for calendar changes.
 const OPERATION_CONFLICT_FAIL: u32 = 1;
 const OPERATION_NO_INVITATIONS: u32 = 1 << 4;
 /// Each step (opening a calendar can reach its server) gives up after this.
@@ -230,13 +227,12 @@ pub async fn remove_event(bus: &Connection, source: &str, uid: &str) {
     }
 }
 
-/// Changes event `uid` in calendar `source` to what `edit` makes of it (its iCalendar as the calendar
-/// holds it), unless the calendar only reads.
-pub async fn edit_event(
+/// Updates or removes one event on a writable calendar, after checking the original object.
+pub async fn change_event(
     bus: &Connection,
     source: &str,
     uid: &str,
-    edit: impl FnOnce(&str) -> zbus::Result<String>,
+    change: impl FnOnce(&str) -> zbus::Result<Option<String>>,
 ) -> zbus::Result<()> {
     let (path, name) = timed(open_calendar(bus, source)).await?;
     let (path, name) = (path.as_str(), name.as_str());
@@ -251,17 +247,32 @@ pub async fn edit_event(
                 .await?
                 .body()
                 .deserialize()?;
-        let updated = edit(&object)?;
-        // Changed on the server meanwhile: refused rather than overwritten. Nobody invited is mailed:
-        // Isle only renames or moves the event in its own calendar.
+        // Ask the provider to fail on conflicts and leave invitations alone.
         let flags = OPERATION_CONFLICT_FAIL | OPERATION_NO_INVITATIONS;
-        let args = (vec![updated], "this", flags);
-        timed(bus.call_method(Some(name), path, calendar, "ModifyObjects", &args)).await?;
+        if let Some(updated) = change(&object)? {
+            let args = (vec![vevent(&updated)], "this", flags);
+            timed(bus.call_method(Some(name), path, calendar, "ModifyObjects", &args)).await?;
+        } else {
+            let args = (vec![(uid, "")], "this", flags);
+            timed(bus.call_method(Some(name), path, calendar, "RemoveObjects", &args)).await?;
+        }
         Ok(())
     }
     .await;
     close_calendar(bus, path, name, source).await;
     result
+}
+
+/// The event alone out of `object`: EDS 3.56 hands it back in its VCALENDAR, and `ModifyObjects` refuses one so
+/// wrapped as an invalid object (every CalDAV calendar, Google's included).
+fn vevent(object: &str) -> &str {
+    let Some(start) = object.find("BEGIN:VEVENT") else {
+        return object;
+    };
+    let end = object[start..]
+        .find("END:VEVENT")
+        .map_or(object.len(), |at| start + at + "END:VEVENT".len());
+    &object[start..end]
 }
 
 /// Calendar errors isled tells apart (`E_CAL_CLIENT_ERROR`'s codes).
@@ -519,6 +530,17 @@ fn targets(sources: &HashMap<String, String>) -> Vec<Target> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edit_sends_the_event_alone_out_of_its_vcalendar() {
+        let event = "BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Lunch\r\nEND:VEVENT";
+        let wrapped = format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTIMEZONE\r\nTZID:Asia/Jakarta\r\nEND:VTIMEZONE\r\n{event}\r\nEND:VCALENDAR"
+        );
+        assert_eq!(vevent(&wrapped), event);
+        assert_eq!(vevent(event), event);
+        assert_eq!(vevent("not a calendar"), "not a calendar");
+    }
 
     #[test]
     fn calendar_errors_are_told_by_their_code() {

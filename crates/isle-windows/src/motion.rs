@@ -1,16 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The fades and slides the GNOME island eases rather than springs (gnome-extension/src/island.js): one view taking
-//! over from another as the shape moves (`_showView`), and auto-hide drawing the island up into the screen's edge
-//! and back down (`setAutoHidden`). Each is a value eased from where it is to where it goes, so one that changes
-//! its mind mid-way goes on from where it was, never jumping, as Clutter's transitions do.
-
 use std::time::{Duration, Instant};
 
 /// The old view fades out over FADE_OUT as it slides VIEW_SHIFT CSS px the way the shape moves (down as the island
-/// grows, up as it shrinks); the new one fades in over FADE_IN, FADE_IN_DELAY later, sliding in from as far the
-/// other side 80 ms longer: it settles as the shape does.
+/// grows, up as it shrinks); the new one fades in over FADE_IN, FADE_IN_DELAY later.
 pub const VIEW_SHIFT: f64 = 8.0;
 const FADE_OUT: Duration = Duration::from_millis(160);
 const FADE_IN: Duration = Duration::from_millis(320);
@@ -289,9 +283,8 @@ impl<V: Copy + PartialEq> Views<V> {
     }
 }
 
-/// A motion an alert's icon makes once as it appears (widgets.js's MOTIONS): a small hop (a notification, an
-/// answer, a new version), once bigger and back (the charging bolt), a bell's sway (a reminder), coming up from
-/// below as it fades in (Caps Lock on), side to side (something stopped).
+/// A motion an alert's icon makes once as it appears (widgets.js's MOTIONS): a small hop (a notification, an answer, a
+/// new version), once bigger and back (the charging bolt), a bell's sway (a reminder).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum IconMotion {
     Bounce,
@@ -412,9 +405,8 @@ impl IconMotion {
 /// Where a thing under the pointer is drawn (its rectangle in whole pixels): what its light is kept by.
 pub type Spot = (i64, i64, i64, i64);
 
-/// The pointer's light on what it is over, eased in and out as GNOME's stylesheet transitions a background or a
-/// border (St's `transition-duration`, ease-in-out-quad): each thing by where it is drawn, kept while it is drawn
-/// and lit or fading.
+/// The pointer's light on what it is over, eased in and out as GNOME's stylesheet transitions a background or a border
+/// (St's `transition-duration`, ease-in-out-quad): each thing by where it is drawn.
 #[derive(Debug, Default)]
 pub struct Hovers {
     each: Vec<Lit>,

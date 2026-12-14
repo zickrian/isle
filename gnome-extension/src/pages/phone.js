@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The Shelf's Phone tab while sharing with a phone: the QR code isled made, what to do with it, the phones
-// that ask to connect (Allow or Deny here too) and what to know about the network.
-
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';

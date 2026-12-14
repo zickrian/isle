@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Isle's settings on Windows, kept as JSON in the user's own folder (%APPDATA%\Isle\settings.json). The same
-//! choices as GNOME's Settings, less what only GNOME has (its top bar). A file from an older Isle reads with what it
-//! lacks at its defaults; one from a newer Isle, or edited by hand, with each value this Isle can't read at its
-//! default and every other kept (a list's good items, a number brought within its range), its settings this Isle
-//! doesn't know kept as they are for the newer one. A file not read whole is kept aside first
-//! (`settings.json.unreadable`, numbered after the first), and one that can't be read at all is never saved over.
-
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -23,9 +16,8 @@ pub enum AutoHide {
     Windows,
 }
 
-/// The display the island is on (GNOME's `island-monitor`): the main one, the one with the window in use, or all
-/// of them (a copy of the closed island and its alerts on each display; the island itself where the window in use
-/// is, or where a copy was pointed at).
+/// The display the island is on (GNOME's `island-monitor`): the main one, the one with the window in use, or all of
+/// them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Monitor {
@@ -171,9 +163,8 @@ pub struct Settings {
     /// (lyrics-netease).
     pub lyrics_online: bool,
     pub lyrics_netease: bool,
-    /// The Usage page and its warnings (usage-enabled), which plans it shows (usage-claude, usage-codex,
-    /// usage-agy), how (usage-layout), in what order (usage-order: claude, codex, agy; empty for Isle's own), and
-    /// the shares of a limit that warn (usage-warn, usage-critical).
+    /// The Usage page and its warnings (usage-enabled), which plans it shows (usage-claude, usage-codex, usage-agy),
+    /// how (usage-layout), in what order (usage-order: claude, codex, agy; empty for Isle's own).
     pub usage_enabled: bool,
     pub usage_claude: bool,
     pub usage_codex: bool,
@@ -231,9 +222,8 @@ pub struct Settings {
     pub agent_alerts_codex: bool,
     /// The AIs already told they are connected, so it is said once (`agents-announced`).
     pub agents_announced: Vec<String>,
-    /// The assistant (GNOME's `voice-*` and `bot-*` keys): on, its shortcut, the AI it asks and the model each
-    /// answers with ("" its own default), speech recognition's model and language, how long a conversation is kept,
-    /// whether the selection and the notifications go with a request, and the bot's shape, colour and glow.
+    /// The assistant (GNOME's `voice-*` and `bot-*` keys): on, its shortcut, the AI it asks and the model each answers
+    /// with ("" its own default), speech recognition's model and language, how long a conversation is kept.
     pub voice_assistant: bool,
     pub voice_shortcut: String,
     pub voice_provider: String,
@@ -385,9 +375,8 @@ impl Settings {
         settings
     }
 
-    /// The file's values: all of it at once, as nearly always; else each value on its own, so one this Isle can't
-    /// read (a newer Isle's choice, a slip by hand) costs nothing else: what of it can be read is kept (a list's or a
-    /// map's good items, a number at the nearest its type holds), the rest takes its default.
+    /// The file's values: all of it at once, as nearly always; else each value on its own, so one this Isle can't read
+    /// (a newer Isle's choice, a slip by hand) costs nothing else: what of it can be read is kept.
     fn read(text: &str) -> Self {
         use serde_json::Value;
         if let Ok(settings) = serde_json::from_str(text) {
@@ -439,10 +428,7 @@ impl Settings {
         serde_json::from_value(Value::Object(merged)).unwrap_or_default()
     }
 
-    /// From the file at `path`, or the defaults with none; and whether it may be saved there. A file not read whole
-    /// is kept beside it first (the first one kept stays: a later one is numbered), and read as far as it can be; one
-    /// that can't be read at all (held by another program, not allowed) gives the defaults for now, and is never
-    /// saved over.
+    /// From the file at `path`, or the defaults with none; and whether it may be saved there.
     pub fn load(path: &Path) -> (Self, bool) {
         let bytes = match std::fs::read(path) {
             Ok(bytes) => bytes,

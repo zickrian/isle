@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Shelf on Windows: what isled's Shelf1 keeps on Linux (crates/isle-daemon/src/shelf.rs), kept here, and what
-//! GNOME's Shelf page and controller do with it (gnome-extension/src/pages/shelf.js, controller.js). Files are kept
-//! by their `file://` address, at most six (isle-core's `CAPACITY`), saved beside Settings so they stay across
-//! restarts; the Shelf's own copies (a clipboard picture, a file from a phone) live in its folder and go when taken
-//! off. Files dropped on the island, closed or open, land on it (`os::Target`); a tile dragged out goes to any app.
-
 pub mod clipboard;
 pub mod history;
 pub mod os;
@@ -54,9 +48,8 @@ const PICTURE: usize = 4;
 const CLIPS: usize = 5;
 const SHELVED: usize = 6;
 const PHONE: usize = 7;
-/// Its timers' ids on the island's window: 14 wakes the page when something on it changes by itself (a "Copied"
-/// fades, the hint forgets a file added, a landing gives up waiting for the file's colour); 15 watches a drag that
-/// left the island.
+/// Its timers' ids on the island's window: 14 wakes the page when something on it changes by itself (a "Copied" fades,
+/// the hint forgets a file added, a landing gives up waiting for the file's colour).
 pub const TIMERS: [usize; 3] = [14, 15, 24];
 const WAKE: usize = TIMERS[0];
 const WATCH: usize = TIMERS[1];

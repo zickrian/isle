@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The Calendar page's rules that need no GNOME: `node --test tests/extension/*.test.js`.
-
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {REMINDER_LATE_MS, alarmKey, alarmsDone, nextEventAlarm, parseReminderId, spanOf, standsInFor}
-    from '../../gnome-extension/src/calendarRules.js';
+import {REMINDER_LATE_MS, alarmKey, alarmsDone, nextEventAlarm, nextWholeHour, parseReminderId, spanOf, standsInFor,
+    suggestedTimes} from '../../gnome-extension/src/calendarRules.js';
 
 const MINUTE = 60 * 1000;
 const NOW = new Date(2026, 9, 28, 8, 45).getTime();
@@ -171,4 +169,22 @@ test('Isle\'s alert stands in for the reminder written into the events it adds',
     // In the moment between Isle's alarm and its alert on screen, the reminder stays until the alert shows (then
     // the Notifications drop it: see `NotificationCenter.dropReminders`).
     assert.equal(standsInFor(valarm, [standup], state({now: at(8, 55).getTime() + 10, alarmed: shown})), false);
+});
+
+test('the Time form starts at now and ends at the next whole hour, within the day', () => {
+    assert.deepEqual(suggestedTimes(new Date(2026, 11, 14, 0, 26)), {start: '00:26', end: '01:00'});
+    assert.deepEqual(suggestedTimes(new Date(2026, 11, 14, 13, 0)), {start: '13:00', end: '14:00'});
+    assert.deepEqual(suggestedTimes(new Date(2026, 11, 14, 21, 37)), {start: '21:37', end: '22:00'});
+    assert.deepEqual(suggestedTimes(new Date(2026, 11, 14, 23, 0)), {start: '23:00', end: '23:59'});
+    assert.deepEqual(suggestedTimes(new Date(2026, 11, 14, 23, 30)), {start: '23:30', end: '23:59'});
+    // No minute after 23:59 in the day: no end.
+    assert.deepEqual(suggestedTimes(new Date(2026, 11, 14, 23, 59)), {start: '23:59', end: ''});
+});
+
+test('a start gets the next whole hour as its end', () => {
+    assert.equal(nextWholeHour(0), 60);
+    assert.equal(nextWholeHour(9 * 60 + 15), 10 * 60);
+    assert.equal(nextWholeHour(10 * 60), 11 * 60);
+    assert.equal(nextWholeHour(23 * 60 + 58), 23 * 60 + 59);
+    assert.equal(nextWholeHour(23 * 60 + 59), null);
 });

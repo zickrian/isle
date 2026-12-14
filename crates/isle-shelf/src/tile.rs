@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! A file's tile, one size for all, as in pages/files.js: drag it out, click to copy,
-//! double-click to open, × to remove, ↓ (on a file the shelf keeps itself) to save into Downloads.
-
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -92,8 +89,7 @@ const PICTURE_TYPES: &[&str] = &[
 pub fn new(item: &Item, fresh: bool, on_remove: impl Fn(String) + 'static) -> gtk::Widget {
     let file = gio::File::for_uri(&item.uri);
     // The type and icon its name says, from the first frame: the icon the island's tile beneath shows, not a stand-in
-    // swapped a moment later. Guessed, as nothing may wait on the disk here (a file on a network mount that went away
-    // would hang the window); `load_preview` then sets what the file itself says.
+    // swapped a moment later.
     let (guess, _) = gio::content_type_guess(Some(item.name.as_str()), None::<&[u8]>);
     let content_type: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(Some(guess.to_string())));
 

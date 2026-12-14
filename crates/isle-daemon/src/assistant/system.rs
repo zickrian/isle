@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Facts about this computer for the AI, which may not look for itself: the system, battery, disk and memory.
-
 use std::fs;
 use std::path::Path;
 use std::process::Command;

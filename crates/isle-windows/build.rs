@@ -1,16 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! isle.exe's resources, built for Windows only: its icon (packaging/windows/isle.ico), its version (what
-//! Explorer's Properties → Details shows), and its manifest: per-monitor DPI awareness (v2), Windows 10 and 11, the
-//! common controls' version 6, no administrator, Windows' segment heap (the one Windows' own apps use: less memory
-//! held for the same work), and the `<msix>` element that ties isle.exe to Isle's identity package
-//! (src/package.rs).
-//!
-//! Written here as a compiled resource file (.res) by hand, so no resource compiler is needed: Microsoft's linker
-//! and LLVM's (which the GNU targets link with through Zig, and `gnullvm` always) both take a .res as it is. GNU's
-//! own linker (ld.bfd) does not; build those targets with LLVM's.
-
 use std::path::{Path, PathBuf};
 
 #[path = "src/package.rs"]

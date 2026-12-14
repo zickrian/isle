@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The see-through shelf window: the files' tiles and the drop zone; isled owns the list.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -529,9 +527,7 @@ impl ShelfWindow {
         }
     }
 
-    /// Lays out a tile per file, newest first. A file already shown keeps its tile where it is, or moves it;
-    /// only new files get tiles (fading in with `mark_new`) and only gone ones lose theirs, so nothing else
-    /// is taken down and put back, nor replays its arrival.
+    /// Lays out a tile per file, newest first.
     fn render_tiles(&self, mark_new: bool) {
         let inner = &self.0;
         let mut old = inner.tile_cache.take();

@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The assistant's view as rules (gnome-extension/src/voice.js and chat.js): its phases and what each shows, how an
-//! answer is cut and read (its light Markdown), the field a request is typed in, the edge's light for each phase, and
-//! the conversation with how long it is kept (isled's assistant/chat.rs). Drawn by `win/voice.rs`.
-
 /// The draft of an answer still being written, as `clip` shows it: shared with isled.
 pub use isle_assistant::answer::Draft;
 use serde::{Deserialize, Serialize};
 
 /// Sizes in CSS pixels (voice.js): the face, the pill while listening and the panel an answer opens into, the round
-/// button at the row's end, and the room round the texts (FACE_SIZE, LISTENING_WIDTH, ANSWER_WIDTH, ACTION_SIZE,
-/// TEXT_INSET: the row's padding, the face, the action and the gaps between them).
+/// button at the row's end, and the room round the texts.
 pub const FACE_SIZE: f64 = 36.0;
 pub const LISTENING_WIDTH: f64 = 280.0;
 pub const ANSWER_WIDTH: f64 = 600.0;
@@ -167,8 +162,7 @@ pub fn streams(before: bool, report: &Report, last: Phase) -> bool {
 }
 
 /// Whether the row's main line (`lines`: `main`, `dim`) is set as a long answer, smaller and lighter: an answer that
-/// streams from its first character to the end of its turn (`streamed`), so its type never changes as it comes;
-/// anything else that is not dim once longer than LONG_REPLY.
+/// streams from its first character to the end of its turn (`streamed`), so its type never changes as it comes.
 pub fn long_style(report: &Report, main: &str, dim: bool, streamed: bool) -> bool {
     let answer = matches!(report.phase, Phase::Thinking | Phase::Reply);
     !dim && ((answer && streamed) || main.chars().count() > LONG_REPLY)
@@ -636,9 +630,8 @@ pub fn shortcut(text: &str) -> Option<(u32, u32)> {
     key.filter(|_| modifiers != 0).map(|key| (modifiers, key))
 }
 
-/// A shortcut pressed, as Settings records it (`modifiers` as `shortcut` gives them, `key` a virtual key), in the
-/// words `shortcut` reads: "Win+Ctrl+Alt+Shift+K". None for a key a shortcut can't have, or without Ctrl, Alt or
-/// the Windows key (Shift and a letter is typing).
+/// A shortcut pressed, as Settings records it (`modifiers` as `shortcut` gives them, `key` a virtual key), in the words
+/// `shortcut` reads: "Win+Ctrl+Alt+Shift+K".
 pub fn shortcut_name(modifiers: u32, key: u32) -> Option<String> {
     if modifiers & (1 | 2 | 8) == 0 {
         return None;
