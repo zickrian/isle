@@ -181,6 +181,30 @@ package's takes over. Releases can be checked with
 `gh attestation verify <file> --repo zickrian/isle` (see
 [SECURITY.md](SECURITY.md#verifying-a-release)).
 
+**NixOS.** Isle can be installed declaratively via the included NixOS module,
+Home Manager module, or as a flake. See [`NIXOS.md`](NIXOS.md) for full
+instructions. Quick example with flakes:
+
+```nix
+# flake.nix
+{
+  inputs.isle.url = "github:stefan-hacks/isle";
+
+  outputs = { self, nixpkgs, isle, ... }: {
+    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        isle.nixosModules.default
+        { programs.isle.enable = true; }
+      ];
+    };
+  };
+}
+```
+
+Rebuild with `sudo nixos-rebuild switch --flake .#myhost`. Log out and back in
+for GNOME Shell to load the extension.
+
 <details>
 <summary><b>From the release tarball, or from source</b></summary>
 
