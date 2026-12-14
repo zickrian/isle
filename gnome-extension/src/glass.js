@@ -547,9 +547,14 @@ class GlassBackdrop extends St.Widget {
             this._overview.set_size(overview.width, overview.height);
             place(this._overview, overview.x, overview.y);
         }
+        // Where the bar is really drawn, through every holder: another extension may take it out of GNOME's box into
+        // its own (a taskbar at the screen's bottom), and read from the box alone its copy lands under the island.
         const bar = Main.layoutManager.panelBox;
-        this._bar.visible = bar.mapped;
-        place(this._bar, bar.x + bar.translation_x + Main.panel.x, bar.y + bar.translation_y + Main.panel.y);
+        this._bar.visible = Main.panel.mapped;
+        let {x, y} = Main.panel.apply_relative_transform_to_point(Main.layoutManager.uiGroup, new Graphene.Point3D());
+        if (!Number.isFinite(x) || !Number.isFinite(y))
+            ({x, y} = {x: bar.x + bar.translation_x + Main.panel.x, y: bar.y + bar.translation_y + Main.panel.y});
+        place(this._bar, x, y);
         // A window scales its surfaces up itself on a display scaled without scaled views (GNOME 46 at 200%).
         this._windows.forEach((clone, actor) => {
             // A window with no surfaces yet is copied whole, until they come (see `surfaceOf`).
