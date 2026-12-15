@@ -72,6 +72,9 @@ export class QuickSettingsLink {
         this._source = this._menu.sourceActor;
         this._focus = this._menu.focusActor;
         this._menu.sourceActor = this._menu.focusActor = this._button;
+        // A mapped header may precede the first allocation of the bottom of the page.
+        // Resolve that pending layout before BoxPointer reads its stage coordinates.
+        this._expanded.menuAnchor.get_allocation_box();
         this._skin.show();
         this._menu.open(PopupAnimation.FULL);
         if (!this._menu.isOpen) {
