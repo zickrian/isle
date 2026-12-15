@@ -18,6 +18,11 @@ export const VERTICAL = SHELL_MAJOR >= 48
     ? {orientation: Clutter.Orientation.VERTICAL}
     : {vertical: true};
 
+/** GNOME 47 moved the pointer tracker from the display to the backend. */
+export function cursorTracker() {
+    return global.backend.get_cursor_tracker?.() ?? Meta.CursorTracker.get_for_display(global.display);
+}
+
 /** Clutter's backend; GNOME 51 only reaches it through the stage's context. */
 export function clutterBackend() {
     return Clutter.get_default_backend

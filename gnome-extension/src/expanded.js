@@ -89,6 +89,7 @@ export const ExpandedView = GObject.registerClass({
         'voice-requested': {},
         // The gear by the clock: Isle's settings.
         'settings-requested': {},
+        'quick-settings-requested': {},
         'capture-requested': {},
     },
 }, class ExpandedView extends St.BoxLayout {
@@ -142,7 +143,8 @@ export const ExpandedView = GObject.registerClass({
         });
         this.add_child(this._header);
         this.add_child(this._buildPager());
-        const bottom = new St.Widget();
+        // Anchor the native menu at the bottom of the island, clear of the open page.
+        const bottom = this.menuAnchor = new St.Widget();
         this.add_child(bottom);
         onUiScale(bottom, scale => {
             bottom.height = BOTTOM_PADDING * scale;
@@ -183,6 +185,10 @@ export const ExpandedView = GObject.registerClass({
         this._settings.connectObject('changed::home-cards', () => this._syncWidth(),
             'changed::icon-only-tabs', () => {
                 this._iconOnly = this._settings.get_boolean('icon-only-tabs');
+                this._syncWidth();
+            },
+            'changed::standalone-island', () => {
+                this.quickSettingsButton.visible = this._settings.get_boolean('standalone-island');
                 this._syncWidth();
             },
             'changed::capture-button', () => {
@@ -255,6 +261,10 @@ export const ExpandedView = GObject.registerClass({
         clock.add_child(this._date);
         clock.add_child(time);
         status.add_child(clock);
+        this.quickSettingsButton = iconButton('open-menu-symbolic', 'isle-button-flat isle-header-settings',
+            () => this.emit('quick-settings-requested'), {size: 15, accessibleName: _('Quick Settings')});
+        this.quickSettingsButton.visible = this._settings.get_boolean('standalone-island');
+        status.add_child(this.quickSettingsButton);
         const settings = iconButton('isle-settings', 'isle-button-flat isle-header-settings',
             () => this.emit('settings-requested'), {size: 15, accessibleName: 'Settings'});
         // Its icon is an image, which takes no CSS colour: dimmed as the sparkle beside it, lit under the pointer.

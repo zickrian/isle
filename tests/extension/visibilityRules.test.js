@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {autoHide, fullscreenTakes, revealBand} from '../../gnome-extension/src/visibilityRules.js';
+import {atIslandEdge, autoHide, fullscreenTakes, revealBand} from '../../gnome-extension/src/visibilityRules.js';
 
 test('a full-screen app takes the display from the island, unless a top bar shows over it there (#83, #116)', () => {
     const app = {windowsShown: true, inFullscreen: true, onBar: true, barHidden: true};
@@ -70,4 +70,23 @@ test('the hidden island takes the pointer only where it can come back from', () 
     assert.equal(revealBand({mode: 'windows', fullscreen: false, barHeight: 0, edge: 2}), 2);
     assert.equal(revealBand({mode: 'always', fullscreen: true, barHeight: 32, edge: 2}), 0);
     assert.equal(revealBand({mode: 'top-bar', fullscreen: false, barHeight: 32, edge: 2}), 0);
+});
+
+test('standalone reveal stays within the closed island on its own display', () => {
+    const monitor = {x: -1920, y: 200, width: 1920};
+    const hit = (x, y) => atIslandEdge(monitor, 140, 12, x, y);
+    assert.equal(hit(-960, 200), true);
+    assert.equal(hit(-891, 211), true);
+    assert.equal(hit(-960, 199), false);
+    assert.equal(hit(-960, 212), false);
+    assert.equal(hit(-1031, 205), false);
+    assert.equal(hit(960, 205), false);
+});
+
+test('the hover target follows changed content and scale and is empty before layout', () => {
+    const monitor = {x: 0, y: 0, width: 1280};
+    assert.equal(atIslandEdge(monitor, 0, 12, 640, 0), false);
+    assert.equal(atIslandEdge(monitor, 140, 12, 730, 8), false);
+    assert.equal(atIslandEdge(monitor, 240, 12, 730, 8), true);
+    assert.equal(atIslandEdge(monitor, 280, 24, 730, 20), true);
 });

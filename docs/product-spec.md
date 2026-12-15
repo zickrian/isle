@@ -284,6 +284,16 @@ with the wheel or touchpad and never show a scrollbar.
   screen on, the island and the copies stay instead, hidden as below. Auto-hide hides each copy as it would the
   island on that display, each with its own wait; pointing at a hidden copy's band brings the island
   there.
+- **Hide the top bar** (Settings → Island, off by default) leaves the island at the top edge and
+  lets maximized windows fill the display. The clock and Do Not Disturb moon are centred together.
+  Panel indicators are hidden. The menu button beside the gear opens GNOME Quick Settings below
+  the open island, with the island's glass and tint. Super+S opens the same menu. The controls,
+  submenus and keyboard navigation belong to GNOME. The island and its copies step aside throughout
+  Activities so the search entry stays clear. Turning the option off restores the panel and its space.
+  With this option, **Beside windows** and **With the top bar** hide the closed island while an app
+  has focus on its display, including a floating window. Resting the pointer for 90 ms within the top
+  12 px of the island's width reveals it without taking clicks from the app. In full screen this
+  requires **Reveal in full screen**. Alerts follow the usual settings.
 - Auto-hide (Settings → Island, off by default): **Always**, after the pointer has been off the
   closed island for the chosen wait (3 s by default); **With the top bar**, at once as another
   extension hides the bar (Hide Top Bar, Just Perfection) and back with it; **Beside windows**, after

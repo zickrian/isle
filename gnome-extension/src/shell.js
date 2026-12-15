@@ -83,6 +83,7 @@ export class TopBar extends Signals.EventEmitter {
             // The 12/24-hour setting reaches it as every clock of Isle's (`refreshClocks`).
             settings.connect('changed::top-bar-clock-shows', () => this._tickBarClock()),
             settings.connect('changed::top-bar-black-with-windows', () => this._syncWindowWatch()),
+            settings.connect('changed::standalone-island', () => this._applyStyle()),
             settings.connect('changed::island-in-top-bar', () => this._applyStyle()),
             settings.connect('changed::island-shape', () => this._applyStyle()),
             settings.connect('changed::open-size', () => this._applyStyle()),
@@ -561,8 +562,9 @@ export class TopBar extends Signals.EventEmitter {
     _applyStyle() {
         this._blended = this.blendsIn;
         this._syncColor();
-        const inBar = this._settings.get_boolean('island-in-top-bar');
-        this._gap = inBar && this._settings.get_boolean('notch-gap') ? GAP_PX : 0;
+        const standalone = this._settings.get_boolean('standalone-island');
+        const inBar = standalone || this._settings.get_boolean('island-in-top-bar');
+        this._gap = inBar && !standalone && this._settings.get_boolean('notch-gap') ? GAP_PX : 0;
         const styled = this._atTop;
         // The bar's height changes with these; `height-changed` re-lays out the island. Its colour left to the theme or
         // another extension (#63): nor its text's white and shadow, which go with Isle's colours.

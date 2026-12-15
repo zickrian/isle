@@ -22,6 +22,8 @@ import {HAS_ACCENT, cssLength, displayScale, grabsKeyboard, inhibitScanout, isWa
 import {Daemon} from './daemon.js';
 import {BOTTOM_PADDING, ExpandedView, PAGE_HEIGHT} from './expanded.js';
 import {Island} from './island.js';
+import {EdgeReveal, hidePanel} from './standalone.js';
+import {QuickSettingsLink} from './quickSettings.js';
 import {MirrorIsland} from './mirror.js';
 import {AudioOutputs} from './audio.js';
 import {CallMonitor} from './call.js';
@@ -201,6 +203,7 @@ export class Controller {
     constructor(extension) {
         this._extension = extension;
         this._settings = extension.getSettings();
+        this._standalone = this._settings.get_boolean('standalone-island');
         // Before any view shows a time: 24 or 12 hours, or as GNOME's clock (Settings → Appearance → Clock).
         Format.setClockFormat(this._settings.get_string('clock-format'), this._settings.get_boolean('clock-meridiem'),
             this._settings.get_string('clock-seconds'));
@@ -380,6 +383,8 @@ export class Controller {
             const focus = global.display.focus_window;
             if (this._voiceOpen && this._voiceAnswered && focus && focus !== this._voiceTarget)
                 this.collapse();
+            if (this._standalone)
+                this._syncAutoHide();
             this._passToAgentWindow(focus);
             this._syncMonitor();
         });
@@ -428,6 +433,7 @@ export class Controller {
         // show in it, or go (see `_fullscreenOn`); shown or hidden, the island syncs auto-hide and scanout again.
         this._scanoutWatches.push(...['notify::mapped', 'notify::y', 'notify::translation-y'].map(signal =>
             [Main.layoutManager.panelBox, Main.layoutManager.panelBox.connect(signal, () => this._syncBarOverFullscreen())]));
+        this._syncStandalone();
         this._syncBand();
         this._syncScanout();
         // Once GNOME has placed it, which it does right after this; another extension's panel once the bar is in it.
@@ -634,6 +640,11 @@ export class Controller {
 
         this._settingsChanged = ['notch-depth', 'island-in-top-bar', 'open-size'].map(key =>
             this._settings.connect(`changed::${key}`, () => this._render()));
+        this._settingsChanged.push(this._settings.connect('changed::standalone-island', () => {
+            this._syncStandalone();
+            this._updateGeometry();
+            this._syncBarOverFullscreen();
+        }));
         // Notch or pill: where the island starts, whether it blends into a black bar, and its open header.
         this._settingsChanged.push(this._settings.connect('changed::island-shape', () => this._updateGeometry()));
         this._settingsChanged.push(this._settings.connect('changed::split-pills', () => this._updateGeometry()));
@@ -1075,7 +1086,8 @@ export class Controller {
         if (!monitor)
             return false;
         const panelBox = Main.layoutManager.panelBox;
-        if (this._isOnBar(monitor) && panelBox.mapped && panelBox.get_transformed_position()[1] >= monitor.y)
+        if (this._isOnBar(monitor) && panelBox.mapped && panelBox.opacity > 0 &&
+            panelBox.get_transformed_position()[1] >= monitor.y)
             return false;
         const workspace = global.workspace_manager.get_active_workspace();
         const top = global.get_window_actors().map(actor => actor.meta_window).reverse().find(window =>
@@ -1118,7 +1130,8 @@ export class Controller {
     _syncFullscreen() {
         if (this._destroying)
             return;
-        this._island.visible = this._canShowOverFullscreen() || !this._fullscreenOn(this._monitor);
+        this._island.visible = !(this._standalone && Main.overview.visible) &&
+            (this._canShowOverFullscreen() || !this._fullscreenOn(this._monitor));
         // Hidden under a full-screen app (or kept there for the pointer alone), pinned lyrics let go: kept open,
         // they would hold the alerts back after it.
         if (!this._alertsAllowed && this._lyricsHeld)
@@ -1162,7 +1175,8 @@ export class Controller {
     _autoHideState(mirror = null) {
         const island = mirror?.island ?? this._island;
         const monitor = mirror?.monitor ?? this._monitor;
-        const mode = this._settings.get_string('auto-hide');
+        const configured = this._settings.get_string('auto-hide');
+        const mode = this._standalone && configured === 'top-bar' ? 'windows' : configured;
         const fullscreen = this._overFullscreenOn(monitor);
         const revealInFullscreen = this._revealsOverFullscreen(monitor);
         const when = autoHide({
@@ -1281,12 +1295,18 @@ export class Controller {
         if (!this._isOnBar(monitor))
             return false;
         const panelBox = Main.layoutManager.panelBox;
-        return !panelBox.mapped || panelBox.get_transformed_position()[1] + panelBox.height <= monitor.y + 1;
+        return this._standalone || !panelBox.mapped || panelBox.get_transformed_position()[1] + panelBox.height <= monitor.y + 1;
     }
 
     /** Whether an app's window under the island (or `island`, a copy on `monitor`) reaches the top of its display:
      * maximized, tiled or moved up there. */
     _windowAtTop(monitor = this._monitor, island = this._island) {
+        if (this._standalone) {
+            const focus = global.display.focus_window;
+            return Boolean(monitor && focus && global.window_group.visible && !focus.minimized &&
+                focus.get_monitor() === monitor.index &&
+                ![Meta.WindowType.DESKTOP, Meta.WindowType.DOCK].includes(focus.get_window_type()));
+        }
         const top = monitor ? monitor.y + (this._isOnBar(monitor) ? this._topBar.height : 0) : 0;
         return windowAtTop(monitor, top + REACH_PX * uiScale(), [island.x, island.x + island.width]);
     }
@@ -1325,7 +1345,7 @@ export class Controller {
         // What the items want, not what the panel leaves them: once open the island takes the bar's centre and
         // squeezes them, which read back as room would widen it again (and again) as it opens.
         const width = box => box.visible ? box.get_preferred_width(-1)[1] : 0;
-        const widest = this._onBar && Main.panel.visible
+        const widest = !this._standalone && this._onBar && Main.panel.visible
             ? Math.max(width(Main.panel._leftBox), width(Main.panel._rightBox)) / displayScale() : 0;
         this._expanded.room = {monitor: this._monitor.width / displayScale(),
             shoulder: this._pillOpenGapOn(this._onBar) === null ? EXPANDED_SHOULDER : 0,
@@ -1380,7 +1400,12 @@ export class Controller {
     /** Whether the closed island's contents take the bar's size (a 15 px clock), notch or pill alike; hanging below
      * the bar, or on a display without it, their larger one (17 px). */
     _compactInBar(onBar) {
-        return onBar && this._settings.get_boolean('island-in-top-bar');
+        return onBar && this._insideBar;
+    }
+
+    /** A standalone island keeps its compact height whatever the saved panel placement. */
+    get _insideBar() {
+        return this._standalone || this._settings.get_boolean('island-in-top-bar');
     }
 
     /** Whether the island is a pill (Settings → Shape) rather than a notch. */
@@ -1397,7 +1422,7 @@ export class Controller {
         // Whole pixels at any Text Size, so the signs in it are centred to the pixel.
         if (!onBar)
             return Math.round(PILL_EDGE_GAP * scale);
-        return Math.round(this._settings.get_boolean('island-in-top-bar') ? this._topBar.offset + PILL_IN_BAR_GAP * scale
+        return Math.round(this._insideBar ? this._topBar.offset + PILL_IN_BAR_GAP * scale
             : this._topBar.height + PILL_BELOW_BAR_GAP * scale);
     }
 
@@ -1810,7 +1835,7 @@ export class Controller {
     _compactShape(compact, onBar) {
         const scale = uiScale();
         const top = onBar ? this._topBar.height : 0;
-        const inBar = onBar && this._settings.get_boolean('island-in-top-bar');
+        const inBar = onBar && this._insideBar;
         compact.inBar = this._compactInBar(onBar);
         const large = this._settings.get_string('open-size') === 'large';
         compact.large = large;
@@ -1847,7 +1872,7 @@ export class Controller {
      * none), in stage px. The bar's items must keep clear of it all (see TopBar `reserveWidth`). */
     _footprint(compact) {
         const pill = this._pillGapOn(true) !== null;
-        const inBar = this._settings.get_boolean('island-in-top-bar');
+        const inBar = this._insideBar;
         const shoulder = pill ? 0 : Math.round((inBar ? IN_BAR_SHOULDER : COMPACT_SHOULDER) * uiScale());
         return compact.preferredWidth + 2 * shoulder;
     }
@@ -2266,6 +2291,8 @@ export class Controller {
 
     /** Closes, unless the pointer is on the shelf helper's window over the island, or the lyrics are pinned open. */
     _collapseUnlessHeld() {
+        if (this._quickSettings?.held)
+            return;
         // The shelf helper window covers the island; the pointer may be on it.
         if (this._shelfHelper.containsPointer()) {
             this._later('collapse', COLLAPSE_DELAY_MS, () => this._collapseUnlessHeld());
@@ -3749,6 +3776,39 @@ export class Controller {
         }
     }
 
+    /** Change placement in place so a running activity keeps its view and the daemon stays connected. */
+    _syncStandalone() {
+        this._standalone = this._settings.get_boolean('standalone-island');
+        if (!this._standalone) {
+            this._leaveStandalone();
+            return;
+        }
+        if (this._restorePanel)
+            return;
+        this._quickSettings = new QuickSettingsLink(this);
+        this._edgeReveal = new EdgeReveal(this);
+        // Only release the work area once the replacement controls are ready.
+        this._restorePanel = hidePanel();
+        Main.overview.connectObject('showing', () => {
+            this._cancel('expand');
+            this._syncBarOverFullscreen();
+            if (this._expandWanted || this._voiceOpen)
+                this.collapse();
+        }, 'hidden', () => this._syncBarOverFullscreen(), this._island);
+        this._syncBarOverFullscreen();
+    }
+
+    _leaveStandalone() {
+        if (this._restorePanel) {
+            Main.overview.disconnectObject(this._island);
+            this._restorePanel();
+            this._restorePanel = null;
+        }
+        this._quickSettings?.destroy();
+        this._edgeReveal?.destroy();
+        this._quickSettings = this._edgeReveal = null;
+    }
+
     /** Turns Isle off: agents' asks go back to their terminals, then all it built is torn down. */
     destroy() {
         // Failed to start: what it built went then.
@@ -3808,6 +3868,7 @@ export class Controller {
         this._settingsChanged.forEach(id => this._settings.disconnect(id));
         Main.layoutManager.disconnect(this._monitorsChanged);
         this._panelBoxesChanged.forEach(([box, id]) => box.disconnect(id));
+        this._leaveStandalone();
         this._releaseScanout();
         this._osd.destroy();
         this._keyboard.destroy();
@@ -3889,6 +3950,7 @@ export class Controller {
         if (this._monitorsChanged)
             Main.layoutManager.disconnect(this._monitorsChanged);
         this._panelBoxesChanged?.forEach(([box, id]) => box.disconnect(id));
+        this._leaveStandalone();
         this._releaseScanout();
         for (const part of [this._osd, this._keyboard, this._reminders, this._installedApps])
             part?.destroy();

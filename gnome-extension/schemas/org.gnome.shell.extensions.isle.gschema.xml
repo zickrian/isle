@@ -131,6 +131,11 @@
       <summary>The island's shape</summary>
       <description>"notch": joined to the top of the screen, its shoulders flaring into it. "pill": floating free, round all over, a little below the top: centred in the top bar with the closed island inside it, else just below the bar, or 8 px from the top of a display without one.</description>
     </key>
+    <key name="standalone-island" type="b">
+      <default>false</default>
+      <summary>Show the island without the top bar</summary>
+      <description>Let windows reach the top edge. Open GNOME Quick Settings from the island. The island moves out of the way in the overview.</description>
+    </key>
     <key name="island-in-top-bar" type="b">
       <default>true</default>
       <summary>Closed island inside the top bar</summary>
