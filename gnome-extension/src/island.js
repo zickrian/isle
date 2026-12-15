@@ -10,7 +10,7 @@ import St from 'gi://St';
 import * as Layout from 'resource:///org/gnome/shell/ui/layout.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {px, uiScale} from './compat.js';
+import {cursorTracker, px, uiScale} from './compat.js';
 import {GlassBackdrop} from './glass.js';
 import {backdropFrame} from './glassRules.js';
 import {RIM_FUNCTIONS, RIM_UNIFORMS, rimCode, rimUniforms} from './glow.js';
@@ -376,8 +376,7 @@ export const Island = GObject.registerClass({
      * window goes to the window, past the shell. */
     vfunc_button_press_event() {
         if (!this._releaseWatch) {
-            // GNOME 47 and later have it on the backend; 46 by the display.
-            const tracker = global.backend.get_cursor_tracker?.() ?? Meta.CursorTracker.get_for_display(global.display);
+            const tracker = cursorTracker();
             this._releaseTracker = tracker;
             this._releaseWatch = tracker.connect('position-invalidated', () => {
                 if (global.get_pointer()[2] & PRESSED)

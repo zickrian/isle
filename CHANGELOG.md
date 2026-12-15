@@ -6,6 +6,10 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Hide the top bar** on GNOME lets windows use the full display and puts Quick Settings in the island.
+
 ## [1.8.6] - 2026-12-15
 
 Windows 10 joins Windows 11, hover opens the island every time on Windows, and the small tab opens in one move. On

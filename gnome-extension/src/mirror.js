@@ -103,7 +103,8 @@ export class MirrorIsland {
     syncVisible() {
         const overFullscreen = this._settings.get_boolean('alerts-over-fullscreen') ||
             this._settings.get_boolean('reveal-in-fullscreen');
-        const visible = this._shown && (overFullscreen || !this._fullscreenOn(this.monitor));
+        const inSearch = this._settings.get_boolean('standalone-island') && Main.overview.visible;
+        const visible = this._shown && !inSearch && (overFullscreen || !this._fullscreenOn(this.monitor));
         if (visible === this.island.visible)
             return;
         this.island.visible = visible;

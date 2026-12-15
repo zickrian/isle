@@ -280,6 +280,7 @@ export const CompactView = GObject.registerClass({
             if (['nowPlaying', 'pomodoro', 'share'].includes(key))
                 this._refresh();
         });
+        settings.connectObject('changed::standalone-island', () => this._refresh(), this);
         this._settingsChanged = settings.connect('changed::privacy-indicators', () => this._refresh());
         this._songChanged = settings.connect('changed::compact-song-title', () => this._refresh());
         this._dateChanged = settings.connect('changed::clock-date', () => {
@@ -459,7 +460,8 @@ export const CompactView = GObject.registerClass({
             setWidth(slot, side && side + gap);
         const moon = this._moon.visible ? widthOf(this._moon) : 0;
         setWidth(this._moonBalance, moon);
-        this._moonBalance.visible = this._moon.visible;
+        // Without the bar, centre the visible group, including the moon.
+        this._moonBalance.visible = this._moon.visible && !this._settings.get_boolean('standalone-island');
         // Beside an activity the moon takes no room of its own: it sits in the middle of the gap between the left
         // sign and the time, as far from each, and the island keeps its width.
         const moonSpacing = side && moon ? (gap - moon) / 2 : null;
@@ -483,7 +485,7 @@ export const CompactView = GObject.registerClass({
                 : this._showsSong ? this._fitSong()
                 : labels.reduce((sum, label) => sum + textWidth(label), 0) * displayScale() +
                   this._clock.get_theme_node().get_length('spacing') * (labels.length - 1) + dayGap;
-            moonRoom = moon && !side ? 2 * (moon + this._centerRow.get_theme_node().get_length('spacing')) : 0;
+            moonRoom = moon && !side ? (this._moonBalance.visible ? 2 : 1) * (moon + this._centerRow.get_theme_node().get_length('spacing')) : 0;
         }
         // The clock alone with its sides: the island no wider than that needs, nor than the clock alone.
         const clockWidth = !side && time ? time + moonRoom + 2 * px((this._large ? LARGE_CLOCK_SIDE : CLOCK_SIDE)[place]) : 0;

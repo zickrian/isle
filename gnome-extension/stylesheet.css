@@ -2052,3 +2052,108 @@
 #isleIsland.isle-glass-dark .isle-call-control:checked,
 #isleIsland.isle-glass-dark .isle-cal-world-toggle:checked,
 #isleIsland.isle-glass-dark .isle-dnd-toggle:checked { box-shadow: none; }
+
+/* Scoped to the menu while launched from Isle. GNOME still draws each control. */
+#isleQuickMenu .quick-settings,
+#isleQuickMenu .quick-toggle-menu {
+  font-family: "Inter Variable";
+  font-size: 13px;
+  color: #ffffff;
+  padding: 16px;
+  border-radius: 32px !important;
+  border: 1px solid rgba(255,255,255,0.11);
+  background-color: #111215 !important;
+  box-shadow: none;
+}
+#isleQuickMenu .quick-settings.isle-menu-glass {
+  background-color: rgba(6,8,10,0.26) !important;
+}
+#isleQuickMenu .quick-settings-grid { spacing-rows: 9px; spacing-columns: 9px; }
+#isleQuickMenu .quick-settings-system-item > StBoxLayout { spacing: 9px; }
+#isleQuickMenu .quick-settings-system-item .icon-button,
+#isleQuickMenu .quick-settings-system-item .power-item {
+  background-color: rgba(255,255,255,0.12) !important;
+  box-shadow: none;
+  border-radius: 999px;
+  color: #ffffff;
+  padding: 8px;
+  transition-duration: 120ms;
+}
+#isleQuickMenu .quick-settings-system-item .icon-button StIcon { icon-size: 15px; }
+#isleQuickMenu .quick-settings-system-item .power-item {
+  padding: 7px 12px;
+  font-weight: 600;
+  font-feature-settings: "tnum";
+}
+#isleQuickMenu .quick-settings-system-item .icon-button:hover,
+#isleQuickMenu .quick-settings-system-item .power-item:hover { background-color: rgba(255,255,255,0.2) !important; }
+#isleQuickMenu .quick-toggle,
+#isleQuickMenu .quick-toggle-has-menu {
+  min-width: 190px;
+  max-width: 190px;
+  min-height: 46px;
+  border-radius: 12px;
+}
+#isleQuickMenu .quick-toggle.button,
+#isleQuickMenu .quick-toggle-menu-button {
+  color: rgba(255,255,255,0.78);
+  background-color: rgba(255,255,255,0.08) !important;
+  border: 1px solid rgba(255,255,255,0.095);
+  box-shadow: none;
+  transition-duration: 140ms;
+}
+#isleQuickMenu .quick-toggle .quick-toggle-title { font-size: 13px; font-weight: 600; }
+#isleQuickMenu .quick-toggle .quick-toggle-subtitle {
+  font-size: 11px;
+  font-weight: 400;
+  color: rgba(255,255,255,0.7);
+}
+#isleQuickMenu .quick-toggle .quick-toggle-icon { icon-size: 16px; }
+#isleQuickMenu .quick-toggle > StBoxLayout { spacing: 9px; padding: 0 12px; }
+#isleQuickMenu .quick-toggle-has-menu .quick-toggle { min-width: auto; max-width: auto; }
+#isleQuickMenu .quick-toggle-has-menu .quick-toggle:ltr { border-radius: 12px 0 0 12px; border-right-width: 0; }
+#isleQuickMenu .quick-toggle-has-menu .quick-toggle:rtl { border-radius: 0 12px 12px 0; border-left-width: 0; }
+#isleQuickMenu .quick-toggle-has-menu .quick-toggle:last-child { border-radius: 12px; border-width: 1px; }
+#isleQuickMenu .quick-toggle-has-menu .quick-toggle-menu-button:ltr { border-radius: 0 12px 12px 0; border-left-width: 0; }
+#isleQuickMenu .quick-toggle-has-menu .quick-toggle-menu-button:rtl { border-radius: 12px 0 0 12px; border-right-width: 0; }
+#isleQuickMenu .quick-toggle-has-menu .quick-toggle-menu-button { padding: 0 8px; }
+#isleQuickMenu .quick-toggle-menu-button StIcon { icon-size: 13px; }
+#isleQuickMenu .quick-toggle-has-menu .quick-toggle-separator { background-color: rgba(255,255,255,0.16) !important; }
+#isleQuickMenu .quick-toggle.button:hover,
+#isleQuickMenu .quick-toggle-menu-button:hover { background-color: rgba(255,255,255,0.14) !important; color: white; }
+#isleQuickMenu .quick-toggle.button:checked,
+#isleQuickMenu .quick-toggle-menu-button:checked {
+  background-color: rgba(255,255,255,0.19) !important;
+  color: white;
+  border-color: rgba(255,255,255,0.17);
+}
+#isleQuickMenu .quick-toggle:checked .quick-toggle-icon { color: #b7d9ff; }
+#isleQuickMenu .quick-toggle.button:checked:hover,
+#isleQuickMenu .quick-toggle-menu-button:checked:hover { background-color: rgba(255,255,255,0.28) !important; }
+#isleQuickMenu .quick-toggle.button:active,
+#isleQuickMenu .quick-toggle-menu-button:active { background-color: rgba(255,255,255,0.34) !important; }
+#isleQuickMenu .quick-settings .button:focus,
+#isleQuickMenu .quick-settings .icon-button:focus,
+#isleQuickMenu .quick-slider .slider-bin:focus {
+  box-shadow: inset 0 0 0 2px rgba(255,255,255,0.32) !important;
+}
+#isleQuickMenu .quick-slider .icon-button { color: white; padding: 5px; }
+#isleQuickMenu .quick-slider .slider {
+  color: white;
+  -barlevel-height: 4px;
+  -barlevel-background-color: rgba(255,255,255,0.24) !important;
+  -barlevel-active-background-color: white !important;
+  -slider-handle-radius: 6px;
+}
+#isleQuickMenu .quick-toggle-menu {
+  background-color: rgba(49,50,55,0.92) !important;
+  border-radius: 16px !important;
+  margin: 9px 0 0;
+}
+#isleQuickMenu .quick-toggle-menu .header .title { font-size: 15px; font-weight: 600; }
+#isleQuickMenu .quick-toggle-menu .header .icon.active { color: #b7d9ff; background-color: rgba(255,255,255,0.14) !important; }
+#isleQuickMenu .quick-toggle-menu .popup-menu-item { color: white; font-size: 13px; border-radius: 10px; }
+#isleQuickMenu .quick-toggle-menu .popup-menu-item:active { background-color: rgba(255,255,255,0.13) !important; }
+#isleQuickMenu .quick-settings-system-item .quick-toggle.power-item {
+  min-width: 0; max-width: 104px; min-height: 0; padding: 0 0; border-radius: 999px;
+}

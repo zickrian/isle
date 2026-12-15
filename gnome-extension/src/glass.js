@@ -443,7 +443,12 @@ class GlassBackdrop extends St.Widget {
     /** Whether all of `clone`'s window is under other windows; follows each of its surfaces, to show it again the
      * moment that changes. */
     _covered(clone) {
-        const surfaces = surfacesIn(clone.source);
+        // Clutter clears a clone's source when the application surface is destroyed.
+        // That can happen after pruning was queued for the previous frame.
+        const source = clone.source;
+        if (!source)
+            return false;
+        const surfaces = surfacesIn(source);
         clone._surfaces ??= new Set();
         for (const surface of surfaces) {
             if (clone._surfaces.has(surface))

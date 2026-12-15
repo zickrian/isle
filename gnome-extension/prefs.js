@@ -505,8 +505,11 @@ export default class IslePreferences extends ExtensionPreferences {
             ['standard', 'Standard'],
             ['large', 'Large'],
         ]));
-        look.add(switchRow(settings, 'island-in-top-bar', 'Island inside the top bar',
-            'Like a notch: the closed island never covers windows'));
+        look.add(switchRow(settings, 'standalone-island', 'Hide the top bar',
+            'Let windows fill the screen and open Quick Settings from the island. Panel indicators will be hidden.'));
+        const placement = switchRow(settings, 'island-in-top-bar', 'Island inside the top bar',
+            'Like a notch: the closed island never covers windows');
+        look.add(placement);
         // One of the two, as the notch sits: below the bar, or inside it. A pill sizes itself.
         const depth = spinRow(settings, 'notch-depth', 'Island height', 'How far the closed island hangs below the top bar, in pixels', 24, 40);
         look.add(depth);
@@ -522,12 +525,14 @@ export default class IslePreferences extends ExtensionPreferences {
             'Tabs show their icons only, for a clean, simple island'));
         const byShape = () => {
             const notch = settings.get_string('island-shape') === 'notch';
-            const inBar = settings.get_boolean('island-in-top-bar');
+            const standalone = settings.get_boolean('standalone-island');
+            placement.sensitive = !standalone;
+            const inBar = standalone || settings.get_boolean('island-in-top-bar');
             depth.visible = notch && !inBar;
             split.visible = !notch;
-            gap.visible = notch && inBar;
+            gap.visible = notch && inBar && !standalone;
         };
-        const shapeChanged = ['island-shape', 'island-in-top-bar'].map(key => settings.connect(`changed::${key}`, byShape));
+        const shapeChanged = ['island-shape', 'island-in-top-bar', 'standalone-island'].map(key => settings.connect(`changed::${key}`, byShape));
         window.connect('close-request', () => {
             shapeChanged.forEach(id => settings.disconnect(id));
             return false;
