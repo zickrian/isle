@@ -1160,7 +1160,7 @@ bold) and its graph beside it. Without a graphics card the others share the row.
 
 One at a time. *Instant* alerts replace whatever is showing; the rest queue
 (the same one updated replaces itself in place) and wait while the island is
-open or hidden by a fullscreen window. Volume, brightness and Caps Lock are
+open or hidden by a fullscreen window. Volume, brightness, Caps Lock and a face check are
 dropped instead of waiting, since they are stale by then. More than three
 notifications waiting come as one ("6 new notifications", shown as long as
 one notification); a notification only counts as seen once it was on screen with someone at the computer.
@@ -1179,6 +1179,7 @@ banner does. Right-clicking an alert puts it away without opening it.
 | Connection lost | Wi-Fi offline icon | Offline / The network connection was lost | – | 2.6 s; taken back once online again |
 | Volume, brightness (instant) | icon | Volume / device | level bar + %, gliding to each new level; pressing on at 0% or 100% stretches the island like a rubber band | 1.5 s |
 | Caps Lock (instant) | ⇪ | Caps Lock on / off | – | 1.5 s |
+| Face check (instant; see below) | a penguin in a frame, looking round; a tick in a green circle; a red penguin, its smile turned over | Looking for your face / Look at the camera; Face recognized / Authenticated (or Confirm in the dialog); Face not recognized (or why) / Use your password | – | while it looks (15 s at most) or waits to be confirmed (30 s), then 2.6 s |
 | New song (Settings: New songs; only a song that changed, not one still playing as the screen unlocks or the island is built anew for Text Size or a display; at least 300 px wide; it waits up to 400 ms for the new song's own cover, and a cover later still fades into it over 160 ms, never the last song's) | cover | title / artist | – | 2.6 s |
 | Timer phase ends (+ chime) | timer | Focus session done… | Start break | 8 s |
 | Screen recording started | red record icon | Recording screen | Stop | 2.6 s |
@@ -1218,7 +1219,7 @@ Disturb is on (Isle alerts of nothing then).
 When a window is fullscreen the island hides, alerts wait (see above) and
 GNOME's own volume pop-up is used; on every display, only when each display
 has one. Charging, network, Bluetooth, a
-Bluetooth device's battery and Caps Lock alerts each have their own switch,
+Bluetooth device's battery, Caps Lock and face check alerts each have their own switch,
 and wait out Do Not Disturb, except a low battery, the laptop's or a
 device's. The volume and the island's own display's brightness show in the
 island wherever the pointer is; GNOME's own pop-up shows on the other displays
@@ -1229,6 +1230,17 @@ into use. With Settings → Alerts → Volume in the island only (#87; off by
 default), the volume shows in the island and on no other display. With
 Settings → Pages → Music → Album covers off (#140; on by default), a music note
 stands wherever a song's cover would be.
+
+**Face check (GNOME).** When GNOME's own "Authentication Required" dialog checks the user's face with
+[Gaze](https://gaze.gundulabs.com), the island shows how it goes. Settings → Alerts → Face recognition style: *Penguin*
+(default), a penguin that looks round and blinks beside its words, closing into a tick once recognized; *Light line*, the
+penguin still while a blue line of light passes over it; *Icon only*, the penguin that looks round alone in a small island,
+its words left to the dialog. Not recognized, it turns red, its smile turns over and it shakes its head
+once. With the system's animations off each state shows at once, still. It says recognized only once the face matched
+*and* GNOME authorized the request; a password sent, a cancelled dialog or a refusal takes it away without a word.
+While it shows, the island is above the dialog's dimming, then back in its place; the dialog keeps every key and click.
+Isle only listens to the dialog: it answers and changes nothing, asks nothing of Gaze or the camera, and shows nothing
+of what is being authorized. Never on the lock screen, nor for `sudo` in a terminal, which no dialog asks for.
 
 **Low batteries.** The laptop's battery warns at 20, 10 and 5%, once per
 level until it is plugged in. A Bluetooth device's warns at the same levels,

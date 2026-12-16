@@ -255,6 +255,8 @@
 /* As much room on the left as above and below the badge (PADDING in peek.js); more on the right, where words, a
  * figure or a button end, to keep them clear of the corner's curve (END_PADDING). */
 .isle-peek-row { padding: 0 14px 0 9px; spacing: 10px; }
+/* An icon alone, in the middle. */
+.isle-peek-row-icon { padding: 0 16px; }
 /* At the top, as its texts and the assistant beside them are (peek.js); the room below is in its height. */
 .isle-peek-row-asks { padding: 12px 12px 0 12px; spacing: 12px; }
 /* Lit along its edges: more room, so the buttons stay clear of the light (GLOW_PADDING in peek.js). */

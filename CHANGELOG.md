@@ -6,6 +6,13 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **GNOME: face recognition in the island.** With [Gaze](https://gaze.gundulabs.com) installed, when GNOME's
+  "Authentication Required" dialog checks your face the island shows a penguin that looks round, then closes into a green
+  tick once you are authenticated, or turns red and shakes its head. Settings → Alerts has a switch, and three styles:
+  Penguin, Light line and Icon only. Isle only shows how the check goes; GNOME and Gaze decide. Not on the lock screen.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a

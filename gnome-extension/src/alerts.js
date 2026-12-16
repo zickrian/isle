@@ -15,6 +15,10 @@ import {deviceIcon} from './widgets.js';
 const OSD_DURATION = 1500;
 const STATUS_DURATION = 2600;
 const REMINDER_DURATION = 8000;
+/** The longest a face is looked for on the island: a little past Gaze's own 12 s, which can end without a word. */
+const FACE_LOOK_DURATION = 15000;
+/** And the longest a match waits there for the user to confirm it. */
+const FACE_CONFIRM_DURATION = 30000;
 /** As long as GNOME's own banner: Isle's own news, and an app's notification by default (Settings → Alerts → Show
  * for, `notification-seconds`); a passing one (a screenshot taken) less. The pointer on it holds it. */
 const NOTIFICATION_DURATION = 4000;
@@ -102,6 +106,32 @@ export function capsLock(on) {
         status: on ? 'On' : 'Off',
         tone: 'neutral',
         duration: OSD_DURATION,
+    };
+}
+
+/** GNOME's dialog asks for the user's face (see faceRules.js): looked for, matched, verified or not. In Isle's words
+ * alone, with nothing of what is asked for. `style` as in Settings (`face-style`): "face", "light" or "icon". */
+export function face({phase, reason}, style) {
+    const [title, subtitle, tone] = {
+        scanning: ['Looking for your face', 'Look at the camera', 'neutral'],
+        confirm: ['Face recognized', 'Confirm in the dialog', 'neutral'],
+        verified: ['Face recognized', 'Authenticated', 'good'],
+        failed: [reason, 'Use your password', 'bad'],
+    }[phase];
+    return {
+        key: 'face',
+        priority: 'instant',
+        // Stale once the dialog has gone: never shown later.
+        transient: true,
+        face: phase,
+        faceSwept: style === 'light',
+        // The face alone: the dialog says the rest.
+        iconOnly: style === 'icon',
+        title,
+        subtitle,
+        tone,
+        // While the dialog waits it stays, taken away with it (see `_onFace` in controller.js).
+        duration: {scanning: FACE_LOOK_DURATION, confirm: FACE_CONFIRM_DURATION}[phase] ?? STATUS_DURATION,
     };
 }
 

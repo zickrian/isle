@@ -96,6 +96,12 @@ Codex's own logs on this computer, with no network at all.
 - Meeting links: read from the event in your desktop calendars (Evolution
   Data Server) on this computer, and opened in your browser only when you
   click Join.
+- Face recognition: Isle never sees the camera, your face or your password,
+  and takes no part in authenticating. With Gaze installed, it listens in
+  GNOME Shell to how the check in GNOME's "Authentication Required" dialog
+  goes (looking, recognized, not recognized) and draws that; what is being
+  authorized is neither read nor shown, and nothing is stored or logged. It
+  says recognized only once GNOME has authorized the request.
 - AI agents: for each of Claude Code and Codex it finds (unless turned off
   in Settings), Isle adds its hooks to `~/.claude/settings.json` or
   `~/.codex/hooks.json`, keeping a copy of the file as it was
