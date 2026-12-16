@@ -13,6 +13,7 @@ export const AS_WIDE = -1;
 const SHARED_TRAY_ID = /^(chrome_status_icon|electron|tray|indicator|status[-_ ]?icon)/i;
 /** Bar items GNOME has a name of its own for, as Isle names them. */
 const SYSTEM_ROLES = {keyboard: 'keyboard', a11y: 'accessibility', activities: 'activities'};
+const SYSTEM_LABELS = {keyboard: 'Keyboard layout', a11y: 'Accessibility', activities: 'Activities'};
 /** Items not offered to pin: the clock is the island's own, the system menu's parts are offered one by one, and the
  * recording signs come and go by themselves (the closed island shows its own). */
 const NOT_OFFERED = ['dateMenu', 'quickSettings', 'isle-clock', 'isle-notch-clock', 'screenRecording', 'screenSharing', 'dwellClick'];
@@ -109,6 +110,13 @@ export function trayKey(id, app) {
     if (id && !SHARED_TRAY_ID.test(id))
         return id;
     return app || id || null;
+}
+
+/** What Settings call a bar item: GNOME's own by Isle's name, else its `name` or `title`, else a tray icon's `key` without
+ * what a toolkit adds to it. A tray icon's role is never shown: it holds a bus name, another each time its app starts. */
+export function iconLabel({role, name, title, key}) {
+    const tray = key?.replace(/_status_icon_\d+$/, '').replace(/\.desktop$/, '');
+    return SYSTEM_LABELS[role] || name || title || tray || role;
 }
 
 /** The bar item with `role` as Settings store it, or null for one not offered. `tray` is a tray icon's key: its role

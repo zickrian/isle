@@ -46,6 +46,7 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 npm ci && npx eslint                                  # the extension (eslint.config.mjs)
+tests/shell/run.sh                                    # the top bar in the island, in a headless GNOME Shell (49+)
 node --experimental-default-type=module --test tests/extension/*.test.js   # its parts that need no GNOME Shell
 gjs -m tests/extension/format.gjs.js                  # and those that need GLib
 gjs -m tests/extension/downloads.gjs.js

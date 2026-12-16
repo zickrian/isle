@@ -2767,7 +2767,7 @@ export class Controller {
             this._openPage(page);
             return;
         }
-        const actor = point && this._pins ? global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, ...point) : null;
+        const actor = point && this._pins ? global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, point[0], point[1]) : null;
         const zone = this._pins?.contains(actor) ? 'icons' : 'middle';
         const mode = this._host && !this._alert ? this._hostMode : null;
         if (openTarget({mode, zone, click}) === 'bar')

@@ -265,7 +265,7 @@ export const ExpandedView = GObject.registerClass({
         this._captureButton = null;
         this._syncCaptureButton();
 
-        const clock = this._clock = new St.BoxLayout({y_align: Clutter.ActorAlign.CENTER, style_class: 'isle-header-clock', reactive: true});
+        const clock = this._clock = new St.BoxLayout({y_align: Clutter.ActorAlign.CENTER, reactive: true});
         this._headerRing = new Ring({size: 15, lineWidth: 2.5, hand: true});
         this._date = label('', 'isle-header-date');
         this._time = label('', 'isle-header-time', {y_align: Clutter.ActorAlign.END});
@@ -274,9 +274,13 @@ export const ExpandedView = GObject.registerClass({
         const time = this._timeBox = new St.BoxLayout({style_class: 'isle-header-time-box', y_align: Clutter.ActorAlign.CENTER});
         time.add_child(this._time);
         time.add_child(this._meridiem);
-        clock.add_child(this._headerRing);
-        clock.add_child(this._date);
-        clock.add_child(time);
+        // In a row of their own: a level in the clock's place (see LevelSign) puts the row away whole, and the timer's
+        // ring comes and goes in it meanwhile.
+        const row = new St.BoxLayout({style_class: 'isle-header-clock'});
+        row.add_child(this._headerRing);
+        row.add_child(this._date);
+        row.add_child(time);
+        clock.add_child(row);
         status.add_child(clock);
         this.quickSettingsButton = iconButton('open-menu-symbolic', 'isle-button-flat isle-header-settings',
             () => this.emit('quick-settings-requested'), {size: 15, accessibleName: _('Quick Settings')});

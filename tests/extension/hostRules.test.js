@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {AS_WIDE, barPlaces, canHost, edgeHold, fitIcons, hostMode, iconId, iconSide, notesShown, openTarget, restBeforeOpening, stripWidth, trayKey} from '../../gnome-extension/src/hostRules.js';
+import {AS_WIDE, barPlaces, canHost, edgeHold, fitIcons, hostMode, iconId, iconLabel, iconSide, notesShown, openTarget, restBeforeOpening, stripWidth, trayKey} from '../../gnome-extension/src/hostRules.js';
 
 /** Where GNOME's own allocation puts each box of a bar `width` wide, then moved as `barPlaces` says. */
 function drawn({left, centre, right, width}) {
@@ -148,4 +148,14 @@ test('an icon is named by what it is, never by a bus name', () => {
     assert.equal(iconId('appindicator-:1.42/StatusNotifierItem', null), null);
     for (const role of ['dateMenu', 'quickSettings', 'isle-clock', 'screenRecording'])
         assert.equal(iconId(role), null);
+});
+
+test('an icon is called as its app says, and never by a bus name, another each time the app starts', () => {
+    const role = 'appindicator-:1.168@/StatusNotifierItem';
+    assert.equal(iconLabel({role, name: 'Discord', title: 'x', key: 'discord_status_icon_1'}), 'Discord');
+    assert.equal(iconLabel({role, name: '', title: 'Spotify', key: 'spotify-client'}), 'Spotify');
+    assert.equal(iconLabel({role, name: '', title: '', key: 'Super Productivity_status_icon_1'}), 'Super Productivity');
+    assert.equal(iconLabel({role, name: '', title: '', key: 'org.example.App.desktop'}), 'org.example.App');
+    assert.equal(iconLabel({role: 'some@extension', name: '', title: '', key: null}), 'some@extension');
+    assert.equal(iconLabel({role: 'keyboard', name: 'en', title: '', key: null}), 'Keyboard layout');
 });

@@ -17,7 +17,8 @@ const LEVEL_IN_MS = 140;
 const LEVEL_WIDTH = 64;
 
 /** The volume (or another level) in a clock's place for a moment: `holder` keeps its width meanwhile, so nothing beside
- * it moves. `short`, it is its sign and number alone, for a clock with no room for the bar. */
+ * it moves. Its other children must come and go by nobody else's hand: they are put back as they were. `short`, it is
+ * its sign and number alone, for a clock with no room for the bar. */
 export const LevelSign = GObject.registerClass(
 class LevelSign extends St.BoxLayout {
     _init(holder, {short = false} = {}) {

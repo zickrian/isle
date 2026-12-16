@@ -16,7 +16,7 @@ import {LevelSign} from './barView.js';
 import {CalendarShortcut} from './calendarShortcut.js';
 import {isWayland} from './compat.js';
 import * as Format from './format.js';
-import {barPlaces, iconId, stripWidth, trayKey} from './hostRules.js';
+import {barPlaces, iconId, iconLabel, stripWidth, trayKey} from './hostRules.js';
 import {watchClock} from './wallClock.js';
 import {icon} from './widgets.js';
 
@@ -42,7 +42,6 @@ const SYSTEM_PARTS = [
     ['_powerProfiles', 'power-mode', 'Power mode'],
     ['_system', 'battery', 'System menu and battery'],
 ];
-const SYSTEM_LABELS = {keyboard: 'Keyboard layout', a11y: 'Accessibility', activities: 'Activities'};
 /** An app names its tray icon as it likes: kept to a line's length. */
 const LABEL_MAX = 64;
 
@@ -72,6 +71,9 @@ const Strip = GObject.registerClass({
         this._later = 0;
         this.connect('destroy', () => this._cancel());
         this.add_child(panel);
+        // Blur my Shell puts its blur beside the bar wherever the bar is: here it has no place (the island has its own
+        // glass), and shown but never laid out it had GNOME lay everything out again each frame.
+        this.connect('child-added', (_strip, child) => child !== panel && child.hide());
     }
 
     /** What the bar's items want, as seen on screen, in stage px. */
@@ -515,10 +517,11 @@ export class PanelHost extends Signals.EventEmitter {
                 continue;
             }
             const tray = indicator._indicator;
-            const id = iconId(role, trayKey(tidy(tray?.id ?? indicator._icon?.wm_class), tidy(tray?._appInfo?.get_id?.())));
+            const key = trayKey(tidy(tray?.id ?? indicator._icon?.wm_class), tidy(tray?._appInfo?.get_id?.()));
+            const id = iconId(role, key);
             if (!id)
                 continue;
-            const label = SYSTEM_LABELS[role] ?? (tidy(indicator.accessible_name) || tidy(tray?.title) || tidy(role));
+            const label = tidy(iconLabel({role, name: tidy(indicator.accessible_name), title: tidy(tray?.title), key}));
             // Its contents rather than the button, whose padding and highlight are the bar's.
             const source = indicator.get_n_children() === 1 ? indicator.get_first_child() : indicator;
             icons.push({id, label, source, indicator});
@@ -642,8 +645,10 @@ export class PanelHost extends Signals.EventEmitter {
             return;
         this._lost = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
             this._lost = 0;
-            if (Main.panel.get_parent() !== this.strip)
+            if (Main.panel.get_parent() !== this.strip) {
+                console.warn('Isle: another extension took the top bar; it stays there until the setting changes or Isle starts again');
                 this.emit('lost');
+            }
             return GLib.SOURCE_REMOVE;
         });
     }
