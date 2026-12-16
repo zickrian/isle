@@ -13,11 +13,11 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 
 import {BarBackdrop} from './barBackdrop.js';
 import {alongTop, blendsWithBar, centreRoom} from './barRules.js';
+import {CalendarShortcut} from './calendarShortcut.js';
 import {clutterBackend, uiScale} from './compat.js';
 import * as Format from './format.js';
 import {normalized, restyle} from './panelStyle.js';
 import * as Theme from './theme.js';
-import {sendSuperV, watchRecorder} from './shortcutRecorder.js';
 import {watchClock} from './wallClock.js';
 
 // The bar's colour (glass 0% to black 100%) is a declaration in its inline style, which other extensions write
@@ -59,7 +59,6 @@ export class TopBar extends Signals.EventEmitter {
         this._settings = settings;
         /** Every declaration Isle has put in the bar's style, normalized: to tell them from another's. */
         this._own = new Set();
-        this._toggle = () => this._onToggle();
         this._dateMenu = Main.panel.statusArea.dateMenu;
         this._clockFocus = this._dateMenu.can_focus;
         this._clockShown = false;
@@ -161,14 +160,9 @@ export class TopBar extends Signals.EventEmitter {
         // Other items in the bar's centre (another extension's) keep clear of the island as they come, go and resize.
         this._centreChanged = Main.panel._centerBox.connect('notify::allocation', () => this._centreLater());
 
-        // GNOME's calendar shortcut (Super+V, Super+M) always opens the island, on the page Settings say (`superV`); it
-        // used to fall to GNOME's menu, which never opened for the hidden clock (#50).
-        this._takeToggle();
+        this._shortcut = new CalendarShortcut(settings, page => this.emit('calendar-requested', page));
         this._barClock = null;
         this._syncBarClock();
-        // While Settings waits for a shortcut, Super+V goes to it (GNOME's grab keeps it from the window itself).
-        this._recording = false;
-        this._unwatchRecorder = watchRecorder(waiting => (this._recording = waiting));
         // Closed before the next frame, not at once: GNOME 51 tells of the opening before it shows the menu, which
         // a menu closed then still did, for good (#61).
         this._menuChanged = this._dateMenu.menu.connect('open-state-changed', (menu, open) => {
@@ -274,49 +268,6 @@ export class TopBar extends Signals.EventEmitter {
     /** The space below the closed island inside the bar, in stage pixels: part of `height`. */
     get gap() {
         return this._gap * uiScale();
-    }
-
-    /** The island's page Super+V opens: 'clipboard' or 'calendar' (Settings; 'gnome', from before, reads as the
-     * calendar), the other one if that page is left out of the island, null with both left out (its usual page). */
-    get superV() {
-        const setting = this._settings.get_string('super-v');
-        if (setting === 'none')
-            return 'none';
-        const hidden = this._settings.get_strv('hidden-pages');
-        const pages = {clipboard: !hidden.includes('shelf'), calendar: !hidden.includes('calendar')};
-        const wanted = setting === 'isle' ? 'clipboard' : 'calendar';
-        const other = wanted === 'clipboard' ? 'calendar' : 'clipboard';
-        return pages[wanted] ? wanted : pages[other] ? other : null;
-    }
-
-    /** Takes the calendar shortcut, once: what it opens is looked up as it is pressed (`superV`). */
-    _takeToggle() {
-        if (Main.panel.toggleCalendar === this._toggle)
-            return;
-        // Another extension's own, put back when Isle stops (GNOME's is the prototype's).
-        this._priorToggle = Object.hasOwn(Main.panel, 'toggleCalendar') ? Main.panel.toggleCalendar : null;
-        Main.panel.toggleCalendar = this._toggle;
-    }
-
-    /** Super+V: the island, on the page Settings say; nothing with Super+V taken off (Island → Shortcuts). */
-    _onToggle() {
-        if (this._recording) {
-            sendSuperV();
-            return;
-        }
-        const page = this.superV;
-        if (page !== 'none')
-            this.emit('calendar-requested', page);
-    }
-
-    /** Undoes Isle's toggleCalendar, unless another extension has set its own since. */
-    _restoreToggle() {
-        if (Main.panel.toggleCalendar !== this._toggle)
-            return;
-        if (this._priorToggle)
-            Main.panel.toggleCalendar = this._priorToggle;
-        else
-            delete Main.panel.toggleCalendar;
     }
 
     /** The bar's opacity in %: Settings' slider, else as the older Glass (0) or Black (100) choice says. */
@@ -799,8 +750,7 @@ export class TopBar extends Signals.EventEmitter {
         this._spacer = null;
         this._clockShown = true;
         this._syncClockMenu();
-        this._restoreToggle();
-        this._unwatchRecorder();
+        this._shortcut.destroy();
 
         this._backdrop?.destroy();
         this._backdrop = null;

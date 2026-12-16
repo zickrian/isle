@@ -10,12 +10,14 @@ import St from 'gi://St';
 
 import {paletteFor} from './bot.js';
 import {BotIcon} from './botIcon.js';
+import {LevelSign} from './barView.js';
 import {cssLength, displayScale, iconSize, onUiScale, px, uiScale} from './compat.js';
 import {fitSigns} from './barRules.js';
 import * as Format from './format.js';
 import * as Palette from './palette.js';
 import * as Cava from './cava.js';
 import {listener} from './cavaCore.js';
+import {barHosted} from './panelHost.js';
 import * as Playback from './playback.js';
 import * as Theme from './theme.js';
 import {watchClock} from './wallClock.js';
@@ -171,6 +173,9 @@ export const CompactView = GObject.registerClass({
         /** In a pill (Settings → Shape): its ends as round as half its height (see `_fit`). */
         this._pill = false;
         this._timeouts = {};
+        /** See `setWings`; none without the top bar in the island. */
+        this._wings = [];
+        this._wingsWidth = 0;
 
         const row = new St.BoxLayout({style_class: 'isle-compact-row', x_expand: true, y_expand: true});
         this._row = row;
@@ -361,6 +366,86 @@ export const CompactView = GObject.registerClass({
         }
     }
 
+    /** The icons pinned to its sides (see barPins.js), outside what it shows itself: each side as wide as the wider, so
+     * the clock keeps the middle. GNOME's bar is in the island then, so what is in use (the camera, say) has its sign, not
+     * a dot, at the side Settings say. */
+    setWings(start, end) {
+        this._wings = [start, end];
+        this._privacyDots.destroy();
+        this._privacyDots = new PrivacyDots({signs: true});
+        // A call's phone is an icon like them then, the first of all.
+        start.first = this._phone;
+        this._placeSigns();
+        this._signsSide = this._settings.connect('changed::bar-signs-side', () => {
+            this._placeSigns();
+            this._refit();
+        });
+        this._row.insert_child_below(start, this._left);
+        this._row.insert_child_above(end, this._rightSide);
+        for (const wing of this._wings)
+            wing.connect('width-changed', () => {
+                // The unread dot goes as the apps' icons come.
+                this._refresh();
+                this._refit();
+            });
+        this._refresh();
+        this._refit();
+    }
+
+    /** What is in use, as GNOME's signs (see `PanelHost.followMicrophone`). */
+    get signs() {
+        return this._privacyDots;
+    }
+
+    /** What is in use at the side of the clock Settings say. */
+    _placeSigns() {
+        const [start, end] = this._wings;
+        const atEnd = this._settings.get_string('bar-signs-side') === 'end';
+        // Let go by one before the other takes them.
+        (atEnd ? start : end).signs = null;
+        (atEnd ? end : start).signs = this._privacyDots;
+    }
+
+    /** Shows a level in the clock's place for a moment, the icons at its sides staying where they are. Whether the clock
+     * has a place now. */
+    flashLevel(alert, gicon) {
+        if (!this._center.visible)
+            return false;
+        this._levelSign ??= new LevelSign(this._center, {short: true});
+        this._levelSign.flash(alert, gicon);
+        return true;
+    }
+
+    /** Sizes both sides; the room they take, in stage pixels. */
+    _fitWings() {
+        if (!this._wings.length)
+            return 0;
+        const [start, end] = this._wings;
+        // On a call the song's cover is right of the clock (see `_refresh`): the left side then takes the cover's room too,
+        // up to as far from the clock as the cover starts: as many icons as at the right fit.
+        const aside = this._songAside && this.get_stage() ? Math.round(px(this._sizes.art)) + start.gap + start.inset : 0;
+        this._startExtra = aside;
+        const balance = end.measure();
+        const width = Math.max(balance, start.measure(balance + aside) - aside);
+        // The phone with nothing beside it: as far from the clock as the cover opposite.
+        start.byClock = aside > 0 && start.alone;
+        // The icons at the island's ends, its own signs (the song's cover and bars) at each side of the clock, as far from
+        // it as each other, whatever there is outside them. Only the unread dot, a notification's, goes to the end.
+        const outside = !this._lead.visible || this._lead.child !== this._dot;
+        const order = [...outside ? [start, this._left] : [this._left, start], this._center, this._rightSide, end];
+        if (order.some((actor, at) => this._row.get_child_at_index(at) !== actor))
+            order.forEach((actor, at) => this._row.set_child_at_index(actor, at));
+        for (const wing of this._wings) {
+            wing.reactive = wing.hasIcons;
+            if (wing.visible !== width > 0)
+                wing.visible = width > 0;
+            const own = width + (wing === start ? aside : 0);
+            if (width && (!wing.natural_width_set || wing.natural_width !== own))
+                wing.width = own;
+        }
+        return width ? 2 * (width + end.gap) : 0;
+    }
+
     set split(enabled) {
         if (enabled === this._split)
             return;
@@ -399,7 +484,7 @@ export const CompactView = GObject.registerClass({
 
     /** The width the island should have to fit what is shown. */
     get preferredWidth() {
-        const extra = this.splitWidth ? this.splitWidth + px(4) : 0;
+        const extra = (this.splitWidth ? this.splitWidth + px(4) : 0) + this._wingsWidth;
         if (!this._center.visible)
             return this._contentWidth + extra;
         const size = this._sizes;
@@ -417,6 +502,8 @@ export const CompactView = GObject.registerClass({
         const stage = Boolean(this.get_stage());
         const widthOf = actor => (actor && stage ? Math.ceil(actor.get_preferred_width(-1)[1]) : 0);
         const size = this._sizes;
+        this._startExtra = 0;
+        this._wingsWidth = this._fitWings();
         // Set only when it changes: each refresh (a song's every update) would lay the row out again.
         const setWidth = (actor, width) => {
             if (!actor.natural_width_set || actor.natural_width !== width)
@@ -440,7 +527,8 @@ export const CompactView = GObject.registerClass({
         setWidth(this._minutes, square + 2 * Math.max(0, Math.ceil((words - square) / 2)));
         // Each part measured itself, never a box round one just resized: Clutter may still hand back the box's
         // size from before.
-        const dots = this._privacyDots.visible ? widthOf(this._privacyDots) : 0;
+        // With icons at the sides they are among those.
+        const dots = this._privacyDots.visible && !this._wings.length ? widthOf(this._privacyDots) : 0;
         // The right side's signs: the last in a square at the island's end, as the left one at its start (a wider one,
         // such as the minutes left, takes its room toward the middle); those before it as wide as they are.
         const between = stage ? this._trail.get_theme_node().get_length('spacing') : 0;
@@ -507,7 +595,7 @@ export const CompactView = GObject.registerClass({
         // Off the stage (Isle starting mid-song) there is no style to read: St complains and returns a blank one.
         const gap = side && stage ? this._left.get_theme_node().get_padding(St.Side.RIGHT) : 0;
         for (const slot of [this._left, this._rightSide])
-            setWidth(slot, side && side + gap);
+            setWidth(slot, side && side + gap - (slot === this._left ? this._startExtra : 0));
         const moon = this._moon.visible ? widthOf(this._moon) : 0;
         setWidth(this._moonBalance, moon);
         // Beside an activity, and in the bar, the time itself is centred; alone without the bar, the group with
@@ -585,9 +673,10 @@ export const CompactView = GObject.registerClass({
             this.emit('width-changed');
     }
 
-    /** Privacy dots are on in Settings and something is using the camera, microphone or screen. */
+    /** Something is using the camera, microphone or screen, and Settings have its dots on. With GNOME's bar in the island
+     * they show whatever Settings say: GNOME's own signs are put away with the bar, and nothing else would tell. */
     _showingPrivacy() {
-        return this._settings.get_boolean('privacy-indicators') && this._privacy.any;
+        return this._privacy.any && (barHosted() || this._settings.get_boolean('privacy-indicators'));
     }
 
     /** Shows a dot for unseen notifications when nothing else is on the left. */
@@ -735,23 +824,33 @@ export const CompactView = GObject.registerClass({
         const timerActive = pomodoro && pomodoro.phase !== 'idle';
         const recording = this._privacy.recording;
         const onCall = this._call.active;
+        const wings = this._wings.length > 0;
+        if (wings)
+            this._phone.visible = onCall;
         const widthBefore = this.preferredWidth;
 
         // The first activity that applies takes the left: recording, a call, the music, the timer. The next two, if
         // any, show their signs on the right (or each in a capsule, with Split pills).
-        const activities = [recording && 'recording', onCall && 'call', hasTrack && 'music', timerActive && 'timer']
+        const activities = [recording && 'recording', onCall && !wings && 'call', hasTrack && 'music', timerActive && 'timer']
             .filter(Boolean);
         const [primary, second, third] = activities;
-        // On a call the green phone already says the microphone is on, unless another app records too.
+        // On a call the green phone already says the microphone is on, unless another app records too. With GNOME's bar in
+        // the island its own sign is there all the same, in red while the call is muted.
         const privacy = this._showingPrivacy() ? this._privacy : {};
-        const microphone = privacy.microphone && (!onCall || this._call.othersRecording);
+        const muted = onCall && this._call.muted;
+        const microphone = wings ? privacy.microphone || muted : privacy.microphone && (!onCall || this._call.othersRecording);
         // Sharing with a phone: a dot of its own, whatever Settings says of the others, so it's never forgotten.
         const phone = Boolean(this._daemon.state.share?.active);
         const dots = {camera: privacy.camera, microphone, screenShare: privacy.screenShare, phone};
         // Left: the activity's sign, else the unread dot.
         let left = {recording: this._recordingDot, call: this._callSign, music: this._art, timer: this._ring}[primary] ?? null;
-        if (!left && this._unseen)
+        // Not beside the apps' own icons (see barPins.js), which say more.
+        if (!left && this._unseen && !this._wings[0]?.notes.wanted)
             left = this._dot;
+        // On a call the song's cover goes right of the clock, with GNOME's bar in the island as without it.
+        this._songAside = wings && onCall && hasTrack && !recording;
+        if (this._songAside)
+            left = null;
         if (this._lead.child !== left)
             this._swap(this._lead, left);
         this._lead.visible = Boolean(left);
@@ -765,7 +864,9 @@ export const CompactView = GObject.registerClass({
         const others = secondary ? [] : [next, after].filter(Boolean);
         const own = {music: this._bars, timer: this._minutes}[primary] ?? null;
         let right = others.length ? (primary === 'music' && others.length === 1 ? [own, ...others] : others) : own ? [own] : [];
-        if (onCall && this._call.muted)
+        if (this._songAside)
+            right = [this._secondArt];
+        if (onCall && this._call.muted && !wings)
             right = [this._micOff, ...right.filter(sign => sign !== own)];
         if (primary === 'call' && !right.length)
             right = [this._callTime];
@@ -775,6 +876,7 @@ export const CompactView = GObject.registerClass({
         if (this._isServiceDown)
             right = [this._serviceDown];
         this._privacyDots.update(dots);
+        this._privacyDots.muted = muted;
         this._putIn(this._secondary, secondary);
         this._putIn(this._tertiary, tertiary);
         // Out of the slots they leave first: a sign may move from one to the next.
@@ -818,7 +920,8 @@ export const CompactView = GObject.registerClass({
         } else {
             this._cancel('ring');
         }
-        const art = primary === 'music' ? this._art : third === 'music' ? this._thirdArt : this._secondArt;
+        const art = primary === 'music' && !this._songAside ? this._art
+            : third === 'music' && !this._songAside ? this._thirdArt : this._secondArt;
         const track = hasTrack ? `${nowPlaying.title}\n${nowPlaying.artist ?? ''}` : '';
         // The title in the clock's place: only while the song plays and leads, so a pause gives the time back.
         this._showsSong = playing && primary === 'music' && !recording && this._settings.get_boolean('compact-song-title');
@@ -1048,6 +1151,8 @@ export const CompactView = GObject.registerClass({
         this._settings.disconnect(this._barsChanged);
         this._gone = true;
         Cava.unlisten(this._onLevels);
+        if (this._signsSide)
+            this._settings.disconnect(this._signsSide);
         this._settings.disconnect(this._dateChanged);
         this._settings.disconnect(this._pagesChanged);
         for (const id of this._botLookChanged)

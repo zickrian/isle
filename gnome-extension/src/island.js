@@ -989,6 +989,49 @@ export const Island = GObject.registerClass({
         this._views.push(view);
     }
 
+    /** Puts GNOME's bar (see panelHost.js) over the views, out of sight above them until `placeStrip` shows it: the same
+     * strip whether it shows alone or over the pages, so it stays still as they come and go under it. */
+    setStrip(strip) {
+        this._strip = strip;
+        this._stripShown = false;
+        strip.opacity = 0;
+        this._stage.insert_child_below(strip, this._stageEnd);
+        strip.connect('destroy', () => (this._strip = null));
+        this._placeStrip();
+    }
+
+    /** Shows the strip `width` px wide and `height` tall, `top` px down, or puts it away. */
+    placeStrip(shown, {width, height, top}) {
+        const strip = this._strip;
+        if (!strip)
+            return;
+        strip.set_size(width, height);
+        this._stripTop = top;
+        if (shown !== this._stripShown) {
+            this._stripShown = shown;
+            strip.remove_transition('opacity');
+            strip.ease({
+                opacity: shown ? 255 : 0,
+                delay: shown ? FADE_IN_DELAY : 0,
+                duration: shown ? FADE_IN : FADE_OUT,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                // Faded, it goes back out of sight.
+                onStopped: () => this._placeStrip(),
+            });
+        }
+        this._placeStrip();
+    }
+
+    // Where it will rest at once, only fading: a menu opened under it then hangs from the right place.
+    _placeStrip() {
+        const strip = this._strip;
+        if (!strip)
+            return;
+        const away = !this._stripShown && strip.opacity === 0;
+        const x = this._monitor ? this._screenX(strip) - this._islandX - this._stageX : 0;
+        strip.set_position(x, away ? -Math.ceil(strip.height) - 1 : this._stripTop ?? 0);
+    }
+
     /** A quick rubber-band stretch, e.g. pressing volume up at 100%. */
     nudge() {
         if (!St.Settings.get().enable_animations)
@@ -1108,6 +1151,7 @@ export const Island = GObject.registerClass({
             if (view.visible)
                 this._placeView(view);
         }
+        this._placeStrip();
         this._backdropShape = {outerWidth, height, margin, width};
         this._placeBackdrop();
         if (this._view?.followsRoom)

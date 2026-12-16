@@ -226,6 +226,12 @@
   border-radius: 4px;
 }
 
+/* With GNOME's bar in the island: its own signs for what is in use, in its own orange. */
+.isle-pins .isle-privacy-dots { spacing: 14px; padding: 0 4px; }
+.isle-privacy-sign { color: #ff7800; }
+.isle-privacy-sign.muted { color: #ff453a; }
+/* As wide as a pinned icon (see .isle-note). */
+.isle-pins .isle-call-icon { padding: 2px 4px; }
 .isle-privacy-dot.camera { background-color: #34c759; }
 .isle-privacy-dot.microphone { background-color: #ff9f0a; }
 .isle-privacy-dot.screenShare { background-color: #0a84ff; }
@@ -2008,6 +2014,7 @@
 #isleIsland.isle-translucent .isle-card-risk-removes,
 #isleIsland.isle-translucent .isle-card-failed,
 #isleIsland.isle-translucent .isle-call-muted,
+#isleIsland.isle-translucent .isle-privacy-sign.muted,
 #isleIsland.isle-translucent .isle-compact-warning,
 #isleIsland.isle-translucent .isle-cal-month-name,
 #isleIsland.isle-translucent .isle-usage-percent.critical { color: #ff968d; }
@@ -2379,3 +2386,42 @@
 .isle-dock.isle-dock-pale #dash .dash-item-container .overview-icon StIcon { color: #1c1c1e; }
 .isle-dock.isle-dock-pale #dash .dash-item-container .app-grid-running-dot { background-color: #1c1c1e; }
 .isle-dock.isle-dock-pale #dash .dash-separator { background-color: rgba(0, 0, 0, 0.22); }
+
+/* ── The top bar in the island ────────────────────────── */
+
+/* GNOME's bar with the island's look behind it, whatever colour the theme or another extension gives it. */
+#panel.isle-hosted-bar {
+  background-color: transparent !important;
+  background-gradient-direction: none !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+/* The bar's menus, clear of the handle below it. */
+.isle-hung-menu { -boxpointer-gap: 16px; }
+/* One at a pinned icon, with no handle. */
+.isle-hung-menu.isle-pin-menu { -boxpointer-gap: 6px; }
+.isle-strip-clock-row { spacing: 4px; }
+.isle-strip-chevron { icon-size: 12px; color: rgba(255, 255, 255, 0.6); }
+/* At the open island's top edge while the pointer is held there, between the tabs and the status (see `holdEdge`). */
+.isle-edge { height: 3px; border-radius: 2px; margin-top: 3px; background-color: rgba(255, 255, 255, 0.85); }
+.isle-level-sign { spacing: 7px; }
+.isle-level-sign-icon { icon-size: 14px; }
+.isle-level-sign-text { font-size: 12px; font-weight: 600; min-width: 32px; text-align: right; }
+.isle-bar-handle { width: 96px; height: 14px; }
+.isle-bar-handle-line { width: 36px; height: 4px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.28); transition-duration: 150ms; }
+.isle-bar-handle:hover .isle-bar-handle-line, .isle-bar-handle:focus .isle-bar-handle-line { width: 48px; background-color: rgba(255, 255, 255, 0.7); }
+
+/* The icons pinned to the closed island: lit together under the pointer, as a while on them opens the bar. */
+.isle-pins { color: #ffffff; }
+/* Two groups, not one row, with the island's own signs. */
+.isle-pins.start { margin-right: 10px; }
+.isle-pins.end { margin-left: 10px; }
+.isle-pins-row { spacing: 6px; padding: 2px 6px; border-radius: 12px; transition-duration: 150ms; }
+.isle-pins:hover .isle-pins-row { background-color: rgba(255, 255, 255, 0.1); }
+.isle-notes { padding: 0; border-radius: 8px; }
+.isle-notes:hover { background-color: rgba(255, 255, 255, 0.16); }
+.isle-notes-row { spacing: 6px; }
+/* As wide as a pinned icon, so both sides keep one pace. */
+.isle-note { padding: 2px 4px; color: #ffffff; }
+.isle-pin { padding: 0; border-radius: 8px; color: #ffffff; }
+.isle-pin.lit { background-color: rgba(255, 255, 255, 0.16); }

@@ -8,8 +8,9 @@ export function fullscreenTakes({windowsShown, inFullscreen, onBar, barHidden}) 
 }
 
 /** When the closed island on screen hides ('now', 'later' after Settings' wait, or false) for `mode` (off, always,
- * top-bar or windows); at once over a full-screen app, unless `revealInFullscreen` holds it shown while `hovered`. */
-export function autoHide({mode, presentation, visible, hovered, fullscreen, revealInFullscreen = false, barHidden, windowAtTop}) {
+ * top-bar or windows); at once over a full-screen app, unless `revealInFullscreen` holds it shown while `hovered`,
+ * and in the `overview` where the island would cover its search. */
+export function autoHide({mode, presentation, visible, hovered, fullscreen, revealInFullscreen = false, barHidden, windowAtTop, overview = false}) {
     if (!visible || presentation !== 'compact')
         return false;
     if (fullscreen)
@@ -18,6 +19,8 @@ export function autoHide({mode, presentation, visible, hovered, fullscreen, reve
         return 'now';
     if (hovered)
         return false;
+    if (overview)
+        return 'now';
     if (mode === 'always' || (mode === 'windows' && windowAtTop))
         return 'later';
     return false;
