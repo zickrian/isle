@@ -725,7 +725,7 @@
 /* ── Lists (notifications, calendar) ──────────────────── */
 
 /* Lists fade out at an edge that scrolls on, instead of being cut. The notifications' list ends after its last whole
- * card (see `_snapToRows`): the fade as tall as the room left there (the list's spacing and this padding). */
+ * card (see `_snapToRows`): the fade as tall as the room left there (the gap under it and this padding). */
 .isle-task-scroll { padding: 6px 0; -st-vfade-offset: 12px; }
 .isle-task-add-icon { color: rgba(255, 255, 255, 0.5); padding-right: 4px; }
 .isle-task-remove { padding: 3px; color: rgba(255, 255, 255, 0.7); }
@@ -992,10 +992,11 @@
 .isle-dnd-toggle:checked:hover { background-color: #6e6cf0; }
 .isle-notifications-dnd-note { spacing: 6px; padding: 0 0 8px 0; }
 .isle-notifications-dnd-text { font-size: 12px; color: rgba(255, 255, 255, 0.5); }
-/* Room under the last card as a margin of its own: the list clips to its content box, so a padding there would
- * leave the bottom fade over empty space and the cards cut hard above it (#94). */
-.isle-notification-list { spacing: 6px; }
-.isle-notification-row:last-child { margin-bottom: 8px; }
+/* Each card sits in a slot with the gap under it (6 px, 8 under the last); the list has no spacing of its own, so
+ * a clearing card folds away with its gap and those below rise without a step when it is gone. */
+.isle-notification-list { spacing: 0; }
+.isle-notification-gap { height: 6px; }
+.isle-notification-slot:last-child .isle-notification-gap { height: 8px; }
 
 /* A card each, apart from the next: the app's icon, who in white and what in grey under it, then when;
  * its buttons under them. */
