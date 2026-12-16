@@ -215,10 +215,17 @@ place, dimmed, so the layout never jumps.
 - Content cross-fades: outgoing 160 ms, incoming 320 ms after a 120 ms delay
   (the shape makes room first). No scaling.
 - Pages slide 48 px with a fade, 260 ms ease-out.
+- A cleared notification fades and folds away in 240 ms, its gap with it; Clear
+  ripples down the list 24 ms a card (144 ms at most), then the empty state
+  fades in over 180 ms once the last card has gone. A card slid right follows
+  the pointer, fading toward 35% at the right edge; let go short of 72 px and it
+  glides back over 180 ms, past it and it carries on out to the right over
+  240 ms as its gap folds away.
 - A new song while the closed island shows one: its cover and title fade out (160 ms), the island takes its
   new width, and they fade in (320 ms after 200 ms). New lyrics on show fade in over 320 ms.
 - Rings in alerts sweep from empty to their value over 1 s, starting 350 ms in.
-- With "reduce animations" on, everything jumps to its end state.
+- With "reduce animations" on, everything jumps to its end state; a dragged
+  card snaps back or goes at once.
 
 ## 3. Interaction flow
 
@@ -227,6 +234,7 @@ place, dimmed, so the layout never jumps.
 | Pointer rests 120 ms (Settings: 60–1000 ms, or click only) | Open on the default page | – |
 | Pointer on the hidden island (Settings: auto-hide) | Comes back down; then as the row above | – |
 | Pointer leaves | – | Close after 300 ms (not while typing or dragging a file) |
+| Hold a card and slide it right, or swipe two fingers right over it | – | Drag it right with the pointer or fingers, fading toward the right edge; let go at 72 px or more and it goes out to the right as its gap folds away, short of that it glides back; vertical scrolling and leftward swipes on the list still scroll |
 | Click | Open now (an alert opens on its page) | Normal button clicks |
 | Middle-click | Play / pause | Play / pause |
 | Right-click | On an alert: put it away; else bring the call, or the music player, to the front | Bring the music player to the front |
@@ -242,7 +250,7 @@ place, dimmed, so the layout never jumps.
 
 Shortcuts are set in one place, Settings → Pages → Shortcuts, one a page: Super+V shows on the row of the page it opens (the Shelf's clipboard or the Calendar). Given another shortcut there, that page lets go of Super+V, which then opens nothing; Super+V pressed in the sheet that asks for either row's shortcut takes it back: GNOME takes the keys before any window sees them, so Isle hands them to the sheet while it waits. One GNOME or Isle already uses is refused, saying which. A row's × takes off what it shows (its own shortcut, or else Super+V, which then opens nothing until given again); the sheet that asks for a shortcut fits what it says, no scrolling, with Esc to cancel and Backspace to remove. The Clipboard page says which shortcut opens the history.
 | Scroll, or swipe with two fingers, over the header (tabs and status) | – | Change page: down or right the next, up or left the one before; one page a swipe, one a wheel click (at most one every 0.2 s while it spins); stops at the first and last page |
-| Scroll, or swipe with two fingers, over a page | – | Lists, lyrics and the calendar's events scroll; the page never changes |
+| Scroll, or swipe with two fingers, over a page | – | Lists, lyrics and the calendar's events scroll; a card in Notifications slid right clears it; the page never changes |
 | ← → ↑ ↓ Enter (search field) | – | Choose a clipboard card, among those the search shows; Enter pastes it into the window in front |
 | Esc | – | Clear the search, stop typing or renaming; then close, however the island was opened (a shortcut, a click or hover). Opened by the pointer the island takes no keyboard: the app in front keeps every key but Esc, which is Isle's only while the island is open (a binding of GNOME's, on the desktop and in the overview; a menu or dialog keeps its own Esc) |
 
@@ -599,7 +607,17 @@ Cards past the top or bottom edge fade out alike as the list scrolls (#94), with
 8 px of room under the last card at the end. The newest 50 are built
 first and the next 50 as the list nears its end, a card is added or removed
 on its own as a notification comes or goes, and a title or text longer than
-500 characters is cut before it is laid out. Click a card to open
+500 characters is cut before it is laid out. Clearing one with × or Clear
+fades and folds it away, the cards below rising into its place (Clear from
+the top down, one after another, with the ripple capped at 144 ms); once the
+last is gone the empty state fades in. Holding a card and sliding it right
+drags it with the pointer, fading toward the right edge; let go at 72 px or
+more and it carries on out to the right as its gap folds away, short of that
+it glides back (under reduced motion it jumps back or goes at once). A drag
+never clicks the card. With a touchpad, swiping two fingers right over a card
+does the same: the card follows the swipe, clears past 72 px, and snaps back
+short of it; vertical scrolling and leftward swipes pass through to the list,
+and a swipe never changes the page. Click a card to open
 it (the island closes). Opening the page marks them seen. Empty: a bell,
 "No notifications · You're all caught up". With Settings → Alerts → Taller page (on by default, so a second card is never cut off; #94) the page
 is up to three cards taller than the others (327; 399 on Large), so it ends on as much of the next card as theirs, the
