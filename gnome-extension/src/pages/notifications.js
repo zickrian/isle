@@ -50,6 +50,7 @@ class NotificationsPage extends Page {
         this._extra = 0;
         this._fitsRows = false;
         this._snapLater = 0;
+        this._updateLater = 0;
 
         this.add_child(this._buildBar());
         this.add_child(this._buildDndNote());
@@ -243,10 +244,16 @@ class NotificationsPage extends Page {
         this._seenOnUpdate &&= seen;
         // Kept as the page goes off screen: cards of notifications cleared as the island closed go too.
         if (this.active) {
-            this.later('update', 0, () => {
-                if (this._stale)
+            if (this._updateLater) {
+                GLib.source_remove(this._updateLater);
+                this._updateLater = 0;
+            }
+            this._updateLater = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                this._updateLater = 0;
+                if (this._stale && !this._destroyed)
                     this._update({seen: this._seenOnUpdate});
-            }, {keep: true});
+                return GLib.SOURCE_REMOVE;
+            });
         }
         this.markCold();
         this.emit('news-changed');
@@ -287,7 +294,7 @@ class NotificationsPage extends Page {
         });
         this._empty.visible = notifications.length === 0;
         this._scroll.visible = notifications.length > 0;
-        this._snapToRows();
+        this._snapWhenLaidOut();
 
         // Seen while open: no unread dot for something already on screen.
         if (this.active && seen)
@@ -451,16 +458,23 @@ class NotificationsPage extends Page {
     onActivate() {
         this._center.acknowledgeAll();
         // Rebuilt only if something came or went while it was closed; else just the times move on.
-        if (this._stale)
-            this._update();
-        else
+        if (this._stale) {
+            GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                if (this._stale && !this._destroyed)
+                    this._update();
+                return GLib.SOURCE_REMOVE;
+            });
+        } else {
             this._rows.forEach(({time, datetime}) => (time.text = Format.ago(datetime)));
+        }
     }
 
     /** Lets go of the notification center's signals. */
     _onDestroy() {
         if (this._snapLater)
             GLib.source_remove(this._snapLater);
+        if (this._updateLater)
+            GLib.source_remove(this._updateLater);
         this._centerHandlers.forEach(id => this._center.disconnect(id));
     }
 });
