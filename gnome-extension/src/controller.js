@@ -694,7 +694,7 @@ export class Controller {
             if (this._presentation === 'expanded')
                 this._render();
         }));
-        for (const key of ['island-theme', 'glass-tint'])
+        for (const key of ['island-theme', 'glass-tint', 'blur-my-shell'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncTheme()));
         // Changed: the clocks on show change at once, the rest as they next draw.
         for (const key of ['clock-format', 'clock-meridiem', 'clock-seconds']) {
@@ -1494,7 +1494,7 @@ export class Controller {
             else
                 island.remove_style_class_name(name);
         }
-        island.refreshTheme();
+        island.refreshTheme(this._settings.get_boolean('blur-my-shell'));
     }
 
     /** Times the app in front while the Apps page's switch is on; clears when asked. */

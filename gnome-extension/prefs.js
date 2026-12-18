@@ -493,6 +493,8 @@ export default class IslePreferences extends ExtensionPreferences {
             ['clear', 'Clear Glass'],
         ]));
         look.add(glassRow(settings, window));
+        const blurLookup = new Gio.Cancellable();
+        look.add(blurMyShellRow(settings, blurLookup));
         look.add(choiceRow(settings, 'island-shape', 'Shape', 'Joined to the top of the screen, or floating free', [
             ['notch', 'Notch'],
             ['pill', 'Pill'],
@@ -529,6 +531,7 @@ export default class IslePreferences extends ExtensionPreferences {
         };
         const shapeChanged = ['island-shape', 'island-in-top-bar'].map(key => settings.connect(`changed::${key}`, byShape));
         window.connect('close-request', () => {
+            blurLookup.cancel();
             shapeChanged.forEach(id => settings.disconnect(id));
             return false;
         });
@@ -859,6 +862,34 @@ function agentsFound() {
 function switchRow(settings, key, title, subtitle) {
     const row = new Adw.SwitchRow({title, subtitle});
     settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
+    return row;
+}
+
+function blurMyShellRow(settings, cancellable) {
+    const row = switchRow(settings, 'blur-my-shell', 'Blur pill with Blur My Shell',
+        'Use Blur My Shell’s Popups pipeline for Glass and Clear Glass pills');
+    let bus;
+    try {
+        bus = Gio.DBus.session;
+    } catch {
+        return row;
+    }
+    const extensions = 'org.gnome.Shell.Extensions';
+    bus.call(extensions, '/org/gnome/Shell/Extensions', extensions, 'GetExtensionInfo',
+        new GLib.Variant('(s)', ['blur-my-shell@aunetx']), new GLib.VariantType('(a{sv})'),
+        Gio.DBusCallFlags.NONE, 2000, cancellable, (connection, result) => {
+            let info;
+            try {
+                info = connection.call_finish(result).get_child_value(0);
+            } catch {
+                // A failed lookup leaves the switch editable.
+                return;
+            }
+            if (!cancellable.is_cancelled() && info.n_children() === 0) {
+                row.sensitive = false;
+                row.subtitle = 'Requires Blur My Shell';
+            }
+        });
     return row;
 }
 

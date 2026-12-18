@@ -172,6 +172,13 @@ Type is set in Inter (installed with Isle), semibold for titles, nothing heavier
 tracking on large figures. The island's text fields keep their own look
 when Blur my Shell restyles the shell's.
 
+Settings → Island → Look → Blur pill with Blur My Shell lets Blur My Shell's Popups pipeline
+blur a single rounded Glass or Clear Glass pill. It is off by default. Isle uses its
+own blur until Popups takes over and whenever the surface cannot be delegated, including
+notches, split pills and the auto-hide tab. The island keeps its own edge and alert tint.
+Preferences dims the switch and shows “Requires Blur My Shell” if GNOME Shell reports
+that Blur My Shell is absent. The saved choice is kept.
+
 A slider takes the bar from glass to black; the island keeps its look. With Settings → Island → Colour
 the top bar off (#63), Isle writes no colour of its own into the bar and leaves its colour, transparency and
 text to the theme or another extension (it still sizes the bar round the island); the slider and Black top
