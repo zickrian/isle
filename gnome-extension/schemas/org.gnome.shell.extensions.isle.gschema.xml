@@ -20,6 +20,11 @@
       <summary>The island's look</summary>
       <description>black: Isle's own black island. glass: glass over what is behind it, blurred, its edge catching the light, as dark as glass-tint says. clear: the same glass, clearer: more of what is behind shows through, still blurred, with no tint.</description>
     </key>
+    <key name="blur-my-shell" type="b">
+      <default>false</default>
+      <summary>Blur pill with Blur My Shell</summary>
+      <description>Use Blur My Shell for eligible Isle glass surfaces when its Popups component accepts them.</description>
+    </key>
     <key name="icon-only-tabs" type="b">
       <default>false</default>
       <summary>Tabs show their icons only</summary>

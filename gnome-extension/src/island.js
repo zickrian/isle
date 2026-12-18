@@ -10,6 +10,7 @@ import St from 'gi://St';
 import * as Layout from 'resource:///org/gnome/shell/ui/layout.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {TRANSPARENT_FILL, placePillBlur, popupBlurActive, popupBlurTarget} from './bms.js';
 import {px, uiScale} from './compat.js';
 import {GlassBackdrop} from './glass.js';
 import {backdropFrame} from './glassRules.js';
@@ -292,6 +293,11 @@ export const Island = GObject.registerClass({
         // The glass theme's blurred backdrop, under the shape (see glass.js).
         this._backdrop = new GlassBackdrop();
         this.add_child(this._backdrop);
+        this._backdropLook = null;
+        this._popupBlurred = false;
+        this._allowPopupBlur = false;
+        this._popupBlur = popupBlurTarget(this, () => this._placeBackdrop());
+        this.add_child(this._popupBlur);
         this._shape = new St.Widget({x: -SHAPE_PAD});
         this._fill = new ShapeFill();
         this._shape.add_effect(this._fill);
@@ -1160,7 +1166,7 @@ export const Island = GObject.registerClass({
             body: [left + shift, right + shift, top, height],
             corner: [radius, shoulder, this._splitEnd, px(4)],
             pill: [crown, gap, this._splitGoo, this._splitEnd ? 1 : 0],
-            fill: Theme.fill(),
+            fill: this._popupBlurred ? TRANSPARENT_FILL : Theme.fill(),
             tint: tinted ? [...this._tint, this._tintStrength] : [0, 0, 0, 0],
             style: {wash: 1, glow: 2}[this._tintStyle] ?? 0,
             edge: edge ? [...edge.color, 1] : [0, 0, 0, 0],
@@ -1170,8 +1176,8 @@ export const Island = GObject.registerClass({
 
     /** The theme changed: the shape in its colour, glass blurring what is behind, and everything Cairo paints in
      * the island's colour (the bot's badge ring, a call's corners) drawn again. A rare change: a walk is fine. */
-    refreshTheme() {
-        this._backdrop.look = Theme.blur();
+    refreshTheme(allowPopupBlur) {
+        this._allowPopupBlur = allowPopupBlur;
         this._sync();
         // Parts with more to change than a drawing (a call's rounded preview) follow in `syncTheme`; disabled
         // buttons take the look's dimming.
@@ -1244,10 +1250,30 @@ export const Island = GObject.registerClass({
     /** The glass backdrop over the island as it is now drawn (see `_sync`): its body, corners and shoulders (see
      * `_box`), where auto-hide has drawn it (see `_setLift`). */
     _placeBackdrop() {
-        if (!this._monitor || !this._backdropShape || !Theme.blur())
+        const look = Theme.blur();
+        const shape = this._monitor && this._backdropShape;
+        const outline = look && shape ? this._box(shape.height) : null;
+        if (outline && this._allowPopupBlur && this._restGap !== null &&
+            !this._splitEnd && !this._tabbed && !this._lift)
+            placePillBlur(this._popupBlur, outline, shape.height, this._islandFraction);
+        else if (this._popupBlur.visible)
+            this._popupBlur.hide();
+
+        const popupBlurred = popupBlurActive(this._popupBlur);
+        const nativeLook = popupBlurred ? null : look;
+        if (nativeLook !== this._backdropLook) {
+            this._backdropLook = nativeLook;
+            this._backdrop.look = nativeLook;
+        }
+        if (popupBlurred !== this._popupBlurred) {
+            this._popupBlurred = popupBlurred;
+            this._glassFrame = null;
+            this._syncShape();
+        }
+        if (!shape || !nativeLook)
             return;
-        const {outerWidth, height, margin, width} = this._backdropShape;
-        const {top, radius, crown, gap} = this._box(height);
+        const {outerWidth, height, margin, width} = shape;
+        const {top, radius, crown, gap} = outline;
         const {x: monitorX, width: monitorWidth} = this._monitor;
         // In whole pixels, as the island is placed (see `_sync`). A pill's glass starts below its gap.
         const box = (outer, tall, above) => {
