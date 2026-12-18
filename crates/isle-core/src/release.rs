@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Isle's releases on GitHub, for every system Isle runs on: what each release's package for a system is called,
-//! and which release is the newest for this one. One release may carry the packages of several systems; a release
-//! without this system's package (one for another system only), a draft or a pre-release is passed over, whatever
-//! GitHub marks as latest. Linux's update check (isled), its installer (get.sh, the same rule in shell) and the site
-//! follow it, and so does Isle for Windows.
-
 use serde::Deserialize;
 
 /// A system Isle runs on, as its packages are named.
@@ -62,9 +56,8 @@ pub fn newest(releases: &[Release], platform: Platform) -> Option<String> {
     })
 }
 
-/// Whether version `a` ("1.10.0") is newer than `b` ("1.9.3"), as semantic versions order them: number by number,
-/// and a test version below its own release ("1.9.0-beta.1" before "1.9.0"), so one running a test version is
-/// offered the release it led to.
+/// Whether version `a` ("1.10.0") is newer than `b` ("1.9.3"), as semantic versions order them: number by number, and a
+/// test version below its own release ("1.9.0-beta.1" before "1.9.0").
 pub fn is_newer(a: &str, b: &str) -> bool {
     !a.is_empty() && order(a, b) == std::cmp::Ordering::Greater
 }

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Helpers for the daemon's `NowPlaying` and `Lyrics` state.
-
 import {DesktopAppInfo} from './appInfo.js';
 import {nowMs} from './format.js';
 
@@ -66,6 +64,16 @@ export function msUntilLine(nowPlaying, lines, index) {
     if (!next || !(rate > 0))
         return null;
     return Math.max(0, (next.time_ms - positionMs(nowPlaying)) / rate);
+}
+
+/** Milliseconds until the elapsed or remaining whole second shown turns at the current speed, or null if stalled. */
+export function msUntilSecondTurns(nowPlaying) {
+    const rate = rateOf(nowPlaying);
+    if (!(rate > 0))
+        return null;
+    const position = positionMs(nowPlaying);
+    const left = lengthMs(nowPlaying) - position;
+    return Math.min(1000 - position % 1000, left > 0 ? left % 1000 || 1000 : Infinity) / rate;
 }
 
 /** The playing app per player, looked up once: `desktop_entry|identity`. */

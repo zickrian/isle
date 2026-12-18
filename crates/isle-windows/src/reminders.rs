@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Reminders on Windows, kept as isled keeps them on Linux (crates/isle-daemon/src/todo.rs, reminders.rs and
-//! store.rs), with `isle-core`'s rules: the list the Reminders page shows (`isle_core::todo`), those ticked off
-//! dropped once their day is over; and the timed reminders the assistant sets ("remind me in ten minutes",
-//! `isle_core::reminders`), kept until they were on screen, so one due while Isle was off shows once it is back.
-//! Each list is its own JSON file beside Settings, in the same form as isled's, written whole to a new file that
-//! then takes the old one's place: a crash leaves the old list or the new, never half of one.
-
 use std::io;
 use std::path::{Path, PathBuf};
 

@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The island itself: a black shape hanging from the top bar that springs between sizes and
-// cross-fades views. On a bar that is not black it hangs from the screen's top edge, like a notch.
-
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
@@ -64,22 +61,12 @@ const SPLIT_GOO = 10;
 /** The pointer's buttons, any of them held. */
 const PRESSED = Clutter.ModifierType.BUTTON1_MASK | Clutter.ModifierType.BUTTON2_MASK | Clutter.ModifierType.BUTTON3_MASK;
 
-// The outline `_box` gives, in GLSL, as (how far inside, the edge's normal) for the nearest edge: of the body below
-// the top bar (its sides and rounded bottom), and of the band above it with the shoulders that flare from it. A pill
-// (`pill`: its top corners' radius, how far below the top it starts) is the body alone, round all over; 0, 0 for the
-// notch, whose body runs up to the top and is cut there.
-const OUTLINE = `
-vec3 edgeMin(vec3 a, vec3 b) {
-    return a.x < b.x ? a : b;
-}
-vec3 edgeMax(vec3 a, vec3 b) {
-    return a.x > b.x ? a : b;
-}
-vec3 outlineBody(vec2 q) {
+// A split pill's capsules, in `outlineBody` for the shape's own shader alone: no other sets pill.w, and each
+// carries every call's copy of this once linked.
+const SPLIT = `
     if (pill.w > 0.0) {
-        // Split (pill.w set: the shape's own shader only, whose corner.z is the capsules' width): the body, then up to
-        // three round capsules as wide as the pill is tall, corner.w apart; while they part, pill.z (px) still joins
-        // them, as a drop pinching in two. The glow's shader gives corner other values and pill.w 0.
+        // Split (pill.w set; corner.z is the capsules' width): the body, then up to
+        // three round capsules as wide as the pill is tall, corner.w apart; pill.z (px) joins them as they part.
         float r = (body.w - pill.y) * 0.5;
         float cy = pill.y + r;
         float step = 2.0 * r + corner.w;
@@ -99,6 +86,19 @@ vec3 outlineBody(vec2 q) {
         }
         return vec3(inside, near / max(length(near), 0.0001));
     }
+`;
+
+// The outline `_box` gives, in GLSL, as (how far inside, the edge's normal) for the nearest edge: of the body below the
+// top bar (its sides and rounded bottom), and of the band above it with the shoulders that flare from it.
+const outline = split => `
+vec3 edgeMin(vec3 a, vec3 b) {
+    return a.x < b.x ? a : b;
+}
+vec3 edgeMax(vec3 a, vec3 b) {
+    return a.x > b.x ? a : b;
+}
+vec3 outlineBody(vec2 q) {
+${split}
     // The notch (no gap): bottom corners only, its body running up past the top. A pill: its bottom corners below
     // its middle, its top ones above it, and a top edge.
     float gap = pill.y;
@@ -142,6 +142,9 @@ float coverage(vec3 edge, float pixel) {
 }
 `;
 
+/** The outline for the shaders that never split. */
+const OUTLINE = outline('');
+
 // The shape in the theme's colour (`fill`), a 'wash' (`style` 1) or 'glow' (2) of `tint` (rgb, strength) over it,
 // and the theme's `edge` (rgb, on; `edgeAlpha` at the top and the bottom), each edge softened over a pixel.
 const SHAPE_CODE = `
@@ -179,7 +182,7 @@ cogl_color_out = color * cogl_color_in.a;
 
 /** The island's shape, drawn by the GPU as it changes (see `_syncShape`). */
 const ShapeFill = shaderEffect('ShapeFill', {frame: 4, body: 4, corner: 4, pill: 4, fill: 4, tint: 4, style: 1, edge: 4, edgeAlpha: 2},
-    SHAPE_CODE, OUTLINE);
+    SHAPE_CODE, outline(SPLIT));
 
 // What the views draw, cut to the outline as the shape is (see SHAPE_CODE).
 const VIEWS_CODE = `
@@ -370,8 +373,7 @@ export const Island = GObject.registerClass({
     }
 
     /** Pressed here and dragged off, the press holds the pointer, so its leave never comes, and a release over a
-     * window goes to the window, past the shell. Until the buttons are up, where the pointer is is read again as it
-     * moves. */
+     * window goes to the window, past the shell. */
     vfunc_button_press_event() {
         if (!this._releaseWatch) {
             // GNOME 47 and later have it on the backend; 46 by the display.
@@ -562,9 +564,7 @@ export const Island = GObject.registerClass({
             y + height <= top + Math.max(0, this._height.target);
     }
 
-    /** Animates to `size` ({width, height, radius, shoulder}) and shows `view`, already sized to fit. With `gentle`,
-     * its height goes there without overshooting: a view growing a line at a time (the assistant's answer as it comes)
-     * would bounce past each line and back. */
+    /** Animates to `size` ({width, height, radius, shoulder}) and shows `view`, already sized to fit. */
     morph(size, view, {gentle = false} = {}) {
         // Resting as a tab, the closed island's new size waits for it to come back (see `_setTab`).
         if (this._tabbed && view === this._view) {
@@ -604,9 +604,7 @@ export const Island = GObject.registerClass({
     }
 
     /** Draws the closed island up into the top edge for auto-hide (its view hidden then, so nothing ticks unseen),
-     * or back down. Its layers move, not the island: hidden, its top `band` px still take the pointer where it was
-     * (see `vfunc_pick`). With `tab`, it rests as a small tab at the top edge instead (see `_setTab`). With `push`
-     * (over a full-screen app, band 0), a push up against the top edge along it brings it back (see `_syncPush`). */
+     * or back down. */
     setAutoHidden(hidden, band = 0, tab = false, push = false) {
         this._band = band;
         tab &&= hidden;
@@ -665,8 +663,7 @@ export const Island = GObject.registerClass({
     }
 
     /** Over a full-screen app the top edge is the app's (its own toolbar may show there, #128): the hidden island
-     * takes no pointer there, and a barrier along its span tells a push up against the edge (`pushed`) from the
-     * pointer only reaching it, as at GNOME's hot corner. None with a display above, where the pointer goes on. */
+     * takes no pointer there, and a barrier along its span tells a push up against the edge. */
     _syncPush() {
         const monitor = this._monitor;
         let span = null;
@@ -711,9 +708,13 @@ export const Island = GObject.registerClass({
         this._showSettledView();
     }
 
+    /** Whether it rests as the small tab. */
+    get tabbed() {
+        return Boolean(this._tabbed);
+    }
+
     /** Rests as a small flat tab hanging from the middle of the top edge (auto-hide's 'tab'), or comes back as the
-     * closed island it was: a shape of its own on the island's springs, notch-like whatever the shape (no gap, no
-     * shoulders), in the look's own material; its view fades out as it shrinks, and in as it grows back. */
+     * closed island it was: a shape of its own on the island's springs, notch-like whatever the shape. */
     _setTab(on) {
         if (on === Boolean(this._tabbed))
             return;
@@ -769,8 +770,7 @@ export const Island = GObject.registerClass({
     }
 
     /** Back from auto-hide, the view as it should be now (#40): placed for the width the island took meanwhile (a
-     * hidden view is not placed, see `_sync`), its fade and slide ended, and a view still fading out from before it
-     * hid gone. Views warming up (see `warmView`) are left to it: they are clear. */
+     * hidden view is not placed, see `_sync`), its fade and slide ended. */
     _showSettledView() {
         for (const view of this._views) {
             if (view === this._view || !view.visible || view.opacity === 0)
@@ -838,9 +838,7 @@ export const Island = GObject.registerClass({
         this._placeBackdrop();
     }
 
-    // Key focus comes to the island as it grabs the keyboard (Main.pushModal), and goes on to a field at once. St would
-    // mark it :focus on the way, restyling every widget inside it, pages and all: up to 300 ms in one frame with Home
-    // open, as the assistant opened. Nothing in the stylesheet reads the island's :focus.
+    // Key focus comes to the island as it grabs the keyboard (Main.pushModal), and goes on to a field at once.
     vfunc_key_focus_in() {}
 
     vfunc_key_focus_out() {}
@@ -879,9 +877,8 @@ export const Island = GObject.registerClass({
         }
     }
 
-    /** Takes the shape it is heading for at once: moved to another display, where the shape it had is no longer
-     * the one to grow from. With `views`, the shown view's fade and slide end too, the others hidden: a copy of
-     * the island (see mirror.js) shown again after a while out of sight. Not on an island that warms views up. */
+    /** Takes the shape it is heading for at once: moved to another display, where the shape it had is no longer the
+     * one to grow from. */
     settle({views = false} = {}) {
         for (const spring of this._springs)
             spring.reset(spring.target);
@@ -959,10 +956,8 @@ export const Island = GObject.registerClass({
         this._driver.start();
     }
 
-    // A view that changes width moves its edges at once; the one shown glides there instead (FLIP: it is put in its
-    // new place, offset back to where it was, and slid to none in whole pixels), as the shape springs after. Another
-    // (an alert laid out ahead, out of sight) is placed as it shows: placed here, as the stage lays it out, it needed
-    // laying out again in the same frame, and Clutter warned it "needs an allocation".
+    // A view that changes width moves its edges at once; the one shown glides there instead (FLIP: it is put in its new
+    // place, offset back to where it was, and slid to none in whole pixels), as the shape springs after.
     _onViewWidth(view) {
         if (view !== this._view)
             return;
@@ -1254,9 +1249,7 @@ export const Island = GObject.registerClass({
         const {outerWidth, height, margin, width} = this._backdropShape;
         const {top, radius, crown, gap} = this._box(height);
         const {x: monitorX, width: monitorWidth} = this._monitor;
-        // In whole pixels, as the island is placed (see `_sync`). A pill's glass starts below its gap. Drawn up by
-        // auto-hide, the glass stays where it rests, from the island's top, and only its shape goes up (`drop`): what
-        // it blurs is then blurred once.
+        // In whole pixels, as the island is placed (see `_sync`). A pill's glass starts below its gap.
         const box = (outer, tall, above) => {
             const y = this._lift ? 0 : Math.floor(Math.min(above, tall));
             return {x: Math.round(monitorX + (monitorWidth - outer) / 2), y, width: Math.ceil(outer),
@@ -1272,8 +1265,7 @@ export const Island = GObject.registerClass({
         const reach = box(past(outerWidth, outerTarget), past(height, heightTarget), above);
         const now = box(outerWidth, height, pill ? this._gap.value : 0);
         // Where it will rest and where it is, with room for the overshoot as it grows, let go of in steps while it
-        // shrinks (see `backdropFrame`): what it blurs mostly stays the same from frame to frame, only the shape cut
-        // from it changes, and nothing changes as it settles.
+        // shrinks (see `backdropFrame`): what it blurs mostly stays the same from frame to frame.
         const frame = backdropFrame({rest, now, reach, kept: this._glassFrame,
             moving: !this._springs.every(spring => spring.settled),
             slow: this._springs.every(spring => Math.abs(spring.velocity) < px(GLASS_SETTLING_SPEED))});
@@ -1315,8 +1307,7 @@ export const Island = GObject.registerClass({
     }
 
     /** The island's shape `height` tall: its body `left` to `right` below `top`, its bottom corners' `radius` and
-     * its `shoulder`s', which flare from the band above the body (the top bar's, `top` deep) to its sides; a pill's
-     * body `gap` below the top, its top corners `crown` round, with no band or shoulders. */
+     * its `shoulder`s', which flare from the band above the body (the top bar's, `top` deep) to its sides. */
     _box(height) {
         const margin = Math.max(0, this._shoulder.value);
         const left = margin;

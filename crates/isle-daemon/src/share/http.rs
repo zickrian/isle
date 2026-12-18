@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Just enough HTTP/1.1 for phone sharing: one request per connection, read with `httparse`, bodies only
-//! by `Content-Length` (no chunks), and every answer with the same strict headers.
-
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -205,9 +202,8 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
-/// How fast a transfer must go: each piece within `stall`, and on average `min_rate` bytes a second
-/// once `grace` has passed, so a trickle can't hold a connection (and sharing) for hours; and not at all
-/// once `cut` is set (its phone was taken off).
+/// How fast a transfer must go: each piece within `stall`, and on average `min_rate` bytes a second once `grace` has
+/// passed, so a trickle can't hold a connection (and sharing) for hours; and not at all once `cut` is set.
 #[derive(Clone)]
 pub struct Pace {
     pub stall: Duration,

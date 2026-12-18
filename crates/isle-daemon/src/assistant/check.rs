@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! `check`: commands that only look (packages, battery, network, sound, logs, hardware), run for the AI without
-//! asking. Only the shapes listed here run, never through a shell, so none can chain, write or change anything.
-
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;

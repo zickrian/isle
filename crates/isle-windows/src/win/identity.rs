@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Isle's package identity, as it starts (src/package.rs has why, and the rules). Without it, and with its identity
-//! package beside isle.exe (the setup puts it there), Isle registers the package with its own folder as the
-//! package's place on disk, then starts itself again: a process gets its identity as it starts. A newer Isle with
-//! an older version's identity registers its own, which Windows puts in place once this Isle closes. Where Windows
-//! turns it down, or the build isn't signed (Windows registers no unsigned package for it), Isle carries on without
-//! it: what needs it (the Notifications page, Windows' calendars) says so.
-//!
-//! `isle.exe --forget-identity`, which the uninstaller runs, takes the package away again.
-
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::mpsc::channel;
@@ -43,12 +34,6 @@ pub enum Start {
 /// Where Isle stands with its identity this run.
 pub fn status() -> Status {
     STATUS.get().copied().unwrap_or(Status::NotInstalled)
-}
-
-/// Whether Isle runs with its identity: what needs it (reading notifications, the calendars) may be asked for.
-#[allow(dead_code)]
-pub fn present() -> bool {
-    status() == Status::Present
 }
 
 /// Settles Isle's identity as it starts, `dir` being Isle's own folder in AppData (beside Settings).

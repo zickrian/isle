@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Isle's own icons, the files the GNOME extension ships (gnome-extension/icons), drawn white by Direct2D from
-//! their SVG. Each is read into a document the first time it is drawn, and kept.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 

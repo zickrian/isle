@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The assistant's rules that need nothing of GNOME, kept apart so tests run them anywhere (tests/).
-
 /** What actions run mid-way do, for the island: "Opening Files…", or how many there are. */
 export function describeActions(actions = []) {
     const [first] = actions;
@@ -244,9 +242,7 @@ export function streamedTurn(state, before) {
     return state.turn === before ? before : null;
 }
 
-/** Whether the assistant's line showing `text` takes the long style. An answer that streams (its draft, then its
- * reply, in the `streamed` turn) has it from its first character to its end, so its type never changes as it is
- * written; anything else, an answer that came whole included, by its length. */
+/** Whether the assistant's line showing `text` takes the long style. */
 export function answerIsLong(state, text, streamed) {
     const drafting = state.phase === 'thinking' && Boolean(state.draft);
     const streamedReply = state.phase === 'reply' && streamed !== null && state.turn === streamed;
@@ -260,9 +256,7 @@ export const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 /** The AIs Isle can't give a picture to, by Settings' id. */
 const READS_NO_PICTURES = {grok: 'Grok', pi: 'Pi', agy: 'Antigravity'};
 
-/** Why a picture can't be attached, saying what to do instead; null when it can. `provider` is the AI picked in
- * Settings ("auto" or a reader: isled says so if the AI it starts reads none), `count` the pictures already in the
- * field, `bytes` the new one's size (0 before it is read). */
+/** Why a picture can't be attached, saying what to do instead; null when it can. */
 export function pictureRefusal(provider, count, bytes = 0) {
     const name = READS_NO_PICTURES[provider];
     if (name)

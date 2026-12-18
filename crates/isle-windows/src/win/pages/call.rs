@@ -1,18 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Call page (gnome-extension/src/pages/call.js): the call's window live at the left (you and whoever you call),
-//! its app, kind and length beside it, and two round controls under them, Mute and Open. It has a tab only during a
-//! call: the first, its phone green.
-//!
-//! The live window is Windows' own copy of it (a DWM thumbnail), drawn by the compositor straight from what is on
-//! screen: nothing is captured, and the copy only exists while the page is shown and settled (while the island moves
-//! it waits, dark, as Windows can't move it with the island's frames). Windows draws such a copy over the island's
-//! own drawing and can't round its corners, so the live preview's corners are square; under the pointer it dims, the
-//! "go to the call" mark showing through. The island stays in screen captures and shared screens while it shows:
-//! Windows can leave out only a whole window, and an island missing from a stream each time it opens on a call is
-//! worse than a preview seen in it. Settings' "Hide Isle from screen captures" is the user's to turn on.
-
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::time::Duration;
@@ -47,14 +35,12 @@ const PREVIEW_FILL: [f64; 3] = rgb(0x1c, 0x1c, 0x1e);
 /// The app's icon in it while there is no live window (`.isle-call-placeholder`'s 40 px icon).
 const PLACEHOLDER_ICON: f64 = 40.0;
 /// The mark over it under the pointer: a 16 px "open" icon, 9 px round it, on black at 0.55
-/// (`.isle-call-preview-hover`). The live window can't be drawn over: it dims to 0.45 instead, the mark showing
-/// through as if over it.
+/// (`.isle-call-preview-hover`).
 const HOVER_ICON: f64 = 16.0;
 const HOVER_PADDING: f64 = 9.0;
 const HOVER_SHOWS: u8 = 115;
 /// The page's spacing between the preview and the side (22); the head's icon (20) and its gap to the name (8,
-/// `.isle-call-head`); 2 px between the side's rows (`.isle-call-side`); 5 between the kind, the dot and the length,
-/// and 1 in (`.isle-call-status`).
+/// `.isle-call-head`); 2 px between the side's rows (`.isle-call-side`); 5 between the kind, the dot and the length.
 const SPACING: f64 = 22.0;
 const HEAD_ICON: f64 = 20.0;
 const HEAD_SPACING: f64 = 8.0;

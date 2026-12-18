@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Writes what the voice assistant was asked to write into the window in front: short text typed key by
-// key through a virtual keyboard, longer text pasted through the clipboard, which is then put back.
-
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';

@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! App usage on Windows, apart from Windows: which app is timed and for how long (GNOME's appUsageSession.js), the
-//! stretches kept (its appUsageReports.js's shortest one, isled's app_usage.rs's split at midnight), the days kept
-//! and summed (isle-core's `app_usage`), and how the Apps page writes a time (format.js's `hoursMinutes`). On GNOME
-//! the extension times and isled keeps the days; on Windows Isle does both, in one process.
-
 use std::path::Path;
 
 use isle_core::app_usage::{AppTotal, AppUsage, KEEP_DAYS, MAX_REPORT_MS};
@@ -91,8 +86,7 @@ impl Session {
 }
 
 /// Adds `stretch` to `usage`, split at local midnights: `local` gives an instant's local day (`YYYY-MM-DD`) and the
-/// next local midnight, both from the epoch milliseconds. False when its times are impossible (nothing is added
-/// then), as isled's `record_span`.
+/// next local midnight, both from the epoch milliseconds.
 pub fn record_span(
     usage: &mut AppUsage,
     stretch: &Stretch,
@@ -305,9 +299,8 @@ pub fn kept_days(today: (i32, u32, u32)) -> Vec<String> {
     days_back(today, KEEP_DAYS)
 }
 
-/// Programs that are Windows itself, never an app someone uses: the lock screen, Start and its search, the
-/// notification centre and quick settings, the touch keyboard and emoji panel. In front, nothing is timed, as on
-/// GNOME with no application focused (the desktop and the taskbar are the shell's too: told by their windows).
+/// Programs that are Windows itself, never an app someone uses: the lock screen, Start and its search, the notification
+/// centre and quick settings, the touch keyboard and emoji panel.
 pub fn is_shell(file_name: &str) -> bool {
     const SHELL: [&str; 8] = [
         "lockapp.exe",

@@ -11,12 +11,12 @@ members = [
 # isle-shelf needs the GTK 4 development files, and isle-whisper cmake, a C++
 # compiler, libclang and (for the GPU) the Vulkan headers and glslc, so they
 # are only built when asked for: `cargo build -p isle-shelf -p isle-whisper`.
-# isle-windows is Isle for Windows 11 (`cargo build -p isle-windows --target x86_64-pc-windows-gnu`); on Linux
+# isle-windows is Isle for Windows (`cargo build -p isle-windows --target x86_64-pc-windows-gnu`); on Linux
 # only its platform-free parts build, for their tests.
 default-members = ["crates/isle-assistant", "crates/isle-core", "crates/isle-daemon"]
 
 [workspace.package]
-version = "1.8.5"
+version = "1.8.6"
 edition = "2024"
 # isle-core and isled use let chains (1.88); isle-shelf sets its own, for gtk-rs.
 rust-version = "1.88"

@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The registry as the desk reads it: a value's text or number, a key's values and the keys under it, in Windows' own
-//! view or in the one 32-bit programs see (through Windows' flag for it, never the `WOW6432Node` path); and the one
-//! number it writes (the user's own light or dark mode).
-
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, KEY_WOW64_32KEY,

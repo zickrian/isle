@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The push that brings the island out over a full-screen app (`reveal-in-fullscreen`), as GNOME's hot corner
-//! reads one (Layout.PressureBarrier): the pointer held at the screen's top edge over the island and moved on
-//! upwards, PRESSURE of motion within WINDOW_MS. Merely touching the edge does nothing: the app under it keeps every
-//! event there (its own toolbar may come down for that pointer).
-
 /// Upward motion (Windows' raw mouse units) that makes a push, and the time it must come within.
 const PRESSURE: i32 = 100;
 const WINDOW_MS: u64 = 1000;

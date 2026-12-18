@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Codex on Windows, as isled asks it (`crate::ai::codex` has its words): `codex app-server`, one per conversation,
-//! kept up between turns so a reply needs no start-up, in a home of Isle's own (%LOCALAPPDATA%\Isle\codex) apart
-//! from the user's chats and settings. Only the user's sign-in is shared with it (`crate::ai::share`): a token it
-//! renews goes back to the user's own Codex after every turn and as it quits.
-
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout};

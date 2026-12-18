@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Lyrics from NetEase Cloud Music's public web API (<https://music.163.com>), asked only when Settings
-//! turn it on and LRCLIB has none. It is not a documented API: an answer it no longer gives reads as
-//! "no lyrics", never as an error.
-
 use std::time::Duration;
 
 use isle_core::lrc::{self, LyricLine};
@@ -118,9 +114,8 @@ fn same_name(a: &str, b: &str) -> bool {
     !a.is_empty() && !b.is_empty() && (a.contains(&b) || b.contains(&a))
 }
 
-/// The song among `songs` that is this track: the same artist and title, its length fitting when both
-/// are known; or, the artist written another way, the same title and a length that fits closely. None
-/// rather than another song.
+/// The song among `songs` that is this track: the same artist and title, its length fitting when both are known; or,
+/// the artist written another way, the same title and a length that fits closely. None rather than another song.
 fn pick<'a>(songs: &'a [Song], title: &str, artist: &str, length_s: f64) -> Option<&'a Song> {
     let off = |song: &Song| {
         song.duration

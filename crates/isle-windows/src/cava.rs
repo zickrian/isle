@@ -1,21 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The seekbar's wave, as sums. GNOME's Isle runs cava (https://github.com/karlstav/cava) and reads its levels
-//! (gnome-extension/src/cava.js, cavaCore.js); Windows has no cava, so its levels are worked out here the way cava's
-//! own core (cavacore.c) works them out with the config Isle runs it with (`buildConfig` in cavaCore.js): 16 bars,
-//! 60 frames a second, autosens on, noise reduction 77, one channel (left and right averaged), from 50 to 10000 Hz,
-//! and printed as whole numbers out of 100. Then the wave's height along the played part, as widgets.js's Slider
-//! draws it (`waveLevel`, `levelAt` in cavaCore.js; `_drawWave`).
-
 use std::f64::consts::PI;
 
 /// How many levels a frame (LEVELS in cavaCore.js) and frames a second (FRAMERATE).
 pub const LEVELS: usize = 16;
 pub const FRAMERATE: f64 = 60.0;
 /// The seekbar's wave: one swell's length and how far from each end it sinks to nothing, in CSS px (WAVELENGTH,
-/// WAVE_ENDS in widgets.js); how much of the way to the newest levels it goes each frame (WAVE_EASE), and how far
-/// the swells drift along each frame, in radians (WAVE_STEP).
+/// WAVE_ENDS in widgets.js); how much of the way to the newest levels it goes each frame (WAVE_EASE).
 pub const WAVELENGTH: f64 = 96.0;
 pub const WAVE_ENDS: f64 = 28.0;
 pub const WAVE_EASE: f64 = 0.25;

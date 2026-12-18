@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Other apps' windows, as the assistant moves them: which are open (the ones the taskbar shows, front to back, each
-//! with its title and the names its app goes by), one brought to the front, closed, minimized, maximized or put on a
-//! part of its screen, and several laid out side by side. Windows lets a program move another's windows, as its own
-//! Snap and PowerToys do, but not those of a program run as administrator: that is said, never worked around.
-
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -374,9 +369,7 @@ fn settled(window: HWND, what: WindowCommand, checks: u32) -> bool {
     false
 }
 
-/// Brings `window` to the front, an ordinary window again if it was minimized; whether it is in front now. Windows
-/// lets a program do it while it is the one in use (the island, as the user talks to it); else Windows flashes the
-/// window's taskbar button instead, as it does for any app.
+/// Brings `window` to the front, an ordinary window again if it was minimized; whether it is in front now.
 fn focus(window: HWND) -> bool {
     unsafe {
         if IsIconic(window).as_bool() {

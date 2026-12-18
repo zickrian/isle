@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! `isle-shelf`: the shelf's drag-and-drop window, as Shell widgets can't DnD with apps.
-//! An X11 override-redirect window: the only kind GNOME Shell stacks above the island.
-
 mod service;
 mod shelf;
 mod tile;
@@ -81,11 +78,6 @@ fn start_service(app: &gtk::Application) -> Result<(), glib::Error> {
 }
 
 /// Applies the shelf's stylesheet to the whole display, above the user's own `gtk.css`.
-///
-/// The window must look like the island beneath it whatever the GTK theme: a theme installed in
-/// `~/.config/gtk-4.0/gtk.css` loads at USER priority, above APPLICATION, and its rules (a coloured
-/// frame on any drop target, its own button size and corners) drew over the island. This provider
-/// only reaches this process's one window.
 fn load_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_string(include_str!("style.css"));

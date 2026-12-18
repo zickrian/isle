@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Windows' own switches, as far as Windows lets a program flip them: the dark mode (the user's own setting, and
-//! the word Windows itself sends round when it changes), the Wi-Fi and Bluetooth radios (which Windows may refuse an
-//! app, said so then), a known Wi-Fi network joined, a laptop screen's brightness, the power plan, which device
-//! plays sound, the microphone, and how a second display is used. Where Windows has no way for an app (the power
-//! mode of a PC without plans), its Settings page is opened and that is said: nothing here reaches for a private
-//! door.
-
 use windows::Devices::Radios::{Radio as WindowsRadio, RadioAccessStatus, RadioKind, RadioState};
 use windows::Win32::Devices::Display::{
     SDC_APPLY, SDC_TOPOLOGY_CLONE, SDC_TOPOLOGY_EXTEND, SDC_TOPOLOGY_EXTERNAL,
@@ -413,9 +406,7 @@ fn plans() -> Vec<GUID> {
     found
 }
 
-/// Makes `mode` the power plan where this PC has Windows' plans to choose from. Most of today's PCs keep only
-/// Balanced and set their power mode in Settings, which Windows gives apps no way to switch: then that page is opened
-/// and what is true said, never that it was switched.
+/// Makes `mode` the power plan where this PC has Windows' plans to choose from.
 pub fn power_mode(mode: &str) -> Outcome {
     let Some(mode) = PowerMode::parse(mode) else {
         return Outcome::failed("power_mode takes power-saver, balanced or performance.");

@@ -2,9 +2,6 @@
 // Copyright (C) 2026 caffeinepx
 // Copyright (C) 2026 zickrian
 
-//! Grok (`grok`) in headless print mode, with the user's own sign-in: one run per turn, resumed, kept to
-//! the web tools, in a home of its own so its chats never mix with the user's. Its words stream as they come.
-
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -564,9 +561,8 @@ pub fn sign_in() -> Option<SignIn> {
     sign_in_from(&value)
 }
 
-/// Whether `origin` is on x.ai or grok.com: `auth.json` can hold third-party sessions (such as
-/// `cursor::session` with `oidc_issuer: "https://cursor.com"`) whose tokens Grok's billing proxy
-/// rejects with 401.
+/// Whether `origin` is on x.ai or grok.com: `auth.json` can hold third-party sessions (such as `cursor::session` with
+/// `oidc_issuer: "https://cursor.com"`) whose tokens Grok's billing proxy rejects with 401.
 fn is_xai_origin(origin: &str) -> bool {
     let Some(rest) = origin.strip_prefix("https://") else {
         return false;

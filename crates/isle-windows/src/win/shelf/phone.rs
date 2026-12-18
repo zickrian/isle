@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Sharing the Shelf with a phone on Windows: what isled's Share1 does on Linux (crates/isle-daemon/src/share/
-//! mod.rs) and GNOME's Shelf page and controller with it. The server is isled's (`crate::share`); here are the
-//! network it listens on (the one Windows routes through, from its adapters), how far that network is trusted
-//! (a public address, or Wi-Fi without a password), what ends it (Stop, ten idle minutes, the screen locked, the
-//! computer asleep, another network), the shelf it serves, and the island's alerts.
-//!
-//! The first time Isle listens on the network, Windows Firewall asks whether to let it in; the Phone tab says so
-//! until a phone gets through, with a way to Windows' list of allowed apps should it have been turned down.
-
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -133,9 +124,8 @@ impl server::Host for Host {
     }
 }
 
-/// Marks a file a phone sent as come from elsewhere, as a browser marks what it downloads (the "mark of the web",
-/// its `Zone.Identifier` stream): opened, a program from it is checked by SmartScreen and a document opens in
-/// Office's Protected View. A disk without streams (FAT, exFAT) takes no mark.
+/// Marks a file a phone sent as come from elsewhere, as a browser marks what it downloads (the "mark of the web", its
+/// `Zone.Identifier` stream): opened.
 fn mark_from_elsewhere(path: &std::path::Path) {
     let mut zone = path.as_os_str().to_owned();
     zone.push(":Zone.Identifier");
@@ -667,9 +657,8 @@ impl App {
     }
 }
 
-/// A phone asks to connect (alerts.js's `phoneAsks`): its code, the phone's own, shown big on its screen; Deny
-/// and Allow under it, Allow the one to press, the answer said a moment before the alert goes. It waits on the
-/// user as long as the phone waits. A newer ask takes its place; each is on the Phone tab too.
+/// A phone asks to connect (alerts.js's `phoneAsks`): its code, the phone's own, shown big on its screen; Deny and
+/// Allow under it, Allow the one to press, the answer said a moment before the alert goes.
 fn ask_alert(ask: &PhoneRow) -> Alert {
     let answer = |allow: bool| Button {
         answer: Some(allow),

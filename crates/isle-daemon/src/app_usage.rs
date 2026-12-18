@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! App usage: the extension times the app in front and reports its stretches here. Kept day by day
-//! for a month, in `~/.local/share/isle/app-usage.json`, and shown on the Apps page.
-
 use isle_core::app_usage::{AppTotal, AppUsage, KEEP_DAYS, MAX_REPORT_MS};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;

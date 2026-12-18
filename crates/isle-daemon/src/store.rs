@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Small JSON files under the user's data directory, one per feature.
-
 use std::fs;
 use std::io::{self, Write};
 use std::marker::PhantomData;

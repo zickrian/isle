@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The file shelf: files parked on the island to drag later; it never copies or moves them.
-
 use serde::{Deserialize, Serialize};
 
 /// The shelf holds this many files, all in view at once; to add another,

@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The island's outline, as the GNOME island draws it (gnome-extension/src/island.js, `_box` and its shader) on a
-//! display without a top bar, which is how it sits on Windows: a notch hanging from the screen's top edge, its
-//! bottom corners round and its shoulders flaring out to that edge; or a pill floating below it, round all over.
-//! In window pixels, y down; the window spans the body and a shoulder on each side.
-
 /// The island's shape at one moment (its springs' values).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Outline {
@@ -174,9 +169,8 @@ impl Outline {
         }))
     }
 
-    /// Where a split pill's pieces are still joined as they part, `per_neck` points along each join: polygons
-    /// filling what the pieces' smooth union (glass.js's `isleInner`, `goo` px) adds between their ends, to be
-    /// united with the pieces. None once parted.
+    /// Where a split pill's pieces are still joined as they part, `per_neck` points along each join: polygons filling
+    /// what the pieces' smooth union (glass.js's `isleInner`, `goo` px) adds between their ends.
     pub fn necks(&self, per_neck: usize) -> Vec<Vec<(f64, f64)>> {
         let (Some((gap, _)), Some(split)) = (self.pill, self.split) else {
             return Vec::new();

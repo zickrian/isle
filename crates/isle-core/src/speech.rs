@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The voice assistant's speech models: whisper.cpp's files, which `isle-setup-voice` downloads
-//! to [`MODELS_DIR`] in the user's data folder and `isle-whisper` reads.
-
 /// The model sizes offered, smallest first.
 pub const MODELS: [&str; 4] = ["tiny", "base", "small", "medium"];
 

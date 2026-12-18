@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Isle: a notch-style island for the GNOME top bar. The extension only draws;
-// isled (the Rust daemon) tracks media, timers and system state over D-Bus.
-
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 

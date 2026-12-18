@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The assistant's character drawn with Direct2D, stroke for stroke as GNOME's Cairo draws it (bot.js `paint`,
-//! `_paintBody`, `_paintParts`, `_eye`; botIcon.js `_paint`, `_paintBadge`): a soft body lit from the top left,
-//! shaded round the far side, its own colours' parts over it, the island's glow caught along its bottom, a glint,
-//! a rim of light, and two eyes on a turning head.
-//!
-//! It is drawn straight onto the island, never into a box of its own, so a hop or a shake is never cut off at its
-//! box (what botIcon.js's ROOM grows its box for on GNOME). Each frame's gradients are kept by their colours, so a
-//! bot at rest makes no new ones: only its outline is traced again.
-
 use std::cell::RefCell;
 
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -66,8 +57,7 @@ pub fn draw(cx: &Cx, rect: Rect, bot: &Bot) {
 }
 
 /// Draws a still copy (`Icon`) `rect.w` pixels square at `rect`: with `body` (pixels) its body that big against the
-/// box's right end, as botIcon.js does for the conversation's faces and alerts; then its `badge` on its top left
-/// corner, ringed in `ring` (the island's colour, so it stands off the body).
+/// box's right end, as botIcon.js does for the conversation's faces and alerts.
 pub fn draw_icon(
     cx: &Cx,
     rect: Rect,
@@ -555,8 +545,7 @@ fn paint_eye(
 }
 
 /// A small disc on the top left corner in the badge's colour, ringed in `ring` so it stands off the body, with its
-/// glyph in white (`_paintBadge`). On GNOME glass cuts the ring out of the bot; on Windows the island is one
-/// drawing, so the ring is the island's own colour as it looks (`look::Paint::solid`).
+/// glyph in white (`_paintBadge`).
 fn paint_badge(
     context: &ID2D1DeviceContext5,
     place: Matrix3x2,

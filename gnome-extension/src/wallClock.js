@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The time of day as GNOME's own clock keeps it: each minute (each second with GNOME's "seconds" on), on waking
-// from suspend, and when the time zone or the 12/24-hour setting changes. One clock for the whole island, made while
-// anything watches it. With Isle's Seconds on Show while GNOME's are off, a timer of Isle's calls each second too.
-
 import GLib from 'gi://GLib';
 import GnomeDesktop from 'gi://GnomeDesktop';
 

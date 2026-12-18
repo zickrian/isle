@@ -1,18 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What the Apps page knows on Windows: the application in front, timed while Settings → Pages → Apps is on
-//! (gnome-extension/src/appUsage.js), its days kept for a month in %APPDATA%\Isle\app-usage.json (isled's
-//! app_usage.rs), and what the page asks.
-//!
-//! The island's thread hears which window comes to the front (the full-screen watch's hook, shared), asks a thread
-//! of its own which app that is (a program's path, or a Store app's id, named and given its icon as the Start menu
-//! names it), and times it. Time pauses after five minutes without input, unless something holds the display
-//! awake: a video plays (Windows keeps the display on for whatever asks it to, as a video player does; GNOME's
-//! "idle" inhibitor). The screen locked, the computer asleep or the session ending: nothing is timed. Kept at most
-//! once a minute while timing, and as Isle quits. Isle itself and Windows' own parts (the desktop, the taskbar,
-//! Start, the lock screen) are never timed.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};

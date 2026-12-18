@@ -3,11 +3,11 @@
 #
 # Isle's setup as winget installs it (a template: see zickrian.Isle.yaml). The setup is Inno Setup's, for the user
 # alone and never as administrator; run quietly it closes a running Isle, updates it in place and starts it again.
-# Windows 11 only, x64 only (Windows on Arm runs it as x64).
+# Windows 10 from version 2004 (build 19041) and Windows 11, as isle.iss; x64 only (Windows on Arm runs it as x64).
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
 PackageIdentifier: zickrian.Isle
 PackageVersion: __VERSION__
-MinimumOSVersion: 10.0.22000.0
+MinimumOSVersion: 10.0.19041.0
 InstallerType: inno
 Scope: user
 InstallModes:

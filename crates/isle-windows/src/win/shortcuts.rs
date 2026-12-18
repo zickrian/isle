@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Shortcuts to the island's pages (GNOME's `shortcut-music` and the others): from anywhere, a page's shortcut
-//! opens the island on it; pressed again, it closes. None at first. Windows' own hot keys, so no key is ever read
-//! that isn't one of them; one another app holds already simply isn't there.
-
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
 };
@@ -150,10 +146,7 @@ impl App {
         }
     }
 
-    /// Esc closes the open island however it was opened. Its window takes no keys for a hover or a click
-    /// (WS_EX_NOACTIVATE), so Esc is a hot key held only while it is open: no other key is taken from the app in
-    /// front, and none at all while it is closed. Let go while the island has the keys itself (opened from the
-    /// keyboard, a field typed in) or Settings records a shortcut: Esc keeps its meaning there.
+    /// Esc closes the open island however it was opened.
     pub(super) fn follow_escape(&mut self) {
         let wanted = crate::layout::escape_closes(
             self.island.state,

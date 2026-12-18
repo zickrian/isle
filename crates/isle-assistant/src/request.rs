@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! A request as every AI is given it: the user's words quoted, said to be English when they plainly are, and
-//! anything from outside (a selection, a notification, a window's title) on one line with its quotes softened, so
-//! it can never pose as the prompt's own structure.
-
 /// Words that mark a request as English, and ones that mark it as Indonesian.
 const ENGLISH: &[&str] = &[
     "the", "my", "me", "is", "are", "what", "why", "how", "please", "open", "close", "to", "in",

@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The shelf's light while a file is dragged in: dark until the file is over the drop zone, it rises from
-// the island's bottom edge, bursts up through the island in the file's own colour as it lands, then sinks away.
-
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 

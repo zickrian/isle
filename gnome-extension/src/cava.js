@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Cava (https://github.com/karlstav/cava) listens to what the computer plays and prints how loud each band is;
-// Isle runs it only while the seekbar's wave is on show and a song plays, and moves the wave with it. Nothing of
-// cava is installed or changed: it must be there already. After @ProMaster420's cava code for Isle (#70).
-
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 

@@ -1,18 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Caps Lock turned on or off (`alert-caps-lock`, GNOME's `capsLock` alert in alerts.js).
-//!
-//! Isle never receives keystrokes: no keyboard hook, no raw input, nothing a game's anti-cheat or an antivirus
-//! would take for a key logger. Windows tells no one when Caps Lock toggles, so Isle asks it for the toggle alone
-//! (`GetKeyState(VK_CAPITAL)`'s low bit; Windows brings a thread that isn't reading keys up to date with the
-//! keyboard's state each time it asks) four times a second, while the alert is on, the island isn't hidden in
-//! full screen and the session isn't locked; once a second while nothing is typed or moved, as no key can have
-//! turned it then (the first key after such a rest is seen within that second). The timer may be put off by up
-//! to its tolerance so Windows can wake for it together with its own; each check is two calls into Windows and
-//! a comparison, some microseconds: at most 4 of the computer's many thousand wake-ups a second, 1 at rest,
-//! nothing at all during a game.
-
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CAPITAL};
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetCoalescableTimer};
 

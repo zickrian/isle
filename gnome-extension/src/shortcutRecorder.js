@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Super+V into Settings' shortcut sheet. GNOME Shell takes Super+V (its calendar shortcut) before any window sees it,
-// and Isle answers it there (shell.js); so while the sheet waits for a shortcut it owns this name on the session bus,
-// and the Super+V Isle is given goes to it rather than opening the island. Plain Gio: used by prefs.js and shell.js.
-
 import Gio from 'gi://Gio';
 
 export const RECORDER_NAME = 'io.github.zickrian.isle.ShortcutRecorder';

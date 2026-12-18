@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// What the Timer page sets and how, and how much of a phase is left, kept apart so tests run it anywhere (tests/).
-
-/** The numbers the Timer page sets, in the order of its rows (isled's config keys), with their limits. `held`: a
- * phase's length, which holds still from Start until Reset; how many sessions make a round only counts once a session
- * ends, so it may change meanwhile. Isle for Windows has the same (crates/isle-windows/src/timer.rs, `Length`). */
+/** The numbers the Timer page sets, in the order of its rows (isled's config keys), with their limits. */
 export const LENGTHS = [
     {key: 'focus_minutes', label: 'Work', min: 1, max: 180, held: true,
         field: 'Set work minutes', less: 'Shorter work', more: 'Longer work'},

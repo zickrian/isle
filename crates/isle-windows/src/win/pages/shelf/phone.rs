@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Shelf's Phone tab while sharing with a phone (gnome-extension/src/pages/phone.js): the QR code beside it, what
-//! to do with it, the phones that ask to connect (Allow or Deny here too), those let in, and what to know about the
-//! network; at its foot, how to get through Windows Firewall until a phone has, else the link to send another way.
-
 use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;

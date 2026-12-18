@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What the assistant may look at on this computer (`check`, `top_processes`): facts Isle reads itself from Windows
-//! (the system, disks, power, what starts with Windows, what is installed, sound, the network, hardware with a
-//! problem), and a few of Windows' own programs that only look, each in exactly the shapes `desk::check` allows.
-//! Nothing here changes anything, and every answer is bounded in time and length.
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicI32, Ordering};

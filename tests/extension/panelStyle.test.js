@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Isle's colour in the top bar's inline style beside other extensions': `node --experimental-default-type=module --test tests/extension/*.test.js`.
-
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 

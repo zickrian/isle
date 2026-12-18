@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Isle's hooks in a JSON hooks file of the shape Claude Code's settings.json and Codex's hooks.json share,
-//! read and written with care (`file`). What changes in the file is isle-core's (agents/hooks.rs), the same on
-//! every system; everything else in it is left as it was, in its order.
-
 use std::path::Path;
 
 use anyhow::Context;

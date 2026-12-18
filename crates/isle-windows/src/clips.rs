@@ -1,19 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The clipboard history's rules on Windows that need no window. The history itself is isle-core's
-//! (`ClipboardHistory`: what is kept, how many, pins), as isled keeps it on Linux; here are what GNOME's clipboard
-//! and its cards decide (gnome-extension/src/clipboard.js, clipRules.js, pages/clips.js, format.js), isled's
-//! thumbnails' shape (crates/isle-daemon/src/clipboard.rs's `ThumbPlan`), and Windows' own signs that a copy is
-//! private.
-
 use std::path::Path;
 
 use isle_core::clipboard::{ClipItem, ClipboardHistory, MAX_PINNED};
 
 /// Clipboard formats a program sets on a copy that must never be kept: a password manager's secret, as
-/// `x-kde-passwordManagerHint` on Linux. Windows' own history leaves out copies with the first two, and older
-/// programs mark theirs with the third.
+/// `x-kde-passwordManagerHint` on Linux.
 pub const PRIVATE_FORMATS: [&str; 3] = [
     "ExcludeClipboardContentFromMonitorProcessing",
     "CanIncludeInClipboardHistory",
@@ -57,8 +50,7 @@ pub fn ignore_too(ignored: &[String], name: &str) -> Vec<String> {
 }
 
 /// The programs that copied lately, newest first, from the copies' programs' paths (newest copy first): each once
-/// (whatever its letters' case), at most `most`; none unknown, on `ignored`, Isle itself (its file `own`), or
-/// Windows' own shell (Start, the lock screen, a Store app's frame: no app of the user's; File Explorer is one).
+/// (whatever its letters' case), at most `most`; none unknown, on `ignored`, Isle itself (its file `own`).
 pub fn recent_programs<'a>(
     copied: impl Iterator<Item = &'a str>,
     ignored: &[String],
@@ -109,10 +101,7 @@ pub fn has_text(text: &str) -> bool {
 }
 
 /// The history saved at `path` (none yet, an empty one), whether it may be saved there, and whether the pictures it
-/// doesn't name may be tidied away. One that isn't a history is moved aside to `clipboard.json.corrupt` and the
-/// history starts empty; while that is kept, no picture is tidied (they may be those it named). One there but
-/// unreadable (held by another program) is neither saved over nor tidied after. More pinned than MAX_PINNED (a file
-/// written by hand): the newest stay pinned, the rest are copies again, to be let go as any are.
+/// doesn't name may be tidied away.
 pub fn load(path: &Path) -> (ClipboardHistory, bool, bool) {
     let aside = path.with_extension("json.corrupt");
     match std::fs::read(path) {
@@ -379,9 +368,8 @@ impl ThumbPlan {
 /// The card's picture in CSS px (clipRules.js's CARD_PICTURE); thumbnails are made at twice that.
 pub const CARD_PICTURE: (f64, f64) = (136.0, 108.0);
 
-/// How a `width`×`height` thumbnail shows on a card at `density` screen pixels per CSS px (clipRules.js's
-/// `thumbSize`): `None` to cover the card, when it has the pixels for that; else its size in CSS px, one of its
-/// pixels per screen pixel, never blown up (past 2× shown as at 2×).
+/// How a `width`×`height` thumbnail shows on a card at `density` screen pixels per CSS px (clipRules.js's `thumbSize`):
+/// `None` to cover the card, when it has the pixels for that; else its size in CSS px.
 pub fn thumb_size(width: u32, height: u32, density: f64) -> Option<(f64, f64)> {
     if width == 0 || height == 0 {
         return None;
@@ -395,9 +383,8 @@ pub fn thumb_size(width: u32, height: u32, density: f64) -> Option<(f64, f64)> {
     Some((w / scale, h / scale))
 }
 
-/// The name a clipboard picture put on the Files tab takes: "Clipboard image 2026-11-26 at 14.05.09.png", " 2",
-/// " 3"… when one of that second is there (clips.js's `_shelveImage`); `stamp` is (year, month, day, hour, minute,
-/// second).
+/// The name a clipboard picture put on the Files tab takes: "Clipboard image 2026-11-26 at 14.05.09.png", " 2", " 3"…
+/// when one of that second is there (clips.js's `_shelveImage`); `stamp` is (year, month, day, hour, minute, second).
 pub fn shelved_name(stamp: (u32, u32, u32, u32, u32, u32), n: usize) -> String {
     let (year, month, day, hour, minute, second) = stamp;
     let more = if n > 1 {

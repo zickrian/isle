@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// System: CPU, memory, GPU and network at a glance, each as a bar and its value, read only while the page (or Home,
-// whose card shows CPU and memory from these same samples) is open and its switch is on. Every read is asynchronous and cancelled when the page leaves or Settings
-// turns it off: closed or off, it reads nothing, keeps no timer and draws nothing. The arithmetic lives in
-// systemMonitor.js.
-
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -29,8 +24,6 @@ const SETTLE_MS = 300;
 const NET_WINDOW = 30;
 
 // A horizontal meter: the fill is `level` (0..1) of its width, amber when loaded and red when nearly full.
-// A new sample glides the fill to it (widgets.js LevelBar's pattern) instead of teleporting: the width is eased
-// while on screen, set at once off screen or with animations off.
 export const Meter = GObject.registerClass(
 class Meter extends St.Widget {
     _init() {
@@ -108,12 +101,8 @@ class Meter extends St.Widget {
     }
 });
 
-// The network line's graph: download as a filled area and upload as a dimmer line over it, both scaled to the
-// window's busiest sample either way (never under systemMonitor.js's floor), newest at the right edge. Each new
-// sample steps the line one point left in a single repaint, its scale with it: a slide would repaint the page for
-// most of every interval (about 7 frames/s at 2 s) to say what one step says, and an idle line does not move at
-// all. Painted with Cairo on repaint, as the seekbar's wave is (widgets.js). It takes the meters' old place: the
-// same column, 24 px tall centred in the 30 px row.
+// The network line's graph: download as a filled area and upload as a dimmer line over it, both scaled to the window's
+// busiest sample either way (never under systemMonitor.js's floor), newest at the right edge.
 const NetGraph = GObject.registerClass(
 class NetGraph extends St.DrawingArea {
     _init() {
@@ -202,8 +191,7 @@ class NetGraph extends St.DrawingArea {
 });
 
 // One metric line: its name, a meter and a value — the figure itself, with any quieter detail (an amount, a
-// temperature) dimmer beside it. The network line instead has the two rates as its value: as words alone
-// ("↓ 1.2 MB/s   ↑ 40 KB/s"), or with Settings → Network graph after the graph, arrows dimmed.
+// temperature) dimmer beside it.
 const SystemRow = GObject.registerClass(
 class SystemRow extends St.BoxLayout {
     /** `network`: the network line, `graph` with its graph. */

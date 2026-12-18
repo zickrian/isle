@@ -1,18 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What the Calendar page knows on Windows, and what the app does with its clicks.
-//!
-//! Isle's own events are kept in %APPDATA%\Isle\calendar.json, by isle-core's rules (what a typed line reads as, what
-//! is kept). The events of Windows' own calendars (the accounts of its Calendar and Outlook apps) are read with
-//! Windows.ApplicationModel.Appointments on a thread of their own, for the month shown, the day picked, and today
-//! and tomorrow (for the alerts), and read again when Windows says they changed. Windows asks an app that reads
-//! calendars for its package, with the appointments capability: without it, or with calendar access turned off,
-//! the page shows Isle's own events and says why under "No events". Windows' additional clocks are the page's world
-//! clocks, and its region the week's first day and days of rest, both followed in the registry. An alert comes
-//! before each event with a time, and another as it starts, as the GNOME island's, at a time set on Windows' clock
-//! (not a wait, which stops while the computer sleeps): nothing runs meanwhile.
-
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -56,8 +44,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
-use isle_core::calendar::parse;
-
 use super::App;
 use super::alert::{Alert, Lead};
 use super::pages::calendar::{Access, Ask, CalendarPage, City, Editing};
@@ -92,7 +78,6 @@ static ISLAND: AtomicUsize = AtomicUsize::new(0);
 
 /// A timer of Windows' thread pool set to a time on Windows' clock (UTC), not to a wait: one due while the computer
 /// slept rings as it wakes, and one set across a change to or from daylight saving time rings at the hour shown.
-/// It tells the island's window MESSAGE with `what`.
 struct ClockTimer(PTP_TIMER);
 
 impl ClockTimer {
@@ -314,33 +299,19 @@ impl App {
             }
             // Taken by the island's field (win/field.rs) on the press: the click itself has nothing left to do.
             Ask::Add | Ask::TimeField(_) | Ask::EditField(_) => return,
-            // The field's Enter as a click: the line typed, with the times picked.
+            // The field's Enter as a click: the title typed, at the times picked.
             Ask::AddEvent => {
                 if self.calendar_add() {
                     self.island.calendar.add.edit.clear();
                 }
             }
             Ask::Time => {
-                // The time row, suggested 9:00–10:00 the first time (or the times the line typed reads as,
-                // `_pickTime`); its words then stay the event's title.
+                // The time row, suggested now to the next whole hour the first time (`_pickTime`).
                 if !page.time_open && !page.time_set() {
-                    page.time_start.edit.set_text("09:00");
-                    page.time_end.edit.set_text("10:00");
-                    let draft = page.add.edit.text().trim().to_owned();
-                    if let Some(parsed) = parse(&draft)
-                        && let Some(start) = parsed.start
-                    {
-                        page.add.edit.set_text(&parsed.title);
-                        page.time_start
-                            .edit
-                            .set_text(&isle_core::calendar::format_time(start));
-                        page.time_end.edit.set_text(
-                            &parsed
-                                .end
-                                .map(isle_core::calendar::format_time)
-                                .unwrap_or_default(),
-                        );
-                    }
+                    let now = unsafe { GetLocalTime() };
+                    let (start, end) = crate::calendar::suggested_times(now.wHour, now.wMinute);
+                    page.time_start.edit.set_text(&start);
+                    page.time_end.edit.set_text(&end);
                 }
                 page.time_open = !page.time_open;
                 page.time_error = None;
@@ -413,10 +384,7 @@ impl App {
     }
 
     /// What one of the page's fields said; whether typing in it goes on (calendar.js's `_add` and `_stopAdding`,
-    /// `_timeFields`' entries, the edit form's): Enter adds the line — with the times picked in the time row, open
-    /// or not — or saves the form, Esc closes the row or the form (clears the field) and gives the keyboard
-    /// back; a press elsewhere on the page leaves what is typed, and leaving the page (the island closed,
-    /// another tab) clears it (`onDeactivate`).
+    /// `_timeFields`' entries, the edit form's): Enter adds the line — with the times picked in the time row.
     pub(super) fn calendar_field(&mut self, which: u8, said: super::field::Said) -> bool {
         use super::field::Said;
         match (which, said) {
@@ -439,7 +407,7 @@ impl App {
                 self.calendar_changed();
                 false
             }
-            // The Time button reads the times typed: the island fits it again (`wanted_width`).
+            // The Time button reads the times typed.
             (1 | 2, Said::Left) => {
                 self.calendar_changed();
                 false
@@ -463,9 +431,8 @@ impl App {
         }
     }
 
-    /// Adds the line typed in the page's field to the day picked — with the times picked in the time row, open or
-    /// not (`from_fields`), else read by isle-core (its time, if it has one) — and scrolls the list to it
-    /// (`_reveal`); whether it was taken (a line with no title or a bad time isn't, its error said under the row).
+    /// Adds the title typed in the page's field to the day picked, as typed, at the times picked in the time row (open
+    /// or not), all day with none (`from_fields`), and scrolls the list to it (`_reveal`).
     fn calendar_add(&mut self) -> bool {
         use isle_core::calendar::Parsed;
         let today = Day::of(now_wall());
@@ -475,26 +442,28 @@ impl App {
             return false;
         }
         let day = page.view.selected(today);
-        let added = match crate::calendar::picked_time(
+        let (start, end) = match crate::calendar::picked_time(
             page.time_all_day,
             page.time_start.edit.text(),
             page.time_end.edit.text(),
         ) {
-            None => page.own.add(&day.key(), &typed),
-            Some(Ok((start, end))) => Parsed::from_fields(&typed, &start, &end)
-                .and_then(|parsed| page.own.add_parsed(&day.key(), parsed)),
+            Ok(times) => times,
             // A bad time opens the row with its error, GNOME's words (`_add`'s check).
-            Some(Err(error)) => {
+            Err(error) => {
                 page.time_open = true;
-                page.time_error = Some(error.to_owned());
+                page.time_failed(error);
                 return false;
             }
         };
+        let added = Parsed::from_fields(&typed, &start, &end)
+            .and_then(|parsed| page.own.add_parsed(&day.key(), parsed));
         let Ok(id) = added else {
             return false;
         };
         page.own.forget_old(&today.key());
-        page.reveal(day, id);
+        let (twelve, scale) = (super::twelve_hour(&self.settings), self.island.scale());
+        let page = &mut self.island.calendar;
+        page.reveal((&self.island.texts, &self.graphics, scale), day, id, twelve);
         page.time_open = false;
         page.time_start.edit.clear();
         page.time_end.edit.clear();
@@ -666,7 +635,7 @@ impl App {
 
     /// What the page shows changed: drawn again while it is on the open island (otherwise nothing of it shows; it
     /// is drawn as it is when it does).
-    fn calendar_changed(&mut self) {
+    pub(super) fn calendar_changed(&mut self) {
         if self.island.state == State::Open && self.island.page() == Kind::Calendar {
             self.island.changed(&self.graphics, &self.settings);
         }
@@ -725,9 +694,8 @@ impl App {
         }
     }
 
-    /// Waits for the next event's alarm, yesterday's to tomorrow's, to alert of it as Settings says — its lead
-    /// before the event and again as it starts (`_scheduleAlarm`): on Windows' clock, or else in naps, planned
-    /// again after each.
+    /// Waits for the next event's alarm, yesterday's to tomorrow's, to alert of it as Settings says — its lead before
+    /// the event and again as it starts (`_scheduleAlarm`): on Windows' clock, or else in naps.
     pub(super) fn calendar_plan(&mut self) {
         unsafe {
             let _ = KillTimer(Some(self.island.hwnd), ALARM_TIMER);
@@ -804,8 +772,7 @@ impl App {
     }
 
     /// An event starts soon (or just did): its alert, blue, with Join when it has a meeting link (alerts.js's
-    /// `meeting`). Id'd by the event's occurrence, so the alert at its start takes the place of the one before it
-    /// on screen or in the queue.
+    /// `meeting`).
     fn calendar_alert(&mut self, planned: &Planned, now: Wall) {
         let twelve = super::twelve_hour(&self.settings);
         let link = planned.link.as_deref();
@@ -1074,9 +1041,7 @@ fn fetch(
 }
 
 /// Windows' additional clocks (Settings → Time & language → Date & time → Additional clocks) and its week (Time &
-/// language → Language & region → Regional format), read now and again whenever something under Control Panel in
-/// the registry changes (where both are, and where the additional clocks' key appears once the first is set);
-/// the island told only when they changed.
+/// language → Language & region → Regional format).
 fn follow_region(window: Window, shared: Arc<Mutex<Shared>>) {
     let mut key = HKEY::default();
     let watched = unsafe {

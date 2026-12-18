@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The assistant on Windows: the AI the user picked, found as isled finds it (`crate::ai`), asked in a worker thread
-//! as isled asks it (one process per conversation, kept up a while for a follow-up; `engine.rs` has what every AI
-//! shares, each AI's own way a module beside it), its words shown as it writes them, and the conversation kept as
-//! isled keeps it. Its view is `voice.rs`; this is what the app does with it: opening, typing, asking, answering,
-//! closing.
-
 mod act;
 mod agent;
 mod agy;
@@ -548,11 +542,7 @@ fn now_and_today() -> (String, i64) {
 pub const ASSISTANT_ALERT: &str = "assistant";
 
 impl App {
-    /// Opens the assistant ready to type to, the conversation above it when there is one (`_openVoice` with the
-    /// mouse).
-    /// Whether the assistant is there to use: Settings has it on, and an AI Isle can ask is on this PC (signed in
-    /// or not: the island offers the sign-in). With none its ✦, its shortcut and its face stay away, as nothing
-    /// would answer; they come by themselves once one is found.
+    /// Opens the assistant ready to type to, the conversation above it when there is one (`_openVoice` with the mouse).
     pub(super) fn assistant_usable(&self) -> bool {
         self.settings.voice_assistant && !ai::installed_here().is_empty()
     }
@@ -622,9 +612,8 @@ impl App {
         );
     }
 
-    /// The keys come to the field: the island's window in front, which takes none otherwise (WS_EX_NOACTIVATE),
-    /// the window that had them noted to be given them back. Windows may keep them where they are (another window
-    /// holds the foreground): the field then shows no caret, and a click on it asks again.
+    /// The keys come to the field: the island's window in front, which takes none otherwise (WS_EX_NOACTIVATE), the
+    /// window that had them noted to be given them back.
     fn take_keys(&mut self) {
         if self.front() {
             self.island.voice.focused = true;
@@ -653,10 +642,8 @@ impl App {
         true
     }
 
-    /// The keys go back: the island takes none again until asked, and (`back`, while it still has them) the window
-    /// that had them gets them again, or the desktop if that one is gone. With none noted (already given up as
-    /// another window took them) nothing is handed on: a window of Isle's own clicked (Settings) deactivates the
-    /// island before it is in front itself, and the desktop would take its place.
+    /// The keys go back: the island takes none again until asked, and (`back`, while it still has them) the window that
+    /// had them gets them again, or the desktop if that one is gone.
     pub(super) fn give_keys(&mut self, back: bool) {
         let hwnd = self.island.hwnd;
         let before = self.assistant.keys_from.take();
@@ -934,9 +921,8 @@ impl App {
             .set_history(self.assistant.chat.items.clone());
         self.island.voice.set_report(report);
         self.refit();
-        // The AIs looked for anew for each request, off this thread, and asked once they are (`LOOKED`): one
-        // installed or signed in to since the last look is there to answer at once, as on GNOME. A look takes a
-        // few milliseconds; the AI's own start, seconds.
+        // The AIs looked for anew for each request, off this thread, and asked once they are (`LOOKED`): one installed
+        // or signed in to since the last look is there to answer at once, as on GNOME.
         ai::lookup::stale();
         match ai::lookup::looked() {
             Some(found) => self.ask_with(text, &found),
@@ -1135,7 +1121,6 @@ impl App {
         if answered {
             // On Windows the assistant is typed to: any answer opens the conversation with the field ready for a
             // follow-up (a question back included), rather than the island closing on it after the reading time.
-            // The first answer of a new conversation came with none open (`open_chat` wants a history).
             if !self.island.voice.chat_open {
                 self.island.voice.open_chat();
                 self.refit();
@@ -1271,10 +1256,8 @@ impl App {
         true
     }
 
-    /// The window lost the keys (another window in front): the island takes none again until asked, and the
-    /// assistant closes, as a click outside GNOME's closes it (its grab; controller.js's `_setKeyboard`). Left open
-    /// it would have no keys, so Esc could not close it. What it works on carries on, and its answer comes as an
-    /// alert (`tell_closed`).
+    /// The window lost the keys (another window in front): the island takes none again until asked, and the assistant
+    /// closes, as a click outside GNOME's closes it (its grab; controller.js's `_setKeyboard`).
     pub(super) fn assistant_inactive(&mut self) {
         if self.island.voice.focused || self.assistant.keys_from.is_some() {
             self.give_keys(false);
@@ -1363,8 +1346,6 @@ fn sign_in_file(local: &Path) -> Option<PathBuf> {
 }
 
 /// Opens a console with `provider`'s CLI to sign in (`openSignIn`): it asks there, and Isle never handles the code.
-/// The CLI itself in a console of its own (an npm one run by Node), never through cmd.exe; the console goes once it
-/// is done.
 fn sign_in(provider: Provider) -> bool {
     // As last looked for (looking may wait on the disk); looked for again before the next request, signed in then.
     ai::lookup::stale();

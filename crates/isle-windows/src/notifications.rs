@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The notifications the Notifications page lists (gnome-extension/src/pages/notifications.js), as Windows' own
-//! notification list has them: newest first, which are new since Isle last looked, which have been seen (shown in
-//! an alert, or on the page), and how long ago each came, as GNOME writes it (format.js's `ago`).
-
 use std::collections::HashSet;
 
 use isle_core::agents::clip;
@@ -203,11 +199,8 @@ impl List {
     }
 }
 
-/// How much of the Notifications list shows when there is more below it, `bottoms` its cards' bottoms (each card
-/// its own height, one line or three) from the top of where it scrolls, scrolled as it is, and `view` that room:
-/// down to the last card shown whole and `after` past it (no more than the room before the next card), never any
-/// of the next one; none when not even one card fits whole (then all of `view` shows, faded). Half a pixel over
-/// still counts as whole: the island's height is rounded to whole pixels.
+/// How much of the Notifications list shows when there is more below it, `bottoms` its cards' bottoms (each card its
+/// own height, one line or three) from the top of where it scrolls, scrolled as it is, and `view` that room.
 pub fn whole_rows(bottoms: impl IntoIterator<Item = f64>, view: f64, after: f64) -> Option<f64> {
     bottoms
         .into_iter()
@@ -216,11 +209,8 @@ pub fn whole_rows(bottoms: impl IntoIterator<Item = f64>, view: f64, after: f64)
         .map(|last: f64| (last + after).min(view))
 }
 
-/// The Notifications page's height (CSS px) with Taller page's "Only as tall as needed", from its cards' real
-/// heights (`cards`, newest first, each one line or three): the first starts `start` down the page, the rest
-/// `spacing` apart, and `end` is left under the last. All of them when they fit in `most`; when they run on, down to
-/// the last that fits whole, so the island ends its own inset below it and the rest scrolls. Never less than the
-/// other pages' `normal`; all of `most` when not even one fits whole. Only the cards up to `most` are looked at.
+/// The Notifications page's height (CSS px) with Taller page's "Only as tall as needed", from its cards' real heights
+/// (`cards`, newest first, each one line or three): the first starts `start` down the page, the rest `spacing` apart.
 pub fn fitted_page(
     cards: impl IntoIterator<Item = f64>,
     start: f64,
@@ -262,9 +252,8 @@ mod tests {
             fit(&[80.0, 62.0, 44.0]),
             37.0 + 80.0 + 6.0 + 62.0 + 6.0 + 44.0 + 14.0
         );
-        // Running on (the VM's list: a three-line card, then two-line ones, then a three-line one that won't fit):
-        // the page ends on the third card's bottom, so the island ends its 20 px inset under it, where the row
-        // estimate (59 a card) left an empty strip.
+        // Running on (the VM's list: a three-line card, then two-line ones, then a three-line one that won't fit): the
+        // page ends on the third card's bottom, so the island ends its 20 px inset under it, where the row estimate.
         assert_eq!(
             fit(&[80.0, 62.0, 62.0, 80.0, 44.0]),
             37.0 + 80.0 + 2.0 * (6.0 + 62.0)
@@ -291,9 +280,7 @@ mod tests {
 
     #[test]
     fn the_list_ends_on_a_whole_card() {
-        // Cards of one, three and two lines (44, 80 and 62 px), 6 apart, from 6 in: bottoms 50, 136, 204, 254. In
-        // 220 px the fourth would be cut: the list stops 6 px after the third, nothing of the fourth (its top at
-        // 210) in sight.
+        // Cards of one, three and two lines (44, 80 and 62 px), 6 apart, from 6 in: bottoms 50, 136, 204, 254.
         let bottoms = [50.0, 136.0, 204.0, 254.0];
         assert_eq!(whole_rows(bottoms, 220.0, 6.0), Some(210.0));
         // The three-line card the last that fits: the list ends under it, not on a sliver of the next.

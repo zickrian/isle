@@ -1,14 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! An alert that asks (gnome-extension/src/peek.js, `setAlert` with `actions` or `code`): it reads from the left like
-//! a dialog, the assistant (or the alert's badge) level with its title; under the words, the command asked about
-//! and its buttons, whole, going on to a line below where they don't fit. Buttons that answer take no press for a
-//! moment after they show (ARMED_AFTER_MS); answered, the words "Allowed" or "Denied" show a moment in green or red
-//! before the alert goes (ANSWERED_MS). One about an agent glows along its edges (`.isle-peek-row-glow`); the
-//! island draws that light under it (win/aura.rs). A plain alert whose one button would cut its words short puts
-//! it under them this way too (peek.js's `_fit`).
-
 use std::time::{Duration, Instant};
 
 use super::alert::{Alert, MAX_WIDTH};
@@ -20,16 +12,14 @@ use crate::layout::State;
 use crate::look::{GREEN, RED};
 
 /// The widest an alert that asks gets (fitting what it says), and as wide as its buttons on one line need, up to
-/// ACTIONS_WIDTH (DECISION_WIDTH, ACTIONS_WIDTH). Between its buttons and their lines (ACTIONS_SPACING); the
-/// assistant beside it (BOT_SIZE), or the alert's badge (`.isle-peek-icon`).
+/// ACTIONS_WIDTH (DECISION_WIDTH, ACTIONS_WIDTH).
 const DECISION_WIDTH: f64 = 440.0;
 const ACTIONS_WIDTH: f64 = crate::layout::ASKING_MAX_WIDTH;
 const ACTIONS_SPACING: f64 = 8.0;
 const BOT_SIZE: f64 = 46.0;
 const BADGE: f64 = 32.0;
-/// Room round its row, and between the lead and its words (`.isle-peek-row-asks`); more round one lit along its
-/// edges, its buttons clear of the light (`.isle-peek-row-glow`, GLOW_PADDING). Below it, the room is in its
-/// height: twice the padding of a plain alert (PADDING), or of a lit one.
+/// Room round its row, and between the lead and its words (`.isle-peek-row-asks`); more round one lit along its edges,
+/// its buttons clear of the light (`.isle-peek-row-glow`, GLOW_PADDING).
 const ROW_PADDING: f64 = 12.0;
 const GLOW_PADDING: f64 = 16.0;
 const ROW_SPACING: f64 = 12.0;
@@ -103,9 +93,8 @@ impl Glow {
     }
 }
 
-/// A button: its word; `primary` the one to press (white, or the accent when it answers on glass); `accent` the
-/// one thing to do now (Join); `answer` whether pressing it allows (true) or denies (false), shown a moment after,
-/// in `done`'s words if it has its own ("Always allowed here", "Running").
+/// A button: its word; `primary` the one to press (white, or the accent when it answers on glass); `accent` the one
+/// thing to do now (Join); `answer` whether pressing it allows (true) or denies (false), shown a moment after.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Button {
     pub label: String,
@@ -626,10 +615,8 @@ fn button(cx: &Cx, view: &View, rect: Rect) -> f64 {
             f64::from(hex & 0xff) / 255.0,
         ]
     };
-    // GNOME's buttons (stylesheet.css): grey, frosted on glass; the one to press white, or on glass the accent when
-    // it answers (`.isle-pill-decision`); the thing to do now in the accent (`.isle-pill-accent`). The accent is
-    // Windows' own, the user's, written on as Windows writes on it; the others lighter under the pointer, eased
-    // (`.isle-pill`'s 120 ms).
+    // GNOME's buttons (stylesheet.css): grey, frosted on glass; the one to press white, or on glass the accent when it
+    // answers (`.isle-pill-decision`); the thing to do now in the accent (`.isle-pill-accent`).
     let look = |hover: bool| {
         let accent = if hover {
             crate::look::accent_hover()

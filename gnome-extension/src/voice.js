@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The voice assistant's view: a little character with lively eyes that listens, thinks and answers,
-// beside what was heard and the answer. isled listens and asks the AI; the actions it answers with run here.
-
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
@@ -628,8 +625,7 @@ export const VoiceView = GObject.registerClass({
     }
 
     /** Shows the conversation with nothing else of opening it (or hides it again), while the view is laid out ahead,
-     * out of sight (the controller's `_warmUp`): its rows' text is then made and placed before the assistant is
-     * opened on it, not in the frames it opens in. */
+     * out of sight (the controller's `_warmUp`). */
     warmChat(shown) {
         // Measured while still shown and styled, for `fit` to find when it opens.
         if (!shown && this._chat.visible)
@@ -958,9 +954,8 @@ export const VoiceView = GObject.registerClass({
     startTyping(initial = '', card = null) {
         this._dropEndedCard(card);
         this._phase = 'typing';
-        // As isled has it now: opened again by typing, a card left from before (closed while it ran, the island
-        // drew no more of it) showed "Running · 0:01" long after its command ended. One that waits or runs shows
-        // fresh, one that ended goes, as `_dropEndedCard` just marked it.
+        // As isled has it now: opened again by typing, a card left from before (closed while it ran, the island drew no
+        // more of it) showed "Running · 0:01" long after its command ended.
         this._syncCard(card);
         this._syncClose();
         // A new request: the steps and working time of one still at work when the field opened are not its.

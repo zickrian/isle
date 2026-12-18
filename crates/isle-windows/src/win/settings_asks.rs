@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What Settings' buttons do beyond changing a setting, once Isle is free (a menu runs its own loop of messages;
-//! what can't be undone was asked in its row first): the clipboard's history cleared and a program put on its list of those never kept, the
-//! conversation cleared, a look for a new version or its update, the bug report copied, and the assistant's colour
-//! or glow of one's own picked in Windows' colour dialog. And what Settings says
-//! that is no setting (`panel::Notes`), noted before each time it is drawn.
-
 use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
 use windows::Win32::UI::Shell::ShellExecuteW;
@@ -98,9 +92,8 @@ fn own_colour(owner: Option<HWND>, key: Key) {
 /// How many of the programs that copied lately the Add menu offers.
 const RECENT: usize = 6;
 
-/// "Add…": the programs that copied lately, then those with a window open now, as a menu under the button (each
-/// part under its heading, as Windows' jump lists have them); the one picked goes on the list of those whose copies
-/// are never kept (by its file's name, as the clipboard tells a copy's program).
+/// "Add…": the programs that copied lately, then those with a window open now, as a menu under the button (each part
+/// under its heading, as Windows' jump lists have them).
 fn add_ignored(owner: Option<HWND>) {
     let Some(owner) = owner else {
         return;

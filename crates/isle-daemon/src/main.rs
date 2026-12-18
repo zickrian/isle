@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! `isled`: the Isle background service, on the session bus as `io.github.zickrian.isle.Daemon`.
-//! See `docs/dbus-api.md` for the interfaces.
-
 mod agents;
 mod app_usage;
 mod assistant;

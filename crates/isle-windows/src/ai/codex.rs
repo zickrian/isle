@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Codex as an app server, as isled drives it (crates/isle-daemon/src/assistant/codex.rs): one process per
-//! conversation, kept up between turns, read-only with web search, in a home of Isle's own that shares only the
-//! user's sign-in. Here is what is said to it and read from it, over any pipe; starting the program and its home
-//! are Windows' (`win/assistant/codex.rs`). Its sign-in is the user's own Codex's, never handled by Isle.
-
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
@@ -18,9 +13,8 @@ use super::events::{Events, Hears};
 /// Blank space an answer ends in once its model is stuck (see `stuck`): far more than JSON ever needs.
 const STUCK_BLANKS: usize = 200;
 
-/// Isle's Codex only answers, with web search: no shell, no files, no browser or desktop control, no plugins or
-/// apps. Unknown keys are ignored, so names a Codex version lacks do no harm. Its sign-in stays a file, the one
-/// shared with the user's own Codex.
+/// Isle's Codex only answers, with web search: no shell, no files, no browser or desktop control, no plugins or apps.
+/// Unknown keys are ignored, so names a Codex version lacks do no harm.
 pub const CONFIG: &str =
     "# Written by Isle on every start: Codex here only answers; Isle runs the actions.
 web_search = \"live\"
@@ -439,9 +433,8 @@ pub fn user_home(moved: Option<PathBuf>, home: &Path) -> PathBuf {
         .unwrap_or_else(|| home.join(".codex"))
 }
 
-/// The model the user's own Codex answers with, from its config.toml (`config`): `model = "…"` before the first
-/// table (a profile's does not count), so Isle's answers with it too unless Settings pick another. None with a
-/// provider of the user's own (Azure, Ollama…): OpenAI's service, which Isle's Codex uses, would not know it.
+/// The model the user's own Codex answers with, from its config.toml (`config`): `model = "…"` before the first table
+/// (a profile's does not count), so Isle's answers with it too unless Settings pick another.
 pub fn model_in(config: &str) -> Option<String> {
     let top = config
         .lines()
@@ -492,9 +485,8 @@ pub fn forget_files(home: &Path, id: &str) {
     }
 }
 
-/// Deletes the conversations' files in Isle's Codex home (`home`) last changed before `cutoff`, then the folders
-/// left empty (isled's `prune`). Isle's conversations never outlive their day, and each is deleted as it ends
-/// (`forget`): this takes what a crash left behind.
+/// Deletes the conversations' files in Isle's Codex home (`home`) last changed before `cutoff`, then the folders left
+/// empty (isled's `prune`).
 pub fn prune(home: &Path, cutoff: std::time::SystemTime) {
     /// Removes old files under `dir`, then the folders emptied.
     fn walk(dir: &Path, cutoff: std::time::SystemTime) {

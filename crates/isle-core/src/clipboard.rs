@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Clipboard history, newest first: re-copies move to the top, pins stay, the rest is pruned.
-//! Images go by content hash; anything that drops items returns the hashes left unused.
-
 use std::fmt;
 
 use serde::{Deserialize, Serialize};

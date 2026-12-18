@@ -1,19 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Typing on the island. Its window never takes the keyboard (WS_EX_NOACTIVATE), so typing in a game or a document
-//! is never cut short; a press in one of its fields lets it, for as long as the typing lasts. It gives the keyboard
-//! back to the window that had it on Esc, on Enter where the page is done with the field, on a press elsewhere on
-//! the island, as the island closes or the page goes, and when another window takes it (a click outside, Alt+Tab,
-//! the Start menu). GNOME's island takes a modal grab for the same (controller.js's `_setKeyboard` and
-//! `_onFieldPress`), and stays open meanwhile, the pointer away or not.
-//!
-//! A field (`Field`) is drawn by Isle as GNOME's entries on the island are: its words, the placeholder while it is
-//! empty, what is selected, and a caret blinking at Windows' own rate (and still after Windows' caret timeout, so
-//! nothing is drawn while no one types). Its editing is `crate::edit`'s; what is on screen is DirectWrite's, which
-//! puts the caret in place and finds where a click lands. What an input method composes comes in whole once
-//! composed, its window kept by the caret.
-
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
@@ -152,14 +139,16 @@ pub struct FieldLook {
     pub selection: ([f64; 3], f64),
     /// Its words end at its right (a number), the caret's room kept after them, rather than start at its left.
     pub end: bool,
+    /// Its words wrap by word onto at most this many lines (the field drawn as tall as they take), and what is typed
+    /// must fit on them at this width (pixels); none: one line that scrolls.
+    pub wrap: Option<(usize, f64)>,
 }
 
 const WHITE: [f64; 3] = [1.0, 1.0, 1.0];
 
 impl FieldLook {
-    /// `.isle-reminder-field`: no box, the words as the titles above; a white caret; a quiet white selection on
-    /// black (0.28), Windows' accent at 0.6 on glass (GNOME's own blue there); the placeholder 0.45, 0.72 on glass,
-    /// lined up with the words.
+    /// `.isle-reminder-field`: no box, the words as the titles above; a white caret; a quiet white selection on black
+    /// (0.28), Windows' accent at 0.6 on glass (GNOME's own blue there); the placeholder 0.45, 0.72 on glass.
     pub fn reminder(glass: bool, style: Style) -> Self {
         let accent = crate::look::accent();
         Self {
@@ -173,12 +162,12 @@ impl FieldLook {
             caret: WHITE,
             selection: if glass { (accent, 0.6) } else { (WHITE, 0.28) },
             end: false,
+            wrap: None,
         }
     }
 
-    /// `.isle-entry` (the Calendar's field, with its own padding: `.isle-cal-add`'s 0 12 0 11): a pill, #1c1c1e
-    /// and #2c2c2e typed in; on glass white at 0.1 and 0.14 with a ring in the accent 2 px inside; the caret and
-    /// the selection (at 0.5) in Windows' accent, where GNOME has its blue; the placeholder 6 px in.
+    /// `.isle-entry` (the Calendar's field, with its own padding: `.isle-cal-add`'s 0 12 0 11): a pill, #1c1c1e and
+    /// #2c2c2e typed in; on glass white at 0.1 and 0.14 with a ring in the accent 2 px inside.
     pub fn entry(glass: bool, style: Style, padding: (f64, f64)) -> Self {
         let rest = if glass {
             (WHITE, 0.1)
@@ -202,12 +191,12 @@ impl FieldLook {
             caret: accent,
             selection: (accent, 0.5),
             end: false,
+            wrap: None,
         }
     }
 
-    /// `.isle-stepper-entry` (the Timer's lengths): no box until the pointer is on it (white at 0.08, 0.12 on
-    /// glass) or it is typed in (0.16, 0.2), 6 px corners, its number 10 px in from both sides; a white caret and quiet selection on
-    /// black, Windows' accent on glass. Its number ends at its right.
+    /// `.isle-stepper-entry` (the Timer's lengths): no box until the pointer is on it (white at 0.08, 0.12 on glass) or
+    /// it is typed in (0.16, 0.2), 6 px corners, its number 10 px in from both sides.
     pub fn stepper(glass: bool, style: Style) -> Self {
         let accent = crate::look::accent();
         Self {
@@ -225,6 +214,7 @@ impl FieldLook {
             caret: if glass { accent } else { WHITE },
             selection: if glass { (accent, 0.5) } else { (WHITE, 0.28) },
             end: true,
+            wrap: None,
         }
     }
 }
@@ -234,6 +224,8 @@ struct Shown {
     x: f64,
     y: f64,
     line: f64,
+    /// Its words wrap: on how many lines at most, at what width of words (pixels), in what style (`FieldLook::wrap`).
+    wrap: Option<(usize, f64, Style)>,
     scale: f64,
     words: String,
     text: Option<Text>,
@@ -274,7 +266,7 @@ impl Field {
         }
     }
 
-    /// Another placeholder (the Calendar's says 8:00 PM or 20:00 as the clock does).
+    /// Another placeholder (the Calendar's add field and time row set theirs).
     pub fn set_placeholder(&self, placeholder: &'static str) {
         self.placeholder.set(placeholder);
     }
@@ -288,6 +280,22 @@ impl Field {
     /// them, so a number sits where it does typed in or not.
     pub fn end_x(cx: &Cx, rect: Rect, look: &FieldLook, width: f64) -> f64 {
         rect.right() - cx.px(look.padding.1) - cx.px(CARET_WIDTH) - width
+    }
+
+    /// How many lines its words take in a box `width` wide (pixels) with `look`: one unless they wrap, at most as
+    /// many as the look allows.
+    pub fn lines(&self, cx: &Cx, width: f64, look: &FieldLook) -> usize {
+        let Some((most, _)) = look.wrap else {
+            return 1;
+        };
+        let words = self.edit.text();
+        if words.is_empty() {
+            return 1;
+        }
+        let inner = width - cx.px(look.padding.0 + look.padding.1) - cx.px(CARET_WIDTH);
+        cx.texts
+            .unkept_wrapped(cx.graphics, words, look.style, inner)
+            .map_or(1, |(_, lines)| lines.min(most))
     }
 
     fn set_focused(&mut self, focused: bool) {
@@ -329,24 +337,32 @@ impl Field {
             rect.h,
         );
         let words = self.edit.text();
-        let text = if words.is_empty() {
-            None
-        } else {
-            cx.texts.unkept(cx.graphics, words, look.style).ok()
+        let caret = cx.px(CARET_WIDTH);
+        // Wrapped, the caret's room is kept at every line's end, as it is after one line's words.
+        let wrap = look
+            .wrap
+            .map(|(most, _)| (most, (inner.w - caret).max(1.0)));
+        let (text, lines) = match (words.is_empty(), wrap) {
+            (true, _) => (None, 1),
+            (false, Some((most, width))) => cx
+                .texts
+                .unkept_wrapped(cx.graphics, words, look.style, width)
+                .map_or((None, 1), |(text, lines)| (Some(text), lines.min(most))),
+            (false, None) => (cx.texts.unkept(cx.graphics, words, look.style).ok(), 1),
         };
         let line = match &text {
-            Some(text) => text.height,
-            None => cx.line("", look.style).map(|t| t.height).unwrap_or(inner.h),
+            Some(text) if wrap.is_none() => text.height,
+            _ => cx.line("", look.style).map(|t| t.height).unwrap_or(inner.h),
         };
-        let y = inner.y + (inner.h - line) / 2.0;
-        let caret = cx.px(CARET_WIDTH);
-        let caret_x = text
+        // Its lines centred down it: a box grown a line at a time keeps its first line where one line sits.
+        let y = inner.y + (inner.h - lines as f64 * line) / 2.0;
+        let (caret_x, caret_y) = text
             .as_ref()
-            .map(|t| x_of(t, words, self.edit.caret()))
-            .unwrap_or(0.0);
-        // Typed in, the caret stays in view; at rest, the words show from their start.
+            .map(|t| point_of(t, words, self.edit.caret()))
+            .unwrap_or((0.0, 0.0));
+        // Typed in, the caret stays in view; at rest, the words show from their start. Wrapped, they never scroll.
         let mut scroll = 0.0;
-        if self.focused {
+        if self.focused && wrap.is_none() {
             let room = (inner.w - caret).max(0.0);
             let width = text.as_ref().map(|t| t.width).unwrap_or(0.0);
             scroll = self.scroll.get();
@@ -401,7 +417,7 @@ impl Field {
                 cx.pill(
                     Rect::new(
                         (x + caret_x).round(),
-                        y + cx.px(CARET_INSET),
+                        y + caret_y + cx.px(CARET_INSET),
                         caret,
                         (line - cx.px(2.0 * CARET_INSET)).max(1.0),
                     ),
@@ -414,6 +430,10 @@ impl Field {
             x,
             y,
             line,
+            wrap: look.wrap.map(|(most, width)| {
+                let words = width - cx.px(look.padding.0 + look.padding.1) - caret;
+                (most, words.max(1.0), look.style)
+            }),
             scale: cx.scale,
             words: words.to_owned(),
             text,
@@ -450,31 +470,44 @@ impl Field {
         ))
     }
 
+    /// How its words must fit, as last drawn: on how many lines at most, at what width, in what style.
+    fn fit(&self) -> Option<(usize, f64, Style)> {
+        self.shown.borrow().as_ref().and_then(|shown| shown.wrap)
+    }
+
     /// The caret as last drawn: a line's height, at its place.
     fn caret_rect(&self) -> Option<Rect> {
         let shown = self.shown.borrow();
         let shown = shown.as_ref()?;
         let caret = edit::snap(&shown.words, self.edit.caret());
-        let x = shown
+        let (x, y) = shown
             .text
             .as_ref()
-            .map(|t| x_of(t, &shown.words, caret))
-            .unwrap_or(0.0);
+            .map(|t| point_of(t, &shown.words, caret))
+            .unwrap_or((0.0, 0.0));
         Some(Rect::new(
             shown.x + x,
-            shown.y,
+            shown.y + y,
             CARET_WIDTH * shown.scale,
             shown.line,
         ))
     }
 }
 
-/// How far into `text` (laid out from `words`) the caret at byte `at` is.
-fn x_of(text: &Text, words: &str, at: usize) -> f64 {
+/// Where in `text` (laid out from `words`) the caret at byte `at` is: how far across, and its line's top. Wrapped,
+/// never past the line's width: a caret after whitespace hanging at a line's end shows at the end of that line.
+fn point_of(text: &Text, words: &str, at: usize) -> (f64, f64) {
+    let (x, y) = hanging_point_of(text, words, at);
+    let most = f64::from(unsafe { text.layout.GetMaxWidth() });
+    (x.min(most), y)
+}
+
+/// As `point_of`, past the line's width where its whitespace hangs.
+fn hanging_point_of(text: &Text, words: &str, at: usize) -> (f64, f64) {
     let unit = edit::utf16_at(words, at);
     let total = words.encode_utf16().count() as u32;
     if unit == 0 || total == 0 {
-        return 0.0;
+        return (0.0, 0.0);
     }
     // At the end, the last character's far edge.
     let (position, trailing) = if unit >= total {
@@ -488,8 +521,8 @@ fn x_of(text: &Text, words: &str, at: usize) -> f64 {
         text.layout
             .HitTestTextPosition(position, trailing, &mut x, &mut y, &mut hit)
     }
-    .map(|()| f64::from(x))
-    .unwrap_or(0.0)
+    .map(|()| (f64::from(x), f64::from(hit.top)))
+    .unwrap_or((0.0, 0.0))
 }
 
 /// The boxes `range` of `words` takes in `text` (one, but for words running right to left among others).
@@ -702,6 +735,64 @@ impl App {
         }
     }
 
+    /// Puts `typed` in the field at `place` (over what is selected). In a field that wraps onto a few lines, only as
+    /// much of it as still fits on them: a character that would start a line past them is refused, a paste cut after
+    /// its last whole word that fits; either leaves the field full (`Edit::fill`). Whether the field changed.
+    fn field_insert(&mut self, place: Place, typed: &str) -> bool {
+        let Some(field) = self.field_mut(place) else {
+            return false;
+        };
+        let Some((most, width, style)) = field.fit() else {
+            return field.edit.insert(typed);
+        };
+        let before = field.edit.clone();
+        let with = |upto: usize| {
+            let mut edit = before.clone();
+            edit.insert(&typed[..upto]);
+            edit
+        };
+        let fits = |edit: &Edit| {
+            let words = edit.text();
+            self.island
+                .texts
+                .unkept_wrapped(&self.graphics, words, style, width)
+                .is_ok_and(|(text, lines)| {
+                    edit::held(
+                        lines,
+                        most,
+                        hanging_point_of(&text, words, words.len()).0,
+                        width,
+                    )
+                })
+        };
+        let mut edit = with(typed.len());
+        let cut = !fits(&edit);
+        if cut {
+            // The longest start of it that fits (none: refused), found by halving.
+            let ends: Vec<usize> = typed.char_indices().map(|(at, _)| at).collect();
+            let (mut fitting, mut over) = (0, ends.len());
+            while over - fitting > 1 {
+                let middle = (fitting + over) / 2;
+                if fits(&with(ends[middle])) {
+                    fitting = middle;
+                } else {
+                    over = middle;
+                }
+            }
+            // Never half a character (an emoji and its skin tone).
+            let fits = edit::snap(typed, ends.get(fitting).copied().unwrap_or(0));
+            edit = with(edit::word_cut(typed, fits));
+        }
+        let changed = edit != before;
+        if cut {
+            edit.fill();
+        }
+        if let Some(field) = self.field_mut(place) {
+            field.edit = edit;
+        }
+        changed
+    }
+
     /// The island drawn again as it is, unless it is moving (then each frame draws it).
     pub(super) fn redraw(&mut self) {
         if !self.island.moving() {
@@ -848,7 +939,8 @@ impl App {
         if before == Some(Kind::Timer) {
             self.island.timer.more = false;
         }
-        if before == Some(Kind::Reminders) {
+        // Home's card ticks them too.
+        if matches!(before, Some(Kind::Reminders | Kind::Home)) {
             self.reminders_left();
         }
         if showing == Some(Kind::Reminders) {
@@ -885,9 +977,8 @@ impl App {
         true
     }
 
-    /// The keyboard goes back (to the window that had it, with `back`), the island never taking it again until a
-    /// field is pressed; the page is not told. Away from the island, it closes after the usual wait, as GNOME's
-    /// does once it lets go of the keyboard.
+    /// The keyboard goes back (to the window that had it, with `back`), the island never taking it again until a field
+    /// is pressed; the page is not told.
     fn release(&mut self, back: bool) {
         let Some(place) = self.typing.focus.take() else {
             return;
@@ -939,6 +1030,12 @@ impl App {
             && let Some(field) = self.field_mut(place)
         {
             field.caret_on = true;
+        }
+        if matches!(self.typing.focus, Some((Kind::Calendar, 1 | 2)))
+            && self.island.calendar.time_typed()
+        {
+            // The error's line goes from under the time row.
+            self.calendar_changed();
         }
         self.redraw();
         self.place_ime();
@@ -1187,10 +1284,7 @@ impl App {
             set_clipboard(hwnd, &words);
         }
         let pasted = paste
-            && clipboard(hwnd).is_some_and(|words| {
-                self.field_mut(place)
-                    .is_some_and(|field| field.edit.insert(&taken(place, &words)))
-            });
+            && clipboard(hwnd).is_some_and(|words| self.field_insert(place, &taken(place, &words)));
         if moved || pasted {
             self.field_moved();
         }
@@ -1236,10 +1330,7 @@ impl App {
         if typed.is_empty() {
             return;
         }
-        if self
-            .field_mut(place)
-            .is_some_and(|field| field.edit.insert(&typed))
-        {
+        if self.field_insert(place, &typed) {
             self.field_moved();
         }
     }
@@ -1249,9 +1340,7 @@ impl App {
     fn ime_result(&mut self, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         let hwnd = self.island.hwnd;
         if let (Some(words), Some(place)) = (composed(hwnd), self.typing.focus)
-            && self
-                .field_mut(place)
-                .is_some_and(|field| field.edit.insert(&taken(place, &words)))
+            && self.field_insert(place, &taken(place, &words))
         {
             self.field_moved();
         }

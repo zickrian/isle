@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Lyrics, as isled finds them (crates/isle-daemon/src/media/lyrics.rs and netease.rs): from LRCLIB
-//! (<https://lrclib.net>), a free database of synced lyrics, matched by title, artist, album and length; with
-//! Settings' say, a song LRCLIB has none for is looked up on NetEase Cloud Music too. Each song is looked up once and
-//! kept on disk (a song without any, for a week), only the newest few hundred. And what the lyrics view needs to
-//! follow the song (pages/lyrics.js, playback.js) and to wash the island in the cover's colour (colors.js). Nothing
-//! here asks the network: that is `Web`'s, on Windows win/lyrics.rs.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;

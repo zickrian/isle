@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The open island's header in numbers: a tab per page at the left (the open one saying its name, unless icons
-//! only), and at the right the status (privacy dots, the music's bars, the assistant), the timer's ring, the day, the
-//! time and the gear. The two never meet: the island widens for them as GNOME's does (expanded.js's `_headerWidth`,
-//! as wide as with the longest tab name open, so turning pages never resizes it), and where the window has no more
-//! room, what matters least gives way first. All in CSS pixels; drawn by `win/island.rs`.
-
 /// A tab's icon, the room at its sides, between the icon and the name, and between tabs (TAB_ICON in expanded.js,
 /// `.isle-tab`, `.isle-tabs`).
 pub const TAB_ICON: f64 = 16.0;
@@ -111,10 +105,8 @@ pub(crate) fn width(parts: &Parts, day: Day, bars: bool, ring: bool, name: bool)
     2.0 * INSET + left + GAP + right
 }
 
-/// How the header fits an island at least `least` wide (its page's own width) and at most `most` (the widest its
-/// window lets it be). The island widens first. Past `most`, in this order: the day is written short, then not at
-/// all; the music's bars go (the page and the closed island still show the song); then the timer's ring (its tab
-/// is there); last the open tab's name. The time, the assistant, the gear and the privacy dots always show.
+/// How the header fits an island at least `least` wide (its page's own width) and at most `most` (the widest its window
+/// lets it be). The island widens first.
 pub fn fit(parts: &Parts, least: f64, most: f64) -> Fit {
     let most = most.max(least);
     let tries = [
@@ -217,9 +209,7 @@ mod tests {
         );
         let mut last = all.width;
         let mut seen = Vec::new();
-        // Less and less room: each step takes away one more thing, never puts one back, and always fits. Below the
-        // least the header can be (ten tabs, the time, the assistant, the capture, the gear and the dots: more than
-        // a page's 600) the island widens for it as GNOME's does, up to its window's own widest.
+        // Less and less room: each step takes away one more thing, never puts one back, and always fits.
         let bare = width(&crowded, Day::Gone, false, false, false).ceil() as usize;
         for most in (bare..=all.width as usize).rev().step_by(10) {
             let fit = fit(&crowded, 600.0, most as f64);

@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The AIs on Windows: Claude Code, Codex and Antigravity. Where each CLI is (the PATH, then where its installer or
-//! npm puts it, as isled's `install_dirs` looks beyond the PATH on Linux), how it is started (an npm `.cmd` shim
-//! runs its script with Node directly, never through `cmd.exe`, which cannot carry a prompt's line breaks), whether
-//! it is signed in, which one answers, and Isle's job and requests as they are worded for Windows. Each AI's own
-//! way of being asked is a module here (`codex`, `agy`; Claude Code's is the shared crate's), and the model each
-//! answers with is `models`'s. All of it platform-free, tested on Linux.
-
 pub mod context;
 pub mod files;
 pub mod think;
@@ -64,9 +57,8 @@ pub fn install_dirs(places: &Places) -> Vec<PathBuf> {
 /// The kinds of file Windows runs by name, in the order it tries them.
 const RUNNABLE: [&str; 3] = ["exe", "cmd", "bat"];
 
-/// `name` (a CLI's file name without its kind) on the PATH, else where installers put it; `exists` says whether a
-/// file is there. Only folders named from a drive or a share's root: a PATH's "." or "bin" would be read in
-/// whatever folder Isle was started from, where anything may lie.
+/// `name` (a CLI's file name without its kind) on the PATH, else where installers put it; `exists` says whether a file
+/// is there.
 pub fn find(name: &str, places: &Places, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     places
         .path
@@ -158,9 +150,7 @@ pub fn found_here() -> Vec<Found> {
         .collect()
 }
 
-/// `found` with what else Isle knows of its sign-in. Antigravity's is kept by Windows where Isle does not look: one
-/// that answered here, or gave its models, counts as signed in until it says it is not (`models::may_ask`), so
-/// Automatic picks among the three alike.
+/// `found` with what else Isle knows of its sign-in.
 pub fn known_of(found: Found) -> Found {
     models::read(|known| with_known(found, known))
 }
@@ -287,9 +277,7 @@ pub struct Found {
 }
 
 /// The AI to ask for `wanted` (`voice-provider`: an id, or "auto"), from what was found: as isled's `pick`, the one
-/// picked if installed; for "auto" the first installed and signed in, else the first installed (Claude Code, then
-/// Codex, Antigravity last: its terms bar third-party tools, so it answers only when it is all there is, or
-/// picked). One Isle on Windows does not ask is Automatic, as Settings reads it (`Settings::parse`).
+/// picked if installed; for "auto" the first installed and signed in, else the first installed.
 pub fn pick(wanted: &str, found: &[Found]) -> Result<Provider, Failure> {
     let installed = |p: Provider| found.iter().any(|f| f.provider == p && f.installed);
     let signed_in = |p: Provider| found.iter().any(|f| f.provider == p && f.signed_in);
@@ -314,9 +302,8 @@ pub fn pick(wanted: &str, found: &[Found]) -> Result<Provider, Failure> {
     }
 }
 
-/// Whether Claude Code has a way to sign in (isled's claude.rs `signed_in`): its own sign-in in its folder
-/// (`config`: %CLAUDE_CONFIG_DIR%, else ~\.claude), an API key or a cloud in the environment (`env`) or in its
-/// settings.json.
+/// Whether Claude Code has a way to sign in (isled's claude.rs `signed_in`): its own sign-in in its folder (`config`:
+/// %CLAUDE_CONFIG_DIR%, else ~\.claude), an API key or a cloud in the environment (`env`) or in its settings.json.
 pub fn claude_signed_in(config: &Path, env: impl Fn(&str) -> bool) -> bool {
     use isle_assistant::claude as shared;
     let settings = std::fs::read_to_string(config.join("settings.json"))
@@ -328,12 +315,8 @@ pub fn claude_signed_in(config: &Path, env: impl Fn(&str) -> bool) -> bool {
         || settings
 }
 
-/// Whether the others are signed in, as isled checks (codex.rs, agy.rs; prefs.js's `signedIn`): the files each
-/// keeps its sign-in in, in its own folder wherever the environment (`var`) moves it, or an API key in the
-/// environment. Antigravity on Windows keeps its sign-in with Windows (the Credential Manager) rather than in a
-/// file: Isle does not look into that, so there agy counts as signed in only once asked (it says so itself when it
-/// is not, and the island offers the sign-in). The AIs Isle on Windows does not ask (`runs_here`) are never signed
-/// in here.
+/// Whether the others are signed in, as isled checks (codex.rs, agy.rs; prefs.js's `signedIn`): the files each keeps
+/// its sign-in in, in its own folder wherever the environment (`var`) moves it, or an API key in the environment.
 pub fn signed_in(provider: Provider, home: &Path, var: impl Fn(&str) -> Option<String>) -> bool {
     let non_empty = |path: PathBuf| std::fs::metadata(path).is_ok_and(|m| m.len() > 2);
     let set = |name: &str| var(name).is_some_and(|value| !value.is_empty());
@@ -356,8 +339,7 @@ pub fn signed_in(provider: Provider, home: &Path, var: impl Fn(&str) -> Option<S
 }
 
 /// The action kinds the island itself runs, on its own thread (its pages, its lists, the sound, the user's files
-/// opened): each tells whether it worked. `desk::ACTIONS` are run beside them, `think::FILE_TOOLS` and
-/// `desk::TOOLS` only look, and `run` is offered first.
+/// opened): each tells whether it worked.
 pub const ACTIONS: [&str; 18] = [
     "open_url",
     "media",
@@ -445,9 +427,8 @@ pub fn settings_page(panel: &str) -> Option<&'static str> {
     })
 }
 
-/// What the request comes with: the windows open now (`windows`, as `context::windows` words them), the selected
-/// text, and the notifications when the user lets it read them (isled's `extra`). `notifications`: `None` when not
-/// allowed; each as "HH:MM", app, title, body.
+/// What the request comes with: the windows open now (`windows`, as `context::windows` words them), the selected text,
+/// and the notifications when the user lets it read them (isled's `extra`).
 pub fn extra(
     windows: &str,
     selection: &str,
@@ -490,10 +471,8 @@ pub fn extra(
     extra
 }
 
-/// The request as sent (isled's `Session::prompt`): the first of a conversation says what Isle knows (`data`) and
-/// the time (`now`, as isled writes it: "Thursday 2026-11-26 14:02"), after Isle's job (`job`) for an AI that does
-/// not take it as its instructions; later ones the time alone, and what Isle knows only when it is no longer what
-/// was `sent` last.
+/// The request as sent (isled's `Session::prompt`): the first of a conversation says what Isle knows (`data`) and the
+/// time (`now`, as isled writes it: "Thursday 2026-11-26 14:02"), after Isle's job.
 pub fn prompt(
     text: &str,
     data: &str,
@@ -523,8 +502,7 @@ pub fn prompt(
 }
 
 /// At most this many installed apps are named in Isle's job (as `find_apps` lists at most), each of at most
-/// `MAX_APP_CHARS`, and their line is at most `MAX_APPS_CHARS` long: the job goes on Claude's command line, which
-/// Windows cuts at 32,767 characters, whatever is installed.
+/// `MAX_APP_CHARS`, and their line is at most `MAX_APPS_CHARS` long: the job goes on Claude's command line.
 const MAX_APPS: usize = 220;
 const MAX_APP_CHARS: usize = 60;
 const MAX_APPS_CHARS: usize = 4000;
@@ -560,9 +538,8 @@ fn installed(apps: &[String]) -> String {
     }
 }
 
-/// Isle's job on Windows, as the AI is told it once per conversation (isled's `Session::instructions`, its words
-/// kept where they hold on Windows): who it is, how to answer, the actions and tools it has, and what it must never
-/// do. `notifications` is whether it may read them; `apps` the apps the Start menu lists, by name.
+/// Isle's job on Windows, as the AI is told it once per conversation (isled's `Session::instructions`, its words kept
+/// where they hold on Windows): who it is, how to answer, the actions and tools it has, and what it must never do.
 pub fn instructions(notifications: bool, apps: &[String]) -> String {
     let notified = if notifications {
         "show the user's notifications"
@@ -593,7 +570,7 @@ pub fn instructions(notifications: bool, apps: &[String]) -> String {
          do_not_disturb, settings night_light) and say which switch to flip."
     };
     format!(
-        "You are Isle, the assistant built into the top of the user's Windows 11 desktop: as capable as an expert \
+        "You are Isle, the assistant built into the top of the user's Windows desktop: as capable as an expert \
          who knows Windows, this computer and the world inside out, and as easy to talk to as a good friend. You can \
          talk things through, research, look through the user's files, keep their to-dos, calendar and reminders, \
          and do things on the desktop. Requests are typed.\n\

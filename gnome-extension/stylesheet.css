@@ -1,11 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (C) 2026 zickrian */
 
-/* Isle. island.js draws the island black; this styles what sits on it (see docs/product-spec.md).
- * A dark palette: surfaces #1c1c1e #2c2c2e #3a3a3c; accents #30d158 #ff453a #0a84ff #ff9f0a #5e5ce6. */
-
-/* ── Shared ───────────────────────────────────────────── */
-
 /* Inter, installed with Isle. St takes a single quoted family only: a list stops it reading the
  * rules that follow. */
 #isleIsland {
@@ -107,10 +102,7 @@
 
 /* ── Top bar ──────────────────────────────────────────── */
 
-/* The bar keeps the type and spacing GNOME and its theme give it, for its own items and other extensions' alike.
- * With the island inside it, it is a little taller than GNOME's 2.2em (32 px at the usual text size), so the
- * closed island and its clock read at a glance: 2.34em (34 px), and 2.47em (36 px) with Settings → Size on Large.
- * The closed island is as tall, or with space below it (Settings) a little shorter. */
+/* The bar keeps the type and spacing GNOME and its theme give it, for its own items and other extensions' alike. */
 #panel.isle-notch-bar { height: 2.34em; }
 #panel.isle-notch-bar.isle-large-bar { height: 2.47em; }
 
@@ -881,6 +873,8 @@
 /* Its + over the rows' dots and icons, its text where their titles start (.isle-cal-event-dot). */
 /* 30 px however its text measures, its text centred in it (as the Shelf's search field). */
 .isle-cal-add { height: 30px; min-height: 0; padding: 0 12px 0 11px; font-size: 13px; }
+/* A title on 2 lines: a rounded box, its corners as the one-line pill's. */
+.isle-cal-add.isle-cal-add-tall { border-radius: 15px; }
 .isle-cal-controls { spacing: 8px; }
 .isle-cal-form { spacing: 4px; }
 .isle-cal-action {
@@ -910,19 +904,20 @@
 .isle-cal-controls .isle-cal-action { height: 30px; padding: 0 8px; }
 .isle-cal-time-editor {
   spacing: 4px;
-  padding: 5px 7px;
-  border-radius: 10px;
+  padding: 2px 7px;
+  border-radius: 15px;
   background-color: rgba(255, 255, 255, 0.05);
 }
+/* Compact: its fields and All day 26 px tall, so the row is as tall as the add field. */
+.isle-cal-time-editor .isle-cal-action, .isle-cal-time-editor .isle-cal-time-entry { height: 26px; }
 .isle-cal-form-entry, .isle-cal-time-entry { height: 30px; min-height: 0; padding: 0 10px; font-size: 12px; }
 /* The edit form's Starts and Ends, as wide as each other, room for "Optional". */
 .isle-cal-form-time { width: 66px; }
-.isle-cal-time-entry { width: 62px; font-weight: 600; font-feature-settings: "tnum"; }
+.isle-cal-time-entry { width: 76px; font-weight: 600; font-feature-settings: "tnum"; }
 .isle-cal-time-error { font-size: 11px; color: #ff9f92; }
 /* Where a new event goes, inside the field: the calendar's colour, its name and a chevron. */
 /* The end of the add field: when the line takes place, then the calendar chip. */
 .isle-cal-field-end { spacing: 8px; }
-.isle-cal-preview { font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.55); font-feature-settings: "tnum"; }
 .isle-cal-target { spacing: 5px; padding: 2px 7px 2px 6px; border-radius: 999px; background-color: rgba(255, 255, 255, 0.08); }
 .isle-cal-target:hover, .isle-cal-target:checked { background-color: rgba(255, 255, 255, 0.16); }
 .isle-cal-target-dot { width: 7px; height: 7px; border-radius: 4px; }
@@ -936,14 +931,16 @@
 .isle-cal-target-row-account { font-size: 12px; color: rgba(255, 255, 255, 0.46); max-width: 190px; }
 .isle-cal-target-tick { color: #ffffff; }
 .isle-cal-scroll { -st-vfade-offset: 14px; }
+/* Its padding-bottom is LIST_PADDING in calendar.js, which adds to it. */
 .isle-cal-events { spacing: 3px; padding-bottom: 2px; }
 
 /* An event: its calendar's colour as a dot (set in
  * calendar.js), on a row like the world clocks'. */
 .isle-cal-event {
   spacing: 8px;
-  padding: 0 8px 0 10px;
-  min-height: 26px;
+  padding: 4px 8px 4px 10px;
+  /* 26 px on one line; a title on 2 grows it, its text 6 px or more from the edges. */
+  min-height: 18px;
   border-radius: 7px;
   background-color: rgba(255, 255, 255, 0.07);
 }
@@ -1089,9 +1086,8 @@
   color: #ffffff;
 }
 
-/* Large (Settings → Size): as tall as its taller page leaves the row (166 with its border), as Standard's is, and as
- * wide as three whole and the start of a fourth under the fade fill its wider island, as on Standard. isled makes its
- * pictures for it (LARGE_PICTURE in clipRules.js). */
+/* Large (Settings → Size): as tall as its taller page leaves the row (166 with its border), as Standard's is, and
+ * as wide as three whole and the start of a fourth under the fade fill its wider island. */
 .isle-page.isle-large .isle-clip { width: 166px; height: 162px; }
 
 .isle-clip:hover { background-color: #242426; }
@@ -1280,10 +1276,8 @@
 
 /* ── System ───────────────────────────────────────────── */
 
-/* Four steady lines (system.js): a name, a meter and a value — the figure itself in white, any quieter detail
- * (an amount, a temperature) dimmer beside it. Network instead has a graph (download filled, upload a dimmer
- * line, both scaled to the busiest recent sample) and its two rates. The list stays at the page's top; the
- * note shows when no metric is selected. */
+/* Four steady lines (system.js): a name, a meter and a value — the figure itself in white, any quieter detail (an
+ * amount, a temperature) dimmer beside it. */
 .isle-system-list { spacing: 6px; }
 .isle-system-row { height: 30px; spacing: 10px; }
 .isle-system-name { min-width: 70px; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.9); }
@@ -1321,11 +1315,7 @@
 /* ── Devices ──────────────────────────────────────────── */
 
 /* A card per connected device, every one alike, a shade lighter than the island: the device's icon in white on a
- * grey tile, its name in white and "Connected" in grey under it (a green dot first; "Low battery" in red), then its
- * battery on its side, filled from the left to the level in green, and the level, right-aligned in a fixed width so
- * the batteries line up; both red when low. The battery and the level keep their width, the name gives way. 52 px
- * tall, the tile 10 px from the card's edge (its 8 px corners within the card's 12); three rows to the page take
- * 42 px, a touch denser (`isle-devices-dense`). How the cards sit is devices.js's. */
+ * grey tile, its name in white and "Connected" in grey under it (a green dot first; "Low battery" in red). */
 .isle-device-card { spacing: 12px; padding: 0 14px 0 10px; border-radius: 12px; background-color: rgba(255, 255, 255, 0.07); }
 .isle-device-tile { width: 32px; height: 32px; border-radius: 8px; background-color: rgba(255, 255, 255, 0.14); }
 .isle-device-icon { icon-size: 16px; color: #ffffff; }
@@ -1336,20 +1326,7 @@
 .isle-device-connected, .isle-device-none { color: rgba(255, 255, 255, 0.55); }
 .isle-device-none { font-size: 12px; }
 .isle-device-power { spacing: 8px; }
-.isle-device-battery { spacing: 1px; }
-.isle-device-battery-body {
-  width: 22px;
-  height: 11px;
-  padding: 1px;
-  border: 1px solid rgba(255, 255, 255, 0.45);
-  border-radius: 4px;
-}
-.isle-device-battery-fill { border-radius: 2px; background-color: #30d158; }
-.isle-device-battery-nub { width: 2px; height: 4px; border-radius: 0 1px 1px 0; background-color: rgba(255, 255, 255, 0.45); }
-.isle-device-level { min-width: 34px; font-size: 13px; font-weight: 600; color: #ffffff; text-align: right; font-feature-settings: "tnum"; }
-.isle-device-card.low .isle-device-battery-fill,
 .isle-device-card.low .isle-device-dot { background-color: #ff453a; }
-.isle-device-card.low .isle-device-level,
 .isle-device-card.low .isle-device-connected { color: #ff453a; }
 
 /* Three rows to the page: 42 px cards, the tile 7 px from the edge. */
@@ -1359,15 +1336,12 @@
 .isle-devices-dense .isle-device-texts { spacing: 0; }
 .isle-devices-dense .isle-device-name { font-size: 13px; }
 .isle-devices-dense .isle-device-status, .isle-devices-dense .isle-device-none { font-size: 11px; }
-.isle-devices-dense .isle-device-level { min-width: 32px; font-size: 12px; }
 .isle-devices-scroll { -st-vfade-offset: 16px; }
 
 /* ── Home ─────────────────────────────────────────────── */
 
 /* A card per page with a tab, in the tabs' order (homeRules.js sizes and places them): one step lighter than the
- * island, the device cards' tone, its 12 px corners concentric with the island's 32 at 20 px in, 10 px inside. Each
- * but Music and Timer starts with its caption, the page's icon and name, dim, on a 24 px line whose text sits on the
- * same baseline in every card (the music card's artist too); under it, the page at a glance. */
+ * island, the device cards' tone, its 12 px corners concentric with the island's 32 at 20 px in, 10 px inside. */
 .isle-home-card { padding: 10px; border-radius: 12px; background-color: #1c1c1e; transition-duration: 150ms; }
 .isle-home-card:hover { background-color: #242426; }
 .isle-home-card:focus { background-color: #2c2c2e; }
@@ -1383,7 +1357,8 @@
 .isle-home-quiet-box { spacing: 6px; }
 .isle-home-quiet { font-size: 12px; color: rgba(255, 255, 255, 0.55); }
 .isle-home-rows { spacing: 6px; }
-.isle-home-row-title { font-size: 12px; font-weight: 600; color: #ffffff; }
+.isle-home-row-title { font-size: 12px; font-weight: 600; color: #ffffff; transition-duration: 200ms; }
+.isle-home-row-title.done { color: rgba(255, 255, 255, 0.38); }
 .isle-home-row-detail { font-size: 11px; color: rgba(255, 255, 255, 0.55); }
 .isle-home-row-figure { font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.75); font-feature-settings: "tnum"; }
 .isle-home-row-figure.critical { color: #ff453a; }
@@ -1513,7 +1488,6 @@
 .isle-page.isle-large .isle-cal-field-label { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-form-entry, .isle-page.isle-large .isle-cal-time-entry { font-size: 13.5px; }
 .isle-page.isle-large .isle-cal-time-error { font-size: 12.5px; }
-.isle-page.isle-large .isle-cal-preview { font-size: 13.5px; }
 .isle-page.isle-large .isle-cal-target-name { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-target-row-name { font-size: 14.5px; }
 .isle-page.isle-large .isle-cal-target-row-account { font-size: 13.5px; }
@@ -1578,10 +1552,8 @@
 .isle-page.isle-large .isle-device-name { font-size: 15.5px; }
 .isle-page.isle-large .isle-device-status { font-size: 13.5px; }
 .isle-page.isle-large .isle-device-none { font-size: 13.5px; }
-.isle-page.isle-large .isle-device-level { font-size: 14.5px; }
 .isle-page.isle-large .isle-devices-dense .isle-device-name { font-size: 14.5px; }
 .isle-page.isle-large .isle-devices-dense .isle-device-status, .isle-page.isle-large .isle-devices-dense .isle-device-none { font-size: 12.5px; }
-.isle-page.isle-large .isle-devices-dense .isle-device-level { font-size: 13.5px; }
 .isle-page.isle-large .isle-home-caption-label { font-size: 13.5px; }
 .isle-page.isle-large .isle-home-count { font-size: 13.5px; }
 .isle-page.isle-large .isle-home-quiet { font-size: 13.5px; }
@@ -1649,6 +1621,7 @@
 #isleIsland.isle-translucent .isle-task-add-icon { color: rgba(255, 255, 255, 0.67); }
 #isleIsland.isle-translucent .isle-task-remove { color: rgba(255, 255, 255, 0.8); }
 #isleIsland.isle-translucent .isle-reminder-title.done { color: rgba(255, 255, 255, 0.58); }
+#isleIsland.isle-translucent .isle-home-row-title.done { color: rgba(255, 255, 255, 0.58); }
 #isleIsland.isle-translucent .isle-reminder-remove { color: rgba(255, 255, 255, 0.67); }
 #isleIsland.isle-translucent .isle-reminder-remove:hover { color: #ffffff; }
 #isleIsland.isle-translucent .isle-reminders-empty { color: rgba(255, 255, 255, 0.7); }
@@ -1657,7 +1630,6 @@
 #isleIsland.isle-translucent .isle-cal-weekday { color: rgba(255, 255, 255, 0.7); }
 #isleIsland.isle-translucent .isle-cal-weekday.weekend { color: rgba(255, 255, 255, 0.67); }
 #isleIsland.isle-translucent .isle-cal-day.weekend,
-#isleIsland.isle-translucent .isle-cal-preview,
 #isleIsland.isle-translucent .isle-cal-target-arrow { color: rgba(255, 255, 255, 0.7); }
 #isleIsland.isle-translucent .isle-cal-target-row-account { color: rgba(255, 255, 255, 0.64); }
 #isleIsland.isle-translucent .isle-cal-event-time { color: rgba(255, 255, 255, 0.77); }
@@ -1692,13 +1664,8 @@
 #isleIsland.isle-translucent .isle-device-tile { background-color: rgba(255, 255, 255, 0.14); }
 #isleIsland.isle-translucent .isle-device-connected,
 #isleIsland.isle-translucent .isle-device-none { color: rgba(255, 255, 255, 0.7); }
-#isleIsland.isle-translucent .isle-device-battery-body { border-color: rgba(255, 255, 255, 0.6); }
-#isleIsland.isle-translucent .isle-device-battery-nub { background-color: rgba(255, 255, 255, 0.6); }
-#isleIsland.isle-translucent .isle-device-dot,
-#isleIsland.isle-translucent .isle-device-battery-fill { background-color: #6fe08f; }
-#isleIsland.isle-translucent .isle-device-card.low .isle-device-battery-fill,
+#isleIsland.isle-translucent .isle-device-dot { background-color: #6fe08f; }
 #isleIsland.isle-translucent .isle-device-card.low .isle-device-dot { background-color: #ff968d; }
-#isleIsland.isle-translucent .isle-device-card.low .isle-device-level,
 #isleIsland.isle-translucent .isle-device-card.low .isle-device-connected { color: #ff968d; }
 #isleIsland.isle-glass-dark .isle-device-card { background-color: rgba(255, 255, 255, 0.1); }
 /* Home's cards: a second, lighter layer of the same glass (no blur of their own), with a 1 px hairline inside. */

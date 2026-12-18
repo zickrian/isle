@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Alerts: what the island grows down to show for a moment (gnome-extension/src/peek.js): a round badge with an
-//! icon (or the song's cover) at the left, a title and a line under it, and a button at the right when there is
-//! something to do. One shows at a time; one with the same key replaces it, others wait their turn. One that asks
-//! (several buttons, a command, the assistant beside it) is laid out as a dialog (`decision`).
-
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -16,9 +11,8 @@ use super::paint;
 use super::text::Style;
 use crate::motion::{Curve, IconMotion};
 
-/// As much room left of the badge as above and below it; more at the right end, where words or a button end, clear
-/// of the corner's curve; between the parts (`.isle-peek-row`). The badge (32, `.isle-peek-icon`), its icon (16),
-/// a cover's corners (8), and the widest an alert gets (MAX_WIDTH).
+/// As much room left of the badge as above and below it; more at the right end, where words or a button end, clear of
+/// the corner's curve; between the parts (`.isle-peek-row`).
 const PADDING: f64 = 9.0;
 const END_PADDING: f64 = 14.0;
 const SPACING: f64 = 10.0;
@@ -484,9 +478,8 @@ pub fn draw(
     Holes::new()
 }
 
-/// A new alert's ring sweeps from empty to its level once the island made room (SWEEP_DELAY), over SWEEP, eased
-/// out cubically, as its badge pops in from POP_FROM of its size over POP (ease-out-back); its figure counts up
-/// with it (widgets.js's `fillTo`, peek.js's `_syncCount`).
+/// A new alert's ring sweeps from empty to its level once the island made room (SWEEP_DELAY), over SWEEP, eased out
+/// cubically, as its badge pops in from POP_FROM of its size over POP (ease-out-back); its figure counts up with it.
 const SWEEP_DELAY: Duration = Duration::from_millis(350);
 const SWEEP: Duration = Duration::from_millis(1000);
 const POP: Duration = Duration::from_millis(450);
@@ -706,9 +699,8 @@ fn coloured_mark(lead: &Lead) -> bool {
     }
 }
 
-/// A level's ring round (`rx`, `ry`) in the alert's colour (white when neutral), sweeping to it as a new alert
-/// shows, its badge inside lit from the top as the others are and popping in; its middle, and how far the badge
-/// has grown.
+/// A level's ring round (`rx`, `ry`) in the alert's colour (white when neutral), sweeping to it as a new alert shows,
+/// its badge inside lit from the top as the others are and popping in; its middle, and how far the badge has grown.
 fn ring(cx: &Cx, alert: &Alert, rx: f64, ry: f64, level: f64) -> (f64, f64, f64) {
     let (swept, grown) = sweep(alert, cx.now);
     let rgb = alert.tone.unwrap_or([1.0, 1.0, 1.0]);
@@ -743,10 +735,8 @@ fn ring(cx: &Cx, alert: &Alert, rx: f64, ry: f64, level: f64) -> (f64, f64, f64)
 }
 
 impl super::App {
-    /// The wheel over the alert on show (controller.js's `_onAlertScroll`, `swipe.rs`): turned down, as a page
-    /// scrolls on, the alert goes up and away; turned up, it opens, as a click on it does. One that waits on an
-    /// answer stays: it has its buttons. Whether the wheel's turn was the alert's (also the rest of a swipe that
-    /// counted, wherever it lands now).
+    /// The wheel over the alert on show (controller.js's `_onAlertScroll`, `swipe.rs`): turned down, as a page scrolls
+    /// on, the alert goes up and away; turned up, it opens, as a click on it does.
     pub(super) fn alert_wheel(&mut self, delta: i32) -> bool {
         use crate::swipe::Turn;
         let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() };

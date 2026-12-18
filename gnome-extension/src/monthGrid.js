@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The month as the Calendar page draws it, and Home's calendar card with it: the weekday letters from the locale's
-// first day of the week, the days in five or six weeks, today in red, days with events dotted. One drawing, so the
-// two always agree.
-
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';

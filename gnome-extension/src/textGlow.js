@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The assistant's answer as it is written: its newest words come in the colours of its glow, each turning white as
-// the writing moves on. Pango markup in, Pango markup out, and the arithmetic of how far the white has come;
-// voice.js owns the label and the frame clock.
-
 /** This many characters behind the newest still carry colour, less the further back. */
 export const GLOW_BAND = 26;
 /** One turn through the glow's colours takes this many characters. */

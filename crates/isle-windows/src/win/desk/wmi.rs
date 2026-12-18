@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Windows' management instrumentation (WMI), as little of it as the desk needs: what a query finds, a value of
-//! what it found, and one method called. It is how Windows tells of a laptop screen's brightness, a battery's wear,
-//! a disk's health and hardware with a problem; each query here is one of Isle's own, never the AI's.
-
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL,
     RPC_C_IMP_LEVEL_IMPERSONATE,

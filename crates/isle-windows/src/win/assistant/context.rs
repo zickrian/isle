@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What Isle knows, gathered from Windows as a request is sent (`crate::ai::context` has the words): the system and
-//! the machine from the registry, the battery, the disk and memory as Windows counts them, the windows open, what
-//! the island's own pages hold (the music, the timer, the lists), and where the user's folders are. Each is one
-//! quick call; nothing is kept or watched between requests.
-
 use std::path::PathBuf;
 use std::time::SystemTime;
 
@@ -213,7 +208,12 @@ fn system() -> String {
     let build = machine_text(version, w!("CurrentBuild"))
         .map(|build| format!(" (build {build})"))
         .unwrap_or_default();
-    format!("Windows 11{edition}{release}{build}")
+    let name = if crate::win::windows_build() < crate::win::WINDOWS_11 {
+        "Windows 10"
+    } else {
+        "Windows 11"
+    };
+    format!("{name}{edition}{release}{build}")
 }
 
 /// The computer's maker and model, as its firmware says; empty for the placeholders some makers leave.

@@ -1,21 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Windows' own notification list, read where Windows keeps it: for an Isle without a package identity (not
-//! signed), which Windows' notification listener turns away. The user turns this on themselves (the Notifications
-//! page offers it; Settings has its switch); with an identity the listener is used instead (`notifications.rs`).
-//!
-//! The list is a database in the user's own folder (%LOCALAPPDATA%\Microsoft\Windows\Notifications), each
-//! notification as the XML its app sent (`crate::toast`). It is opened read-only through Windows' own SQLite
-//! (winsqlite3.dll, from System32 only), read in one go and closed again, so Isle never holds it while Windows
-//! writes. Nothing is polled: the thread sleeps until Windows writes the database's log (an oplock on it breaks:
-//! `Written`), waits a moment for the writing to settle, and reads once. Windows' list is never changed from here:
-//! what the user puts away in Isle is
-//! remembered in a small file of Isle's own until Windows lets go of it too.
-//!
-//! This is not a way Windows documents. Where its library or its database is missing, or its tables are not the
-//! ones known here, the page says so and nothing else of Isle is touched.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -72,9 +57,8 @@ const BUSY_AGAIN: Duration = Duration::from_millis(400);
 const BUSY_TRIES: u32 = 5;
 /// A read waits this long for Windows to finish a write.
 const BUSY_WAIT_MS: i32 = 250;
-/// After Windows wrote, a look that finds the list as it was is made again this much later, a few times: Windows
-/// makes a new notification seen only once its write is safely on disk, which on a slow disk comes after the
-/// write that woke Isle.
+/// After Windows wrote, a look that finds the list as it was is made again this much later, a few times: Windows makes
+/// a new notification seen only once its write is safely on disk.
 const AGAIN: [Duration; 3] = [
     Duration::from_millis(250),
     Duration::from_millis(750),
@@ -355,9 +339,8 @@ fn rows(local: &Path) -> Result<Vec<Row>, Failed> {
     Ok(rows)
 }
 
-/// How Windows' list stands, at the cost of counting it: for each kind of row (toasts, and the Start menu's badges
-/// and tiles), how many, the newest number and the newest arrival; then the same of what apps bound to their
-/// toasts since (`NotificationData`, kind "data").
+/// How Windows' list stands, at the cost of counting it: for each kind of row (toasts, and the Start menu's badges and
+/// tiles), how many, the newest number and the newest arrival; then the same of what apps bound to their toasts since.
 type Look = Vec<(String, i64, i64, i64)>;
 
 fn look(local: &Path) -> Result<Look, Failed> {
@@ -412,13 +395,7 @@ struct OplockAnswer {
     share: u16,
 }
 
-/// Windows' word that it wrote its list. A change to a file Windows keeps open (the database's log) is not told in
-/// its folder until the file is closed, which Windows never does while it runs; but a read oplock on the log, held
-/// only to be told, breaks the moment another program writes to it, and its event is set (seen within a second of a
-/// toast in the VM; Isle's own reads leave it be). Its break waits for no one, so Windows' write goes on at once.
-/// Isle lets go of the file then and asks again just before its next read. The file is opened sharing everything
-/// (Windows deletes it while Isle holds it, as it may when it closes its list: the name goes at once, the folder's
-/// word comes, and Isle lets go of it), to read nothing from it.
+/// Windows' word that it wrote its list.
 struct Written {
     path: HSTRING,
     event: HANDLE,
@@ -610,8 +587,7 @@ struct Known {
 }
 
 /// The reading thread: reads Windows' list now, then each time Windows wrote in its folder, and puts away what the
-/// island asks (`inbox`, with `wake` set). Ends when the island lets go of the inbox. `local` is %LOCALAPPDATA%;
-/// the notifications put away are kept in `kept`.
+/// island asks (`inbox`, with `wake` set). Ends when the island lets go of the inbox.
 pub fn follow(
     inbox: Receiver<Work>,
     wake: Arc<Wake>,
@@ -942,9 +918,8 @@ fn indirect(text: &str) -> String {
     String::from_utf16_lossy(&out[..end])
 }
 
-/// Whether Windows registered the link scheme `scheme` to `app` (by its id): the app it names as the scheme's
-/// (packaged apps, and programs that gave their own id), else, for a program known by its path, the program that
-/// opens it.
+/// Whether Windows registered the link scheme `scheme` to `app` (by its id): the app it names as the scheme's (packaged
+/// apps, and programs that gave their own id), else, for a program known by its path, the program that opens it.
 fn registered_to(app: &str, scheme: &str) -> bool {
     use windows::Win32::UI::Shell::{
         ASSOCF_IS_PROTOCOL, ASSOCF_NOTRUNCATE, ASSOCSTR, ASSOCSTR_APPID, ASSOCSTR_EXECUTABLE,

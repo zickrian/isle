@@ -1,20 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The volume and the brightness in the island (`replace-osd`, GNOME's `osd` alert in alerts.js and its level in
-//! peek.js), as the user changes them.
-//!
-//! The volume is the default output's (Windows' "Speakers" or "Headphones"), heard from Windows as it changes
-//! (IAudioEndpointVolume's change notifications, which come only for the output's own volume and mute, never an
-//! app's own volume in the mixer), on whichever output is the default, followed as that changes. Isle never sets
-//! the volume itself, so every change heard is someone else's: the keys, Windows' slider, an app. The brightness is
-//! the built-in display's, heard from WMI (`WmiMonitorBrightnessEvent`, root\wmi) where Windows sets the display's
-//! brightness itself (a laptop's own screen; a desktop's monitor has none there, and nothing is watched).
-//!
-//! Windows shows its own volume and brightness flyout too, and has no way for an app to hide it: the island shows
-//! its own alongside (Settings' row says so). Each is watched on a thread of its own, idle until Windows calls; the
-//! island is sent a message, at most one at a time, and reads the latest when it comes.
-
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

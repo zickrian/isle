@@ -1,16 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The top of the screen kept for the island (Settings → Island → Windows and the island → Its own space): a strip
-//! as tall as the closed island across the top of its display, which Windows leaves out of the work area, so a
-//! maximised or snapped window starts below the island rather than under it, as on a screen with a notch. It is an
-//! application desktop toolbar (SHAppBarMessage), the way the taskbar and docked toolbars keep their edge: Windows
-//! moves nothing that is there already but full-screen apps, which cover it as they cover the taskbar. Off at
-//! first; let go as Isle ends, or the setting goes off. It is see-through at first, as Windows' own desktop shows
-//! through; Settings' Top bar shades it, up to black for a black notch to blend into (GNOME's top bar). Its shade
-//! is the window's own alpha over a black background, which Windows composes: Isle draws nothing for it, and does
-//! nothing again until the shade changes.
-
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH, InvalidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;

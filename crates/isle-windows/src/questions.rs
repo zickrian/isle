@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What Settings asks before a button that cannot be undone does its work (clearing a history, resetting every
-//! setting). Windows 11's own Settings asks such things in place, under the button, with the action named on its
-//! button and Cancel beside it; Isle's Settings turns the row itself into the question (`win/settings_window.rs`
-//! draws it). Here are only the words, platform-free.
-
 use crate::panel::Key;
 
 /// A question in a row: its words in place of the row's own, and the word on the button that does it.

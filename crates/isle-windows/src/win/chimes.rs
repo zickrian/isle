@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Chimes (`chimes`: "Play a sound when a focus session or break ends, and for reminders"). GNOME plays its sound
-//! theme's "complete" (`_chime('complete')` in controller.js) as a timer's phase ends and as a reminder shows; Isle
-//! ships no sound of its own, and Windows' theme has no "complete", so it plays Windows' own reminder sound (Sound
-//! settings → Sounds → Calendar Reminder): whatever the user chose there, nothing if they chose none, at the
-//! volume of Windows' system sounds. It plays on a short thread of its own, so the island never waits for it.
-
 use windows::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_NODEFAULT, SND_SYSTEM};
 use windows::core::w;
 

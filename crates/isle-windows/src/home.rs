@@ -1,18 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Home page's rules, platform-free: a card for each page picked in Settings → Pages → Home whose tab is on, in
-//! one row in the tabs' order, and how wide the open island is for them. Home is the one page that may make the island wider than its share of the screen
-//! (`layout::OPEN_SHARE`): as wide as its cards need, within the display, whole cards left out from the end of the
-//! order where they don't fit (never clipped, shrunk or scrolled). Drawn by `win/pages/home.rs`.
-
 use crate::layout::{OPEN_WIDTH, PAGE_INSET};
 
-/// Each card's least and preferred widths, in CSS pixels (homeRules.js's WIDTHS): never narrower than its least (a
-/// card that doesn't fit goes whole), grown towards its preferred as the room allows. A regular card's 10 px
-/// padding leaves it 132 px inside: a caption and its count, the timer's two buttons, a battery's 100% beside a
-/// device's name; the calendar's month needs seven days of 20 px; the music card, the seekbar between both times
-/// and the three buttons.
+/// Each card's least and preferred widths, in CSS pixels (homeRules.js's WIDTHS): never narrower than its least (a card
+/// that doesn't fit goes whole), grown towards its preferred as the room allows.
 pub const CARD: [f64; 2] = [152.0, 168.0];
 pub const CALENDAR: [f64; 2] = [164.0, 176.0];
 pub const MUSIC: [f64; 2] = [224.0, 256.0];
@@ -31,10 +23,8 @@ pub fn widest(display: f64, shoulder: f64) -> f64 {
     2.0 * (most / 2.0).floor()
 }
 
-/// How wide the island's window is for Home on a display `display` CSS pixels wide, the island's shoulders
-/// `shoulder` (none on a pill): room for the row the cards Settings lets Home show make at their preferred widths,
-/// within the display's widest; the shoulders and the springs' overshoot; never wider than the display. Made once
-/// for those cards, whichever of them come and go (a song's).
+/// How wide the island's window is for Home on a display `display` CSS pixels wide, the island's shoulders `shoulder`
+/// (none on a pill): room for the row the cards Settings lets Home show make at their preferred widths.
 pub fn window(cards: &[[f64; 2]], display: f64, shoulder: f64) -> f64 {
     let body = preferred_row(cards)
         .max(OPEN_WIDTH)
@@ -49,12 +39,8 @@ pub fn row(cards: &[[f64; 2]]) -> f64 {
         + GAP * cards.len().saturating_sub(1) as f64
 }
 
-/// How Home lays out `cards` (in the tabs' order): how wide the island is, and how many cards go in each row, top
-/// to bottom (homeRules.js's `homeLayout`). One row; more only where the cards don't fit `widest` at their least,
-/// as few as do, as even as can be (an earlier row taking the extra card: 5 in two rows are 3 + 2). Cards are left
-/// out, from the end, only past `most_rows`, the rows the display's height allows (the Taller page's limit: its top
-/// half). The island as wide as its widest row with its cards at their preferred widths (within `widest`),
-/// at least the open island's own width and the header's (`header`); even, so it is centred to the pixel.
+/// How Home lays out `cards` (in the tabs' order): how wide the island is, and how many cards go in each row, top to
+/// bottom (homeRules.js's `homeLayout`).
 pub fn rows(cards: &[[f64; 2]], header: f64, widest: f64, most_rows: usize) -> (f64, Vec<usize>) {
     let most_rows = most_rows.max(1);
     let fits = |count: usize, rows: usize| {
@@ -114,9 +100,8 @@ pub fn most_rows(room: f64, page: f64) -> usize {
     1 + (room.max(0.0) / (page + GAP)).floor() as usize
 }
 
-/// The cards' widths across `room` (whole pixels, `gap` between them; `cards` their least and preferred, in the
-/// same pixels) (homeRules.js's `placeCards`): each grown towards its preferred first, in even shares, then what
-/// is left shared out, so the row reaches both sides exactly.
+/// The cards' widths across `room` (whole pixels, `gap` between them; `cards` their least and preferred, in the same
+/// pixels) (homeRules.js's `placeCards`): each grown towards its preferred first, in even shares.
 pub fn place(cards: &[[f64; 2]], room: f64, gap: f64) -> Vec<f64> {
     let mut sizes: Vec<f64> = cards.iter().map(|[least, _]| least.round()).collect();
     let natural = sizes.iter().sum::<f64>() + gap * cards.len().saturating_sub(1) as f64;

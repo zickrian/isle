@@ -1,16 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Isle's Settings on Windows, laid out as Windows 11's own Settings: its sections listed on the left, the chosen
-//! one's settings on the right in groups of rows (`panel.rs` says which). Windows' Mica behind it, its title bar, its
-//! light or dark mode and its accent colour (high contrast's colours when that is on); Windows' own text (Segoe UI
-//! Variable) and menus. Drawn by the compositor as the island is, and only when something in it changes.
-//!
-//! The keyboard works as in Windows' Settings: Tab and Shift+Tab go from the list of sections to each row and link,
-//! the arrows move within the list or between rows (and set the slider), Space or Enter use what has the focus,
-//! Page Up, Page Down, Home and End scroll; the focus is ringed as Windows rings it, once a key has been used.
-//! Where it was, and how big, is kept for the next time it opens.
-
 use std::cell::RefCell;
 use std::path::Path;
 
@@ -55,9 +45,8 @@ use super::text::Texts;
 use crate::panel::{self, Control, Key, SECTIONS, Section, Tiles, Value};
 use crate::settings::{Look, Settings, Shape};
 
-/// Its measures, in pixels at 96 DPI, compact as GNOME's preferences are: the list of sections, its items and the
-/// gap between them; the page's room (from the list, its right, its top, and its widest); a group's rows in one
-/// card, each this tall with this much room at its ends, the card's corners; and the controls.
+/// Its measures, in pixels at 96 DPI, compact as GNOME's preferences are: the list of sections, its items and the gap
+/// between them; the page's room (from the list, its right, its top, and its widest); a group's rows in one card.
 const NAV_WIDTH: f64 = 208.0;
 const NAV_ITEM: f64 = 34.0;
 const NAV_GAP: f64 = 2.0;
@@ -87,9 +76,7 @@ const CARD_RADIUS: f64 = 6.0;
 const TITLE_ROOM: f64 = 44.0;
 const HEADING_ROOM: f64 = 30.0;
 const GROUP_GAP: f64 = 18.0;
-/// A picker's row: its words over its tiles (PICKER_HEAD), and room under them. An island's tile (a look, a shape,
-/// a size) is a picture of it at the top of a screen with its name under it; the assistant's, the bot alone; the
-/// gap between tiles of each.
+/// A picker's row: its words over its tiles (PICKER_HEAD), and room under them.
 const PICKER_HEAD: f64 = 52.0;
 const PICKER_FOOT: f64 = 14.0;
 const ISLAND_TILE: (f64, f64) = (132.0, 86.0);
@@ -279,9 +266,8 @@ pub struct SettingsWindow {
     /// far down the thumb it was taken.
     bar_hot: bool,
     bar_held: Option<f64>,
-    /// The shortcut being set (a recorder clicked): the next keys pressed are it; what was wrong with the last
-    /// keys pressed, shown in its row meanwhile. While it records, Isle's own shortcuts are let go, so pressing
-    /// one of them reaches Settings.
+    /// The shortcut being set (a recorder clicked): the next keys pressed are it; what was wrong with the last keys
+    /// pressed, shown in its row meanwhile.
     pub recording: Option<Key>,
     /// Each About link's words' width as last drawn: a click counts on the words alone.
     link_widths: RefCell<Vec<f64>>,
@@ -1463,9 +1449,8 @@ impl SettingsWindow {
         std::mem::take(&mut self.ringed) || recorded || asked
     }
 
-    /// A key pressed while a row asks its question (`asking`): Tab and the arrows go between its two buttons, Space
-    /// and Enter press the one with the focus (Cancel, until another is chosen), Esc cancels. Nothing else in the
-    /// window is reached meanwhile, as in Windows' own.
+    /// A key pressed while a row asks its question (`asking`): Tab and the arrows go between its two buttons, Space and
+    /// Enter press the one with the focus (Cancel, until another is chosen), Esc cancels.
     fn answer_key(
         &mut self,
         key: Key,
@@ -1886,8 +1871,7 @@ fn ring(context: &ID2D1DeviceContext5, rect: [f64; 4], radius: f64, ui: &Palette
 }
 
 /// One of a picker's tiles (`tiles`, the `index`th, called `name`) in `rect`: a picture of the island at the top of a
-/// screen in that look, shape or size (the others as Settings has them), with its name; or the assistant in that
-/// shape or colour. The one chosen outlined in the accent, the one under the pointer lit.
+/// screen in that look, shape or size (the others as Settings has them), with its name.
 #[allow(clippy::too_many_arguments)]
 fn draw_tile(
     cx: &Cx,

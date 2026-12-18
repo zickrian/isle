@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What every AI answers with, whichever the user picked: a JSON object of what to say, the actions
-//! Isle runs, whether it is done or wants to see what they did first, and whether to listen again.
-
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -94,11 +91,8 @@ fn said<'de, D: serde::Deserializer<'de>>(from: D) -> Result<String, D::Error> {
     String::deserialize(from).map(newlines)
 }
 
-/// `say` with the line breaks an AI escaped twice made line breaks again. An AI now and then writes `\\n` in its
-/// JSON, so what it says holds a backslash and an n where a line should end, and the island would show them.
-/// Only where that is plainly what they are: the text has no line break of its own, and has one of these before
-/// another or before a list's mark. A backslash and an n that begin a name in a path (`C:\new`, `\notes`) stay:
-/// a small letter follows them, or another backslash stands before.
+/// `say` with the line breaks an AI escaped twice made line breaks again. An AI now and then writes `\\n` in its JSON,
+/// so what it says holds a backslash and an n where a line should end, and the island would show them.
 pub fn newlines(say: String) -> String {
     const PLAIN: [&str; 4] = ["\\n\\n", "\\n- ", "\\n* ", "\\n1. "];
     if say.contains('\n') || !PLAIN.iter().any(|mark| say.contains(mark)) {
@@ -179,9 +173,7 @@ pub const SHOWN: usize = 360;
 /// however they are escaped (`\uXXXX`).
 const DRAFT_BYTES: usize = 8 * 1024;
 
-/// The draft of an answer still being written, as the island shows it. It is read again with every piece the AI
-/// sends: only from the answer's start, and no more once it is longer than the island shows (SHOWN), so an answer
-/// sent a letter at a time costs as much as its length, not its square.
+/// The draft of an answer still being written, as the island shows it.
 #[derive(Default)]
 pub struct Draft {
     shown: String,

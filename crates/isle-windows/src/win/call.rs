@@ -1,21 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Calls on Windows (gnome-extension/src/call.js): an app holding a microphone for a call, the window it is in, and
-//! the microphone's mute.
-//!
-//! Windows lists, for each microphone, the apps recording from it (its audio sessions, active while they record),
-//! and says when one comes (IAudioSessionNotification), when one starts or stops (each session's
-//! IAudioSessionEvents), when a microphone comes or goes (IMMNotificationClient) and when one is muted
-//! (IAudioEndpointVolumeCallback): nothing is polled. Which recording is a call's is GNOME's rule (`crate::call`): a
-//! call app's, or a browser's while one of its windows shows a call's page. The call's window is followed as GNOME
-//! follows it, from title changes and closings in its own process only, asked of Windows while a call is on; the
-//! camera in use makes it a video call (Windows' record of the apps using the camera, read again only as it changes).
-//!
-//! All of that runs on a thread of its own, in COM's multithreaded apartment (where Windows sends these
-//! notifications), which tells the island's window when the call changed. The island's thread only draws, asks the
-//! thread to mute, and brings the call's window to the front.
-
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -170,13 +155,6 @@ impl Service {
         lock(&self.shared).now.clone()
     }
 
-    /// Whether an app besides the call's records too (call.js's `othersRecording`): the microphone's privacy dot
-    /// still shows then, though the green phone says the microphone is on.
-    #[allow(dead_code)]
-    pub fn others_recording(&self) -> bool {
-        lock(&self.shared).others_recording
-    }
-
     fn ask(&self, change: impl FnOnce(&mut Shared)) {
         change(&mut lock(&self.shared));
         if let Some(wake) = self.wake {
@@ -242,10 +220,7 @@ impl App {
     }
 }
 
-/// Brings `window` to the front (GNOME's `Main.activateWindow`), back from the taskbar if minimized. The island never
-/// takes the keyboard, but the click on it was the last input, so Windows lets Isle hand the front to the call; where
-/// it still won't, it lights the window's button on the taskbar instead. No input is shared with another app's thread
-/// for it: one that hangs would hang the island too.
+/// Brings `window` to the front (GNOME's `Main.activateWindow`), back from the taskbar if minimized.
 fn raise(window: isize) {
     let hwnd = HWND(window as *mut _);
     unsafe {
@@ -273,8 +248,7 @@ struct Waker {
 }
 
 /// What Windows said changed since the call's thread last looked: a microphone came or went, a recording began or
-/// ended, a microphone's volume or mute changed (often, while an app adjusts its level: only the mute is read again
-/// then).
+/// ended, a microphone's volume or mute changed.
 #[derive(Default)]
 struct News {
     devices: AtomicBool,
@@ -1159,8 +1133,7 @@ fn processes() -> HashMap<u32, Process> {
 }
 
 /// The app of process `pid` (call.js's `_appOfProcess`): it, or the process that started it (at most four hops), the
-/// first that is a call app, a browser, or has a window of its own. A helper with none (a browser's sound process,
-/// the web view an app draws its pages in) is its app's.
+/// first that is a call app, a browser, or has a window of its own.
 fn holder(pid: u32, table: &HashMap<u32, Process>, owners: &HashSet<u32>) -> Holder {
     let mut at = pid;
     let mut first = None;

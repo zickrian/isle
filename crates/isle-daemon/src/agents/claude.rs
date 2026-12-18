@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Claude Code: hooks in its settings.json running `isled --agent-hook claude`: `PermissionRequest` (its
-//! permission prompt, answered from the island), `Notification` (it waits for the user) and `Stop` (done).
-
 use std::path::{Path, PathBuf};
 
 use super::json_hooks::{self, Spec};

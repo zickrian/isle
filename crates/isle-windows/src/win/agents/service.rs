@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Isle's side of the agents' hooks, off the island's thread (as isled's agents/mod.rs is on Linux): a thread
-//! waits for hooks on the pipe, each hook served on a small thread of its own (an ask waits for the user up to
-//! ANSWER_WITHIN, looking every STILL_ASKING whether its hook is still there); another puts Isle's hooks in or
-//! takes them out when asked, and watches for Claude Code or Codex being installed. What they hear goes to the
-//! island in `News`, with a message to its window.
-
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
@@ -318,9 +312,8 @@ impl Places {
     }
 }
 
-/// Puts hooks in or takes them out when asked, and says which AIs are here and hooked whenever that may have
-/// changed (their folders or programs appearing). A hook refused is tried again once the AI's file has changed
-/// (the user fixed it), its folder watched meanwhile.
+/// Puts hooks in or takes them out when asked, and says which AIs are here and hooked whenever that may have changed
+/// (their folders or programs appearing).
 fn watch(window: Window, shared: &Mutex<Shared>, wake: &Wake) {
     let Some(places) = Places::now() else { return };
     let mut told = None;
@@ -498,9 +491,8 @@ fn read(path: &Path) -> std::io::Result<Option<String>> {
     }
 }
 
-/// `settings` written as the AIs write them, the user's file first kept as `<name>.isle-backup` (once), then
-/// the whole new file put in place at once, keeping the old one's permissions (ReplaceFileW). A link is followed,
-/// so settings kept elsewhere stay there.
+/// `settings` written as the AIs write them, the user's file first kept as `<name>.isle-backup` (once), then the whole
+/// new file put in place at once, keeping the old one's permissions (ReplaceFileW).
 fn save(path: &Path, settings: &serde_json::Value, old: Option<&str>) -> Result<(), String> {
     let text = hooks::render(settings, old).map_err(|err| err.to_string())?;
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());

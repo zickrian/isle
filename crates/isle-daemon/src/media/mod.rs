@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Now-playing information and playback control for whichever MPRIS player
-//! (Spotify, browsers, mpv, ...) is currently active, plus its lyrics.
-
 mod art;
 mod gap;
 mod lyrics;

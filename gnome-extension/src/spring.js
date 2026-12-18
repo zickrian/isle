@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Damped springs drive every island animation: unlike fixed-duration easing, a spring can be
-// retargeted mid-flight and keeps its velocity, so the island never jolts.
-
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 

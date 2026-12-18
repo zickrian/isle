@@ -6,6 +6,73 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.8.6] - 2026-12-15
+
+Windows 10 joins Windows 11, hover opens the island every time on Windows, and the small tab opens in one move. On
+GNOME, events on connected calendars (Google and others) can be deleted from Isle, and editing them saves again; the
+island no longer keeps the bar's black band while the bar is away, and GNOME Shell carries lighter shaders.
+
+### Added
+
+- **Windows 10:** Isle installs and runs on Windows 10 (version 2004 or newer) as well as Windows 11.
+- **Home:** ticking a reminder on the Home card draws a line through it before it leaves, as on the Reminders page
+  (GNOME and Windows).
+- **GNOME: delete events from connected calendars.** Events on a calendar you can write to (Google and others in
+  Online Accounts) get a trash button; a confirmation names the event and its calendar, and the event is removed
+  from that calendar. Repeating events and calendars that only read keep theirs. Thanks to @hamzaabika. (#134)
+- **Calendar:** the Time row first suggests now to the next whole hour (00:26 – 01:00, the end kept within the day)
+  instead of 9:00 to 10:00, so a new event isn't set in the past by mistake; a Start typed with no End after it gets
+  the next whole hour as its End. Times come only from the Time row: the field is the event's title
+  as typed ("New event"), no longer read for a time, and wraps to two lines at most. While a time is being set the page
+  widens once so the Time button, Start and End and the title show whole, holds that width while times are typed,
+  and returns after Add (GNOME and Windows).
+- **Devices page:** each Bluetooth device's battery shows as a small battery with its percentage inside, red at 20% or
+  less (GNOME and Windows). (#135)
+- **Windows:** Settings > Assistant explains the three AIs that work with Isle (Claude Code, Codex, Antigravity), how
+  to install each, and that answers use your own plan with that AI.
+
+### Fixed
+
+- **Windows:** hovering the island opens it every time. A pointer that came in beside the island while it was
+  closing, then moved onto it, was never counted as arriving (also when the island shrank away from a pointer at
+  rest), so only a click opened it until the pointer went well away and came back.
+- **Windows:** the Music page's seek bar and the volume slider follow the pointer while dragged.
+- **Windows: the island follows the player Windows is playing** (#136). Isle never recognised Windows' own choice of
+  player, so it could stay on a paused one (Media Player, a browser tab) while another (Sonora, say) played. Every
+  player in Windows' media controls shows: apps, browser tabs, third-party players.
+- **Calendar:** the Start and End fields show "HH:MM" and "Optional" whole; a long event title in the day's list
+  takes up to two lines, "…" only at the end of the second, its time whole on the right; the Time row is compact; after
+  Add the list shows the new event starting on a whole row; a Time error clears as soon as the times are fixed; a
+  full title takes nothing more until it is shortened (GNOME and Windows).
+- **Music:** the song's elapsed and remaining times show the player's own second: whole seconds gone and to go, never
+  "−0:00" while the song still plays, never past its length, and turning with the player's second (GNOME and
+  Windows).
+- **Windows:** changing Black or Glass, or the glass slider, in Settings tones the glass at once, as a fresh start
+  does.
+- **Windows:** winget installs Isle on Windows 10 version 2004 and newer, as the setup does.
+- **Small tab:** resting the pointer on the small tab opens the island in one move, without stopping at its closed
+  shape, after a tenth of a second, so a pointer only passing along the top edge doesn't open it (GNOME and Windows).
+- **GNOME: editing an event on a connected calendar saves.** On Google's and other CalDAV calendars the calendar
+  service handed the event back wrapped in its calendar, and refused it so wrapped: every edit from the pencil failed
+  with "couldn't save". Isle now sends the event alone. A calendar that doesn't answer (its account needing a sign-in)
+  says so, and the form's errors show whole.
+- **GNOME:** with Taller page and Only as tall as needed, the Notifications page is never shorter than the other pages,
+  so a single notification is never cut at the island's bottom; cards that came or went while it was hidden are
+  measured again as it shows.
+- **GNOME: no black block above the island while the top bar is away.** With a black top bar, the island kept the
+  bar's black band above it with no bar there: over a full-screen app (an alert, the open island, a push at the top
+  edge) and while another extension hides the bar (Hide Top Bar). It now hangs from the screen's top edge, as on a
+  display without the bar, until the bar is back. Thanks to @alvaroauth. (#131)
+
+### Changed
+
+- **GNOME:** the glow and the mask over a moving page no longer carry the split pill's outline, which only the
+  island's own shape draws: the same pixels from smaller shaders, and less memory in GNOME Shell.
+- **Windows:** Glass over bright windows is toned as GNOME's glass is, so white text stays readable; on Windows 10,
+  where Windows blurs nothing behind a shaped window, Glass is smoked, see-through glass.
+- **Windows:** the AI Assistant switch is off until Isle finds Claude Code, Codex or Antigravity, and on once it
+  does. Its page and settings stay.
+
 ## [1.8.5] - 2026-12-14
 
 A fix release. On GNOME the open island no longer squeezes beside a top bar that another extension makes wide, and
@@ -2679,7 +2746,8 @@ The first release.
   dark, vivid ones bright.
 - Text is at least 12 px throughout.
 
-[Unreleased]: https://github.com/zickrian/isle/compare/v1.8.5...HEAD
+[Unreleased]: https://github.com/zickrian/isle/compare/v1.8.6...HEAD
+[1.8.6]: https://github.com/zickrian/isle/compare/v1.8.5...v1.8.6
 [1.8.5]: https://github.com/zickrian/isle/compare/v1.8.4...v1.8.5
 [1.8.4]: https://github.com/zickrian/isle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/zickrian/isle/compare/v1.8.2...v1.8.3

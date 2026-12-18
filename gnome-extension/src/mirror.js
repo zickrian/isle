@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// With the island on every display (Settings: Display), each display has a copy of it: the closed island
-// and the alerts, as the island shows them. Only the island itself opens; pointing at a copy brings it
-// there, in the copy's place, so the copy only ever shows.
-
 import Clutter from 'gi://Clutter';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -17,9 +13,7 @@ import {PeekView} from './peek.js';
 /** A copy of the island on one display: a closed view and two alert views (taking turns, as the island's do). */
 export class MirrorIsland {
     /** `services` are what the closed view watches; `onHover` runs as the pointer comes onto the copy or leaves it,
-     * `onRelease` as a click or a tap on it ends, `onResize` as its closed view changes width, `onShown` as it
-     * shows again, and `onClose` for the × on an alert; `fullscreenOn(monitor)` says whether a full-screen app takes
-     * a display from the island (the controller's `_fullscreenOn`). */
+     * `onRelease` as a click or a tap on it ends, `onResize` as its closed view changes width. */
     constructor(monitor, {daemon, settings, privacy, call}, {onHover, onRelease, onResize, onShown, onClose, fullscreenOn}) {
         this.monitor = monitor;
         this._settings = settings;
@@ -87,8 +81,7 @@ export class MirrorIsland {
     }
 
     /** Fades it out or back as the island's auto-hide does (see Island.setAutoHidden); `onBar`, on the main display
-     * in its top bar, or over a full-screen app (hidden, out of the input region on X11 either way); `tab`, resting as
-     * a small tab; `push`, brought back by a push against the top edge. Whether that changed. */
+     * in its top bar, or over a full-screen app (hidden, out of the input region on X11 either way); `tab`. */
     setAutoHidden(hidden, band, onBar, tab = false, push = false) {
         this.island.setAutoHidden(hidden, band, tab, push);
         // On X11, out of the input region in the bar or over a full-screen app, as the island (the controller's
@@ -106,8 +99,7 @@ export class MirrorIsland {
     }
 
     /** Hidden over a fullscreen window, as the island is, unless Settings show alerts over it (auto-hide then hides
-     * the closed copy). Shown again, it is measured afresh (out of sight, an alert's lines are not fitted) and takes
-     * its shape at once: what it showed out of sight did not animate. */
+     * the closed copy). */
     syncVisible() {
         const overFullscreen = this._settings.get_boolean('alerts-over-fullscreen') ||
             this._settings.get_boolean('reveal-in-fullscreen');

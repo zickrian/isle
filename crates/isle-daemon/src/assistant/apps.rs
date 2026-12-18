@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The assistant's app tools: installed apps found by what they do, and what loads the computer now.
-
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};

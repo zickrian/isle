@@ -1,14 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Settings' "Copy a bug report" (isled's `--report` on Linux): what helps find a problem on someone else's
-//! computer, as a few lines of text to paste into an issue. Only what describes the computer and how Isle is set:
-//! Isle's version and build, Windows' build, the displays, the graphics card, Windows' own preferences that change
-//! how Isle draws, which AIs are installed, and Isle's settings that change what it does. Nothing of the user's:
-//! no names of files, no clipboard, no notification, reminder or event, no conversation, not which AI is signed in,
-//! and the user's folder and name are taken out of whatever text Windows hands over (`scrub`). Platform-free: the
-//! facts are gathered by `win/report.rs`.
-
 use crate::package::Status;
 use crate::settings::{AutoHide, Look, Monitor, Settings, Shape};
 
@@ -76,9 +68,8 @@ struct Trouble {
 static TROUBLE: std::sync::Mutex<std::collections::VecDeque<Trouble>> =
     std::sync::Mutex::new(std::collections::VecDeque::new());
 
-/// Notes that something went wrong (a file not written, the graphics device lost, an update not installed), for
-/// the next bug report: kept in memory only, the latest few; the same again counted rather than kept twice.
-/// Plain words of Isle's own, never something the user typed or copied.
+/// Notes that something went wrong (a file not written, the graphics device lost, an update not installed), for the
+/// next bug report: kept in memory only, the latest few; the same again counted rather than kept twice.
 pub fn trouble(what: &str) {
     add(
         &mut TROUBLE

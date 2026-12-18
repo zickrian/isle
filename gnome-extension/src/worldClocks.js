@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// World clocks: the cities of GNOME's World Clocks (the calendar menu's, kept in step with the Clocks app).
-
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import GWeather from 'gi://GWeather?version=4.0';

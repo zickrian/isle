@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Whether an app or a game is full screen on the island's display: then the island goes, so nothing of Isle is
-//! ever over a game or a video. Asked of Windows itself, never by looking inside other programs: Isle registers as
-//! an app bar only to hear Windows say "full screen" (it reserves no room), and hears which window comes to the
-//! front from outside it (no hook in any other process, no DLL anywhere: nothing an anti-cheat minds).
-
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
@@ -101,9 +96,8 @@ impl Fullscreen {
         }
     }
 
-    /// Whether the window in front reaches the top of the island's display under it (maximized, snapped, or moved
-    /// up there), as GNOME's auto-hide "windows" asks; never a full-screen one (it hides the island anyway), the
-    /// desktop, the taskbar, or Isle's own.
+    /// Whether the window in front reaches the top of the island's display under it (maximized, snapped, or moved up
+    /// there), as GNOME's auto-hide "windows" asks; never a full-screen one (it hides the island anyway), the desktop.
     pub fn reaches_top(&self, left: i32, right: i32) -> bool {
         let front = unsafe { GetForegroundWindow() };
         if front.0.is_null() || front == self.hwnd || is_desktop(front) || self.now() {
@@ -137,9 +131,8 @@ impl Fullscreen {
         rect.top <= work.top + 8 && rect.left < right && rect.right > left && rect.bottom > work.top
     }
 
-    /// Whether what is full screen has the display to itself (a game in exclusive full screen, a presentation):
-    /// nothing of Isle's may then be on it at all, not even a strip waiting for the pointer, which Windows would
-    /// have to draw over the game.
+    /// Whether what is full screen has the display to itself (a game in exclusive full screen, a presentation): nothing
+    /// of Isle's may then be on it at all, not even a strip waiting for the pointer.
     pub fn exclusive(&self) -> bool {
         let state = unsafe { SHQueryUserNotificationState() };
         super::island::frames::event(&format!("Windows' notification state {state:?}"));
@@ -170,8 +163,7 @@ impl Fullscreen {
         let on_display =
             display_rect(unsafe { MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) }) == display;
         // A game in exclusive full screen, or Windows' "busy" (an app full screen): Windows says so for the whole
-        // computer, so only when the window in front is on the island's display (a video full screen on another
-        // display leaves the island where it is).
+        // computer, so only when the window in front is on the island's display.
         if known && matches!(state, QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_BUSY) && on_display {
             return true;
         }

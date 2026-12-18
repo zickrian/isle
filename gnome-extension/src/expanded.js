@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The open island: a header row inside the top bar (tabs to the pages on the
-// left; live activity and the clock on the right) above one page at a time. See docs/product-spec.md, section 5.
-
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
@@ -25,8 +22,7 @@ export const EXPANDED_WIDTH = 600;
 const HEADER_GAP = 16;
 export const PAGE_HEIGHT = 150;
 /** Settings → Appearance → Size: Large makes the open island wider and every page taller, each laying itself out for
- * the room (a larger cover, ring and month, more rows and cards); the type keeps its size. 210 holds the calendar's
- * five or six weeks whole. */
+ * the room (a larger cover, ring and month, more rows and cards). */
 export const LARGE_WIDTH = 720;
 export const LARGE_PAGE_HEIGHT = 210;
 /** Room below the page, as at its sides (.isle-page): 20 px all round, cards' 12 px corners concentric with the 32. */
@@ -546,9 +542,13 @@ export const ExpandedView = GObject.registerClass({
         for (const page of this._pages) {
             if (page.name === 'notifications')
                 page.fitsRows = this._notificationsRoom !== null && this._notificationsFit;
-            page.pageHeight = page.extraHeight + (page.name === 'notifications' && this._notificationsRoom !== null
-                ? tallPageHeight(height, this._notificationsRoom, this._large,
-                    this._notificationsFit ? page.cards : Infinity) : height);
+            if (page.name === 'notifications' && this._notificationsRoom !== null) {
+                // Never shorter than the other pages: ending on the last whole card only trims what the taller page grew.
+                page.pageHeight = Math.max(height, page.extraHeight + tallPageHeight(height, this._notificationsRoom, this._large,
+                    this._notificationsFit ? page.cards : Infinity));
+            } else {
+                page.pageHeight = page.extraHeight + height;
+            }
         }
     }
 
@@ -587,9 +587,8 @@ export const ExpandedView = GObject.registerClass({
         return this._room;
     }
 
-    /** The display the island opens on: `monitor` its logical width, `shoulder` the open island's shoulders there (CSS
-     * px; none for a pill), `side` the logical px kept clear each side (see `islandRoom`). The island keeps within it
-     * on every page; Home leaves out the cards that don't fit. */
+    /** The display the island opens on: `monitor` its logical width, `shoulder` the open island's shoulders there
+     * (CSS px; none for a pill), `side` the logical px kept clear each side (see `islandRoom`). */
     set room(room) {
         if (room.monitor === this._room.monitor && room.shoulder === this._room.shoulder && room.side === this._room.side)
             return;
@@ -615,9 +614,8 @@ export const ExpandedView = GObject.registerClass({
             height: this._pageRoom});
     }
 
-    // The tabs and the status side by side with room between, so they never overlap,
-    // whatever is showing (a call, a recording, a long date). With every tab on, a narrow display (or a large Text
-    // Size) may not hold them with the open one's name: then no tab says its name, the lit pill alone shows which.
+    // The tabs and the status side by side with room between, so they never overlap, whatever is showing (a call, a
+    // recording, a long date).
     _headerWidth() {
         if (!this._header?.get_stage())
             return 0;
@@ -890,10 +888,8 @@ export const ExpandedView = GObject.registerClass({
         return this._following ?? false;
     }
 
-    /** The island is `roomWidth` px wide on its way to the view's new width (laid out at once): the view's left
-     * side stays at the island's left edge and the header's right side at its right, wider or narrower, so what
-     * is in the header moves as the edges do, at their pace. The page hears how much of it is still past the
-     * edge. Once the island rests (`moving` false), all is where it is laid out. */
+    /** The island is `roomWidth` px wide on its way to the view's new width (laid out at once): the view's left side
+     * stays at the island's left edge and the header's right side at its right, wider or narrower. */
     syncRoom(roomWidth, moving) {
         if (!this._following)
             return;

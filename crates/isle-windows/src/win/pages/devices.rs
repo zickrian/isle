@@ -1,31 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Devices page (gnome-extension/src/pages/devices.js): the connected Bluetooth devices, a card each and every
-//! card alike: the device's icon on a tile, its name and "Connected" (or "Low battery"), then its battery filled to
-//! the level, and the level. Up to three, a row each across the page; from four, two side by side (an odd last one
-//! across both), three rows to the page and the rest scrolling. Its tab shows while Settings → Pages → Devices is on
-//! and a device is connected.
-
 use std::cell::Cell;
-
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_PER_PRIMITIVE;
 
 use super::apps::{Glass, PAGE_TOP, faded, scroll_by};
 use super::{Cx, Rect};
+use crate::battery::Place;
 use crate::devices::{Device, LOW_BATTERY};
 use crate::look;
-use crate::win::paint;
 use crate::win::text::Style;
+use crate::win::{battery, paint};
 
 /// The room between cards, and a card's height (GAP, CARD_HEIGHT); three rows of them show at once (ROWS_SHOWN).
 const GAP: f64 = 8.0;
 const CARD_HEIGHT: f64 = 52.0;
 const ROWS_SHOWN: usize = 3;
-/// A card: its corners, and its paddings, gap between parts, tile, tile's corners, icon, the room between its
-/// name and status, and its level's least width, as it is and denser with three rows (`.isle-device-card`,
-/// `.isle-device-tile`, `.isle-device-icon`, `.isle-device-texts`, `.isle-device-level`, `.isle-devices-dense`).
+/// A card: its corners, and its paddings, gap between parts, tile, tile's corners, icon, the room between its name and
+/// status, as it is and denser with three rows.
 const CARD_RADIUS: f64 = 12.0;
 struct Card {
     left: f64,
@@ -35,10 +26,8 @@ struct Card {
     tile_radius: f64,
     icon: f64,
     texts: f64,
-    level: f64,
     name: Style,
     status: Style,
-    figure: Style,
 }
 const CARD: Card = Card {
     left: 10.0,
@@ -48,10 +37,8 @@ const CARD: Card = Card {
     tile_radius: 8.0,
     icon: 16.0,
     texts: 2.0,
-    level: 34.0,
     name: Style::DeviceName,
     status: Style::DeviceStatus,
-    figure: Style::DeviceLevel,
 };
 const DENSE: Card = Card {
     left: 7.0,
@@ -61,24 +48,12 @@ const DENSE: Card = Card {
     tile_radius: 7.0,
     icon: 14.0,
     texts: 0.0,
-    level: 32.0,
     name: Style::DeviceNameDense,
     status: Style::DeviceStatusDense,
-    figure: Style::DeviceLevelDense,
 };
-/// The status's dot (6 px, 6 before its word), the battery and the level 8 apart (`.isle-device-dot`,
-/// `.isle-device-status`, `.isle-device-power`).
+/// The status's dot (6 px, 6 before its word) (`.isle-device-dot`, `.isle-device-status`).
 const DOT: f64 = 6.0;
 const STATUS_SPACING: f64 = 6.0;
-const POWER_SPACING: f64 = 8.0;
-/// The battery: its body 22 × 11 inside 1 px of room and a 1 px edge, its corners 4 (the fill's 2), its nub 2 × 4
-/// a pixel after it (`.isle-device-battery-body`, `-fill`, `-nub`, `.isle-device-battery`).
-const BODY: (f64, f64) = (22.0, 11.0);
-const BODY_ROOM: f64 = 2.0;
-const BODY_RADIUS: f64 = 4.0;
-const FILL_RADIUS: f64 = 2.0;
-const NUB: (f64, f64) = (2.0, 4.0);
-const NUB_SPACING: f64 = 1.0;
 /// Green and red, and on glass their lighter tones (`#isleIsland.isle-translucent .isle-device-...`).
 const GREEN_GLASS: [f64; 3] = [
     0x6f as f64 / 255.0,
@@ -169,7 +144,7 @@ impl DevicesPage {
     }
 }
 
-/// One device's card in `rect`: its tile and icon, its name and status, its battery and level at the right.
+/// One device's card in `rect`: its tile and icon, its name and status, its battery at the right.
 fn draw_card(cx: &Cx, device: &Device, rect: Rect, card: &Card, glass: &Glass) {
     let flat = cx.white(match (glass.on, glass.dark) {
         (true, true) => 0.1,
@@ -193,80 +168,14 @@ fn draw_card(cx: &Cx, device: &Device, rect: Rect, card: &Card, glass: &Glass) {
     let (tx, ty) = tile_rect.middle();
     cx.icon(device.icon, tx - icon / 2.0, ty - icon / 2.0, icon, 1.0);
 
-    // The battery and the level at the right end (or "No battery info" in their place); the name gives way.
+    // The battery at the right end (or "No battery info" in its place); the name gives way.
     let end = rect.right() - cx.px(card.right);
     let quiet = cx.white(glass.quiet(0.55, 0.7));
     let power_left = match percent {
         Some(level) => {
-            let figure = cx.line(&format!("{level}%"), card.figure);
-            let figure_w = figure
-                .as_ref()
-                .map_or(cx.px(card.level), |f| f.width.max(cx.px(card.level)));
-            if let Some(figure) = &figure {
-                let _ = figure.draw(
-                    cx.context,
-                    end - figure.width,
-                    middle - figure.height / 2.0,
-                    if low {
-                        cx.rgba(red, 1.0)
-                    } else {
-                        cx.white(1.0)
-                    },
-                );
-            }
-            let nub_x = end - figure_w - cx.px(POWER_SPACING) - cx.px(NUB.0);
-            let body_w = cx.px(BODY.0 + 2.0 * BODY_ROOM);
-            let body_h = cx.px(BODY.1 + 2.0 * BODY_ROOM);
-            let body_x = nub_x - cx.px(NUB_SPACING) - body_w;
-            let body_y = middle - body_h / 2.0;
-            let edge = cx.white(glass.quiet(0.45, 0.6));
-            let _ = paint::outline_pill(
-                cx.context,
-                [body_x, body_y, body_w, body_h],
-                cx.px(BODY_RADIUS),
-                edge,
-                cx.scale,
-            );
-            // Filled from the left to the level, a sliver at least so a nearly flat battery shows its red.
-            let inside = cx.px(BODY.0);
-            let filled = (inside / 8.0)
-                .round()
-                .max((inside * f64::from(level.min(100)) / 100.0).round());
-            cx.pill(
-                Rect::new(
-                    body_x + cx.px(BODY_ROOM),
-                    body_y + cx.px(BODY_ROOM),
-                    filled,
-                    cx.px(BODY.1),
-                ),
-                cx.px(FILL_RADIUS),
-                cx.rgba(if low { red } else { green }, 1.0),
-            );
-            // The nub, round only at its outer end.
-            let nub_h = cx.px(NUB.1);
-            unsafe {
-                cx.context.PushAxisAlignedClip(
-                    &D2D_RECT_F {
-                        left: nub_x as f32,
-                        top: (middle - nub_h / 2.0) as f32,
-                        right: (nub_x + cx.px(NUB.0)) as f32,
-                        bottom: (middle + nub_h / 2.0) as f32,
-                    },
-                    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                );
-            }
-            cx.pill(
-                Rect::new(
-                    nub_x - cx.px(1.0),
-                    middle - nub_h / 2.0,
-                    cx.px(NUB.0 + 1.0),
-                    nub_h,
-                ),
-                cx.px(1.0),
-                edge,
-            );
-            unsafe { cx.context.PopAxisAlignedClip() };
-            body_x
+            let left = end - battery::width(cx, Place::Card);
+            battery::draw(cx, Place::Card, f64::from(level), false, left, middle);
+            left
         }
         None => match cx.line("No battery info", card.status) {
             Some(none) => {

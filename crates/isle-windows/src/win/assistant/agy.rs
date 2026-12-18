@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Antigravity (`agy`) on Windows, as isled asks it (`crate::ai::agy` has its words): stream-json print mode, one
-//! process per conversation, in a home of Isle's own (%LOCALAPPDATA%\Isle\agy, given to it as its user folder), so
-//! Isle's conversations stay apart from the user's own agy. Its sign-in is the user's: Windows keeps it for agy
-//! (the Credential Manager), which every agy of this user reads; where agy keeps it in a file instead, that file is
-//! shared (`crate::ai::share`). Every tool it would use is put to Isle first (`isle.exe --agy-guard`): only
-//! searching and reading the web pass.
-
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout};
@@ -175,9 +168,8 @@ pub fn forget(local: &Path, id: &str) {
         });
 }
 
-/// What `agy models` lists for this account (`id<TAB>name` lines; isled's agy.rs `models`), run in Isle's home for
-/// agy (in `local`) as every agy here, asking nothing of the AI. `None` when agy says it waits for a sign-in: it is
-/// ended there and then, never left waiting.
+/// What `agy models` lists for this account (`id<TAB>name` lines; isled's agy.rs `models`), run in Isle's home for agy
+/// (in `local`) as every agy here, asking nothing of the AI.
 pub(super) fn models(local: &Path) -> Result<Option<String>, String> {
     use std::io::Read;
     let launch = ai::launch_of("agy", &ai::places_here())

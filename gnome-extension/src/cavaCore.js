@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The parts of cava (https://github.com/karlstav/cava) that are only sums: the config Isle runs it with, and
-// one line of its output as levels. After @ProMaster420's cava code for Isle (#70).
-
 /** How many levels cava gives each frame: the wave's shape across the seekbar. */
 export const LEVELS = 16;
 /** Frames a second: the wave moves as smoothly as the island animates. */
@@ -51,8 +48,7 @@ export function parseFrame(line) {
 }
 
 /** How high the seekbar's wave stands at `t` (0..1 along its played part), 0..1: as loud as the music is overall,
- * shaped along the way by its bands. Cava's levels for music are small (mostly under 40 of 100) and uneven across
- * the bands, so they are taken by their root, and the loudest band counts everywhere; silence is flat. */
+ * shaped along the way by its bands. */
 export function waveLevel(levels, t, loudest = loudestOf(levels)) {
     if (!levels?.length)
         return 0;

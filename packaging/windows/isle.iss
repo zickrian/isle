@@ -1,7 +1,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 zickrian
 ;
-; Isle for Windows 11's setup (Inno Setup 6.6 or newer): for you alone, no administrator, in your own programs
+; Isle for Windows' setup (Inno Setup 6.6 or newer): for you alone, no administrator, in your own programs
 ; folder; a Start menu entry, Isle in Settings → Apps → Installed apps, and Isle in your sign-in's Run list if you
 ; want it. In a signed release, beside isle.exe goes Isle's identity package (Isle-identity.msix, signed with it, and
 ; the pictures its manifest names), which Isle registers as it starts so Windows lets it read notifications and
@@ -52,8 +52,8 @@ PrivilegesRequired=lowest
 ; x64 only (Isle isn't built for Arm yet; Windows on Arm runs it as x64).
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; Windows 11 (build 22000) and newer; on older Windows, Setup says so ([Messages]) and stops.
-MinVersion=10.0.22000
+; Windows 10 from version 2004 (build 19041) and Windows 11; on older Windows, Setup says so ([Messages]) and stops.
+MinVersion=10.0.19041
 ; One setup at a time.
 SetupMutex=IsleSetup.zickrian
 ; Isle is closed in PrepareToInstall below, not with AppMutex: its message can't be answered in a quiet update and
@@ -93,7 +93,7 @@ SignTool=isle
 #endif
 
 [Messages]
-WinVersionTooLowError=Isle needs Windows 11.
+WinVersionTooLowError=Isle needs Windows 10 (version 2004 or newer) or Windows 11.
 WizardInfoBefore=License
 InfoBeforeLabel=Isle is free software: you may use, share and change it under the GNU General Public License, version 3 or later.
 InfoBeforeClickLabel=There is nothing to accept. Click Next to go on.

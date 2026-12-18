@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The shelf's Files tab. The `isle-shelf` helper draws it over this view for drag and
-// drop; both look the same tile for tile, so the hand-over cannot be seen. The names are only ever drawn here.
-
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -264,8 +261,7 @@ export const FilesView = GObject.registerClass({
         this._tiles.visible = items.length > 0;
         this._empty.visible = items.length === 0;
         // Under the helper's window each tile's picture and × stay laid out but unseen (hidden, the tab would shrink
-        // and the window go, blinking): the window draws them. The names are only ever drawn here, as the empty
-        // shelf's words: GTK breaks and draws text its own way, and a name changing as the window came in blinked.
+        // and the window go, blinking): the window draws them.
         for (const tile of this._tileFor.values())
             tile._frame.opacity = this._helperActive ? 0 : 255;
         this._updateEmptyText();
@@ -413,8 +409,6 @@ export const FilesView = GObject.registerClass({
         // Measured in the label's own font, known once styled.
         text.connect_after('style-changed', () => (text.text = splitAtExtension(text, name, px(NAME_WIDTH))));
         // Two lines' room, a shorter name in its middle, as the helper's (crates/isle-shelf).
-        // The label is given its lines' height whole: on GNOME 50 and later it measures one, and a long name showed on
-        // one line here but two in the helper's window.
         const lines = new St.Widget({style_class: 'isle-shelf-name-lines', layout_manager: new Clutter.BinLayout()});
         lines.add_child(new Lines(text, 2, {x_expand: false, x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER}));

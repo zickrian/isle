@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Meeting links of the desktop's calendar events (Google Meet, Zoom, Teams, Webex), read from Evolution
-//! Data Server, where GNOME Shell's calendar gets them, so the island can offer to join.
-
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};

@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The AI plans' usage on Windows: read as isled reads it (`crate::usage`), on a thread of its own so the island
-//! never waits on a server, and handed to the island with a message when it changed. Claude Code's and Codex's
-//! sign-ins are read where they keep them in the user's folder, never renewed (that is each app's own to do) and
-//! never sent anywhere but their own server; agy is run hidden, only as the page opens. Nothing is read while
-//! Settings → AI Usage is off, or while the screen is locked.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -332,11 +326,8 @@ impl Io for WinIo {
         agy_program().is_some()
     }
 
-    /// What `agy --print /usage` says (agy 1.1.11 and newer answer from the quota, starting no model turn and
-    /// spending none of it): run hidden in Isle's home for agy, at most 30 seconds, then it and all it started are
-    /// ended. Signed out, agy would open a Google sign-in in the browser: it is not run where it cannot be signed
-    /// in, nor again after saying so until the user's own agy ran (`usage::agy_may_ask`), and it is ended as soon as
-    /// it starts one.
+    /// What `agy --print /usage` says (agy 1.1.11 and newer answer from the quota, starting no model turn and spending
+    /// none of it): run hidden in Isle's home for agy, at most 30 seconds, then it and all it started are ended.
     fn agy_usage(&mut self) -> Result<Value, AgyError> {
         let program = agy_program().ok_or(AgyError::Busy)?;
         let ran = usage::agy_last_ran(&self.homes.user);
@@ -462,9 +453,8 @@ fn agy_folder() -> PathBuf {
     super::paths::local().join("agy")
 }
 
-/// `agy`, on the PATH or where its installers put it (npm's, Bun's, Volta's, ~/.local/bin: Isle starts from the
-/// Run list or Explorer, whose PATH may lack what a terminal's adds), and how it is started: an npm or Bun shim as
-/// the script it names, run by Node, never through cmd.exe (`ai::launch_of`).
+/// `agy`, on the PATH or where its installers put it (npm's, Bun's, Volta's, ~/.local/bin: Isle starts from the Run
+/// list or Explorer, whose PATH may lack what a terminal's adds), and how it is started.
 fn agy_program() -> Option<ai::Launch> {
     let mut places = ai::places_here();
     // Volta's own folder, wherever it was put.
@@ -514,9 +504,7 @@ impl Drop for Job {
 }
 
 /// Runs `program` with `args` in `home` (Isle's home for agy: its home and working folder, as agy.rs's `isolated`),
-/// without a window, its updates off, its output read whole; `None` when it could not start or ran past `timeout`
-/// (then it is ended, and all it started). It is ended early, with what it said, once its stderr so far meets
-/// `stop` (agy starting a sign-in).
+/// without a window, its updates off, its output read whole; `None` when it could not start or ran past `timeout`.
 fn hidden(
     program: &ai::Launch,
     args: &[&str],
@@ -734,9 +722,7 @@ impl App {
         }
     }
 
-    /// The island opened, or turned its page: on the Usage page, fresh numbers, and its bars grow in. With no
-    /// plan found yet there is no such page to open: then who is signed in is looked at again, so a plan signed
-    /// in to since has its tab the next time, with nothing in Settings to switch off and on.
+    /// The island opened, or turned its page: on the Usage page, fresh numbers, and its bars grow in.
     pub(super) fn usage_opened(&mut self) {
         let open = self.island.state == State::Open;
         if open

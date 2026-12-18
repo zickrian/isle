@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Calendar as a widget shows it: the month, and the chosen day's events from the desktop's
-// calendars (GNOME Shell's event source) and Isle's own (isled, removable).
-
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -13,19 +10,17 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {REMINDER_LATE_MS, alarmKey, alarmsDone, nextEventAlarm, parseReminderId, spanOf, standsInFor}
-    from '../calendarRules.js';
-import {VERTICAL, iconSize, onUiScale, px, uiScale} from '../compat.js';
+import {REMINDER_LATE_MS, alarmKey, alarmsDone, nextEventAlarm, nextWholeHour, parseReminderId, spanOf, standsInFor,
+    suggestedTimes} from '../calendarRules.js';
+import {VERTICAL, cssLength, iconSize, onUiScale, px, uiScale} from '../compat.js';
 import * as Format from '../format.js';
 import {MonthGrid, addDays, busyDays, dayKey, startOfDay} from '../monthGrid.js';
-import {icon, iconButton, label, setEnabled} from '../widgets.js';
+import {Lines, icon, iconButton, label, setEnabled, wrapLines} from '../widgets.js';
 import * as WorldClocks from '../worldClocks.js';
 import {Page} from './page.js';
 
-/** The month grid's height, shared by its rows: what the page has under the title and weekdays (39 of its
- * 144 inside); sizes in CSS pixels (see `px`). Five weeks fill it, six take smaller days (`isle-cal-six-weeks`).
- * A taller page (Settings → Size) gives the grid its extra height and its days more room
- * (`isle-cal-tall`), rows no taller than TALL_ROW_HEIGHT. */
+/** The month grid's height, shared by its rows: what the page has under the title and weekdays (39 of its 144
+ * inside); sizes in CSS pixels (see `px`). Five weeks fill it, six take smaller days (`isle-cal-six-weeks`). */
 const GRID_HEIGHT = 105;
 const MAX_ROW_HEIGHT = 21;
 const STANDARD_PAGE_HEIGHT = 150;
@@ -36,6 +31,20 @@ const OWN_COLOR = [255, 159, 10];
 /** An event just added shows at once, faint, until its calendar lists it, or this long (ms) at most. */
 const PENDING_MS = 30000;
 const PENDING_OPACITY = 140;
+/** The day's list's padding under its last row, CSS px (`.isle-cal-events`). */
+const LIST_PADDING = 2;
+/** An event's title in the day's list wraps on up to this many lines, the last ending in "…". */
+const TITLE_LINES = 2;
+
+/** A row of the day's list, its least height its natural one: the scrolled list gives its rows their least, which a
+ * box counts with its title on one line. */
+const EventRow = GObject.registerClass(
+class EventRow extends St.BoxLayout {
+    vfunc_get_preferred_height(forWidth) {
+        const [, natural] = super.vfunc_get_preferred_height(forWidth);
+        return [natural, natural];
+    }
+});
 
 const wallTime = date => [date.getHours(), date.getMinutes()].map(n => String(n).padStart(2, '0')).join(':');
 
@@ -54,8 +63,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const ROW_ACTION_SIZE = 16;
 /** Cities the strip under the events names; the rest are counted ("+2"). */
 const STRIP_CITIES = 3;
-/** The time the line typed reads as shows this long (ms) after the last key. */
-const PREVIEW_DELAY_MS = 120;
 /** How long the field says an event was kept on this computer instead (ms). */
 const SAVED_HERE_MS = 4000;
 
@@ -119,8 +126,7 @@ const alarmed = new Set();
 const shown = new Set();
 
 // Signals: `event-soon` (json): an alarm due for an event with a time, {id, ownId, title, phase, start_ms, end_ms}:
-// `phase` 'advance' `alarmLead` minutes before it, 'start' as it starts; `id` is GNOME's (source, event and recurrence,
-// a line each), null for one of Isle's own, which has `ownId`.
+// `phase` 'advance' `alarmLead` minutes before it, 'start' as it starts; `id` is GNOME's.
 export const CalendarPage = GObject.registerClass({
     Signals: {'event-soon': {param_types: [GObject.TYPE_STRING]}},
 }, class CalendarPage extends Page {
@@ -160,8 +166,23 @@ export const CalendarPage = GObject.registerClass({
         this._editingTime = false;
         this._formKind = null;
 
-        /** CSS px the page asks for past its size's height for the time picker (see `_syncExtraHeight`). */
+        /** CSS px the page asks for past its size's height for the time picker and the title's 2nd line (see
+         * `_syncExtraHeight`). */
         this._timeExtra = 0;
+        /** The title as last kept (see `_fitTitle`), and the width its lines were counted at. */
+        this._title = '';
+        /** Stage px past the day's last row, so the list can start on a row when scrolled (see `_scrollTo`). */
+        this._listRoom = 0;
+        /** Whether something typed was refused for a 3rd line, so nothing more is taken (see `_fitTitle`). */
+        this._titleFull = false;
+        this._titleWidth = 0;
+        /** The title's width with no time being set, stage px: its narrowest, where its 2 lines are counted. */
+        this._narrowTitle = 0;
+        /** The title's height while it takes 2 lines, stage px; -1 on one line (see `_syncTitleHeight`). */
+        this._titleHeight = -1;
+        /** Whether the width was last measured with a time being set, and the title's room then (stage px). */
+        this._wide = false;
+        this._wideField = 0;
         /** The width the page needs, stage px (see `_syncNeededWidth`); null till measured. */
         this._neededWidth = null;
         this.add_child(this._monthColumn = this._buildMonth());
@@ -355,16 +376,26 @@ export const CalendarPage = GObject.registerClass({
         this._entry = new St.Entry({style_class: 'isle-entry isle-cal-add', can_focus: true, x_expand: true});
         this._entry.set_primary_icon(new St.Icon({gicon: icon('isle-plus-symbolic'), icon_size: iconSize(13), style_class: 'isle-task-add-icon'}));
         const text = this._entry.clutter_text;
+        // A text area of 2 rows at most (see `_fitTitle`); Enter still adds, as `activatable` stays on.
+        text.single_line_mode = false;
+        text.line_wrap = true;
+        text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
         text.connect('activate', () => this._add());
-        // How the line reads, as it is typed (see `_previewLine`).
+        text.connect('notify::allocation', () => {
+            if (!this._settingTime)
+                this._narrowTitle = text.allocation.get_width();
+            if (text.allocation.get_width() !== this._titleWidth)
+                this.later('title-height', 0, () => this._syncTitleHeight());
+        });
         text.connect('text-changed', () => {
+            if (!this._fitTitle())
+                return;
             // Nothing to add yet without a title: Add and All day wait for one.
             const titled = Boolean(this._entry.text.trim());
             if (this._addButton)
                 setEnabled(this._addButton, titled);
             if (this._allDay)
                 setEnabled(this._allDay, titled);
-            this.later('preview', PREVIEW_DELAY_MS, () => this._previewLine());
         });
         text.connect('key-press-event', (_text, event) => {
             if (event.get_key_symbol() !== Clutter.KEY_Escape)
@@ -383,10 +414,8 @@ export const CalendarPage = GObject.registerClass({
         this._target.add_child(this._targetName);
         this._target.add_child(new St.Icon({gicon: icon('isle-chevron-down-symbolic'), icon_size: iconSize(10),
             style_class: 'isle-cal-target-arrow', y_align: Clutter.ActorAlign.CENTER}));
-        // The end of the field: when the line typed takes place, then the chip (once there is a choice).
-        this._preview = label('', 'isle-cal-preview', {y_align: Clutter.ActorAlign.CENTER, visible: false});
+        // The end of the field: the chip (once there is a choice).
         const end = new St.BoxLayout({style_class: 'isle-cal-field-end', y_align: Clutter.ActorAlign.CENTER});
-        end.add_child(this._preview);
         end.add_child(this._target);
         this._entry.set_secondary_icon(end);
         this._entry.connect('secondary-icon-clicked', () => {
@@ -760,11 +789,9 @@ export const CalendarPage = GObject.registerClass({
         // An offline calendar's draft stays in Isle until its calendar can take it.
         const waiting = (this.daemon.state.events ?? []).some(event => event.send && event.title === this._savedHereTitle &&
             event.date === dayKey(day));
-        // "1 PM" or "12:30", as the clock is set; written the way Isle reads it, not the locale's "12:30 p. m.". Short
-        // enough that the page needs no more than the usual open island (see `_syncNeededWidth`).
-        const lunch = Format.uses12Hour() ? '1 PM' : '12:30';
+        // Times only from the Time row: the field takes the title alone.
         const hint = Date.now() >= (this._savedHereUntil ?? 0)
-            ? `New event · “Lunch ${lunch}”`
+            ? 'New event'
             : waiting ? 'Offline · syncs once online' : 'Saved in Isle instead';
         // Set only when it changes: St makes the hint's label anew each time.
         if (this._entry.hint_text !== hint)
@@ -776,37 +803,64 @@ export const CalendarPage = GObject.registerClass({
         const day = this._selected;
         this._list.destroy_all_children();
         // Another day's list starts at its top.
-        if (day.getTime() !== this._listedDay?.getTime())
+        if (day.getTime() !== this._listedDay?.getTime()) {
             this._scroll.vadjustment.value = 0;
+            this._listRoom = 0;
+            this._list.style = null;
+        }
         this._listedDay = day;
         const now = new Date();
         // Keep the same action slots in each row so their times line up.
-        const hasActions = events.some(event => event.ownId !== null);
+        const hasActions = events.some(event => event.ownId !== null || event.desktop);
         const hasEdits = events.some(editable);
         // The one just added, scrolled to once laid out: as added, or as its calendar lists it already.
         const reveal = this._reveal && (events.find(event => event.pending === this._reveal) ??
             events.find(event => !event.pending && sameEvent(event, this._reveal)));
+        // Not on the list (it could not be added): none to show.
+        if (!reveal)
+            this._reveal = null;
         for (const event of events) {
             const row = this._eventRow(event, now, hasActions, hasEdits);
             this._list.add_child(row);
             if (event === reveal) {
-                this._reveal = null;
-                // Drawn again meanwhile (its calendar answered), the row is gone: nothing to scroll to.
+                // Drawn again meanwhile (its calendar answered at once), the row is gone: the new list scrolls to it.
+                // Not laid out yet (the island still moving): a while later, not to its place at 0.
                 let gone = false;
                 row.connect('destroy', () => (gone = true));
-                this.later('reveal', 40, () => !gone && this._scrollTo(row));
+                const scroll = tries => this.later('reveal', 40, () => {
+                    if (gone)
+                        return;
+                    if (!row.has_allocation() && tries > 0) {
+                        scroll(tries - 1);
+                        return;
+                    }
+                    this._reveal = null;
+                    this._scrollTo(row);
+                });
+                scroll(10);
             }
         }
         this._syncListShown(events.length);
     }
 
-    /** Scrolls the list just enough to show `row` whole. */
+    /** Scrolls the list just enough to show `row` whole, starting on a row: no sliver of one above under the add row
+     * or the Time row. */
     _scrollTo(row) {
         if (row.get_parent() !== this._list)
             return;
         const adjustment = this._scroll.vadjustment;
         const top = row.y, bottom = row.y + row.height;
-        const value = Math.min(Math.max(adjustment.value, bottom - adjustment.page_size), top);
+        let value = Math.min(Math.max(adjustment.value, bottom - adjustment.page_size), top);
+        if (value > adjustment.value) {
+            value = Math.min(top, this._list.get_children().find(child => child.y >= value - 0.5)?.y ?? value);
+            // Room past the last row to start there, as the list's padding; kept for the day, as its list is drawn
+            // again.
+            const room = Math.max(0, value + adjustment.page_size - (adjustment.upper - this._listRoom));
+            if (room !== this._listRoom) {
+                this._listRoom = room;
+                this._list.style = `padding-bottom: ${cssLength(LIST_PADDING + room / uiScale())};`;
+            }
+        }
         if (value !== adjustment.value)
             adjustment.ease(value, {duration: 200, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
     }
@@ -825,8 +879,8 @@ export const CalendarPage = GObject.registerClass({
     }
 
     /** As wide as its month, the day's header, the add row (the field's example whole, the time and Add) and the
-     * time picker take side by side, at the least the usual open island: the island widens to it, so no word on the
-     * page is ever cut short. The day's events are left out: their titles may be cut. */
+     * time picker take side by side, at the least the usual open island: the island widens to it. While a time is
+     * set, room for the Time button's widest caption too (see `_settingTime`). */
     get preferredWidth() {
         return this._neededWidth;
     }
@@ -835,23 +889,41 @@ export const CalendarPage = GObject.registerClass({
     _syncNeededWidth() {
         if (!this.get_stage())
             return;
-        // Measured again only when what it measures may be another width: its words, what shows, the type's size
-        // and the scale. Opening the page or picking a day (each restyles it) changes none of them.
-        // What is typed is left out, and the preview of when it takes place that comes with it: a title longer than
-        // the example scrolls in its field rather than widen the page.
+        // Measured again only when what it measures may be another width: its words, what shows, the type's size and
+        // the scale. Opening the page or picking a day (each restyles it) changes none of them.
+        // Not the Time button's caption: while a time is set the page has room for its widest, never moving per key.
+        const wide = this._settingTime;
+        if (wide !== this._wide) {
+            this._wide = wide;
+            // The title's room as the Time row opens, kept while a time is set: a title of 2 lines stays 2.
+            this._wideField = wide && this._entry.text ? this._entry.clutter_text.allocation.get_width() : 0;
+        }
         const key = [this._dayName.text, this._todayButton.visible, this._doneButton.visible, this._worldButton.visible,
-            this._entry.hint_text, this._target.visible, this._targetName.text, this._clockButton.caption.text, this._worldStrip.visible, this._cities.map(city => city.name).join(),
-            this._dayName.get_theme_node().get_font().to_string(), uiScale()].join('\u001f');
+            this._entry.hint_text, this._target.visible, this._targetName.text, this._worldStrip.visible, this._cities.map(city => city.name).join(),
+            this._dayName.get_theme_node().get_font().to_string(), uiScale(), wide, Format.uses12Hour()].join('\u001f');
         if (key === this._widthKey)
             return;
         this._widthKey = key;
         const natural = actor => actor.get_preferred_width(-1)[1];
-        // The add row as wide as it is with the field empty, holding its example, whatever is typed in it (no hint
-        // yet before the day's line is first set).
+        // The add row with the field holding its example (or its room as the Time row opened), whatever is typed in it
+        // (no hint yet before the day's line is first set), and the Time button saying "Time" or its widest.
         const hint = this._entry.hint_actor;
-        const typed = (hint ? Math.max(0, natural(this._entry.clutter_text) - natural(hint)) : 0) +
-            (this._preview.visible ? natural(this._preview) : 0);
-        const parts = [natural(this._dayHeader), natural(this._addRow) - typed, natural(this._timeEditor)];
+        const typed = hint ? Math.max(natural(this._entry.clutter_text), natural(hint)) -
+            Math.max(natural(hint), wide ? this._wideField : 0) : 0;
+        // Measured with the caption's own layout (its type and features), at the display's scale.
+        const caption = this._clockButton.caption.clutter_text;
+        const layout = caption.get_layout().copy();
+        layout.set_width(-1);
+        layout.set_ellipsize(Pango.EllipsizeMode.NONE);
+        const captionWidth = shown => {
+            layout.set_text(shown, -1);
+            return layout.get_pixel_size()[0] / caption.get_resource_scale();
+        };
+        const past = typed + captionWidth(caption.text) - (wide ? this._widestCaption(captionWidth) : captionWidth('Time'));
+        // The Time row only while a time is set: hidden, it must not set the usual width (it differed after one opening).
+        const parts = [natural(this._dayHeader), natural(this._addRow) - past];
+        if (wide)
+            parts.push(natural(this._timeEditor));
         if (this._worldStrip.visible)
             parts.push(natural(this._worldStrip));
         const width = this.get_theme_node().get_horizontal_padding() + natural(this._monthColumn) +
@@ -863,20 +935,139 @@ export const CalendarPage = GObject.registerClass({
         this.emit('width-changed');
     }
 
+    /** Whether a time is being set: from the Time row opening until the event is added, or the row closes with no
+     * time in it. */
+    get _settingTime() {
+        return this._editingTime || this._quickTime !== null;
+    }
+
+    /** The Time button's widest caption as `width` measures it: "Check time", "All day", or the widest time or
+     * range the clock writes (each hour at the widest minute). Measured again only for another type or clock. */
+    _widestCaption(width) {
+        const key = [this._clockButton.caption.get_theme_node().get_font().to_string(), uiScale(), Format.uses12Hour()].join();
+        if (key === this._widestCaptionKey)
+            return this._widestCaptionWidth;
+        const day = startOfDay(new Date());
+        const minute = Array.from({length: 60}, (_, n) => String(n).padStart(2, '0'))
+            .reduce((widest, next) => (width(next) > width(widest) ? next : widest));
+        const times = Array.from({length: 24}, (_, hour) => atTime(day, `${hour}:${minute}`));
+        let widest = Math.max(width('Check time'), width('All day'), ...times.map(time => width(timeText(time))));
+        for (const [i, start] of times.entries()) {
+            for (const end of times.slice(i))
+                widest = Math.max(widest, width(rangeText(start, end)));
+        }
+        this._widestCaptionKey = key;
+        this._widestCaptionWidth = widest;
+        return widest;
+    }
+
+    /** Keeps the title to 2 lines, as a text area of 2 rows: newlines (pasted) become spaces, and what would make a
+     * 3rd line is refused, a paste cut to what fits at a word's end where it can, and nothing more taken until the
+     * title gets shorter. False while it puts the title right (a change of its own). */
+    _fitTitle() {
+        if (this._fittingTitle)
+            return false;
+        const text = this._entry.clutter_text;
+        const value = text.text.replace(/\r\n?|\n/g, ' ');
+        this._titleWidth = text.allocation.get_width();
+        // Counted at the field's narrowest (no time being set), so what is kept while the page is wide still takes
+        // 2 lines once it narrows.
+        const width = this._settingTime && this._narrowTitle > 0 ? Math.min(this._titleWidth, this._narrowTitle) : this._titleWidth;
+        const fits = shown => width <= 0 || this._titleLayout(shown, width).get_line_count() <= 2;
+        const [before, after] = [Array.from(this._title), Array.from(value)];
+        // Once something was refused, nothing more gets in (a narrower letter would, mangling the word) until the
+        // title gets shorter.
+        if (after.length < before.length)
+            this._titleFull = false;
+        if (value !== text.text || !fits(value) || (this._titleFull && after.length > before.length)) {
+            // What was put in: what differs from the title kept, by characters (as the cursor counts).
+            let head = 0;
+            while (head < before.length && head < after.length && before[head] === after[head])
+                head++;
+            let tail = 0;
+            while (tail < before.length - head && tail < after.length - head &&
+                before[before.length - 1 - tail] === after[after.length - 1 - tail])
+                tail++;
+            const added = after.slice(head, after.length - tail);
+            const shown = count => [...after.slice(0, head), ...added.slice(0, count), ...after.slice(after.length - tail)].join('');
+            let [low, high] = [0, this._titleFull ? 0 : added.length];
+            while (low < high) {
+                const middle = Math.ceil((low + high) / 2);
+                if (fits(shown(middle)))
+                    low = middle;
+                else
+                    high = middle - 1;
+            }
+            if (low < added.length) {
+                this._titleFull = true;
+                // A paste cut at a word's end, where what fits has one.
+                const space = /\s/;
+                let end = low;
+                while (end > 0 && !space.test(added[end]) && !space.test(added[end - 1]))
+                    end--;
+                if (end > 0)
+                    low = end;
+            }
+            this._fittingTitle = true;
+            text.text = shown(low);
+            text.set_cursor_position(head + low);
+            text.set_selection_bound(head + low);
+            this._fittingTitle = false;
+        }
+        this._title = text.text;
+        this._syncTitleHeight();
+        return true;
+    }
+
+    /** `shown` laid out as the title field lays it out: its own layout (its type, wrapped at `width`, its own by
+     * default, at the display's scale `text.get_resource_scale()`). */
+    _titleLayout(shown, width = this._titleWidth) {
+        const text = this._entry.clutter_text;
+        const layout = text.get_layout().copy();
+        layout.set_text(shown, -1);
+        layout.set_width(width > 0 ? Math.floor(width * text.get_resource_scale() * Pango.SCALE) : -1);
+        return layout;
+    }
+
+    /** The title field as tall as its lines (1 or 2), its text and caret centred in it; the page grows with it. */
+    _syncTitleHeight() {
+        const text = this._entry.clutter_text;
+        this._titleWidth = text.allocation.get_width();
+        const layout = this._titleLayout(this._entry.text);
+        const two = this._titleWidth > 0 && layout.get_line_count() > 1;
+        const scale = text.get_resource_scale();
+        const height = two ? Math.ceil(layout.get_pixel_size()[1] / scale) : -1;
+        if (height === this._titleHeight)
+            return;
+        this._titleHeight = height;
+        text.height = height;
+        const one = this._titleLayout('').get_pixel_size()[1] / scale;
+        this._entry.height = two ? Math.round(this._entry.get_theme_node().get_height() + height - one) : -1;
+        if (two)
+            this._entry.add_style_class_name('isle-cal-add-tall');
+        else
+            this._entry.remove_style_class_name('isle-cal-add-tall');
+        this._syncExtraHeight();
+    }
+
     get extraHeight() {
         return this._timeExtra;
     }
 
-    /** The time picker open takes no room from the day's events: the page grows by as much of its height as they
-     * would lose (none on a page that has room to spare), and back once it closes. */
+    /** The time picker open, or the title's 2nd line, takes no room from the day's events: the page grows by as much
+     * of their height as the list would lose (none on a page that has room to spare), and back once they go. */
     _syncExtraHeight() {
         let extra = 0;
-        if (this._timeEditor.visible && this._scroll.visible && this.get_stage()) {
+        const editor = this._timeEditor.visible
+            ? this._timeEditor.get_preferred_height(-1)[1] + this._agenda.get_theme_node().get_length('spacing') : 0;
+        const title = this._addRow.visible && this._titleHeight !== -1
+            ? this._entry.height - this._entry.get_theme_node().get_height() : 0;
+        if ((editor || title) && this.get_stage()) {
             const scale = uiScale();
             const room = (this.pageHeight - this._timeExtra) * scale - this.get_theme_node().get_vertical_padding();
-            const needed = this._agenda.get_preferred_height(-1)[1];
-            const editor = this._timeEditor.get_preferred_height(-1)[1] + this._agenda.get_theme_node().get_length('spacing');
-            extra = Math.ceil(Math.min(editor, Math.max(0, needed - room)) / scale / 2) * 2;
+            // At its width: with none, a title on 2 lines would count as one.
+            const needed = this._agenda.get_preferred_height(this._agenda.allocation.get_width() || -1)[1];
+            extra = Math.ceil(Math.min(editor + title, Math.max(0, needed - room)) / scale / 2) * 2;
         }
         if (extra === this._timeExtra)
             return;
@@ -954,6 +1145,7 @@ export const CalendarPage = GObject.registerClass({
         this._syncNoAccounts();
         this._targetName.text = target ? shortName(target.name) : 'Isle';
         this._targetDot.style = `background-color: ${target?.color || cssColor(target ? SYSTEM_COLOR : OWN_COLOR)};`;
+        this._syncNeededWidth();
         if (!this._calendars.length && this._picking)
             this._setPicking(false);
         else if (this._picking)
@@ -1020,9 +1212,9 @@ export const CalendarPage = GObject.registerClass({
         return row;
     }
 
-    /** A row: its calendar's colour as a dot, title, time, and × for Isle's own. */
+    /** A row with its calendar colour, title, time and any actions its calendar allows. */
     _eventRow(event, now, hasActions, hasEdits) {
-        const row = new St.BoxLayout({style_class: 'isle-cal-event', reactive: event.ownId !== null});
+        const row = new EventRow({style_class: 'isle-cal-event', reactive: event.ownId !== null});
         // Finished ones recede; one just added is faint until its calendar has it.
         const over = !event.allDay && (event.end ?? event.start) < now;
         if (event.pending)
@@ -1033,9 +1225,10 @@ export const CalendarPage = GObject.registerClass({
         row.add_child(new St.Widget({style_class: `isle-cal-event-dot${event.waiting ? ' waiting' : ''}`,
             style: `${event.waiting ? 'border-color' : 'background-color'}: ${cssColor(event.color)};`,
             y_align: Clutter.ActorAlign.CENTER}));
-        const title = label(event.title, 'isle-cal-event-title', {x_expand: true});
-        title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        row.add_child(title);
+        // Filling its lines' height: given only its own (one line), it would show one.
+        const title = label(event.title, 'isle-cal-event-title', {y_align: Clutter.ActorAlign.FILL});
+        wrapLines(title, Pango.EllipsizeMode.END);
+        row.add_child(new Lines(title, TITLE_LINES, {y_align: Clutter.ActorAlign.CENTER}));
 
         let when = 'All day';
         if (!event.allDay) {
@@ -1063,10 +1256,45 @@ export const CalendarPage = GObject.registerClass({
                 await this.daemon.call('calendar', 'Remove', event.ownId);
                 removing = false;
             }, {size: ROW_ACTION_SIZE - 6, accessibleName: `Remove ${event.title}`}));
+        } else if (event.desktop) {
+            row.add_child(iconButton('isle-trash', 'isle-button-flat isle-task-remove',
+                () => this._confirmDesktopRemoval(event), {size: ROW_ACTION_SIZE - 6, accessibleName: `Delete ${event.title}`}));
         } else if (hasActions) {
             row.add_child(new St.Widget({width: px(ROW_ACTION_SIZE)}));
         }
         return row;
+    }
+
+    _confirmDesktopRemoval(event) {
+        const form = this._openForm('delete');
+        const title = label(`Delete “${event.title}”?`, 'isle-cal-event-title');
+        title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        form.add_child(title);
+
+        const {source, uid, name} = event.desktop;
+        const status = label(`Remove from ${name}`, 'isle-cal-field-label');
+        status.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        form.add_child(status);
+
+        const actions = new St.BoxLayout({style_class: 'isle-cal-controls', x_align: Clutter.ActorAlign.END});
+        const cancel = this._formButton('Cancel', () => this._closeForm());
+        const remove = this._formButton('Delete event', async () => {
+            setEnabled(remove, false);
+            status.text = 'Deleting…';
+            const {result, error} = await this.daemon.attemptQuietly('calendar', 'RemoveDesktop', source, uid);
+            if (this._destroyed || this._form.get_first_child() !== form)
+                return;
+            if (!result) {
+                status.text = error ? error[0].toUpperCase() + error.slice(1) : 'Could not delete event';
+                setEnabled(remove, true);
+                return;
+            }
+            this._closeForm();
+        });
+        actions.add_child(cancel);
+        actions.add_child(remove);
+        form.add_child(actions);
+        cancel.grab_key_focus();
     }
 
     _openAccounts() {
@@ -1236,10 +1464,20 @@ export const CalendarPage = GObject.registerClass({
         this._timeEditor.add_child(this._timeError);
         for (const entry of [this._startTime, this._endTime]) {
             entry.clutter_text.connect('text-changed', () => {
-                if (!this._syncingTime) {
-                    this._quickTime = {allDay: false, start: this._startTime.text, end: this._endTime.text};
-                    this._syncQuickTime();
+                if (this._syncingTime)
+                    return;
+                // A valid start with no end after it (none, or one not later): the next whole hour, never an end typed
+                // after the start.
+                const start = timeMinutes(this._startTime.text);
+                const end = timeMinutes(this._endTime.text);
+                const next = start === null ? null : nextWholeHour(start);
+                if (entry === this._startTime && next !== null && (!this._endTime.text.trim() || (end !== null && end <= start))) {
+                    this._syncingTime = true;
+                    this._endTime.text = timeField(next);
+                    this._syncingTime = false;
                 }
+                this._quickTime = {allDay: false, start: this._startTime.text, end: this._endTime.text};
+                this._syncQuickTime();
             });
             entry.clutter_text.connect('activate', () => this._add());
         }
@@ -1252,6 +1490,10 @@ export const CalendarPage = GObject.registerClass({
             this._clockButton.grab_key_focus();
         this._editingTime = editing;
         this._clockButton.checked = editing;
+        // Closed with no time in it: none kept, the button says "Time" again and the page is its usual width.
+        const time = this._quickTime;
+        if (!editing && time && !time.allDay && !time.start.trim() && !time.end.trim())
+            this._setQuickTime(null);
         this._syncListShown();
     }
 
@@ -1262,7 +1504,6 @@ export const CalendarPage = GObject.registerClass({
         this._endTime.text = time?.end ?? '';
         this._syncingTime = false;
         this._syncQuickTime();
-        this._previewLine();
     }
 
     _syncQuickTime() {
@@ -1288,23 +1529,18 @@ export const CalendarPage = GObject.registerClass({
         this._clockButton.caption.text = caption;
         this._clockButton.accessible_name = `Event time: ${caption}`;
         this._syncNeededWidth();
-        this._timeError.hide();
+        // Any change of time takes back the error Add gave, and the room its line took.
+        if (this._timeError.visible) {
+            this._timeError.hide();
+            this._syncExtraHeight();
+        }
     }
 
-    async _pickTime() {
+    _pickTime() {
         this._setEditingTime(!this._editingTime);
         if (!this._editingTime || this._quickTime)
             return;
-        const suggested = {start: '09:00', end: '10:00', allDay: false};
-        const draft = this._entry.text.trim();
-        this._setQuickTime(suggested);
-        if (!draft)
-            return;
-        const typed = await this._parse(draft);
-        if (this._destroyed || this._quickTime !== suggested || draft !== this._entry.text.trim() || !typed?.start)
-            return;
-        this._entry.text = typed.title;
-        this._setQuickTime({start: typed.start, end: typed.end ?? '', allDay: false});
+        this._setQuickTime({...suggestedTimes(new Date()), allDay: false});
     }
 
     // Doing
@@ -1353,9 +1589,10 @@ export const CalendarPage = GObject.registerClass({
             else if (to !== null && to <= from)
                 error = 'End time must be after start time';
             if (error) {
-                this._setEditingTime(true);
+                // Shown before the Time row is measured: the page grows by its line too (see `_syncExtraHeight`).
                 this._timeError.text = error;
                 this._timeError.show();
+                this._setEditingTime(true);
                 return;
             }
             start = timeField(from);
@@ -1371,12 +1608,11 @@ export const CalendarPage = GObject.registerClass({
         this._entry.text = '';
         this._setEditingTime(false);
         this._setQuickTime(null);
-        const adding = time === null ? this.daemon.addEvent(calendar, dayKey(day), text)
-            : this.daemon.call('calendar', 'AddDetails', calendar, dayKey(day), text, start, end);
+        const adding = this.daemon.call('calendar', 'AddDetails', calendar, dayKey(day), text, start, end);
         // To an account's calendar (in its colour), unless to Isle's own: picked, or no account at all.
         const desktop = calendar !== 'isle' && (this._calendars.length > 0 || this._colors.has(calendar));
         const color = desktop ? rgbOf(target?.color) ?? this._colors.get(calendar) ?? SYSTEM_COLOR : OWN_COLOR;
-        const event = time === null ? await this._parse(text) : {title: text, start, end};
+        const event = {title: text, start, end};
         const pending = this._showPending(event, day, {desktop, color});
         const result = await adding;
         if (this._destroyed)
@@ -1400,22 +1636,6 @@ export const CalendarPage = GObject.registerClass({
         }
     }
 
-    /** Shows in the field when the line typed takes place ("8:00 PM", "All day"), as isled reads it, so a
-     * time is never taken for another (a 12-hour clock's "8:00" is the morning's). */
-    async _previewLine() {
-        const typed = this._entry.text.trim();
-        const time = this._quickTime;
-        const event = time === null && typed ? await this._parse(typed) : null;
-        // A newer draft has its own preview.
-        if (this._destroyed || typed !== this._entry.text.trim() || time !== this._quickTime)
-            return;
-        const begin = startOfDay(this._selected);
-        const at = time => atTime(begin, time);
-        this._preview.text = !event ? '' : !event.start ? 'All day'
-            : event.end ? rangeText(at(event.start), at(event.end)) : timeText(at(event.start));
-        this._preview.visible = Boolean(this._preview.text);
-    }
-
     /** Shows the event while its calendar is saving it. */
     _showPending(event, day, {desktop, color}) {
         if (!event?.title || this._destroyed)
@@ -1435,20 +1655,6 @@ export const CalendarPage = GObject.registerClass({
         return pending;
     }
 
-    /** How isled reads `text` ({title, start, end}), or null: no title yet, or an isled without Parse, which
-     * is not asked again. Asked at each pause in typing, so a refusal is no failure to log. */
-    async _parse(text) {
-        if (this._noParse)
-            return null;
-        const {result, unknownMethod} = await this.daemon.attemptQuietly('calendar', 'Parse', text);
-        this._noParse = unknownMethod;
-        try {
-            return JSON.parse(result?.[0] ?? 'null');
-        } catch {
-            return null;
-        }
-    }
-
     /** Takes back an event shown as just added. */
     _dropPending(pending) {
         if (!pending)
@@ -1464,9 +1670,6 @@ export const CalendarPage = GObject.registerClass({
         this._entry.text = '';
         this._setEditingTime(false);
         this._setQuickTime(null);
-        this.cancel('preview');
-        this._preview.text = '';
-        this._preview.visible = false;
         if (hasFocus)
             this.emit('request-keyboard', false);
     }

@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The assistant's object shapes: written by scripts/bot-mascots.py, not by hand. Their outlines are those of
-// open-bot-avatar's definitions (MIT, © 2026 Dominik Scholz, github.com/DominikScholz/open-bot-avatar; see
-// NOTICE-open-bot-avatar.txt), drawn as Isle's bot draws any shape: 128 points round the body (x, y in its
-// radii, from its right, clockwise), where the eyes sit on it, and its own colours (`natural`: the face's, which
-// fills the body, then each other part's, as closed paths in the same radii, painted over it within the body).
-
 export const MASCOTS = {
     cat: {
         label: 'Cat',

@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! agy 1.5 and later keep their sign-in in the desktop's keyring (the Secret Service) rather than in a file, under a
-//! service of their own, which every agy of the user reads, Isle's in its own home too. Only whether that item is
-//! there is asked, by its attributes; the secret is never read. (Codex's keyring item is tied to its own folder, which
-//! Isle's Codex, in a home of its own sharing `auth.json`, would not find: it stays a file sign-in here.)
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 

@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The island's look, as GNOME's (gnome-extension/src/theme.js): Isle's own black, or glass over what is behind
-//! it, from clear (tint 0) to dark smoked glass (tint 100), blended the same way along the slider.
-
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::settings::Look;
@@ -37,6 +34,12 @@ pub struct Paint {
 pub struct Tone {
     pub lo: f64,
     pub span: f64,
+    /// Where the brightest thing behind the glass ends, and how soon it gets there: light l shows as
+    /// lo + (top - lo) × (1 - (1 - l)^curve), fitted to GNOME's `deep` and `knee` (theme.js); its colour kept
+    /// round that, `colour` times as far from it as it was (GNOME's span × saturation).
+    pub top: f64,
+    pub curve: f64,
+    pub colour: f64,
 }
 
 const CLEAR_FILL: Rgba = [0.03, 0.04, 0.05, 0.22];
@@ -45,18 +48,23 @@ const CLEAR_EDGE: (f64, f64) = (0.16, 0.1);
 const CLEAR_TONE: Tone = Tone {
     lo: 0.03,
     span: 0.64,
+    top: 0.337,
+    curve: 2.4,
+    colour: 0.7,
 };
 const DARK_FILL: Rgba = [0.02, 0.025, 0.03, 0.3];
-const DARK_SOLID: [f64; 3] = [0.06, 0.07, 0.07];
+pub const DARK_SOLID: [f64; 3] = [0.06, 0.07, 0.07];
 const DARK_EDGE: (f64, f64) = (0.07, 0.04);
 const DARK_TONE: Tone = Tone {
     lo: 0.0,
     span: 0.48,
+    top: 0.36,
+    curve: 1.6,
+    colour: 0.38,
 };
-/// Where Windows blurs nothing but lets windows be seen through (no graphics card): how opaque the glass's own
-/// colour is over what is behind, from the clearest glass to the darkest. What shows through is sharp, so it is
-/// only a tint of it: enough to tell a light window from a dark one, never its words through the island's own.
-const FALLBACK_HAZE: (f64, f64) = (0.9, 0.96);
+/// Where Windows blurs nothing but lets windows be seen through (no graphics card, Windows 10): how opaque the glass's own colour
+/// is over what is behind, from the clearest glass to the darkest.
+const FALLBACK_HAZE: (f64, f64) = (0.94, 0.98);
 /// A pill on black stands apart from what is behind it with a faint hairline (PILL_EDGE in island.js).
 pub const PILL_EDGE: Edge = Edge {
     color: [1.0, 1.0, 1.0],
@@ -139,8 +147,7 @@ pub fn on_accent() -> [f64; 3] {
 }
 
 /// A contrast theme's colours while one is on (Settings → Accessibility → Contrast themes): its window's, which the
-/// island is filled with, and its text's, which everything on it is written and drawn in. Packed as `pack` does, the
-/// top bit saying one is on.
+/// island is filled with, and its text's, which everything on it is written and drawn in.
 static CONTRAST: AtomicU32 = AtomicU32::new(0);
 static CONTRAST_INK: AtomicU32 = AtomicU32::new(0);
 const ON: u32 = 1 << 31;
@@ -171,9 +178,8 @@ pub fn set_contrast(colours: Option<([f64; 3], [f64; 3])>) -> bool {
     was != (ground, ink)
 }
 
-/// A colour the island draws, as a contrast theme shows it: Isle's greys run from the theme's window colour (black)
-/// to its text colour (white), so white words stay the words' colour and a dark button's grey a shade of the
-/// theme's window, whether the theme is dark or light; any other colour (the accent, red, a cover's) as it is.
+/// A colour the island draws, as a contrast theme shows it: Isle's greys run from the theme's window colour (black) to
+/// its text colour (white).
 pub fn themed(rgb: [f64; 3]) -> [f64; 3] {
     let Some((ground, ink)) = contrast() else {
         return rgb;
@@ -241,6 +247,9 @@ pub fn paint(look: Look, tint: u8) -> Paint {
             let tone = Tone {
                 lo: mix(CLEAR_TONE.lo, DARK_TONE.lo, late),
                 span: mix(CLEAR_TONE.span, DARK_TONE.span, late),
+                top: mix(CLEAR_TONE.top, DARK_TONE.top, late),
+                curve: mix(CLEAR_TONE.curve, DARK_TONE.curve, late),
+                colour: mix(CLEAR_TONE.colour, DARK_TONE.colour, late),
             };
             Paint {
                 fill,

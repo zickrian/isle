@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The System page's parsing and rate arithmetic: `gjs -m tests/extension/systemMonitor.gjs.js`.
-
 import Gio from 'gi://Gio';
 
 import {

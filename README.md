@@ -12,7 +12,7 @@ your screen.
 
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 ![GNOME Shell 46–51](https://img.shields.io/badge/GNOME%20Shell-46%E2%80%9351-4a86cf.svg)
-![Windows 11](https://img.shields.io/badge/Windows-11-0078d4.svg)
+![Windows](https://img.shields.io/badge/Windows-0078d4.svg)
 ![Rust 1.92+](https://img.shields.io/badge/Rust-1.92%2B-orange.svg)
 [![Buy me a coffee](https://img.shields.io/badge/support-buy%20me%20a%20coffee-ffdd00.svg)](https://sociabuzz.com/zickrian/tribe)
 
@@ -23,7 +23,7 @@ your screen.
 </div>
 
 Isle turns the centre of the top bar into a black notch: on Linux as a GNOME
-Shell extension, and on Windows 11 as an app of its own, hanging the same notch
+Shell extension, and on Windows as an app of its own, hanging the same notch
 from the top of the screen. At rest it shows the time and what is going on (a song, a timer, a
 recording, or two of them at once). Rest the pointer on it and it opens with spring physics into a
 small panel with tabs for each page, starting on Home: a card for each page you use, side by side, the
@@ -36,7 +36,7 @@ appear in the same place instead of in the middle of the screen.
 - [Preview](#preview)
 - [Requirements](#requirements)
 - [Installation](#installation)
-  - [Windows 11](#windows-11)
+  - [Windows](#windows)
 - [Usage](#usage)
 - [Settings](#settings)
 - [Voice assistant](#voice-assistant)
@@ -89,8 +89,8 @@ appear in the same place instead of in the middle of the screen.
 
 - **GNOME Shell 46 to 51** (Ubuntu 24.04 to 26.10, Fedora 40 to 45,
   Debian 13, …), on a 64-bit Intel or AMD PC (x86_64). Check with
-  `gnome-shell --version`. Or **Windows 11**, 64-bit: see
-  [Windows 11](#windows-11).
+  `gnome-shell --version`. Or **Windows**, 64-bit: see
+  [Windows](#windows).
 - `curl`, which most systems have (if not: `sudo apt install curl`). Install
   Isle as yourself, not with `sudo`.
 - For the voice assistant (optional): a microphone and
@@ -125,7 +125,7 @@ not appear.
 > look is the same on every desktop: a slim top bar with no colour of its
 > own, and the island as a black notch.
 
-### Windows 11
+### Windows
 
 Download the setup from [the website](https://zickrian.me/isle-site/), or
 `isle-<version>-windows-x64-setup.exe` from the newest
@@ -137,7 +137,8 @@ Windows may warn first: click More info, then Run anyway.
 
 On Windows the assistant answers with Claude Code, Codex or Antigravity, and
 Isle reads every app's notifications from Windows' own list once you turn that
-on. Remove it from Windows' Settings → Apps; it asks before removing your
+on. The Calendar page has Isle's own events; Windows' calendars (Outlook and the accounts in Windows' settings) show
+there too once Isle's releases are signed, as Windows reads them only for a signed app. Remove it from Windows' Settings → Apps; it asks before removing your
 settings. [docs/platforms.md](docs/platforms.md) has what Isle does on Windows,
 how it is built and how to check a setup is Isle's.
 
@@ -564,8 +565,8 @@ camera or the microphone itself.
 
 ## Calendar on GNOME
 
-Pick a day to see its events. Type a title and time in quick-add, or use **Time**
-to set a start and end (HH:MM) or All day. Choose the pencil on an event's row to update an Isle event or a
+Pick a day to see its events. Type a title, and use **Time** to set a start and end (HH:MM) or All day;
+without a time the event is all day. Choose the pencil on an event's row to update an Isle event or a
 non-repeating event on a connected calendar you can edit. For multi-day events,
 the editor can change the title. In Isle's alert settings, set **Minutes before
 an event** to 0 for a start-time alert only.
@@ -692,7 +693,7 @@ else lives in Rust behind a D-Bus API.
 | `crates/isle-daemon` | `isled`, the D-Bus service; `src/assistant` is the voice assistant (speech, the three AIs, the agent loop, its tools), `src/usage.rs` the AI usage, `src/agents` the AI agents' hooks, `src/meeting.rs` meeting links, `src/updates.rs` the look for new versions, and `src/caller.rs` who may call what. |
 | `crates/isle-shelf` | `isle-shelf`, the files tray's drag-and-drop window. |
 | `crates/isle-whisper` | `isle-whisper`, the voice assistant's speech recognition: whisper.cpp, on the GPU through Vulkan or on the processor. |
-| `crates/isle-windows` | Isle for Windows 11: the island drawn by Windows' own compositor. Its platform-free parts are tested on Linux too. |
+| `crates/isle-windows` | Isle for Windows: the island drawn by Windows' own compositor. Its platform-free parts are tested on Linux too. |
 | `gnome-extension` | The GNOME Shell extension; `src/actionRules.js` holds the assistant's rules that need no GNOME, so they are tested anywhere. |
 | `tests/extension` | Tests of the extension's GNOME-free parts (`node --test`, and `gjs -m` for those that use GLib). |
 | `data` | systemd and D-Bus activation files, and the Inter typeface. |

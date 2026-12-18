@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What the island says as the volume or the brightness change, for Caps Lock, and when the network drops: GNOME's
-//! alerts (gnome-extension/src/alerts.js: `osd`, `capsLock`, and `system`'s network), and how their level bar and
-//! speaker move (widgets.js: LevelBar, VolumeGlyph), worked out here without Windows.
-
 use std::time::{Duration, Instant};
 
 /// How long a level or Caps Lock alert shows (OSD_DURATION), and the network's (STATUS_DURATION).
@@ -74,9 +70,7 @@ pub fn volume(scalar: f32, muted: bool, device: &str) -> Reading {
 const BRIGHTNESS_STEP: u8 = 4;
 
 /// Whether a brightness change (`before` to `now`, 0 to 100) is the user's own, and so shown: any, unless Windows
-/// changes the brightness by itself with the light around (`adaptive`); then one that comes with the keyboard or
-/// the pointer in use (`input`: a slider dragged), or in one step no drift makes (a laptop's brightness keys,
-/// which many keyboards send past Windows' input, so `input` alone would miss them).
+/// changes the brightness by itself with the light around (`adaptive`).
 pub fn brightness_is_users(adaptive: bool, input: bool, before: Option<u8>, now: u8) -> bool {
     !adaptive || input || before.is_some_and(|before| before.abs_diff(now) >= BRIGHTNESS_STEP)
 }

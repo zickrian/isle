@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// How the clipboard tab shows its cards and a card its image's thumbnail, kept apart so tests run it anywhere (tests/).
-
 /** The card's picture in CSS px: `.isle-clip` inside its border, as tall as the Shelf page leaves it
  * (about 105). isled makes thumbnails at twice that (CARD_THUMB in its clipboard.rs) or smaller. */
 export const CARD_PICTURE = [136, 108];
@@ -11,8 +9,7 @@ export const LARGE_PICTURE = [166, 162];
 const THUMB_SCALE = 2;
 
 /** The `background-size` for a `width`×`height` px thumbnail at `density` screen pixels per CSS px, on a card whose
- * picture is `picture`: `cover` when it has the pixels for that, else one of its pixels per screen pixel, never
- * blown up. */
+ * picture is `picture`: `cover` when it has the pixels for that, else one of its pixels per screen pixel. */
 export function thumbSize(width, height, density, picture = CARD_PICTURE) {
     // An older isled's thumbnail, of no known size.
     if (!(width > 0 && height > 0))

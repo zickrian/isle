@@ -1,26 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Isle's package identity on Windows, and the rules for registering it. Windows lets only an app with a package
-//! identity read other apps' notifications (and the calendars); Isle is not a Store app, so its setup puts a small
-//! identity package beside isle.exe (`Isle-identity.msix`: a manifest and nothing else) and Isle registers it with
-//! its own folder as the package's place on disk.
-//!
-//! Windows 11 registers such a package only signed: an unsigned package may not start a program ("an unsigned
-//! package cannot include Executable activations", 0x80073D2B), and isle.exe's manifest can't name an unsigned
-//! package's publisher either (Windows won't start a program whose `<msix>` publisher holds the unsigned packages'
-//! OID). So the package's publisher is the subject of the certificate Isle's releases are signed with, which the
-//! release workflow gives the build as `ISLE_PUBLISHER`, and only a signed release's setup brings the package. A
-//! build without it (unsigned) runs without the identity, and says so where it matters; Developer Mode can still
-//! register the package's manifest by hand, to try it out (docs/platforms.md).
-//!
-//! The names here are the ones in the identity package's manifest (packaging/windows/identity/AppxManifest.xml)
-//! and in the `<msix>` element of isle.exe's own manifest (build.rs reads this file for it): Windows gives
-//! isle.exe the identity only when the three agree.
-//!
-//! Also the rules for Isle's updates on Windows (win/updates.rs does the work): when to look again, what is kept
-//! between looks, and a setup's published checksum. Here, without Windows, so they are tested on Linux too.
-
 /// The identity package's name (the manifest's `Identity Name`).
 pub const NAME: &str = "zickrian.Isle";
 /// Its publisher: the subject of the certificate a release is signed with (`ISLE_PUBLISHER`, as the build sees it),
@@ -152,9 +132,8 @@ pub fn plan(running: Option<&str>, ours: &str, beside: bool, tried: Option<&Trie
     }
 }
 
-/// Where Isle stands, once the plan is done (or there was none): from its identity now, whether the package is
-/// beside it, and whether this build is signed. With the package there and still no identity, Windows refused it:
-/// the plan registers a package it finds, so it was tried, and failed or was not given.
+/// Where Isle stands, once the plan is done (or there was none): from its identity now, whether the package is beside
+/// it, and whether this build is signed.
 pub fn status(running: Option<&str>, beside: bool, signed: bool) -> Status {
     match (running, beside) {
         (Some(_), _) => Status::Present,
@@ -179,8 +158,7 @@ pub fn numbered(version: &str) -> bool {
 }
 
 /// What Isle keeps between its looks for a new version (beside Settings, so a restart is no reason to ask GitHub
-/// again): when to look next (seconds since 1970), the newest version found, the newest it has told you of (as
-/// GNOME's `update-shown`: said once per version), and when GitHub last answered (Settings says it; 0 for never).
+/// again): when to look next (seconds since 1970), the newest version found, the newest it has told you of.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Looked {
     pub next: u64,
@@ -225,8 +203,7 @@ pub fn due(next: u64, now: u64) -> bool {
 }
 
 /// How long until the next look: a day after a look that found the newest release complete; an hour after one that
-/// found a newer release still being uploaded, or failed (longer if GitHub asked for it, `retry_after` seconds,
-/// though never past a day).
+/// found a newer release still being uploaded, or failed.
 pub fn wait(found: bool, uploading: bool, retry_after: u64) -> u64 {
     match (found, uploading) {
         (true, false) => DAY,

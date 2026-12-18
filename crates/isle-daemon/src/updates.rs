@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! A newer Isle: GitHub's newest release for Linux, looked up at most once a day while the extension wants it
-//! (Settings), so the island can say an update is out. Nothing is sent but the request itself. A release with
-//! no Linux package (one for Windows only) or a pre-release is passed over, whatever GitHub marks as latest.
-
 use std::sync::Arc;
 use std::time::Duration;
 

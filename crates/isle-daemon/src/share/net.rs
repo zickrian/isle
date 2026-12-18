@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Where phone sharing listens: one address on the local network (never every interface), how far
-//! that network looks to be trusted, and whether ufw may block it.
-
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::net::{IpAddr, Ipv4Addr};
@@ -83,10 +80,8 @@ pub fn lan() -> Option<Lan> {
     found.into_iter().next()
 }
 
-/// Resolves once sharing's network is not the one it started on: its address gone from its interface, or
-/// the connection on that interface another (a new network, even with the same address). Another device
-/// taking the default route, a VPN, NetworkManager restarting change nothing. Looked at as
-/// NetworkManager says a device or the connection changed (no polling); never without NetworkManager.
+/// Resolves once sharing's network is not the one it started on: its address gone from its interface, or the connection
+/// on that interface another (a new network, even with the same address).
 pub async fn network_changed(lan: Lan) {
     use futures_util::StreamExt;
     let Ok(bus) = zbus::Connection::system().await else {
@@ -338,9 +333,8 @@ fn path(all: &HashMap<String, OwnedValue>, key: &str) -> Option<OwnedObjectPath>
         .filter(|path| path.as_str() != "/")
 }
 
-/// The command that lets phones in, when ufw is on and drops what it is not told to let in. Its rules
-/// are root's to read, so whether one already allows `ports` can't be known; the island says it only
-/// until a phone gets through.
+/// The command that lets phones in, when ufw is on and drops what it is not told to let in. Its rules are root's to
+/// read, so whether one already allows `ports` can't be known; the island says it only until a phone gets through.
 pub fn ufw_hint(lan: &Lan, ports: (u16, u16)) -> Option<String> {
     let config = std::fs::read_to_string("/etc/ufw/ufw.conf").ok()?;
     let enabled = config

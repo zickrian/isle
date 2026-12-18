@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The Pomodoro timer, the Timer page. See docs/product-spec.md.
-
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
@@ -408,8 +406,7 @@ class TimerPage extends Page {
     }
 
     /** "More": every length and the switches in the steppers' and Start's place; ✓ puts them back. A number being
-     * typed is kept. Turned over from the keyboard, the keys go to the button in the other's place (✓, or "More"),
-     * so the same key turns it back. */
+     * typed is kept. */
     _showMore(more) {
         if (more === this._more)
             return;

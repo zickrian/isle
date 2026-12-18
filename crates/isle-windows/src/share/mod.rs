@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Sharing the Shelf with a phone: a QR code on the island opens a page in the phone's browser that lists the
-//! shelf's files and sends files to it. A small web server runs only while sharing, on the local network alone,
-//! behind a secret token and an Allow on the island (SECURITY.md).
-//!
-//! The same server as isled's on Linux (crates/isle-daemon/src/share/), its page, rules and protocol copied as they
-//! are: `session.rs` (tokens, phones and their asking codes, limits), `files.rs`, `http.rs`, `page.html`; only its
-//! waiting is plain threads on blocking sockets rather than tokio's tasks (`server.rs`), which Isle on Windows does
-//! without. What it needs of Windows (the network it is on, its trust) is in win/shelf/phone.rs.
-
 pub mod files;
 pub mod http;
 pub mod server;

@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! AI agent alerts: Claude Code and Codex, once the user turns them on, run `isled --agent-hook` when
-//! they need the user or finish, and the island shows it. The hooks live in each AI's own config.
-
 mod claude;
 mod codex;
 mod file;
@@ -149,9 +146,8 @@ fn isled_path() -> anyhow::Result<PathBuf> {
     Ok(std::fs::canonicalize(&exe).unwrap_or(exe))
 }
 
-/// One AI as Settings shows it: installed, and hooked; and when its config files last changed (ms since the
-/// epoch, 0 for none), so an edit is published too and the island tries a hook refused before (a file that was
-/// not JSON, fixed) without the user touching its switch.
+/// One AI as Settings shows it: installed, and hooked; and when its config files last changed (ms since the epoch, 0
+/// for none), so an edit is published too and the island tries a hook refused before.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 struct Status {
     found: bool,

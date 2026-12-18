@@ -1,16 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What the island is drawn with: one Direct3D device (the graphics card, or Windows' software one without it),
-//! Direct2D on it, DirectWrite with Windows' own type (Segoe UI Variable, so the island reads as part of Windows),
-//! and Windows' compositor, which puts the drawings on screen and moves them.
-//!
-//! The device can be lost: a driver updated or reset (TDR), the card removed, some laptops waking from sleep. Then
-//! drawing fails, or Direct3D signals `removed`; `recover` makes the devices anew and hands them to the
-//! compositor's graphics device (`SetRenderingDevice`), whose surfaces stay and are drawn again by their owners,
-//! after each drops what it kept on the old device (icons, covers, pictures). Text and shapes' outlines belong to
-//! no device and are kept.
-
 use std::cell::Cell;
 
 use windows::Foundation::Size;
@@ -196,8 +186,7 @@ impl Graphics {
     }
 
     /// Draws `part` of `surface` (all of it without one), cleared first, with `draw`, given a context whose origin is
-    /// still the surface's top left: what falls outside the part is left as it was. Only the part goes to the
-    /// compositor, so a small change to a big surface costs it little.
+    /// still the surface's top left: what falls outside the part is left as it was.
     pub fn draw_part(
         &self,
         surface: &CompositionDrawingSurface,
@@ -324,9 +313,8 @@ impl Graphics {
         }
     }
 
-    /// The island's text at `size` pixels and `weight` (300 to 700; 600 is its semibold): Windows 11's own type,
-    /// Segoe UI Variable, as the taskbar's clock and Settings are set, so the island reads as part of Windows. Its
-    /// cut for the size (small, text or display) is the font's own to pick (its optical size).
+    /// The island's text at `size` pixels and `weight` (300 to 700; 600 is its semibold): Windows 11's own type, Segoe
+    /// UI Variable, as the taskbar's clock and Settings are set, so the island reads as part of Windows.
     pub fn text(&self, size: f32, weight: f32) -> Result<IDWriteTextFormat3> {
         let axes = [DWRITE_FONT_AXIS_VALUE {
             axisTag: DWRITE_FONT_AXIS_TAG_WEIGHT,

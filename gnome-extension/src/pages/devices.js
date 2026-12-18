@@ -1,20 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The connected Bluetooth devices, a card each and every card alike: the device's icon on a tile, its name and
-// "Connected" (or "Low battery"), then its battery filled to the level, and the level. However many there are, the
-// cards start at the page's top: up to three, a row each across the page; from four, two side by side (an odd last
-// one across both), three rows to the page and the rest scrolling. Off until its switch in Settings is on; the tab
-// shows only while a device is connected. It changes only as isled's state does (BlueZ says when a level moves):
-// nothing is asked or timed here.
-
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {VERTICAL, px} from '../compat.js';
-import {LOW_BATTERY, deviceIcon, icon, label} from '../widgets.js';
+import {BATTERY_SIZES, LOW_BATTERY, shownPercent} from '../batteryRules.js';
+import {BatteryPill, deviceIcon, icon, label} from '../widgets.js';
 import {Page} from './page.js';
 
 /** Sizes in CSS pixels (see `px`): the room between cards, and the page's own top padding (`.isle-page`). */
@@ -93,37 +87,8 @@ class DeviceGrid extends Clutter.LayoutManager {
     }
 });
 
-// A battery on its side: a rounded outline, a nub at its end, filled from the left to the level.
-const BatteryBody = GObject.registerClass(
-class BatteryBody extends St.Widget {
-    _init() {
-        super._init({style_class: 'isle-device-battery-body', y_align: Clutter.ActorAlign.CENTER});
-        this._fill = new St.Widget({style_class: 'isle-device-battery-fill'});
-        this.add_child(this._fill);
-        this._level = 0;
-    }
-
-    /** 0 to 1. */
-    set level(level) {
-        if (level === this._level)
-            return;
-        this._level = level;
-        this.queue_relayout();
-    }
-
-    vfunc_allocate(box) {
-        this.set_allocation(box);
-        const inside = this.get_theme_node().get_content_box(box);
-        const [width, height] = inside.get_size();
-        // A sliver at least, so a nearly flat battery still shows its red.
-        const filled = Math.max(Math.round(width / 8), Math.round(width * this._level));
-        this._fill.allocate(Clutter.ActorBox.new(inside.x1, inside.y1, inside.x1 + filled, inside.y1 + height));
-    }
-});
-
 // One device: its icon on a tile, its name and "Connected" under it ("Low battery" in red when low), then its battery
-// and level, red when low; "No battery info" for a device that reports none. The name gives way ("…"): the battery and
-// the level keep their room.
+// with the level inside, red when low; "No battery info" for a device that reports none.
 const DeviceCard = GObject.registerClass(
 class DeviceCard extends St.BoxLayout {
     _init() {
@@ -144,13 +109,9 @@ class DeviceCard extends St.BoxLayout {
         texts.add_child(status);
 
         const power = new St.BoxLayout({style_class: 'isle-device-power', y_align: Clutter.ActorAlign.CENTER});
-        this._battery = new St.BoxLayout({style_class: 'isle-device-battery', y_align: Clutter.ActorAlign.CENTER});
-        this._body = new BatteryBody();
-        this._battery.add_child(this._body);
-        this._battery.add_child(new St.Widget({style_class: 'isle-device-battery-nub', y_align: Clutter.ActorAlign.CENTER}));
-        this._level = label('', 'isle-device-level', {y_align: Clutter.ActorAlign.CENTER});
+        this._battery = new BatteryPill(BATTERY_SIZES.devices);
         this._none = label('No battery info', 'isle-device-none', {y_align: Clutter.ActorAlign.CENTER});
-        for (const child of [this._battery, this._level, this._none])
+        for (const child of [this._battery, this._none])
             power.add_child(child);
 
         for (const child of [this._tile, texts, power])
@@ -159,21 +120,17 @@ class DeviceCard extends St.BoxLayout {
         this._percent = undefined;
     }
 
-    /** Shows `device` ({name, icon, battery}) as it is now; a new level only moves the fill and the number. */
+    /** Shows `device` ({name, icon, battery}) as it is now; a new level only redraws the battery. */
     update(device) {
         this._icon.gicon = icon(deviceIcon(device.icon));
         this._name.text = device.name;
-        const percent = device.battery ?? null;
+        const percent = shownPercent(device.battery);
         if (percent === this._percent)
             return;
         this._percent = percent;
         const known = percent !== null;
-        this._battery.visible = this._level.visible = known;
+        this._battery.setLevel(percent);
         this._none.visible = !known;
-        if (known) {
-            this._level.text = `${percent}%`;
-            this._body.level = Math.min(100, Math.max(0, percent)) / 100;
-        }
         const low = known && percent <= LOW_BATTERY;
         this._status.text = low ? 'Low battery' : 'Connected';
         if (low)

@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What Settings shows on Windows, as Windows 11's own Settings lays it out: sections listed on the left, each
-//! section's settings on the right in groups of rows, every row a name, a line saying what it does, and its
-//! control. Only what Isle on Windows does is here; the words are GNOME Settings' own where the setting is the same.
-
 use isle_assistant::provider::Provider;
 
 use crate::clock::Seconds;
@@ -123,8 +119,7 @@ pub enum Key {
     /// Kept by Windows (your Run list), not in Isle's file.
     StartWithWindows,
     /// GNOME's Island page: the notch's height, the song's title on the closed island, how long the pointer rests
-    /// before it opens, tabs turning on hover, hiding itself, its display, alerts over a full-screen app; and
-    /// Alerts → Music's new song.
+    /// before it opens, tabs turning on hover, hiding itself, its display, alerts over a full-screen app.
     SongTitle,
     HoverDelay,
     HoverTabs,
@@ -212,10 +207,8 @@ pub enum Key {
     BugReport,
 }
 
-/// What Settings says that is not a setting, as Isle last noted it (`note`): where updating stands and the time it
-/// is told by (seconds since 1970, and how far the clock here is ahead of UTC), whether the bug report was just
-/// copied, whether the assistant has a conversation to clear, and which of Claude Code and Codex are on this
-/// computer (`Agent::ALL`'s order) with why Isle's hook could not go into one, if it could not.
+/// What Settings says that is not a setting, as Isle last noted it (`note`): where updating stands and the time it is
+/// told by (seconds since 1970, and how far the clock here is ahead of UTC), whether the bug report was just copied.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Notes {
     pub update: crate::updating::UpdateNote,
@@ -273,9 +266,8 @@ const PROVIDERS: [(&str, &str); 3] = [
     ("agy", "Antigravity"),
 ];
 
-/// The AIs Settings offers: "auto" first, then only those of `installed` (their ids), as prefs.js offers only what
-/// is on the computer; and the one picked in Settings even if it has since been removed, so the row still says
-/// what is set (one Isle on Windows does not ask is never offered).
+/// The AIs Settings offers: "auto" first, then only those of `installed` (their ids), as prefs.js offers only what is
+/// on the computer; and the one picked in Settings even if it has since been removed.
 pub fn offered_providers(installed: &[&str], picked: &str) -> Vec<(&'static str, &'static str)> {
     let mut offered = vec![("auto", "Automatic")];
     offered.extend(
@@ -318,9 +310,7 @@ fn automatic_id() -> Option<&'static str> {
     crate::ai::automatic_here().map(|provider| provider.id())
 }
 
-/// `offered`'s names as a row's choices, Automatic with the AI it will ask (`automatic`). A row holds its choices
-/// for good, so each list is kept once made: there are only as many lists as sets of the three AIs, times which
-/// one Automatic asks.
+/// `offered`'s names as a row's choices, Automatic with the AI it will ask (`automatic`).
 fn provider_names(
     offered: &[(&'static str, &'static str)],
     automatic: Option<&str>,
@@ -558,31 +548,70 @@ fn assistant(settings: &Settings) -> Vec<Group> {
     let (model_names, model_about) = drawn_model_row(settings);
     let offered = offered_providers(&installed_ids(), &settings.voice_provider);
     let chat = self::notes().chat;
-    // What a person should know before asking (prefs.js's "About the AIs", said for Windows).
+    // What a person should know before asking (prefs.js's "About the AIs", said for Windows): which AIs Isle
+    // works with here, how each is installed and signed in to, and whose plan pays for the answers.
+    let installed = installed_ids();
+    let how = |id: &str, found: &'static str, install: &'static str| {
+        if installed.contains(&id) {
+            found
+        } else {
+            install
+        }
+    };
     let mut notes = vec![
         Row {
             key: Key::AboutAi(0),
-            title: "Your own AI, signed in as you",
-            subtitle: "Isle starts the AI program you installed; it has no AI and no account of its own",
+            title: "Three AIs work with Isle",
+            subtitle: "Claude Code, Codex (ChatGPT) and Antigravity. Install one, sign in, and Isle finds it",
             control: Control::Note,
         },
         Row {
             key: Key::AboutAi(1),
-            title: "What leaves this computer",
-            subtitle: "What you ask, and what you let it see above, goes to the AI you picked, nowhere else",
+            title: "Claude Code",
+            subtitle: how(
+                "claude",
+                "Installed on this PC. Not signed in yet? Run claude in a terminal",
+                "In PowerShell: irm https://claude.ai/install.ps1 | iex. Then run claude and sign in",
+            ),
             control: Control::Note,
         },
         Row {
             key: Key::AboutAi(2),
-            title: "Within your plan",
-            subtitle: "Each answer counts toward your own plan\u{2019}s limits with that AI",
+            title: "Codex (ChatGPT)",
+            subtitle: how(
+                "codex",
+                "Installed on this PC. Not signed in yet? Run codex login in a terminal",
+                "Install Node.js, then in a terminal: npm i -g @openai/codex. Then run codex login",
+            ),
+            control: Control::Note,
+        },
+        Row {
+            key: Key::AboutAi(3),
+            title: "Antigravity",
+            subtitle: how(
+                "agy",
+                "Installed on this PC. Not signed in yet? Run agy in a terminal",
+                "Get its installer at antigravity.google, then run agy and sign in with Google",
+            ),
+            control: Control::Note,
+        },
+        Row {
+            key: Key::AboutAi(4),
+            title: "Your own subscription",
+            subtitle: "Isle has no AI or account of its own: answers use your plan with that AI, and count toward it",
+            control: Control::Note,
+        },
+        Row {
+            key: Key::AboutAi(5),
+            title: "What leaves this computer",
+            subtitle: "What you ask, and what you let it see above, goes to the AI you picked, nowhere else",
             control: Control::Note,
         },
     ];
-    if installed_ids().contains(&"agy") {
+    if installed.contains(&"agy") {
         notes.push(Row {
-            key: Key::AboutAi(3),
-            title: "Antigravity",
+            key: Key::AboutAi(6),
+            title: "Antigravity\u{2019}s terms",
             subtitle: "Its terms bar third-party tools; Isle runs only the official agy, at your own risk",
             control: Control::Note,
         });
@@ -594,7 +623,11 @@ fn assistant(settings: &Settings) -> Vec<Group> {
                 Row {
                     key: Key::VoiceAssistant,
                     title: "AI Assistant",
-                    subtitle: "The shortcut and the \u{2726} in the open island. Off: Isle never asks an AI",
+                    subtitle: if installed.is_empty() {
+                        "Off until Isle finds an AI: install one of the three below"
+                    } else {
+                        "The shortcut and the \u{2726} in the open island. Off: Isle never asks an AI"
+                    },
                     control: Control::Switch,
                 },
                 Row {
@@ -1564,9 +1597,8 @@ fn usage_listed(settings: &Settings, found: &[&str]) -> Vec<&'static str> {
     listed
 }
 
-/// The AI Usage section (prefs.js's `_usagePage`), the plans `found` signed in on this computer listed (and one
-/// turned on but not found now, saying so): the switch, then while it is on each plan, how they show, their order
-/// (with more than one), and the warnings.
+/// The AI Usage section (prefs.js's `_usagePage`), the plans `found` signed in on this computer listed (and one turned
+/// on but not found now, saying so): the switch, then while it is on each plan, how they show, their order.
 fn usage_groups(settings: &Settings, found: &[&str]) -> Vec<Group> {
     let listed = usage_listed(settings, found);
     let mut show = vec![Row {
@@ -1777,7 +1809,8 @@ pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value 
         Key::ClipboardHistory => Value::On(settings.clipboard_history),
         Key::AgentClaude => Value::On(settings.agent_alerts_claude),
         Key::AgentCodex => Value::On(settings.agent_alerts_codex),
-        Key::VoiceAssistant => Value::On(settings.voice_assistant),
+        // Off while no AI is found, whatever is kept: on by itself once one is installed.
+        Key::VoiceAssistant => Value::On(settings.voice_assistant && !installed_ids().is_empty()),
         Key::VoiceShortcut => Value::Shortcut(settings.voice_shortcut.clone()),
         Key::VoiceProvider => Value::Chosen(place(
             &offered_providers(&installed_ids(), &settings.voice_provider),
@@ -1944,7 +1977,12 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
         (Key::ClipboardHistory, Value::On(on)) => next.clipboard_history = on,
         (Key::AgentClaude, Value::On(on)) => next.agent_alerts_claude = on,
         (Key::AgentCodex, Value::On(on)) => next.agent_alerts_codex = on,
-        (Key::VoiceAssistant, Value::On(on)) => next.voice_assistant = on,
+        // With no AI found it stays off, and what is kept stays as it was.
+        (Key::VoiceAssistant, Value::On(on)) => {
+            if !installed_ids().is_empty() {
+                next.voice_assistant = on;
+            }
+        }
         (Key::VoiceShortcut, Value::Shortcut(text)) => next.voice_shortcut = text,
         (Key::VoiceProvider, Value::Chosen(i)) => {
             let offered = offered_providers(&installed_ids(), &settings.voice_provider);
@@ -2215,7 +2253,14 @@ mod tests {
                             continue;
                         }
                         settings = set(&settings, row.key, v.clone());
-                        assert_eq!(value(row.key, &settings, false), v, "{:?}", row.key);
+                        // The assistant's switch stays off on a computer with no AI to ask.
+                        let wanted = match (row.key, &v) {
+                            (Key::VoiceAssistant, Value::On(_)) if installed_ids().is_empty() => {
+                                Value::On(false)
+                            }
+                            _ => v,
+                        };
+                        assert_eq!(value(row.key, &settings, false), wanted, "{:?}", row.key);
                     }
                 }
             }
@@ -2739,9 +2784,7 @@ mod tests {
     #[test]
     fn no_subtitle_is_cut_short() {
         // The words beside a row's control have the Settings window's width less the control's room (as
-        // `settings_window::draw_row` takes it): about 530 DIP less the room, at any scale (the window, its type
-        // and its controls scale together), and Segoe UI's 14 px letters average under 5.5 DIP. A choice keeps
-        // to 1.8.3's longest (its room is its word's).
+        // `settings_window::draw_row` takes it): about 530 DIP less the room, at any scale.
         let most = |control: &Control| {
             let room = match control {
                 Control::Switch => 100.0,

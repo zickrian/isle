@@ -1,17 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Notifications page (gnome-extension/src/pages/notifications.js): a heading with Do Not Disturb and Clear (and,
-//! while Do Not Disturb is on, what it does), over the notifications in Windows' own list as cards, newest first,
-//! scrolling with the wheel. A card shows its app's icon (or the notification's own picture), its title, what it
-//! says on up to three lines, its own buttons as far as Isle can press them, and how long ago it came; under the
-//! pointer the time gives way to its ×. Clicking a card opens what the notification says to open, else its app.
-//!
-//! Its tab always shows, as GNOME's does. An Isle Windows shares no notifications with (not signed) offers to read
-//! them from Windows' own list, once, with a button; where they can't be read at all (access not given in Windows'
-//! privacy settings, a list this Isle doesn't know), the page says so in their place, with the way to Windows'
-//! settings when there is one.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -33,9 +22,7 @@ use crate::win::graphics::Graphics;
 use crate::win::paint::{self, Text, color};
 use crate::win::text::{Style, Texts};
 
-/// The heading's row: its parts 8 px apart and 6 px over the list (`.isle-notifications-bar`). Do Not Disturb, a
-/// 13 px icon in a round button 6 px round it (`isle-button-round isle-button-small`, `size: 13`); Clear, its word
-/// 5 px above and below and 12 at its sides (`.isle-notifications-clear`).
+/// The heading's row: its parts 8 px apart and 6 px over the list (`.isle-notifications-bar`).
 const BAR_SPACING: f64 = 8.0;
 const BAR_BELOW: f64 = 6.0;
 const BELL_ICON: f64 = 13.0;
@@ -55,9 +42,8 @@ const SCROLL_PADDING: f64 = 6.0;
 const FADE: f64 = 18.0;
 const LIST_SPACING: f64 = 6.0;
 const LIST_BELOW: f64 = 8.0;
-/// A card: 12 px round (`.isle-notification-row`); its insides 8 px from its top and bottom and 10 from its sides,
-/// its parts 10 apart (`.isle-notification`); its texts 2 px apart (`.isle-notification-texts`), what it says on up
-/// to three lines (BODY_LINES).
+/// A card: 12 px round (`.isle-notification-row`); its insides 8 px from its top and bottom and 10 from its sides, its
+/// parts 10 apart (`.isle-notification`); its texts 2 px apart (`.isle-notification-texts`).
 const CARD_RADIUS: f64 = 12.0;
 const CARD_PADDING: (f64, f64) = (8.0, 10.0);
 const CARD_SPACING: f64 = 10.0;
@@ -402,9 +388,8 @@ impl NotificationsPage {
         )
     }
 
-    /// The page's height (CSS px) with Taller page's "Only as tall as needed", `width` wide (CSS px), at least
-    /// `normal` and at most `most`: from its cards' real heights, all of them, or down to the last that fits whole
-    /// (`notifications::fitted_page`). Measured as the page draws them, the bar and the note above.
+    /// The page's height (CSS px) with Taller page's "Only as tall as needed", `width` wide (CSS px), at least `normal`
+    /// and at most `most`: from its cards' real heights, all of them, or down to the last that fits whole.
     pub fn fitted_height(
         &self,
         graphics: &Graphics,

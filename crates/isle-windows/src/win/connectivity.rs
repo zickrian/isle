@@ -1,14 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The network dropping (`alert-network`): isled's network watch (crates/isle-daemon/src/system/network.rs) and
-//! alerts.js's `system`, which tells only of losing the connection ("Offline"), connecting being expected.
-//!
-//! Windows says when the network changes (NetworkInformation's NetworkStatusChanged); a thread of its own waits for
-//! that, lets the changes settle as isled does, and reads whether Windows has a connection (to the internet or the
-//! local network, as NetworkManager's "site"). Sleep drops the connection until the computer is awake again: as
-//! isled does, the first reading after sleeping or waking is never told.
-
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::channel;
 use std::time::Duration;

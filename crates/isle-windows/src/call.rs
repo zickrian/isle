@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What makes a call, as the GNOME island decides it (gnome-extension/src/callServices.js, and the rules of call.js),
-//! with nothing of Windows in it so it is tested on Linux: which apps are made for calls, which are browsers whose
-//! tabs may hold one, which call service a window's title names and whether it shows a call under way; when a call
-//! begins and ends as apps take and let go of the microphone (`Tracker`); and which window the call is in, as its
-//! tab moves between windows (`Follow`).
-
 /// The microphone must be held this long to count: sites open it briefly to ask for permission (START_DELAY_MS).
 pub const START_DELAY_MS: i64 = 2000;
 /// Held by no call yet known (a browser whose call's page may still come): looked at again this often
@@ -23,8 +17,7 @@ pub const RECHECK_MS: i64 = 500;
 pub const MOVE_WITHIN_MS: i64 = 2000;
 
 /// The Call page's preview of the call's window (pages/call.js): 128 px tall, as wide as the window's shape between 168
-/// and 228 (cropping what is wider), 196 while it shows only the app's icon (PREVIEW_HEIGHT, PREVIEW_MIN_WIDTH,
-/// PREVIEW_MAX_WIDTH, PLACEHOLDER_WIDTH).
+/// and 228 (cropping what is wider), 196 while it shows only the app's icon.
 pub const PREVIEW_HEIGHT: f64 = 128.0;
 const PREVIEW_MIN_WIDTH: f64 = 168.0;
 const PREVIEW_MAX_WIDTH: f64 = 228.0;
@@ -331,8 +324,6 @@ pub fn web_call_shown(windows: &[Window]) -> bool {
 }
 
 /// Of `windows`, the one a call that just began is in, or none when none names a service (`callWindowIndex`).
-/// WhatsApp Web open all day must not take a Meet call: a title showing a call under way comes first, then the
-/// window in front, then the most recently used.
 pub fn call_window_index(windows: &[Window]) -> Option<usize> {
     let mut best = None;
     let mut best_score = 0;
@@ -436,8 +427,7 @@ impl Tracker {
     }
 
     /// One look: `verdicts` of the recordings that could be a call's (in the system's order), `enabled` whether
-    /// Settings shows calls. A call begins once one of its recordings has been held long enough, and ends a while
-    /// after it is let go (at once, turned off in Settings).
+    /// Settings shows calls.
     pub fn step(&mut self, verdicts: &[(String, Verdict)], now: i64, enabled: bool) -> Step {
         let verdicts: &[(String, Verdict)] = if enabled { verdicts } else { &[] };
         if self.active {
@@ -511,8 +501,7 @@ impl Tracker {
 }
 
 /// Which window the call is in (call.js's `_chooseWindow` and the window and title signals it follows): one titled
-/// after a call service, else its app's window in front as it began. A guess gives way to a service's window;
-/// switching tabs moves nothing; a tab moved to another window is followed there.
+/// after a call service, else its app's window in front as it began.
 #[derive(Debug, Default)]
 pub struct Follow {
     pub window: Option<isize>,

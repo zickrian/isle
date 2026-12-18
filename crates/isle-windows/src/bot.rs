@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The assistant's character as numbers, the GNOME one's (gnome-extension/src/bot.js): its shapes, each 128 points
-//! round its outline so any two morph point by point; its colours (Natural, Isle's, or one of the user's own) and
-//! the glow it brings; its eyes and expressions, blinks, glances and gestures (a nod, a shake, a hop), moved on by
-//! `Bot::step`. What it looks like at a moment is a `Pose`, which `win/bot.rs` draws with Direct2D.
-//!
-//! Shapes and expressions after bloub (MIT, © 2026 Jérémy Perret, github.com/jeremy-prt/bloub); the object shapes
-//! after open-bot-avatar (MIT, © 2026 Dominik Scholz, github.com/DominikScholz/open-bot-avatar), read from the very
-//! file the GNOME extension ships (botMascots.js), so both draw the same ones.
-
 use std::f64::consts::PI;
 use std::sync::LazyLock;
 
@@ -19,9 +10,7 @@ pub const SAMPLES: usize = 128;
 /// Three calm colours, violet to blue to cyan: the island's light with the white bot (CLASSIC_GLOW).
 pub const CLASSIC_GLOW: [[f64; 3]; 3] = [[0.56, 0.4, 1.0], [0.27, 0.56, 1.0], [0.22, 0.84, 0.96]];
 
-/// Room past its box, as a part of its size, that a hop or a shake may take (ROOM in botIcon.js). Isle on Windows
-/// draws the bot straight onto the island, never into a box of its own, so nothing cuts it: callers that clip it to
-/// a rectangle grow the rectangle by this much.
+/// Room past its box, as a part of its size, that a hop or a shake may take (ROOM in botIcon.js).
 pub const ROOM: f64 = 0.12;
 
 /// The angle of each sample, its cosine and sine.
@@ -1433,9 +1422,8 @@ pub struct Pose {
     pub eyes: [EyePose; 2],
 }
 
-/// One eye as drawn (`_eye`): at `centre`, turned by `roll`, narrowed by `scale`, then tilted by `tilt`; `w` by
-/// `h`, its upper lid down to `open`, a capsule turning into a smiling arc as `curve` goes to 1; `lid` is the
-/// blink (1 open).
+/// One eye as drawn (`_eye`): at `centre`, turned by `roll`, narrowed by `scale`, then tilted by `tilt`; `w` by `h`,
+/// its upper lid down to `open`, a capsule turning into a smiling arc as `curve` goes to 1; `lid` is the blink.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EyePose {
     pub centre: (f64, f64),
@@ -1460,11 +1448,9 @@ pub struct Icon {
     playing: Option<(f64, f64)>,
 }
 
-/// How long a gesture plays, and how long it settles into a new pose (GESTURE_MS, SETTLE_S); while at work it
-/// blinks and glances this often (ALIVE_MS).
+/// How long a gesture plays, and how long it settles into a new pose (GESTURE_MS, SETTLE_S).
 pub const GESTURE_S: f64 = 0.75;
 const SETTLE_S: f64 = 0.7;
-pub const ALIVE_MS: u32 = 2600;
 
 impl Icon {
     pub fn new(shape: &str, palette: Palette) -> Self {

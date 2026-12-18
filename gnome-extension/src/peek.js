@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Short-lived alerts the island grows to show. An alert has a key (same key replaces), an icon, art, ring or bot, a
-// title and subtitle, tone, a value or level, actions, duration and priority; `setAlert` reads the rest.
-
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';

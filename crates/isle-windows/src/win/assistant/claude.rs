@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Claude Code on Windows, as isled asks it (`isle_assistant::claude`): stream-json print mode, one process per
-//! conversation, kept to the web tools, without the user's settings, hooks, memory or MCP servers.
-
 use std::io::{BufRead, Write};
 use std::process::Child;
 use std::sync::{Arc, Mutex};

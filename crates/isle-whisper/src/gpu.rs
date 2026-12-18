@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The GPUs ggml found (through Vulkan, when built with it), and the one speech runs on.
-
 use std::ffi::CStr;
 use std::os::raw::c_int;
 

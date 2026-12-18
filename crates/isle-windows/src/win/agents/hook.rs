@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! `isle.exe --agent-hook claude|codex`: run by the AI, it tells the running Isle on the pipe and asks the island
-//! about permissions, as isled's hook does on Linux (crates/isle-daemon/src/agents/hook.rs). It starts nothing of
-//! the island (no window, no graphics): it reads, asks, answers and ends. With no answer (no Isle running, none
-//! in time, answered in the terminal) it prints nothing, and the AI asks in its terminal.
-
 use std::io::Write;
 use std::time::Instant;
 
@@ -120,9 +115,8 @@ fn parents() -> Vec<u32> {
     chain
 }
 
-/// Whether Isle was started with nothing to do but its stdin a pipe: an AI that runs hooks through its shell and
-/// knows no arguments (an old Claude Code) ran the program alone. It ends at once rather than start the island
-/// inside a hook that would never end.
+/// Whether Isle was started with nothing to do but its stdin a pipe: an AI that runs hooks through its shell and knows
+/// no arguments (an old Claude Code) ran the program alone.
 pub fn piped_in() -> bool {
     use std::os::windows::io::AsRawHandle;
     let handle = HANDLE(std::io::stdin().as_raw_handle());

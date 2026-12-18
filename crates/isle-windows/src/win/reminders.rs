@@ -1,14 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What the Reminders page knows on Windows, and what the app does with its clicks, its fields and its times. The
-//! lists are `crate::reminders`' (kept as isled keeps them); those ticked off go once their day is over; a timed
-//! reminder due shows as GNOME's reminder alert (alerts.js's `reminder`) on time, the island closed or not, and one
-//! due while Isle was off shows as it starts. Nothing here waits on Windows: the lists are small files, read and
-//! written at once, on the island's thread. Their times (the next reminder, the next day) are a timer of Windows'
-//! thread pool set to a time on Windows' clock, so nothing wakes in between, and one due while the computer slept
-//! rings as it wakes.
-
 use std::ffi::c_void;
 use std::path::Path;
 
@@ -47,9 +39,8 @@ pub const MESSAGE: u32 = WM_APP + 7;
 const RANG: usize = 1;
 /// Its timers' ids on the island's window: 12 and 13.
 pub const TIMERS: [usize; 2] = [12, 13];
-/// A due reminder waiting for the island to show it (open, showing another alert), and the page's (a ticked
-/// reminder done lingering, or folded away). Only where Windows' thread pool has no timer for Isle, the lists'
-/// times too, in naps (reminders.js's MAX_NAP_MS: the computer's sleep stops a wait, not the wall clock).
+/// A due reminder waiting for the island to show it (open, showing another alert), and the page's (a ticked reminder
+/// done lingering, or folded away).
 const DUE_TIMER: usize = TIMERS[0];
 const PAGE_TIMER: usize = TIMERS[1];
 /// A reminder's alert shows this long (alerts.js's REMINDER_DURATION).
@@ -183,11 +174,6 @@ impl App {
                     self.reminders_saved();
                 }
             }
-            Ask::Done(id) => {
-                if self.reminders.todo.value.set_done(id, true, now_ms()) {
-                    self.reminders_saved();
-                }
-            }
         }
     }
 
@@ -294,8 +280,7 @@ impl App {
     }
 
     /// A timed reminder `delay_ms` from now: "remind me in ten minutes to…", as the assistant asks isled
-    /// (`Reminders1.Add`). Nothing else sets one, on GNOME as here. Its id; none when blank, when fifty wait
-    /// already, or more than a week away.
+    /// (`Reminders1.Add`). Nothing else sets one, on GNOME as here.
     pub(super) fn remind(&mut self, text: &str, delay_ms: i64) -> Option<u64> {
         let id =
             crate::reminders::remind(&mut self.reminders.timed.value, text, delay_ms, now_ms())?;
@@ -340,8 +325,7 @@ impl App {
     }
 
     /// The alert on show is a reminder and no one is there to see it: it stays, its time not running (alerts.js's
-    /// `sticky`, controller.js's `_timeAlert`), looked at again in a moment; once someone is back, it has its whole
-    /// time again. None when it may go.
+    /// `sticky`, controller.js's `_timeAlert`), looked at again in a moment; once someone is back.
     pub(super) fn reminder_waits(&mut self) -> Option<u32> {
         let reminder = self.island.state == State::Alert
             && self
@@ -420,9 +404,8 @@ impl App {
         self.reminders_wake(now);
     }
 
-    /// Each due reminder handed to the island as an alert, and kept until it was on screen (isled keeps it until
-    /// the island says so: reminders.js's `done`), so one that couldn't show (the island open, hidden by a game,
-    /// or many due at once) shows later.
+    /// Each due reminder handed to the island as an alert, and kept until it was on screen (isled keeps it until the
+    /// island says so: reminders.js's `done`), so one that couldn't show.
     fn reminders_alerts(&mut self, now: i64) {
         // One handed over is on show: seen now, with GNOME's chime (its `onShown`).
         if let Some(id) = self.reminder_on_show()

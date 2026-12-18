@@ -5,7 +5,7 @@
 
   Isle's identity package: a package with nothing in it but this manifest, whose files are Isle's own folder (its
   external location). Windows gives isle.exe this package's identity, so Isle may ask to read other apps'
-  notifications and the calendars, as an app from the Store may. Windows 11 registers it only signed (an unsigned
+  notifications and the calendars, as an app from the Store may. Windows registers it only signed (an unsigned
   package may not start a program), so its Publisher is the subject of the certificate Isle's releases are signed
   with: the release workflow writes that (ISLE_PUBLISHER) and Isle's version in, packs it (makeappx pack /nv) into
   Isle-identity.msix and signs it with isle.exe; the setup puts it beside isle.exe, and Isle registers it as it
@@ -33,7 +33,7 @@
     <Resource Language="en-us" />
   </Resources>
   <Dependencies>
-    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
   </Dependencies>
   <Capabilities>
     <uap:Capability Name="appointments" />

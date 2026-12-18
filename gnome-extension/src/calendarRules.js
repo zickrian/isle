@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The Calendar page's rules that need nothing of GNOME, kept apart so tests run them anywhere (tests/).
-
 /** A desktop reminder Isle's alert stands in for comes at most this long before the alert, or after the start. */
 export const REMINDER_EARLY_MS = 30 * 60 * 1000;
 export const REMINDER_LATE_MS = 15 * 60 * 1000;
@@ -29,9 +27,8 @@ export function alarmKey(event, phase) {
     return `${phase}:${occurrenceKey(event)}`;
 }
 
-/** The next alarm due among `events`, {event, phase, at (ms), key}, or null: 'advance' `leadMs` before an event with a
- * time (none with a lead of 0, or once it has started), 'start' at its start. One already in `alarmed` is done; one
- * whose start is a minute past (a computer that slept) is gone by. */
+/** The next alarm due among `events`, {event, phase, at (ms), key}, or null: 'advance' `leadMs` before an event with
+ * a time (none with a lead of 0, or once it has started), 'start' at its start. */
 export function nextEventAlarm(events, leadMs, now, alarmed) {
     let next = null;
     for (const event of events) {
@@ -94,4 +91,19 @@ export function standsInFor(reminder, events, {leadMs, now, alarmed, shown}) {
         const key = alarmKey(event, ahead > 0 ? 'advance' : 'start');
         return shown.has(key) || (!alarmed.has(key) && event.start.getTime() >= now);
     });
+}
+
+/** The end a start `start` minutes past midnight gets: the next whole hour, kept to the same day (23:59 at most), as
+ * the form's times are on the picked day; null at 23:59, with no minute after it. */
+export function nextWholeHour(start) {
+    return start < 23 * 60 + 59 ? Math.min((Math.floor(start / 60) + 1) * 60, 23 * 60 + 59) : null;
+}
+
+/** The Time form's first start and end, "HH:MM": now, so a new event never starts in the past, and the next whole
+ * hour (see `nextWholeHour`; none at 23:59). */
+export function suggestedTimes(now) {
+    const field = minutes => [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, '0')).join(':');
+    const start = now.getHours() * 60 + now.getMinutes();
+    const end = nextWholeHour(start);
+    return {start: field(start), end: end === null ? '' : field(end)};
 }

@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The voice assistant: turns a request into text and lets the AI the user picked (agy, Claude Code, Codex,
-//! Grok or opencode) answer it step by step, also once the island closes. Nothing runs between requests.
-
 mod agenda;
 mod agent;
 mod agy;
@@ -306,9 +303,8 @@ fn context(json: &str) -> fdo::Result<Context> {
 // Every method answers GNOME Shell only: the assistant types, opens and closes things on the user's behalf.
 #[interface(name = "io.github.zickrian.isle.Assistant1")]
 impl AssistantService {
-    /// Records a request and answers it; `context` is JSON
-    /// `{apps, provider, agy_model, claude_model, codex_model, grok_model, opencode_model, pi_model, whisper_model, language,
-    /// selection, …}`.
+    /// Records a request and answers it; `context` is JSON `{apps, provider, agy_model, claude_model, codex_model,
+    /// grok_model, opencode_model, pi_model, whisper_model, language, selection, …}`.
     async fn listen(
         &self,
         context_json: &str,
@@ -560,9 +556,8 @@ impl Session {
         if usable(&wanted) {
             return (wanted, None);
         }
-        // The plan's default, else another model it has. Never "" for Claude (its default may be Fable);
-        // "" is Codex's, Grok's and opencode's own default when nothing else is left, and agy's is always on
-        // its plan.
+        // The plan's default, else another model it has. Never "" for Claude (its default may be Fable); "" is Codex's,
+        // Grok's and opencode's own default when nothing else is left, and agy's is always on its plan.
         let claude = if provider == Provider::Claude {
             models::CLAUDE_ALIASES.as_slice()
         } else {

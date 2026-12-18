@@ -15,7 +15,7 @@ PackageUrl: https://github.com/zickrian/isle
 License: GPL-3.0-or-later
 LicenseUrl: https://github.com/zickrian/isle/blob/main/LICENSE
 Copyright: Copyright (C) 2026 zickrian
-ShortDescription: A dynamic island at the top of the screen, for Windows 11.
+ShortDescription: A dynamic island at the top of the screen, for Windows.
 Description: |-
   Music with synced lyrics, calls, notifications, a focus timer, reminders, a calendar that tells you when to join
   a meeting, a clipboard shelf, app usage, Claude Code and Codex asking you right there, and an assistant, in an

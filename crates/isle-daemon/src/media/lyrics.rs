@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Lyrics from LRCLIB (<https://lrclib.net>), a free database of synced lyrics,
-//! cached on disk so each song is only looked up once (a song without any, once a week). With
-//! Settings' say, a song LRCLIB has none for is looked up on NetEase too (see [`super::netease`]).
-
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};

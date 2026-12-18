@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Shelf's light while a file is dragged in (gnome-extension/src/dropLight.js): dark until the file is over the
-//! island, it rises from the island's edge, flares in the file's own colour as it lands, then sinks away. Its
-//! colours flow round the island's edge as the GNOME island's 'aura' tint (glow.js), which comes and goes over
-//! TINT_FADE's 300 and 500 ms (island.js). Times are milliseconds on a clock that only goes forward.
-
 use crate::spring::{Config, Spring, Surge};
 
 /// The system colours it flows in (palette.js), and CYAN.
@@ -36,9 +31,8 @@ const KICK: f64 = 9.0;
 const PEAK: f64 = 1.4;
 /// The swell's spring counts in thousandths: a spring rests within a quarter of its unit (made for pixels).
 const UNIT: f64 = 1000.0;
-/// The flare stays this long before it sinks; a drop let go waits this long for the file to land; once its colour
-/// is gone the light keeps moving this long while it fades; new colours flow in over about three times this (s)
-/// (FLARE_MS, LANDING_MS, FADE_MS, COLOR_EASE).
+/// The flare stays this long before it sinks; a drop let go waits this long for the file to land; once its colour is
+/// gone the light keeps moving this long while it fades; new colours flow in over about three times this (s).
 const FLARE_MS: f64 = 700.0;
 const LANDING_MS: f64 = 1500.0;
 const FADE_MS: f64 = 700.0;

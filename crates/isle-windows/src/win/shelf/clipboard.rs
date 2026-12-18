@@ -1,14 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The clipboard, for its history: each copy read on a thread of its own as Windows says the clipboard changed
-//! (gnome-extension/src/clipboard.js reads GNOME's), pictures kept as isled keeps them (crates/isle-daemon/src/
-//! clipboard.rs: `<hash>.png` and its card's `<hash>.card.png`), and an item put back.
-//!
-//! A copy a password manager marks as private is never kept: Windows' own marks (the formats its clipboard history
-//! honours, `ExcludeClipboardContentFromMonitorProcessing` and `CanIncludeInClipboardHistory` set to 0) and the older
-//! `Clipboard Viewer Ignore`, as GNOME honours `x-kde-passwordManagerHint`.
-
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};

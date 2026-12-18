@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The 'aura' light in numbers, as GNOME draws it (gnome-extension/src/glow.js): light rising from the island's
-//! edge, brightest along the bottom and gone by the top of the sides, its colours flowing round. An alert that asks
-//! or tells what an agent did glows in it, still (controller.js's ALERT_GLOW_TIME and ALERT_GLOW_LEVEL); one that
-//! waits for an answer breathes, one that tells something is done lights up once (island.js). Direct2D draws it
-//! from these (win/aura.rs).
-
 use std::time::Duration;
 
 /// Where in its flow, and how bright, the still glow of an alert is drawn (ALERT_GLOW_TIME, ALERT_GLOW_LEVEL).
@@ -45,9 +39,8 @@ pub fn knee(bloom: f64) -> f64 {
     RISE_AT_KNEE + BLOOM_LIFT * bloom.clamp(0.0, 1.0)
 }
 
-/// What a burst `bloom` (0..1: the assistant opening, a file landing) does to the light of a body `reach` pixels
-/// tall whose haze rests `rest` deep: how many times wider its soft strokes, how deep its haze, how many times
-/// fuller it is, and how much brighter the crisp line (glow.js's `rim`).
+/// What a burst `bloom` (0..1: the assistant opening, a file landing) does to the light of a body `reach` pixels tall
+/// whose haze rests `rest` deep: how many times wider its soft strokes, how deep its haze, how many times fuller it is.
 pub fn bloomed(bloom: f64, reach: f64, rest: f64) -> (f64, f64, f64, f64) {
     let burst = bloom.clamp(0.0, 1.0);
     (

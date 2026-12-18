@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Notifications: a heading with Do Not Disturb and Clear (and, while it is on, what still gets through),
-// over a list of cards, newest first. Click one to open it. See docs/product-spec.md.
-
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
@@ -146,6 +143,8 @@ class NotificationsPage extends Page {
         column.connect('notify::height', () => this._snapToRows());
         // Another width (the cards wrap to more lines, or fewer).
         column.connect('notify::width', () => this._snapWhenLaidOut());
+        // Shown again: cards that came or went while it was hidden were never measured.
+        column.connect('notify::mapped', () => column.mapped && this._snapWhenLaidOut());
         return column;
     }
 
@@ -186,9 +185,8 @@ class NotificationsPage extends Page {
             whole++;
         }
         const snapped = whole && whole < rows.length;
-        // Taller page, only as tall as needed: the page itself ends after the last whole card, the island's usual
-        // inset below it. The list's bottom padding goes too: it only ever shows empty space (the list clips to its
-        // content box), which would leave that inset 6 px wider; so does the fade that lay over it.
+        // Taller page, only as tall as needed: the page itself ends after the last whole card, the island's usual inset
+        // below it.
         const shrink = snapped && this._fitsRows;
         const height = !snapped ? -1
             : Math.floor(used + (shrink ? top : padding + spacing));
