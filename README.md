@@ -624,6 +624,26 @@ with firewalld on a zone that blocks them (Fedora Workstation's own does not),
 `sudo firewall-cmd --permanent --add-port=47830-47839/tcp && sudo firewall-cmd --reload`.
 Isle never changes the firewall itself, and listens only while you share.
 
+**A Bluetooth headset shows "No battery info".** Isle reads the battery from
+BlueZ, and many headsets (Sony WH-1000XM series, for one) only report it over
+the hands-free profile. If your PipeWire setup limits Bluetooth roles to
+`a2dp_source`, that profile is off and BlueZ has no battery to give. Check with
+`busctl --system introspect org.bluez /org/bluez/hci0/dev_XX_XX_XX_XX_XX_XX | grep Battery`
+(use your headset's address). If nothing prints, add the gateway roles in
+`~/.config/wireplumber/wireplumber.conf.d/51-bt-roles.conf`:
+
+```
+monitor.bluez.properties = {
+  bluez5.roles = [ a2dp_source hfp_ag hsp_ag ]
+}
+```
+
+Then run `systemctl --user restart wireplumber` and reconnect the headset. Note
+that the headset roles (`hfp_hf`, `hsp_hs`) do not help here: the headset is the
+hands-free unit, so the computer must be the gateway. With the profile on, an app
+that opens the microphone may switch the headset to its call profile; turn that off
+with `wpctl settings bluetooth.autoswitch-to-headset-profile false`.
+
 **Another extension covers the island.** Isle fits beside extensions that
 resize, move, hide or fill the top bar (Just Perfection, Dash to Panel, Hide
 Top Bar, Vitals); another island can still get in the way: turn it off in the
