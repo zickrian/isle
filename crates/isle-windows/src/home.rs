@@ -24,12 +24,58 @@ pub fn widest(display: f64, shoulder: f64) -> f64 {
 }
 
 /// How wide the island's window is for Home on a display `display` CSS pixels wide, the island's shoulders `shoulder`
-/// (none on a pill): room for the row the cards Settings lets Home show make at their preferred widths.
+/// (none on a pill): room for Home with the cards Settings lets it show, and with any one of them away (a song's
+/// card comes and goes, and with it how the rows split).
 pub fn window(cards: &[[f64; 2]], display: f64, shoulder: f64) -> f64 {
-    let body = preferred_row(cards)
-        .max(OPEN_WIDTH)
-        .min(self::widest(display, shoulder));
+    let most = self::widest(display, shoulder);
+    let body = (0..=cards.len())
+        .map(|away| {
+            let some: Vec<[f64; 2]> = (0..cards.len())
+                .filter(|&i| i != away)
+                .map(|i| cards[i])
+                .collect();
+            // In two rows where the display's height has them, in one where it has not.
+            rows(&some, 0.0, most, usize::MAX)
+                .0
+                .max(rows(&some, 0.0, most, 1).0)
+        })
+        .fold(OPEN_WIDTH, f64::max)
+        .min(most.max(OPEN_WIDTH));
     ((body + 2.0 * shoulder) * crate::layout::OVERSHOOT + 2.0).min(display)
+}
+
+/// The slots up to which Home's cards stay in one row; more go in two.
+pub const ONE_ROW: usize = 3;
+
+/// The room a card takes in a row: Music's, wide, two; any other one.
+pub fn slots(card: &[f64; 2]) -> usize {
+    if *card == MUSIC { 2 } else { 1 }
+}
+
+/// The rows Home's rule gives `cards`: up to `ONE_ROW` cards one, more two. Counted in cards, not slots, so Music
+/// and two others stay one row rather than Music standing alone as a banner over them.
+fn rule_rows(cards: &[[f64; 2]]) -> usize {
+    if cards.len() <= ONE_ROW { 1 } else { 2 }
+}
+
+/// How many of `cards` go in each of `rows` rows. Two split by slots, the top taking half of them rounded up (as near
+/// as the cards allow, the top the fuller where two splits are as near); more (a display too narrow for two) as
+/// even by count as can be (`balanced`).
+pub fn split(cards: &[[f64; 2]], rows: usize) -> Vec<usize> {
+    if rows != 2 || cards.len() < 2 {
+        return balanced(cards.len(), rows);
+    }
+    let total: usize = cards.iter().map(slots).sum();
+    let half = total.div_ceil(2);
+    let mut top = 0;
+    let best = (1..cards.len())
+        .map(|k| {
+            top += slots(&cards[k - 1]);
+            (k, top)
+        })
+        .min_by_key(|&(_, top)| (top.abs_diff(half), std::cmp::Reverse(top)))
+        .map_or(1, |(k, _)| k);
+    vec![best, cards.len() - best]
 }
 
 /// How wide the row of `cards` is at their least, with the page's room at each side.
@@ -40,25 +86,30 @@ pub fn row(cards: &[[f64; 2]]) -> f64 {
 }
 
 /// How Home lays out `cards` (in the tabs' order): how wide the island is, and how many cards go in each row, top to
-/// bottom (homeRules.js's `homeLayout`).
+/// bottom. The rule: up to `ONE_ROW` cards one row; more, two (`split`, by `slots`: Music two), where the display's
+/// height holds two; more again only where the display is too narrow for two.
 pub fn rows(cards: &[[f64; 2]], header: f64, widest: f64, most_rows: usize) -> (f64, Vec<usize>) {
     let most_rows = most_rows.max(1);
     let fits = |count: usize, rows: usize| {
         let mut at = 0;
-        balanced(count, rows).iter().all(|&n| {
+        split(&cards[..count], rows).iter().all(|&n| {
             let chunk = &cards[at..at + n];
             at += n;
             n <= 1 || row(chunk) <= widest
         })
     };
-    // The fewest rows `count` cards take, each fitting.
-    let layout = |count: usize| (1..=count.max(1)).find(|&rows| fits(count, rows));
+    // As many rows as the rule gives `count` cards, or the fewest past that which fit.
+    let layout = |count: usize| {
+        // A display whose top half holds one row keeps them in one, as far as they fit.
+        let rule = rule_rows(&cards[..count]).min(count.max(1)).min(most_rows);
+        (rule..=count.max(1)).find(|&rows| fits(count, rows))
+    };
     // Too many rows for the display: as many cards as its rows hold, the rest left out from the end.
     let kept = (0..=cards.len())
         .rev()
         .find(|&count| layout(count).is_some_and(|rows| rows <= most_rows))
         .unwrap_or(0);
-    let counts = balanced(kept, layout(kept).unwrap_or(1));
+    let counts = split(&cards[..kept], layout(kept).unwrap_or(1));
     let mut at = 0;
     let widest_row = counts
         .iter()
@@ -94,14 +145,24 @@ pub fn rows_height(rows: usize, page: f64) -> f64 {
     rows.saturating_sub(1) as f64 * (page + GAP)
 }
 
-/// How many rows of cards `page` tall the display allows, `room` the height its top half has left past the open
-/// island's own (the Taller page's limit).
+/// The share of the display's height Home may take. Not the top half the other pages keep to: at 1080p and 150%
+/// that held one row, so five or more cards made the island a screen wide.
+pub const HOME_HEIGHT_SHARE: f64 = 0.75;
+
+/// The height left for Home's extra rows on a display `height` tall, past the open island's own `open`.
+pub fn room(height: f64, open: f64) -> f64 {
+    height * HOME_HEIGHT_SHARE - open
+}
+
+/// How many rows of cards `page` tall the display allows, `room` the height left past the open island's own.
 pub fn most_rows(room: f64, page: f64) -> usize {
     1 + (room.max(0.0) / (page + GAP)).floor() as usize
 }
 
 /// The cards' widths across `room` (whole pixels, `gap` between them; `cards` their least and preferred, in the same
-/// pixels) (homeRules.js's `placeCards`): each grown towards its preferred first, in even shares.
+/// pixels) (homeRules.js's `placeCards`): each grown towards its preferred first, in even shares; room past all
+/// their preferred widths shared in proportion to them, so a row of fewer cards under a fuller one keeps their
+/// shapes (Music still the wide one).
 pub fn place(cards: &[[f64; 2]], room: f64, gap: f64) -> Vec<f64> {
     let mut sizes: Vec<f64> = cards.iter().map(|[least, _]| least.round()).collect();
     let natural = sizes.iter().sum::<f64>() + gap * cards.len().saturating_sub(1) as f64;
@@ -119,10 +180,11 @@ pub fn place(cards: &[[f64; 2]], room: f64, gap: f64) -> Vec<f64> {
         }
         growing.retain(|&at| sizes[at] < cards[at][1].round());
     }
-    let count = sizes.len();
-    for (at, size) in sizes.iter_mut().enumerate() {
-        let extra = (over / (count - at) as f64).round();
+    let mut weight: f64 = cards.iter().map(|[_, preferred]| preferred.max(1.0)).sum();
+    for (size, [_, preferred]) in sizes.iter_mut().zip(cards) {
+        let extra = (over * preferred.max(1.0) / weight).round();
         over -= extra;
+        weight -= preferred.max(1.0);
         *size += extra;
     }
     sizes
@@ -186,9 +248,10 @@ mod tests {
             place(&cards, 256.0 + 168.0 + 176.0 + 16.0, 8.0),
             [256.0, 168.0, 176.0]
         );
+        // Past them all, in proportion to them: Music keeps its wider share.
         assert_eq!(
             place(&cards, 256.0 + 168.0 + 176.0 + 16.0 + 30.0, 8.0),
-            [266.0, 178.0, 186.0]
+            [269.0, 176.0, 185.0]
         );
         // Less: grown in even shares, none past its preferred, none under its least.
         assert_eq!(place(&[CARD, CARD], 560.0, 8.0), [276.0, 276.0]);
@@ -260,19 +323,18 @@ mod tests {
                             width + 2.0 * shoulder <= screen - EDGE + 1.0,
                             "{at}: {width} on {screen}"
                         );
-                        // Every card shown, in order, the rows as even as can be, the earlier ones fuller.
+                        // Every card shown, in order, in the rows the rule gives where they fit; more only
+                        // when they must, and then as few as fit.
                         assert_eq!(counts.iter().sum::<usize>(), count, "{at}");
-                        assert!(
-                            counts
-                                .windows(2)
-                                .all(|pair| pair[0] >= pair[1] && pair[0] - pair[1] <= 1)
-                        );
-                        // One row wherever the cards fit it at their least; more only when they must, and
-                        // then as few as fit.
-                        if row(cards) <= most {
-                            assert_eq!(counts.len(), 1, "{at}");
+                        let rule = rule_rows(cards);
+                        if chunks(cards, &split(cards, rule))
+                            .iter()
+                            .all(|chunk| row(chunk) <= most)
+                        {
+                            assert_eq!(counts, split(cards, rule), "{at}");
                         } else {
-                            let fewer = balanced(count, counts.len() - 1);
+                            assert!(counts.len() > rule, "{at}");
+                            let fewer = split(cards, counts.len() - 1);
                             assert!(
                                 chunks(cards, &fewer).iter().any(|chunk| row(chunk) > most),
                                 "{at}: {counts:?}"
@@ -299,7 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn a_small_display_gets_a_second_row_and_cards_go_only_past_its_height() {
+    fn a_small_display_gets_more_rows_and_cards_go_only_past_its_height() {
         let notch = |w, h, percent, most| {
             rows(
                 &all(),
@@ -308,18 +370,16 @@ mod tests {
                 most,
             )
         };
-        // Eight cards: one row where the display holds them at their least (1396 px), the island as wide as the row
-        // at their preferred widths (1536 px) or the display's widest.
-        assert_eq!(notch(3840.0, 2160.0, 150.0, 4), (1536.0, vec![8]));
-        assert_eq!(notch(1920.0, 1080.0, 100.0, 4), (1536.0, vec![8]));
-        // 1500 CSS px (Windows' 150% capped to the island's share): still one row, as wide as the display allows.
-        for (w, h, percent) in [(1920.0, 1080.0, 150.0), (1366.0, 768.0, 100.0)] {
-            assert_eq!(notch(w, h, percent, 4), (1424.0, vec![8]));
-        }
-        // Narrower (1200): two rows of four, the island as wide as the first at its preferred widths (Music and
-        // three: 824 px); with room for one row only, as many as it holds, the rest left out from the end.
-        assert_eq!(rows(&all(), 640.0, 1200.0, 4), (824.0, vec![4, 4]));
-        assert_eq!(rows(&all(), 640.0, 1200.0, 1), (1184.0, vec![6]));
+        // Eight cards, Music among them (nine slots): two rows, five slots over four (Music and three, then four),
+        // the island as wide as the top row at its preferred widths (824 px).
+        assert_eq!(notch(3840.0, 2160.0, 150.0, 4), (824.0, vec![4, 4]));
+        assert_eq!(notch(1920.0, 1080.0, 100.0, 4), (824.0, vec![4, 4]));
+        // A display whose top half holds one row: in one, as wide as the display allows.
+        assert_eq!(notch(1920.0, 1080.0, 150.0, 1), (1424.0, vec![8]));
+        // Too narrow for two rows of them: three, as even as can be; with room for one row only, as many as it
+        // holds, the rest left out from the end.
+        assert_eq!(rows(&all(), 640.0, 700.0, 4).1, vec![3, 3, 2]);
+        assert_eq!(rows(&all(), 640.0, 700.0, 1), (648.0, vec![3]));
         // Rows as even as can be, the earlier one taking the extra card.
         assert_eq!(balanced(7, 2), vec![4, 3]);
         assert_eq!(balanced(2, 3), vec![1, 1]);
@@ -327,6 +387,10 @@ mod tests {
         assert_eq!(rows_height(2, 150.0), 158.0);
         assert_eq!(most_rows(157.0, 150.0), 1);
         assert_eq!(most_rows(158.0, 150.0), 2);
+        // 1920×1080 at 150% less a 48 px taskbar each side: two rows of Home, where the top half held one.
+        let display = (1080.0 - 96.0) / 1.5;
+        assert_eq!(most_rows(room(display, 220.0), 150.0), 2);
+        assert_eq!(most_rows(display / 2.0 - 220.0, 150.0), 1);
         // Fewer cards than 600 holds: the island keeps its own width; a wider header: as wide as it.
         assert_eq!(rows(&[CARD], 0.0, 1500.0, 4), (600.0, vec![1]));
         assert_eq!(rows(&[CARD, CARD], 701.0, 1500.0, 4).0, 702.0);
@@ -378,37 +442,62 @@ mod tests {
     }
 
     #[test]
-    fn the_cards_go_in_one_row_until_the_display_runs_out() {
-        let cards = |n: usize| vec![CARD; n];
-        let counts = |n: usize, widest: f64| rows(&cards(n), 0.0, widest, 4).1;
-        // As many as the display holds at their least, all in one row: no most a row.
-        for n in 1..=8 {
-            assert_eq!(counts(n, 3000.0), vec![n]);
+    fn up_to_three_cards_one_row_more_two_balanced_music_counting_double() {
+        let counts = |cards: &[[f64; 2]]| rows(cards, 0.0, 3000.0, 4).1;
+        // Without Music: 1 to 3 cards one row; 4 to 9 two, the top the half rounded up.
+        let plain = [
+            vec![1],
+            vec![2],
+            vec![3],
+            vec![2, 2],
+            vec![3, 2],
+            vec![3, 3],
+            vec![4, 3],
+            vec![4, 4],
+            vec![5, 4],
+        ];
+        for (n, want) in (1..=9).zip(plain) {
+            assert_eq!(counts(&vec![CARD; n]), want, "{n} cards");
         }
-        // Too narrow for them in one: as few rows as fit, balanced, the earlier taking the extra card. Five cards
-        // at least take 40 + 5 × 152 + 4 × 8 = 832: in 831, two rows of three and two.
-        assert_eq!(counts(5, 831.0), vec![3, 2]);
-        assert_eq!(counts(5, 832.0), vec![5]);
-        assert_eq!(counts(8, 671.0), vec![3, 3, 2]);
-        // As wide as the row at its cards' preferred widths, within the display.
-        assert_eq!(
-            rows(&cards(8), 0.0, 3000.0, 4).0,
-            2.0 * PAGE_INSET + 8.0 * 168.0 + 7.0 * GAP
-        );
-        assert_eq!(rows(&cards(8), 0.0, 1400.0, 4).0, 1400.0);
-        // Home's own four (Notifications, Timer, Reminders, Calendar): one row, 744 wide where the display allows.
-        let picked = [CARD, CARD, CARD, CALENDAR];
-        assert_eq!(rows(&picked, 0.0, 3000.0, 4), (744.0, vec![4]));
-        // Past the display's height for a second row: the first row's cards, the rest left out.
-        assert_eq!(rows(&cards(8), 0.0, 671.0, 1).1, vec![3]);
-        // The window as wide as all the cards' preferred widths make a row.
-        assert_eq!(
-            window(&all(), 3000.0, 0.0).round(),
-            ((2.0 * PAGE_INSET + 256.0 + 176.0 + 6.0 * 168.0 + 7.0 * GAP)
-                * crate::layout::OVERSHOOT
-                + 2.0)
-                .round()
-        );
+        // Music first: with up to two cards one row; with three or more, two rows split by slots (Music two), the
+        // top the half rounded up (Music and as many as make it).
+        let with_music = [
+            vec![1],
+            vec![2],
+            vec![3],
+            vec![2, 2],
+            vec![2, 3],
+            vec![3, 3],
+            vec![3, 4],
+            vec![4, 4],
+            vec![4, 5],
+        ];
+        for (n, want) in (1..=9).zip(with_music) {
+            let mut cards = vec![MUSIC];
+            cards.extend(vec![CARD; n - 1]);
+            assert_eq!(counts(&cards), want, "Music and {} cards", n - 1);
+            let top: usize = cards[..want[0]].iter().map(slots).sum();
+            let all: usize = cards.iter().map(slots).sum();
+            assert!(want.len() == 1 || top.abs_diff(all.div_ceil(2)) <= 1, "{n}");
+        }
+        // Music in the middle: the split nearest the half, the top the fuller of two as near.
+        assert_eq!(counts(&[CARD, MUSIC, CARD]), vec![3]);
+        assert_eq!(counts(&[CARD, MUSIC, CARD, CARD]), vec![2, 2]);
+        assert_eq!(counts(&[CARD, CARD, MUSIC, CARD, CARD]), vec![3, 2]);
+        // Both rows as wide as the island, the wider row's preferred widths: Home's own six across 1330 px before,
+        // now two rows of three (40 + 168 + 168 + 176 + 16 = 568 under the island's own 600).
+        let six = [CARD, CARD, CARD, CALENDAR, CARD, CARD];
+        assert_eq!(rows(&six, 0.0, 3000.0, 4), (600.0, vec![3, 3]));
+        let inner = 600.0 - 2.0 * PAGE_INSET;
+        for chunk in chunks(&six, &[3, 3]) {
+            let placed = place(chunk, inner, GAP);
+            assert_eq!(placed.iter().sum::<f64>() + 2.0 * GAP, inner);
+        }
+        // Music under a fuller row keeps the wider share of its row.
+        let placed = place(&[MUSIC, CARD], inner, GAP);
+        assert!(placed[0] / placed[1] > 1.4, "{placed:?}");
+        // The window as wide as the widest way Home lays them out, one row where a display holds one.
+        assert!(window(&all(), 3000.0, 0.0) >= rows(&all(), 0.0, 3000.0, 1).0);
     }
 
     #[test]

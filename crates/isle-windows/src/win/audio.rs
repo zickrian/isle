@@ -158,9 +158,27 @@ pub fn outputs() -> Vec<Output> {
         .collect()
 }
 
-fn default_volume() -> Option<IAudioEndpointVolume> {
+/// The default output's volume control.
+pub fn default_volume() -> Option<IAudioEndpointVolume> {
     let device = unsafe { enumerator()?.GetDefaultAudioEndpoint(eRender, eConsole) }.ok()?;
     unsafe { device.Activate(CLSCTX_ALL, None) }.ok()
+}
+
+/// Whether the default microphone is muted; none without one.
+pub fn microphone_muted() -> Option<bool> {
+    let volume = super::desk::switches::microphone()?;
+    unsafe { volume.GetMute() }
+        .ok()
+        .map(|muted| muted.as_bool())
+}
+
+/// The default microphone muted, or heard again.
+pub fn set_microphone_muted(muted: bool) {
+    if let Some(volume) = super::desk::switches::microphone() {
+        unsafe {
+            let _ = volume.SetMute(muted, std::ptr::null());
+        }
+    }
 }
 
 /// The default output's volume and mute now.
@@ -177,12 +195,16 @@ pub fn volume() -> Option<Volume> {
 /// The default output's volume set (0 to 1); a muted one is heard again, as a slider moved on GNOME's does.
 pub fn set_level(level: f64) {
     if let Some(volume) = default_volume() {
-        unsafe {
-            let _ =
-                volume.SetMasterVolumeLevelScalar(level.clamp(0.0, 1.0) as f32, std::ptr::null());
-            if level > 0.0 {
-                let _ = volume.SetMute(false, std::ptr::null());
-            }
+        set_level_on(&volume, level);
+    }
+}
+
+/// `volume` set to `level` (0 to 1), heard again above 0: for a slider dragged, the output's control kept.
+pub fn set_level_on(volume: &IAudioEndpointVolume, level: f64) {
+    unsafe {
+        let _ = volume.SetMasterVolumeLevelScalar(level.clamp(0.0, 1.0) as f32, std::ptr::null());
+        if level > 0.0 {
+            let _ = volume.SetMute(false, std::ptr::null());
         }
     }
 }

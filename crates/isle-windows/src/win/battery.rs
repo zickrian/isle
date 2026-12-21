@@ -70,9 +70,9 @@ pub fn draw(cx: &Cx, place: Place, percent: f64, charging: bool, x: f64, middle:
     let bolt = if charging { size * BOLT } else { 0.0 };
     let left = (inner.x + (inner.w - figure.width - bolt) / 2.0).round();
     let figure_y = middle + size * FIGURE_INK / 2.0 - figure.baseline;
-    // Cut out in the island's own dark: black, or the darkest glass.
+    // Cut out in the island's own dark: black, or the glass's.
     let cut = if cx.glass {
-        crate::look::DARK_SOLID
+        crate::look::GLASS_SOLID
     } else {
         [0.0; 3]
     };

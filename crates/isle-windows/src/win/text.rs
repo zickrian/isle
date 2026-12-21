@@ -47,6 +47,8 @@ pub enum Style {
     SongArtist,
     /// The minutes left beside the closed island's ring (`.isle-compact-countdown`).
     Countdown,
+    /// A call's name and its length (`.isle-call-name`, `-duration`): 17 px, bold.
+    CallName,
     /// A small line of 12 px, 600: a section's name, a count (`.isle-section-title`, `.isle-notif-app`).
     Small,
     /// 12 px, 400: a row's quieter line.
@@ -107,6 +109,8 @@ pub enum Style {
     NotificationTitle,
     NotificationBody,
     NotificationTime,
+    /// The word over the first card of a kind (`.isle-notification-caption`: 10 px, 700, 0.6 px apart).
+    NotificationCaption,
     /// A small pill's word (`.isle-pill-small`, Clear's too: `.isle-notifications-clear`).
     PillSmall,
     /// 11 px, 500: a call's control's caption and its preview's hint (`.isle-call-control-label`,
@@ -130,6 +134,7 @@ fn spec(style: Style) -> (f64, f32, f64) {
         Style::Date => (clock, 500.0, tight),
         Style::Song => (song, 600.0, -0.1),
         Style::Countdown => (13.5, 600.0, -0.3),
+        Style::CallName => (17.0, 700.0, -0.2),
         Style::SongArtist => (song, 400.0, -0.1),
         Style::Tab => (13.0, 600.0, 0.0),
         Style::HeaderDate => (13.0, 400.0, 0.0),
@@ -188,6 +193,7 @@ fn spec(style: Style) -> (f64, f32, f64) {
         Style::LyricPlain => (14.0, 500.0, 0.0),
         Style::NotificationsHeading => (14.0, 600.0, -0.1),
         Style::NotificationsNote | Style::NotificationTime => (12.0, 400.0, 0.0),
+        Style::NotificationCaption => (10.0, 700.0, 0.6),
         Style::NotificationTitle => (13.0, 600.0, 0.0),
         Style::NotificationBody => (13.0, 400.0, 0.0),
         Style::PillSmall => (12.0, 600.0, 0.0),
@@ -201,7 +207,13 @@ fn spec(style: Style) -> (f64, f32, f64) {
 /// The letter-spacing `style` is drawn with (CSS px).
 fn tracking(style: Style) -> f64 {
     let (size, _, gnome) = spec(style);
-    if size >= 20.0 { gnome / 2.0 } else { 0.0 }
+    if style == Style::NotificationCaption {
+        gnome
+    } else if size >= 20.0 {
+        gnome / 2.0
+    } else {
+        0.0
+    }
 }
 
 /// A line kept: its words, style, the width it was cut to or wrapped at (if any), and the most lines it may

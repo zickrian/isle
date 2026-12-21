@@ -43,9 +43,26 @@ follows that system, so Isle is at home on it and not a copy set down there:
 - **Its own space.** With Settings → Island → Its own space on, the top of the display kept for the notch is
   4 px taller than the notch (`layout::NOTCH_SPACE_GAP`), so a maximised window's top edge is a little under the
   island, as under GNOME's top bar, not against it. The pill already has its gap on both sides. Another app's
-  top toolbar keeps its place above the strip, as Windows stacks them. Settings → Island → Top bar, shown with it,
-  shades the strip from see-through glass (0, the default) to black in steps of 5, as GNOME's Top bar shades its bar;
-  at black the notch blends into it. Nothing is blurred behind it, and clicks still reach the windows under it.
+  top toolbar keeps its place above the strip, as Windows stacks them. Settings → Top Bar → Colour shades the strip
+  from see-through glass (0, the default) to black in steps of 5, as GNOME's Top bar shades its bar; at black the
+  notch blends into it. Nothing is blurred behind it, and clicks still reach the windows under it.
+- **Top bar.** Settings → Top Bar → Show top bar (off by default; it keeps the strip above) draws in that strip
+  what GNOME's top bar shows beside the island: the app in front at the left; at the right the microphone (orange,
+  only while an app uses it), the volume (a speaker with a wave a third, slashed while muted), the network (Wi-Fi
+  lit as far as its signal reaches, looked at every 20 s while on Wi-Fi; a cable; or Wi-Fi struck through), the
+  battery as the Devices page draws it, its level inside, and the date and time. Each has its own switch. A click
+  on a sign opens a card in the island's look that does the job in place, as GNOME's Quick Settings: the volume's
+  slider (live, on the default output) and Mute, the wheel over the speaker changing it too; the apps using the
+  microphone and a switch to mute it (the bar's microphone struck through while muted); Wi-Fi's name and signal, its
+  radio's switch (Windows.Devices.Radios, left out where Windows refuses Isle) and the networks nearby (Windows'
+  WLAN API: a saved or open one joined with a click, a secured new one opening Windows' page; where Windows shows
+  them only to apps allowed the location, the card says so); the battery's time left or to full and whether
+  Battery saver is on (no app may switch it). Windows' own Settings page is the card's last line. The card takes
+  the keyboard (Tab, Up and Down move, Enter or Space uses, Left and Right move the slider, Escape closes) and closes
+  as another window is used or a press lands elsewhere; it is never taller than the display below the bar, the
+  networks nearby left out first (`quick.rs`). On the date and time, the Calendar. Short of room (a large Text
+  size), the signs nearest the island are left out first, never drawn over it (`bar::place_right`). Windows has no Isle
+  dock: the taskbar stays Windows' own.
 - **Other apps' top bars.** A taskbar moved to the top, or a bar such as YASB, Zebar, Seelen UI or MyDockFinder's,
   keeps the top of the display as its own (Windows' work area). A closed pill sits in the middle of that bar, as
   much room above it as below, when the bar has room for it and 3 px each side (34 px at 100%); in a bar too short
@@ -58,8 +75,9 @@ follows that system, so Isle is at home on it and not a copy set down there:
   12-hour clock chosen in Isle has Show AM/PM.
 - **One size, one height.** Windows has no Size and no Island height in Settings: the closed island is 30 px
   tall (a pill 28), Isle's own, at whatever scale Windows gives it.
-- **Two looks.** Windows has Black and Glass; Clear Glass is GNOME's. A settings file that says Clear Glass
-  (`"look": "clear"`) opens as Glass.
+- **Two looks.** Windows has Black and Glass; Clear Glass is GNOME's. Glass is one look on Windows, clear glass
+  with what is behind it blurred, light along its rim and from its top: it has no clear-to-dark slider. A
+  settings file that says Clear Glass (`"look": "clear"`) opens as Glass.
 - **Settings.** GNOME's libadwaita window there, Windows 11's list of sections on the left and settings on the
   right there.
 
@@ -232,7 +250,8 @@ shows its own banner as well; to see them only in the island, turn off "Show not
 in Windows' notification settings.
 
 Do Not Disturb is Windows' own: Isle reads it (no alerts while it is on, as GNOME's), but no app may switch it,
-so the bell opens Windows' notification settings, where it is. The Alarms only Windows turns on by itself while
+so the bell opens Windows' notification settings, where it is (on Windows 10, where it is Focus assist, its own
+page, and Isle names it so). The Alarms only Windows turns on by itself while
 something is full screen holds Isle's alerts too, unless Settings → Alerts over full-screen apps is on: then they
 show over it, while Do Not Disturb turned on by hand or on a schedule (Windows' priority only) still holds them.
 
@@ -300,4 +319,5 @@ allows less, Isle does the nearest honest thing and says so in Settings:
 - The assistant cannot hold the keyboard as GNOME's does (its grab), so another window taken up closes it, as a
   click outside closes GNOME's; an answer that comes after that is an alert, and a click on it opens the
   assistant again.
-- Settings that are GNOME's alone (the top bar, Super+V) are not there.
+- Settings that are GNOME's alone (GNOME's own top bar and dock, Super+V) are not there; Isle's top bar on
+  Windows is drawn in its own strip (above).

@@ -4,9 +4,11 @@
 /** At or under this percentage a battery is low: its fill turns red unless it is charging. */
 export const LOW_BATTERY = 20;
 
-/** The sizes it is drawn at, body [width, height] in CSS px (the cap comes beside it): the Devices page only. */
+/** The sizes it is drawn at, body [width, height] in CSS px (the cap comes beside it): the Devices page, and Home's
+ * Devices card. */
 export const BATTERY_SIZES = {
     devices: [30, 14],
+    home: [26, 12],
 };
 
 /** The fill's colour by state, [r, g, b, a] in 0..1. */

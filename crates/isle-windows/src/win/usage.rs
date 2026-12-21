@@ -759,10 +759,9 @@ impl App {
         });
         self.post(Alert {
             key: key(&mark.provider, &mark.window),
-            lead: Lead::Gauge {
+            lead: Lead::Level {
                 icon: plan.and_then(usage::logo).unwrap_or("isle-gauge"),
-                share: (mark.percent / 100.0).clamp(0.0, 1.0),
-                value: format!("{}%", mark.percent.round()),
+                value: Some(format!("{}%", mark.percent.round())),
             },
             subtitle: usage::alert_subtitle(&mark.window, reset.as_deref()),
             title: mark.provider,

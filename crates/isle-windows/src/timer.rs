@@ -261,6 +261,21 @@ impl Timer {
         true
     }
 
+    /// A preset's work and break minutes, in one change; not while a session holds them. Whether they changed.
+    pub fn set_preset(&mut self, (work, rest): (u32, u32)) -> bool {
+        if !self.may_set(Length::Work) {
+            return false;
+        }
+        let mut config = self.pomodoro.config().clone();
+        if (config.focus_minutes, config.short_break_minutes) == (work, rest) {
+            return false;
+        }
+        config.focus_minutes = work;
+        config.short_break_minutes = rest;
+        self.pomodoro.set_config(config);
+        true
+    }
+
     /// The lengths and what starts on its own as Isle comes (Settings' "Reset all settings", as GNOME's does for
     /// isled's); a session under way keeps its phase's length. Whether anything changed.
     pub fn reset_lengths(&mut self) -> bool {
@@ -290,13 +305,12 @@ pub fn remaining(view: &PomodoroView, now_ms: i64) -> i64 {
     }
 }
 
-/// The closed island's minutes left beside the ring of a timer alone (compact.js's `_refreshRing`): whole minutes,
-/// rounded up ("1m" in the last minute); and how long until they change, while it runs (just after, as GNOME's 50 ms).
-pub fn minutes_left(view: &PomodoroView, now_ms: i64) -> (String, Option<i64>) {
+/// The closed island's time left beside the ring of a timer alone, as `clock` writes it ("17:32"); and how long
+/// until it changes, while it runs: just after the half second its rounding turns on.
+pub fn time_left(view: &PomodoroView, now_ms: i64) -> (String, Option<i64>) {
     let left = remaining(view, now_ms);
-    let minutes = format!("{}m", (left + 59_999) / 60_000);
-    let next = (view.running && left > 0).then(|| (left - 1) % 60_000 + 1 + 50);
-    (minutes, next)
+    let next = (view.running && left > 0).then(|| (left - 500).rem_euclid(1000) + 15);
+    (clock(left), next)
 }
 
 /// "25:00", "4:59", "1:00:00": to the nearest second (format.js's `duration`).
@@ -307,6 +321,79 @@ pub fn clock(ms: i64) -> String {
         format!("{hours}:{minutes:02}:{seconds:02}")
     } else {
         format!("{minutes}:{seconds:02}")
+    }
+}
+
+/// One tap sets work and break together (minutes), as "More" lists them; any other pair is "Custom"
+/// (timerRules.js's PRESETS).
+pub const PRESETS: [(u32, u32); 3] = [(25, 5), (50, 10), (90, 15)];
+
+/// Which preset `config` holds, by its place in `PRESETS`; none for any other pair ("Custom").
+pub fn preset_of(config: &PomodoroConfig) -> Option<usize> {
+    PRESETS
+        .iter()
+        .position(|&pair| pair == (config.focus_minutes, config.short_break_minutes))
+}
+
+/// Where the timer is among the work sessions before a long break (`roundOf`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Round {
+    pub total: u32,
+    /// How many are finished.
+    pub done: u32,
+    /// Whether the one after those is under way or about to be (not on a break).
+    pub working: bool,
+    /// The one it is in, or just finished, from 1.
+    pub now: u32,
+}
+
+pub fn round_of(view: &PomodoroView) -> Round {
+    let total = view.sessions_before_long_break.max(1);
+    let done = view.completed_sessions.min(total);
+    let working = matches!(view.phase, Phase::Idle | Phase::Focus);
+    let now = if working { done + 1 } else { done.max(1) };
+    Round {
+        total,
+        done,
+        working,
+        now: now.min(total),
+    }
+}
+
+/// The line under the round: before a session, its lengths; in one, what comes and when this ends (`ends_at`, a
+/// time of day, while it runs) (`roundNote`).
+pub fn round_note(view: &PomodoroView, config: &PomodoroConfig, ends_at: Option<&str>) -> String {
+    let what = match view.phase {
+        Phase::Idle => {
+            return format!(
+                "{} min focus \u{b7} {} min break",
+                config.focus_minutes, config.short_break_minutes
+            );
+        }
+        Phase::Focus => format!("{} min break next", config.short_break_minutes),
+        Phase::ShortBreak => "Break".into(),
+        Phase::LongBreak => "Long break".into(),
+    };
+    match ends_at.filter(|_| view.running) {
+        Some(at) => format!("{what} \u{b7} ends {at}"),
+        None => format!("{what} \u{b7} paused"),
+    }
+}
+
+/// The time of day `left_ms` from `now` ("20:53", "8:53 PM").
+pub fn ends_at(now: crate::clock::Moment, left_ms: i64, twelve: bool) -> String {
+    let seconds = i64::from(now.hour) * 3600 + i64::from(now.minute) * 60 + i64::from(now.second);
+    let minutes = ((seconds * 1000 + left_ms.max(0)) as f64 / 60_000.0).round() as i64;
+    let at = crate::clock::Moment {
+        hour: (minutes / 60 % 24) as u32,
+        minute: (minutes % 60) as u32,
+        ..now
+    };
+    let (time, half) = crate::clock::time(at, twelve);
+    if half.is_empty() {
+        time
+    } else {
+        format!("{time} {half}")
     }
 }
 
@@ -359,6 +446,81 @@ pub fn finished(
 mod tests {
     use super::*;
 
+    fn view(phase: Phase, running: bool, completed: u32) -> PomodoroView {
+        PomodoroView {
+            phase,
+            running,
+            completed_sessions: completed,
+            ..idle_view(&PomodoroConfig::default())
+        }
+    }
+
+    #[test]
+    fn a_round_counts_the_session_under_way_or_the_one_just_finished() {
+        let round = |phase, done| {
+            let round = round_of(&view(phase, true, done));
+            (round.now, round.done, round.working)
+        };
+        assert_eq!(round(Phase::Idle, 0), (1, 0, true));
+        assert_eq!(round(Phase::Focus, 1), (2, 1, true));
+        assert_eq!(round(Phase::ShortBreak, 2), (2, 2, false));
+        assert_eq!(round(Phase::LongBreak, 4), (4, 4, false));
+        // More finished than a round holds (Sessions lowered meanwhile) stays within it.
+        assert_eq!(round(Phase::Focus, 9), (4, 4, true));
+        assert_eq!(round(Phase::ShortBreak, 0), (1, 0, false));
+    }
+
+    #[test]
+    fn the_note_says_the_lengths_then_what_comes_and_when() {
+        let config = PomodoroConfig::default();
+        let note = |phase, running, at| round_note(&view(phase, running, 0), &config, at);
+        assert_eq!(
+            note(Phase::Idle, false, None),
+            "25 min focus \u{b7} 5 min break"
+        );
+        assert_eq!(
+            note(Phase::Focus, true, Some("20:53")),
+            "5 min break next \u{b7} ends 20:53"
+        );
+        assert_eq!(
+            note(Phase::Focus, false, Some("20:53")),
+            "5 min break next \u{b7} paused"
+        );
+        assert_eq!(
+            note(Phase::ShortBreak, true, Some("9:05 PM")),
+            "Break \u{b7} ends 9:05 PM"
+        );
+        assert_eq!(
+            note(Phase::LongBreak, false, None),
+            "Long break \u{b7} paused"
+        );
+    }
+
+    #[test]
+    fn a_preset_is_a_pair_of_work_and_break() {
+        let mut config = PomodoroConfig::default();
+        assert_eq!(preset_of(&config), Some(0));
+        config.focus_minutes = 90;
+        assert_eq!(preset_of(&config), None);
+        config.short_break_minutes = 15;
+        assert_eq!(preset_of(&config), Some(2));
+    }
+
+    #[test]
+    fn a_phase_ends_at_a_time_of_day_past_midnight_too() {
+        let now = crate::clock::Moment {
+            hour: 23,
+            minute: 50,
+            second: 30,
+            weekday: 0,
+            day: 1,
+            month: 1,
+        };
+        assert_eq!(ends_at(now, 25 * 60_000, false), "00:16");
+        assert_eq!(ends_at(now, 25 * 60_000, true), "12:16 AM");
+        assert_eq!(ends_at(now, 0, false), "23:51");
+    }
+
     #[test]
     fn clock_rounds_to_the_second() {
         assert_eq!(clock(25 * 60_000), "25:00");
@@ -388,8 +550,8 @@ mod tests {
         assert!(!timer.set(Length::LongBreak, 30));
         assert!(timer.step(Length::Sessions, -1));
         assert_eq!(timer.config().sessions_before_long_break, 3);
-        assert!(timer.set_auto(Auto::Focus, true));
-        assert!(!timer.set_auto(Auto::Focus, true));
+        assert!(timer.set_auto(Auto::Focus, false));
+        assert!(!timer.set_auto(Auto::Focus, false));
         timer.reset();
         assert!(timer.set(Length::LongBreak, 500));
         assert_eq!(timer.config().long_break_minutes, 120);
@@ -475,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn the_closed_island_counts_whole_minutes_up() {
+    fn the_closed_island_counts_the_time_left_down() {
         let view = |running: bool, left: i64| PomodoroView {
             phase: Phase::Focus,
             running,
@@ -486,18 +648,15 @@ mod tests {
             completed_sessions: 0,
             sessions_before_long_break: 4,
         };
-        // 24:59 left is "25m", a minute on the dot "1m", its last second "1m", none left "0m".
-        assert_eq!(minutes_left(&view(true, 24 * 60_000 + 59_000), 0).0, "25m");
-        assert_eq!(minutes_left(&view(true, 60_000), 0).0, "1m");
-        assert_eq!(minutes_left(&view(true, 1_000), 0).0, "1m");
-        assert_eq!(minutes_left(&view(true, 0), 0).0, "0m");
-        // Running: they change just after the next whole minute left; paused, never.
-        assert_eq!(minutes_left(&view(true, 90_000), 0).1, Some(30_050));
-        assert_eq!(minutes_left(&view(true, 60_000), 0).1, Some(60_050));
-        assert_eq!(minutes_left(&view(true, 90_000), 30_050).0, "1m");
+        assert_eq!(time_left(&view(true, 17 * 60_000 + 32_000), 0).0, "17:32");
+        assert_eq!(time_left(&view(true, 59_400), 0).0, "0:59");
+        assert_eq!(time_left(&view(true, 0), 0), ("0:00".to_owned(), None));
+        // Running: it changes just after the next half second; paused, never.
+        assert_eq!(time_left(&view(true, 90_000), 0).1, Some(515));
+        assert_eq!(time_left(&view(true, 90_000), 515).0, "1:29");
         assert_eq!(
-            minutes_left(&view(false, 90_000), 0),
-            ("2m".to_owned(), None)
+            time_left(&view(false, 90_000), 0),
+            ("1:30".to_owned(), None)
         );
     }
 }

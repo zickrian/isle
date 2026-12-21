@@ -31,12 +31,13 @@ const CARD: (f64, f64) = (136.0, 103.0);
 const BORDER: f64 = 2.0;
 const CARD_RADIUS: f64 = 12.0;
 const CARD_SPACING: f64 = 8.0;
-/// Its top-left corner (`.isle-clip-header`): 7 px down, 9 in, parts 5 apart; the pin 11 px, the program's icon 13.
+/// Its top-left corner (`.isle-clip-header`): 7 px down, 9 in, parts 5 apart; the pin 11 px, the program's icon 14, then its name and at
+/// the card's end the age (which gives way to the buttons under the pointer).
 /// On a picture, a dark pill 5 px in, 3 px round its parts and 7 at its ends.
 const HEADER: (f64, f64) = (7.0, 9.0);
 const HEADER_SPACING: f64 = 5.0;
 const PIN: f64 = 11.0;
-const APP_ICON: f64 = 13.0;
+const APP_ICON: f64 = 14.0;
 const PILL_MARGIN: f64 = 5.0;
 const PILL_PADDING: (f64, f64) = (3.0, 7.0);
 /// Its body (`.isle-clip-body`): 28 px from the top, 10 at the sides, 8 at the bottom, its lines 2 apart; a file's
@@ -357,6 +358,8 @@ pub struct ClipsView {
     strip: Cell<Rect>,
     shown: Cell<(usize, usize)>,
     images: RefCell<HashMap<String, Image>>,
+    /// The programs' names, by their files' paths.
+    names: RefCell<HashMap<String, String>>,
     hover: RefCell<Hover>,
     /// "Copied" (or another word) over a card: its item, icon, word and when.
     flash: Option<(u64, &'static str, &'static str, Instant)>,
@@ -391,6 +394,7 @@ impl Default for ClipsView {
             strip: Cell::default(),
             shown: Cell::new((0, 0)),
             images: RefCell::default(),
+            names: RefCell::default(),
             hover: RefCell::default(),
             flash: None,
             removing: None,
@@ -1158,7 +1162,8 @@ impl ClipsView {
         (height / line.max(1.0)).floor().clamp(0.0, 20.0) as u8
     }
 
-    /// The top-left corner: the pin, the program's icon and the age; on a picture, on a dark pill.
+    /// Along the top: the pin, the icon and name of the program it was copied from, and the age at the card's end
+    /// (giving way to the buttons under the pointer). On a picture, the icon and the age on a dark pill in the corner.
     fn draw_header(&self, cx: &Cx, inner: Rect, item: &ClipItem, picture: bool) {
         let day = rules::civil(item.at_ms + self.offset);
         let age = ago(item.at_ms, self.ages_at.max(item.at_ms), day);
@@ -1173,6 +1178,7 @@ impl ClipsView {
                     .and_then(|image| image.bitmap(cx.context))
             })
             .flatten();
+        let named = app.is_some() && !picture;
         let spacing = cx.px(HEADER_SPACING);
         let mut width = age.width;
         if item.pinned {
@@ -1215,35 +1221,86 @@ impl ClipsView {
             );
             x += size + spacing;
         }
+        if picture {
+            let _ = age.draw(cx.context, x, middle - age.height / 2.0, cx.white(0.8));
+            return;
+        }
+        let quiet = if cx.glass { 0.67 } else { 0.5 };
+        if !named {
+            let _ = age.draw(cx.context, x, middle - age.height / 2.0, cx.white(quiet));
+            return;
+        }
+        // The name up to the age, or to the buttons while they show; the age fades as they come.
+        let shown = self.actions_shown(cx, item);
+        let right = inner.right() - cx.px(HEADER.1);
+        let buttons = 3.0 * cx.px(ACTION_ICON + 2.0 * ACTION_PADDING)
+            + 2.0 * cx.px(ACTIONS_SPACING)
+            + cx.px(ACTIONS_PADDING)
+            - cx.px(HEADER.1);
+        let taken = if shown > 0.0 {
+            buttons.max(age.width)
+        } else {
+            age.width
+        };
+        if let Some(name) = cx.fitted(
+            &self.app_name(&item.app_id),
+            Style::SmallQuiet,
+            (right - taken - spacing - x).max(1.0),
+        ) {
+            let _ = name.draw(
+                cx.context,
+                x,
+                middle - name.height / 2.0,
+                cx.white(if cx.glass { 0.76 } else { 0.6 }),
+            );
+        }
         let _ = age.draw(
             cx.context,
-            x,
+            right - age.width,
             middle - age.height / 2.0,
-            if picture {
-                cx.white(0.8)
-            } else {
-                cx.white(if cx.glass { 0.67 } else { 0.5 })
-            },
+            cx.white(quiet * (1.0 - shown)),
         );
+    }
+
+    /// How much of a card's buttons shows: faded in with the pointer on it, out as it leaves.
+    fn actions_shown(&self, cx: &Cx, item: &ClipItem) -> f64 {
+        let hover = self.hover.borrow();
+        let t = hover
+            .since
+            .map(|since| ease_out(progress(cx.now, since, ACTIONS_FADE)))
+            .unwrap_or(1.0);
+        if hover.now == Some(item.id) {
+            t
+        } else if hover.before == Some(item.id) {
+            1.0 - t
+        } else {
+            0.0
+        }
+    }
+
+    /// The name of the program at `path`, as Windows describes it (else its file's name), looked up once.
+    fn app_name(&self, path: &str) -> String {
+        if let Some(name) = self.names.borrow().get(path) {
+            return name.clone();
+        }
+        let name = crate::win::apps::description(path)
+            .filter(|name| !name.trim().is_empty())
+            .or_else(|| {
+                std::path::Path::new(path)
+                    .file_stem()
+                    .map(|stem| stem.to_string_lossy().into_owned())
+            })
+            .unwrap_or_default();
+        self.names
+            .borrow_mut()
+            .insert(path.to_owned(), name.clone());
+        name
     }
 
     /// Pin, the hand-off to Files (a picture or files) or to Reminders (words, a link) and × at the top right,
     /// faded in with the pointer.
     fn draw_actions(&self, cx: &Cx, inner: Rect, view: Rect, item: &ClipItem) {
-        let opacity = {
-            let hover = self.hover.borrow();
-            let t = hover
-                .since
-                .map(|since| ease_out(progress(cx.now, since, ACTIONS_FADE)))
-                .unwrap_or(1.0);
-            if hover.now == Some(item.id) {
-                t
-            } else if hover.before == Some(item.id) {
-                1.0 - t
-            } else {
-                0.0
-            }
-        };
+        let opacity = self.actions_shown(cx, item);
         let mut buttons: Vec<(&'static str, ClipAsk)> = vec![(
             if item.pinned {
                 "isle-pin-fill"

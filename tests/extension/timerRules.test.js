@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {LENGTHS, SWITCHES, canStep, heldNow, leftOf, stepped, typedMinutes} from '../../gnome-extension/src/timerRules.js';
+import {LENGTHS, SWITCHES, canStep, heldNow, leftOf, stepped, typedMinutes, PRESETS, presetName, presetOf, roundNote, roundOf} from '../../gnome-extension/src/timerRules.js';
 
 const length = key => LENGTHS.find(one => one.key === key);
 
@@ -74,4 +74,36 @@ test('the share left, from isled\u2019s state', () => {
     close(leftOf(paused, 999_999), 0.1, 'paused, what it kept');
     assert.equal(leftOf({running: false, remaining_ms: 5, duration_ms: 0}, 0), 0);
     assert.equal(leftOf(null, 0), 0);
+});
+
+test('a preset is picked only by its exact pair; any other is Custom', () => {
+    assert.deepEqual(PRESETS.map(presetName), ['25 / 5', '50 / 10', '90 / 15']);
+    assert.equal(presetOf({focus_minutes: 25, short_break_minutes: 5, long_break_minutes: 30}), 0);
+    assert.equal(presetOf({focus_minutes: 90, short_break_minutes: 15}), 2);
+    assert.equal(presetOf({focus_minutes: 25, short_break_minutes: 10}), -1);
+    assert.equal(presetOf(undefined), -1);
+});
+
+test('the round is the session under way, or the one just finished on a break', () => {
+    const at = (phase, completed_sessions, sessions_before_long_break = 4) =>
+        roundOf({phase, completed_sessions, sessions_before_long_break});
+    assert.deepEqual(at('idle', 0), {total: 4, done: 0, working: true, now: 1});
+    assert.deepEqual(at('focus', 1), {total: 4, done: 1, working: true, now: 2});
+    assert.deepEqual(at('short_break', 2), {total: 4, done: 2, working: false, now: 2});
+    assert.deepEqual(at('long_break', 4), {total: 4, done: 4, working: false, now: 4});
+    // A break skipped to before any session finished, and counts past the total (Sessions lowered meanwhile).
+    assert.equal(at('short_break', 0).now, 1);
+    assert.deepEqual(at('focus', 7, 3), {total: 3, done: 3, working: true, now: 3});
+    assert.deepEqual(roundOf(undefined), {total: 4, done: 0, working: true, now: 1});
+});
+
+test('the line under the round says the lengths, then what comes and when', () => {
+    const config = {focus_minutes: 25, short_break_minutes: 5};
+    assert.equal(roundNote({phase: 'idle'}, config, null), '25 min focus · 5 min break');
+    assert.equal(roundNote(undefined, undefined, null), '');
+    assert.equal(roundNote({phase: 'focus', running: true}, config, '20:53'), '5 min break next · ends 20:53');
+    assert.equal(roundNote({phase: 'focus', running: false}, config, null), '5 min break next · paused');
+    assert.equal(roundNote({phase: 'short_break', running: true}, config, '9:05 PM'), 'Break · ends 9:05 PM');
+    assert.equal(roundNote({phase: 'long_break', running: false}, undefined, null), 'Long break · paused');
+    assert.equal(roundNote({phase: 'focus', running: true}, undefined, '20:53'), 'Focus · ends 20:53');
 });

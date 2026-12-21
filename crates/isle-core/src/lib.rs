@@ -54,6 +54,7 @@ mod property_tests {
                 sessions_before_long_break: rounds,
                 auto_start_breaks: (next_u64(&mut rng) & 1) == 1,
                 auto_start_focus: (next_u64(&mut rng) & 1) == 1,
+                auto_focus_settled: true,
             });
             let mut now = 1_000_000_i64;
             p.start(now);

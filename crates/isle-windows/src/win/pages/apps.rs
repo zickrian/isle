@@ -38,11 +38,11 @@ const LIST_PADDING: (f64, f64) = (2.0, 6.0);
 const ROW_SPACING: f64 = 8.0;
 /// A scrolled list fades out this far into an edge it has more beyond (`-st-vfade-offset`).
 pub const FADE: f64 = 16.0;
-/// A row: its icon (18 px), 10 px between its parts, the bar (120 × 4, round at its ends) and the time, at least
+/// A row: its icon (18 px), 10 px between its parts, the bar (250 × 4, round at its ends) and the time, at least
 /// 44 px and right-aligned (`.isle-apps-row`, `.isle-apps-track`, `.isle-apps-time`).
 const ICON: f64 = 18.0;
 const ROW_GAP: f64 = 10.0;
-const TRACK: (f64, f64) = (120.0, 4.0);
+const TRACK: (f64, f64) = (250.0, 4.0);
 const TIME_WIDTH: f64 = 44.0;
 /// The empty state's icon (24 px, 4 px under it) and the room between its lines (`.isle-empty`).
 const EMPTY_ICON: f64 = 24.0;
@@ -59,8 +59,6 @@ pub struct Pixels {
 pub struct AppsPage {
     /// Settings → Pages → Apps: the tab shows, and the app in front is timed.
     pub on: bool,
-    /// The glass's tint (Settings), for the switch's three steps of glass.
-    pub tint: u8,
     /// Each period's apps, as last kept.
     pub stats: Stats,
     pub period: Period,
@@ -69,6 +67,8 @@ pub struct AppsPage {
     /// Icons drawn by Windows, waiting to be made bitmaps on the island's device; and those made, by app.
     pub pixels: RefCell<HashMap<String, Pixels>>,
     icons: RefCell<HashMap<String, ID2D1Bitmap1>>,
+    /// Each app's colour, from its icon: found once, when its row first shows.
+    colors: RefCell<HashMap<String, Option<[u8; 3]>>>,
     /// How far the list is scrolled, the most it can be, and how tall it shows, in pixels (as last drawn).
     scrolled: Cell<f64>,
     most: Cell<f64>,
@@ -141,7 +141,7 @@ impl AppsPage {
     }
 
     pub fn draw(&self, cx: &Cx, area: Rect) {
-        let glass = Glass::of(cx, self.tint);
+        let glass = Glass::of(cx);
         let apps = self.shown(cx.now);
         let total: i64 = apps.iter().map(|app| app.ms.max(0)).sum();
         let top = area.y + cx.px(PAGE_TOP);
@@ -220,8 +220,16 @@ impl AppsPage {
             );
         }
 
-        // The list under it, or the empty state in its place.
+        // The list straight under the title's row, or the empty state in its place.
         let list_top = top + bar_h + cx.px(BAR_BOTTOM);
+        let paints: Vec<D2D1_COLOR_F> = apps
+            .iter()
+            .enumerate()
+            .map(|(place, app)| {
+                let (rgb, alpha) = apps::bar_color(self.color(&app.id), place, cx.glass);
+                cx.rgba(rgb.map(|channel| f64::from(channel) / 255.0), alpha)
+            })
+            .collect();
         let view = Rect::new(
             area.x,
             list_top,
@@ -246,9 +254,9 @@ impl AppsPage {
         let longest = apps.iter().map(|app| app.ms).max().unwrap_or(0).max(1);
         faded(cx, view, scrolled > 0.0, scrolled < most, || {
             let mut y = view.y + cx.px(LIST_PADDING.0) - scrolled;
-            for app in &apps {
+            for (app, paint) in apps.iter().zip(&paints) {
                 if y + row >= view.y && y <= view.bottom() {
-                    self.draw_row(cx, app, view, y, longest, &glass);
+                    self.draw_row(cx, app, view, y, longest, *paint);
                 }
                 y += step;
             }
@@ -263,8 +271,9 @@ impl AppsPage {
         view: Rect,
         y: f64,
         longest: i64,
-        glass: &Glass,
+        paint: D2D1_COLOR_F,
     ) {
+        let glass = Glass::of(cx);
         let row = cx.px(ICON);
         let middle = y + row / 2.0;
         if let Some(icon) = self.icon(cx, &app.id) {
@@ -297,7 +306,7 @@ impl AppsPage {
             cx.pill(
                 Rect::new(track.x, track.y, filled, track_h),
                 track_h / 2.0,
-                cx.white(0.8),
+                paint,
             );
         }
         let name_x = view.x + row + cx.px(ROW_GAP);
@@ -310,6 +319,16 @@ impl AppsPage {
                 cx.white(0.92),
             );
         }
+    }
+
+    /// The colour `id`'s icon is mostly; None for one with none, or not drawn yet (looked for again then).
+    fn color(&self, id: &str) -> Option<[u8; 3]> {
+        if let Some(color) = self.colors.borrow().get(id) {
+            return *color;
+        }
+        let color = apps::icon_color(&self.pixels.borrow().get(id)?.data);
+        self.colors.borrow_mut().insert(id.to_owned(), color);
+        color
     }
 
     /// `id`'s icon as a bitmap on the island's device, made from Windows' pixels the first time it shows.
@@ -379,21 +398,14 @@ fn draw_empty(cx: &Cx, view: Rect, glass: &Glass) {
     );
 }
 
-/// The island's look as the stylesheet tells its controls apart: black, glass, and glass in its middle and dark
-/// thirds (`isle-translucent`, `isle-glass-mid` from tint 34, `isle-glass-dark` from 67).
+/// The island's look as its controls are told apart: black, or glass (`isle-translucent`).
 pub struct Glass {
     pub on: bool,
-    pub mid: bool,
-    pub dark: bool,
 }
 
 impl Glass {
-    pub fn of(cx: &Cx, tint: u8) -> Self {
-        Self {
-            on: cx.glass,
-            mid: cx.glass && (34..67).contains(&tint),
-            dark: cx.glass && tint >= 67,
-        }
+    pub fn of(cx: &Cx) -> Self {
+        Self { on: cx.glass }
     }
 
     /// A grey word's opacity: `black`'s, or `glass`'s a step brighter.
@@ -403,55 +415,37 @@ impl Glass {
 
     /// The switch's channel (`.isle-segmented`): #1c1c1e, or frosted.
     fn channel(&self, cx: &Cx) -> D2D1_COLOR_F {
-        match (self.on, self.dark) {
-            (false, _) => cx.rgba(
+        if self.on {
+            cx.white(0.08)
+        } else {
+            cx.rgba(
                 [
                     0x1c as f64 / 255.0,
                     0x1c as f64 / 255.0,
                     0x1e as f64 / 255.0,
                 ],
                 1.0,
-            ),
-            (true, false) => cx.white(0.08),
-            (true, true) => cx.white(0.07),
+            )
         }
     }
 
     /// A segment under the pointer (`.isle-segment:hover`).
     fn hover(&self) -> f64 {
-        match (self.on, self.dark) {
-            (false, _) => 0.05,
-            (true, false) => 0.08,
-            (true, true) => 0.06,
-        }
+        if self.on { 0.08 } else { 0.05 }
     }
 
-    /// The chosen segment, raised: lit from above on black, frosted on glass, with a soft shadow beneath but on
-    /// dark glass (`.isle-segment:checked`).
+    /// The chosen segment, raised: lit from above on black, frosted on glass, with a soft shadow beneath
+    /// (`.isle-segment:checked`).
     fn chosen(&self, cx: &Cx, rect: Rect) {
         let radius = rect.h / 2.0;
-        let shadow = match (self.on, self.mid, self.dark) {
-            (false, ..) => Some((1.0, 0.55)),
-            (true, _, true) => None,
-            (true, true, false) => Some((1.0, 0.2)),
-            (true, false, false) => Some((1.0, 0.3)),
-        };
-        if let Some((drop, alpha)) = shadow {
-            cx.pill(
-                Rect::new(rect.x, rect.y + cx.px(drop), rect.w, rect.h),
-                radius,
-                cx.rgba([0.0, 0.0, 0.0], alpha * 0.5),
-            );
-        }
+        let alpha = if self.on { 0.3 } else { 0.55 };
+        cx.pill(
+            Rect::new(rect.x, rect.y + cx.px(1.0), rect.w, rect.h),
+            radius,
+            cx.rgba([0.0, 0.0, 0.0], alpha * 0.5),
+        );
         if self.on {
-            let fill = if self.dark {
-                0.16
-            } else if self.mid {
-                0.19
-            } else {
-                0.24
-            };
-            cx.pill(rect, radius, cx.white(fill));
+            cx.pill(rect, radius, cx.white(0.24));
         } else {
             cx.chip(rect, radius);
         }
@@ -459,11 +453,7 @@ impl Glass {
 
     /// The bar's track (`.isle-apps-track`).
     fn track(&self) -> f64 {
-        match (self.on, self.dark) {
-            (false, _) => 0.1,
-            (true, false) => 0.16,
-            (true, true) => 0.12,
-        }
+        if self.on { 0.16 } else { 0.1 }
     }
 }
 

@@ -27,8 +27,11 @@ impl App {
             key: "focus-dnd",
             lead: Lead::Icon("isle-moon"),
             title: "Other apps can still show banners".into(),
-            subtitle: "Turn on Do not disturb in Windows".into(),
-            action: Some(("Open", Action::Notifications(Ask::WindowsDoNotDisturb))),
+            subtitle: format!(
+                "Turn on {} in Windows",
+                crate::system::quiet(super::is_eleven()).0
+            ),
+            action: Some(("Open", Action::Notifications(Ask::DoNotDisturb))),
             millis: 8000,
             ..Alert::default()
         });
@@ -36,8 +39,7 @@ impl App {
     /// Whether an alert that isn't urgent stays off the island now (GNOME's `this._notifications.dnd` in
     /// `_postSystemAlert` and `_onNowPlaying`): the network, Caps Lock, a new song.
     pub(super) fn quiet(&self) -> bool {
-        self.settings.notifications_muted
-            || self.windows_holds()
+        self.windows_holds()
             || crate::focus::quiet(self.settings.focus_dnd, &self.timer.view(now_ms()))
     }
 

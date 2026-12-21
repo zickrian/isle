@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::channel;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
 
 use windows::Networking::Connectivity::{
@@ -29,6 +29,8 @@ use crate::osd::STATUS_MS;
 pub const MESSAGE: u32 = WM_APP + 37;
 /// Changes come several at a time; one look once they have stopped this long (SETTLE in isled's system watch).
 const SETTLE: Duration = Duration::from_millis(800);
+/// Wi-Fi's signal moves with no change Windows tells of: looked at this often while on Wi-Fi.
+const SIGNAL_EVERY: Duration = Duration::from_secs(20);
 /// Asleep longer than this between two looks (the time Windows counts with and without sleep drifting apart):
 /// it slept.
 const SLEPT_MS: u64 = 2000;
@@ -39,7 +41,37 @@ static SLEEPS: AtomicU32 = AtomicU32::new(0);
 pub struct Service {
     window: usize,
     offline: std::sync::Arc<AtomicBool>,
+    /// The network as it is now, as its thread last saw it (a `Network`).
+    network: std::sync::Arc<AtomicU8>,
     started: bool,
+}
+
+/// The network Windows is on: none, a wireless one with the arcs its signal lights (`bar::wifi_arcs`), or another
+/// (a cable).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Network {
+    None,
+    Wireless(u8),
+    Wired,
+}
+
+impl Network {
+    /// As one number, for the thread to share: none 0, a cable 1, Wi-Fi 2 and up by its arcs.
+    fn code(self) -> u8 {
+        match self {
+            Network::None => 0,
+            Network::Wired => 1,
+            Network::Wireless(arcs) => 2 + arcs.min(3),
+        }
+    }
+
+    fn from_code(code: u8) -> Self {
+        match code {
+            0 => Network::None,
+            1 => Network::Wired,
+            code => Network::Wireless(code - 2),
+        }
+    }
 }
 
 impl Service {
@@ -47,6 +79,7 @@ impl Service {
         Self {
             window: hwnd.0 as usize,
             offline: Default::default(),
+            network: std::sync::Arc::new(AtomicU8::new(Network::Wired.code())),
             started: false,
         }
     }
@@ -56,11 +89,16 @@ impl Service {
         if std::mem::replace(&mut self.started, true) {
             return;
         }
-        let (window, offline) = (self.window, self.offline.clone());
+        let (window, offline, network) = (self.window, self.offline.clone(), self.network.clone());
         let _ = std::thread::Builder::new()
             .name("isle-network".into())
             .stack_size(256 * 1024)
-            .spawn(move || run(window, &offline));
+            .spawn(move || run(window, &offline, &network));
+    }
+
+    /// The network now (the top bar's sign); a cable's until the first look.
+    pub fn network(&self) -> Network {
+        Network::from_code(self.network.load(Ordering::Relaxed))
     }
 
     /// Whether it dropped since the last look.
@@ -69,7 +107,7 @@ impl Service {
     }
 }
 
-fn run(window: usize, offline: &AtomicBool) {
+fn run(window: usize, offline: &AtomicBool, network: &AtomicU8) {
     unsafe {
         if RoInitialize(RO_INIT_MULTITHREADED).is_err() {
             return;
@@ -84,9 +122,30 @@ fn run(window: usize, offline: &AtomicBool) {
         return;
     }
     count_sleeps();
+    let tell = || unsafe {
+        let _ = PostMessageW(Some(HWND(window as *mut _)), MESSAGE, WPARAM(0), LPARAM(0));
+    };
+    network.store(look().code(), Ordering::Relaxed);
+    tell();
     let mut before = Some(connected());
     let mut sleeps = (SLEEPS.load(Ordering::Relaxed), asleep_ms());
-    while changes.recv().is_ok() {
+    loop {
+        match changes.recv_timeout(SIGNAL_EVERY) {
+            Ok(()) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                if matches!(
+                    Network::from_code(network.load(Ordering::Relaxed)),
+                    Network::Wireless(_)
+                ) {
+                    let now = look().code();
+                    if network.swap(now, Ordering::Relaxed) != now {
+                        tell();
+                    }
+                }
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
         while changes.recv_timeout(SETTLE).is_ok() {}
         let now = connected();
         let after = (SLEEPS.load(Ordering::Relaxed), asleep_ms());
@@ -96,10 +155,10 @@ fn run(window: usize, offline: &AtomicBool) {
         sleeps = after;
         if crate::osd::went_offline(before, now) {
             offline.store(true, Ordering::Relaxed);
-            unsafe {
-                let _ = PostMessageW(Some(HWND(window as *mut _)), MESSAGE, WPARAM(0), LPARAM(0));
-            }
         }
+        // Told of every change: the top bar's sign follows it, the alert only a drop (`take`).
+        network.store(look().code(), Ordering::Relaxed);
+        tell();
         before = Some(now);
     }
 }
@@ -109,6 +168,24 @@ fn connected() -> bool {
     NetworkInformation::GetInternetConnectionProfile()
         .and_then(|profile| profile.GetNetworkConnectivityLevel())
         .is_ok_and(|level| level != NetworkConnectivityLevel::None)
+}
+
+/// The network Windows is on now.
+pub(super) fn look() -> Network {
+    let Ok(profile) = NetworkInformation::GetInternetConnectionProfile() else {
+        return Network::None;
+    };
+    if !profile
+        .GetNetworkConnectivityLevel()
+        .is_ok_and(|level| level != NetworkConnectivityLevel::None)
+    {
+        Network::None
+    } else if profile.IsWlanConnectionProfile().unwrap_or(false) {
+        let bars = profile.GetSignalBars().and_then(|bars| bars.Value()).ok();
+        Network::Wireless(crate::bar::wifi_arcs(bars))
+    } else {
+        Network::Wired
+    }
 }
 
 /// How long the computer has slept since it started, in ms: the time counted with sleep less the time without.
@@ -151,6 +228,8 @@ impl App {
     /// The network dropped: "Offline", as GNOME says it, unless its alert is off or a focus session holds alerts
     /// back (GNOME's Do Not Disturb in `_postSystemAlert`).
     pub(super) fn online_message(&mut self) {
+        self.bar_menu_refresh(false);
+        self.bar_follow();
         if !self.online.take() || !self.settings.alert_network || self.quiet() {
             return;
         }

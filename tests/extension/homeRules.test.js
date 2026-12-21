@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {CARD_PAGES, EDGE, GAP, SIDE_ROOM, SIZES, balancedRows, cardWidth, cardWidths, homeLayout, homeLeast, islandRoom,
-    placeCards, rowWidth}
+import {CARD_PAGES, EDGE, GAP, ONE_ROW_CARDS, SIDE_ROOM, SIZES, balancedRows, cardWidth, cardWidths, homeLayout, homeLeast, islandRoom,
+    placeCards, rowWidth, slotRows, slotsOf}
     from '../../gnome-extension/src/homeRules.js';
 import {DEFAULT_ORDER} from '../../gnome-extension/src/pageOrder.js';
 import {textZoom} from '../../gnome-extension/src/textSizeRules.js';
@@ -64,8 +64,13 @@ test('on every display, scale and Text Size it fits, even, with whole cards in o
                             assert.ok(rowWidth(row, large) <= layout.width, `${what}: cards within`);
                         assert.ok(layout.height <= Math.max(size.page, room), `${what}: no lower than the middle`);
                         const counts = layout.rows.map(row => row.length);
-                        assert.ok(Math.max(...counts) - Math.min(...counts) <= 1 && counts.every((n, at) => !at || n <= counts[at - 1]),
-                            `${what}: balanced ${counts}`);
+                        const slots = layout.rows.map(slotsOf);
+                        if (layout.rows.length === 2) {
+                            assert.ok(slots[0] >= slots[1] - 1 && Math.abs(slots[0] - slots[1]) <= 2, `${what}: balanced slots ${slots}`);
+                        } else if (layout.rows.length > 2) {
+                            assert.ok(Math.max(...counts) - Math.min(...counts) <= 1 && counts.every((n, at) => !at || n <= counts[at - 1]),
+                                `${what}: balanced ${counts}`);
+                        }
                         // Left out only when even another row would pass the middle of the display.
                         if (layout.cards.length < pages.length)
                             assert.ok(layout.height + size.page - 6 + 8 > room, `${what}: dropped one with room for a row`);
@@ -87,9 +92,9 @@ test('a pill has no shoulders: the same room less them', () => {
 test('beside the top bar’s own items the island keeps 8 px clear of the wider side, never less room than 16', () => {
     // Activities' pill ends at 35: 43 clear each side, so 1366 − 86 less the shoulders.
     assert.equal(islandRoom({monitor: 1366, shoulder: SHOULDER, side: 43}), 1236);
-    // Nine cards then take two rows on 1366, never touching it.
+    // Nine cards then take their two rows on 1366, never touching it.
     const layout = homeLayout({pages: ALL, monitor: 1366, shoulder: SHOULDER, side: 43, height: 768 / 2 - 68});
-    assert.deepEqual(layout.rows.map(row => row.length), [5, 4]);
+    assert.deepEqual(layout.rows.map(row => row.length), [4, 5]);
     assert.ok(layout.width + 2 * SHOULDER + 2 * 43 <= 1366);
     // Narrower boxes than 8 px short of 16 change nothing.
     assert.equal(islandRoom({monitor: 1366, shoulder: SHOULDER, side: 16}), islandRoom({monitor: 1366, shoulder: SHOULDER}));
@@ -138,31 +143,56 @@ test('Home needs no more room than the lyrics do, so it never makes Text Size sm
     assert.equal(homeLeast(true), 720);
 });
 
-test('one row while the display holds the cards at their least widths, however many', () => {
-    const counts = n => homeLayout({pages: ALL.slice(0, n), monitor: 3840}).rows.map(row => row.length);
-    assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9].map(counts), [[1], [2], [3], [4], [5], [6], [7], [8], [9]]);
+test('up to three cards one row, from four two, balanced by width (music counts two), the top the larger half', () => {
+    assert.equal(ONE_ROW_CARDS, 3);
+    const rows = pages => homeLayout({pages, monitor: 3840}).rows;
+    const withMusic = ALL;
+    const without = ALL.filter(name => name !== 'music');
+    assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => rows(withMusic.slice(0, n)).map(row => row.length)),
+        [[1], [2], [3], [2, 2], [2, 3], [3, 3], [3, 4], [4, 4], [4, 5]]);
+    assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map(n => rows(without.slice(0, n)).map(row => row.length)),
+        [[1], [2], [3], [2, 2], [3, 2], [3, 3], [4, 3], [4, 4]]);
+    for (const pages of [withMusic, without, [...without.slice(0, 3), 'music'], [...without.slice(0, 5), 'music']]) {
+        for (let n = 1; n <= pages.length; n++) {
+            const cards = pages.slice(0, n);
+            const split = slotRows(cards);
+            const slots = split.map(slotsOf);
+            assert.equal(split.length, n <= 3 ? 1 : 2, `${cards}`);
+            assert.deepEqual(split.flat(), cards);
+            if (split.length === 2) {
+                assert.ok(slots[0] >= slots[1] - 1 && Math.abs(slots[0] - slots[1]) <= 2, `${cards}: ${slots}`);
+                // Never the music card alone in its row, stretched into a banner.
+                assert.ok(split.every(row => row.length > 1 || row[0] !== 'music'), `${cards}: ${JSON.stringify(split)}`);
+            }
+        }
+    }
+    // Music and two cards: one row. Music last of four: with the card before it, not alone.
+    assert.deepEqual(slotRows(['music', 'focus', 'calendar']), [['music', 'focus', 'calendar']]);
+    assert.deepEqual(slotRows(['focus', 'calendar', 'reminders', 'music']), [['focus', 'calendar'], ['reminders', 'music']]);
 });
 
 test('the island is as wide as its row at the cards’ preferred widths, not the display', () => {
-    // Four cards on a 3840 display: music 256 + three 168 + 3 gaps + the edges, not 3840's room.
-    assert.equal(homeLayout({pages: ALL.slice(0, 4), monitor: 3840}).width, 40 + 256 + 3 * 168 + 3 * 8);
-    // All nine in one row: music 256, the calendar 176, seven of 168, eight gaps.
-    assert.equal(homeLayout({pages: ALL, monitor: 3840}).width, 40 + 256 + 176 + 7 * 168 + 8 * 8);
-    // Never past the display: a row too wide for its room at preferred widths (1712) takes the room (1624 on a
-    // 1700 display), the cards between their least and preferred widths.
-    const narrow = homeLayout({pages: ALL, monitor: 1700, shoulder: SHOULDER});
-    assert.deepEqual(narrow.rows, [ALL]);
-    assert.equal(narrow.width, islandRoom({monitor: 1700, shoulder: SHOULDER}));
+    // All nine on a 3840 display, as wide as the wider row: the calendar 176, four of 168, four gaps.
+    assert.equal(homeLayout({pages: ALL, monitor: 3840}).width, 40 + 176 + 4 * 168 + 4 * 8);
+    // Never past the display: a row too wide for its room at preferred widths takes the room, the cards between their
+    // least and preferred widths.
+    const narrow = homeLayout({pages: ALL, monitor: 900, shoulder: SHOULDER});
+    assert.ok(narrow.width <= islandRoom({monitor: 900, shoulder: SHOULDER}));
+    for (const row of narrow.rows)
+        assert.ok(rowWidth(row) <= narrow.width);
 });
 
 test('the island is as wide as its widest row wants, at least as the usual open island and the header', () => {
-    // Three cards at their preferred widths: 40 + 256 + 168 + 176 + 16.
+    // Three cards at their preferred widths, one row: 40 + 256 + 168 + 176 + 16.
     assert.deepEqual(homeLayout({pages: ['music', 'focus', 'calendar'], monitor: 1920}),
         {cards: ['music', 'focus', 'calendar'], rows: [['music', 'focus', 'calendar']], width: 656, height: 150});
-    // Home's own four (Notifications, Timer, Reminders, Calendar): 40 + 3 × 168 + 176 + 24, 824 on Large.
+    // Home's own four (Notifications, Timer, Reminders, Calendar): two and two, the usual width (720 on Large).
     const own = ['notifications', 'focus', 'reminders', 'calendar'];
-    assert.equal(homeLayout({pages: own, monitor: 1920}).width, 744);
-    assert.equal(homeLayout({pages: own, monitor: 1920, large: true}).width, 40 + 3 * 188 + 196 + 24);
+    assert.deepEqual(homeLayout({pages: own, monitor: 1920}).rows, [['notifications', 'focus'], ['reminders', 'calendar']]);
+    assert.equal(homeLayout({pages: own, monitor: 1920}).width, 600);
+    assert.equal(homeLayout({pages: own, monitor: 1920, large: true}).width, 720);
+    // Three without music: one row, 40 + 3 × 168 + 16.
+    assert.equal(homeLayout({pages: ['notifications', 'focus', 'reminders'], monitor: 1920}).width, 600);
     // Two (472 at their preferred widths) and one: the usual 600 (720 on Large), or a wider header (676, made even).
     assert.equal(homeLayout({pages: ['music', 'focus'], monitor: 1920}).width, 600);
     assert.equal(homeLayout({pages: ['focus'], monitor: 1920}).width, 600);
@@ -170,19 +200,16 @@ test('the island is as wide as its widest row wants, at least as the usual open 
     assert.equal(homeLayout({pages: ['focus'], monitor: 1920, header: 675}).width, 676);
 });
 
-test('more rows only when the display is too narrow for one: as few as fit, balanced, the earlier taking one more', () => {
-    // Nine at their least widths need 1556: one row on 1920 and wider, two (5 and 4) on 1366 to 1024, three on 800.
+test('a third row only when the display is too narrow for two: as few as fit, balanced, the earlier taking one more', () => {
+    // Nine: two rows (four and five, five slots each) on 1024 and wider, three on 800.
     const rows = (monitor, pages = ALL) => homeLayout({pages, monitor, shoulder: SHOULDER, height: 1080 / 2 - 68}).rows
         .map(row => row.length);
-    assert.equal(rowWidth(ALL), 1556);
-    assert.deepEqual(rows(2560), [9]);
-    assert.deepEqual(rows(1920), [9]);
-    assert.deepEqual(rows(1366), [5, 4]);
-    assert.deepEqual(rows(1280), [5, 4]);
-    assert.deepEqual(rows(1024), [5, 4]);
+    assert.deepEqual(rows(2560), [4, 5]);
+    assert.deepEqual(rows(1920), [4, 5]);
+    assert.deepEqual(rows(1366), [4, 5]);
+    assert.deepEqual(rows(1024), [4, 5]);
     assert.deepEqual(rows(800), [3, 3, 3]);
-    // Four picked fit 1366 in one row.
-    assert.deepEqual(rows(1366, ALL.slice(0, 4)), [4]);
+    assert.deepEqual(rows(1366, ALL.slice(0, 4)), [2, 2]);
     // A further row: the page's 150 less its 6 px top, and the 8 px gap (210 and 204 on Large).
     assert.equal(homeLayout({pages: ALL, monitor: 800, shoulder: SHOULDER}).height, 150 + 2 * (144 + 8));
     assert.equal(homeLayout({pages: ALL, monitor: 800, shoulder: SHOULDER, large: true}).height, 210 + 2 * (204 + 8));
@@ -192,8 +219,8 @@ test('more rows only when the display is too narrow for one: as few as fit, bala
 test('cards are left out, whole and from the end, only when the rows would pass the height', () => {
     // Room for one row on 1366: the seven that fit it at their least widths (1236 of 1290).
     assert.deepEqual(homeLayout({pages: ALL, monitor: 1366, shoulder: SHOULDER, height: 150}).rows.map(row => row.length), [7]);
-    // 800 with room for two rows: six (three and three); for three: all nine.
-    assert.deepEqual(homeLayout({pages: ALL, monitor: 800, shoulder: SHOULDER, height: 302}).rows.map(row => row.length), [3, 3]);
+    // 800 with room for two rows: seven (three and four, five slots each); for three: all nine.
+    assert.deepEqual(homeLayout({pages: ALL, monitor: 800, shoulder: SHOULDER, height: 302}).rows.map(row => row.length), [3, 4]);
     assert.equal(homeLayout({pages: ALL, monitor: 800, shoulder: SHOULDER, height: 454}).cards.length, 9);
     // 800 × 600 leaves room for one row: three. 1024 × 768 and 1280 × 800 hold all nine in two.
     assert.equal(homeLayout({pages: ALL, monitor: 800, shoulder: SHOULDER, height: 600 / 2 - 68}).cards.length, 3);

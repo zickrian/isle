@@ -32,8 +32,12 @@ function tabCount(settings) {
     return 1 + own + switched;
 }
 
-/** The zoom for GNOME's Text Size (`desktop`: org.gnome.desktop.interface) on these displays, at Settings → Size:
- * the open island at its widest. */
+/** The settings that decide which displays the island must fit, besides the displays themselves. */
+export const DISPLAY_KEYS = ['island-monitor'];
+
+/** The zoom for GNOME's Text Size (`desktop`: org.gnome.desktop.interface) on the displays the island may be on
+ * (the main one alone when Settings keep it there: another, narrow or turned upright, never holds it; #153), at
+ * Settings → Size: the open island at its widest. */
 export function wantedZoom(settings, desktop) {
     const scale = displayScale();
     const large = settings.get_string('open-size') === 'large';
@@ -41,7 +45,9 @@ export function wantedZoom(settings, desktop) {
         headerWidth(tabCount(settings), settings.get_boolean('capture-button'), settings.get_boolean('icon-only-tabs'))) +
         2 * SHOULDER;
     const tallest = (large ? LARGE_PAGE_HEIGHT : PAGE_HEIGHT) + BOTTOM_PADDING + HEADER_ROOM;
-    const displays = Main.layoutManager.monitors.map(monitor => [monitor.width / scale, monitor.height / scale]);
+    const {monitors, primaryMonitor} = Main.layoutManager;
+    const held = settings.get_string('island-monitor') === 'primary' && primaryMonitor ? [primaryMonitor] : monitors;
+    const displays = held.map(monitor => [monitor.width / scale, monitor.height / scale]);
     return textZoom(desktop.get_double('text-scaling-factor'), displays, {widest, tallest, usual: EXPANDED_WIDTH});
 }
 

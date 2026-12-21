@@ -120,6 +120,16 @@ pub fn short_day(at: Moment) -> String {
     format!("{} {}", DAYS[at.weekday as usize % 7], at.day)
 }
 
+/// "Thu, Nov 26", in the top bar.
+pub fn bar_day(at: Moment) -> String {
+    format!(
+        "{}, {} {}",
+        DAYS[at.weekday as usize % 7],
+        MONTHS[(at.month as usize + 11) % 12],
+        at.day
+    )
+}
+
 /// "Thu 26 Nov", in the open island's header.
 pub fn long_day(at: Moment) -> String {
     format!(

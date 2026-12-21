@@ -10,8 +10,10 @@ use windows::Win32::Foundation::{ERROR_SUCCESS, FreeLibrary, HANDLE, HMODULE, LP
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole};
 use windows::Win32::NetworkManagement::WiFi::{
-    WLAN_CONNECTION_PARAMETERS, WLAN_INTERFACE_INFO_LIST, WLAN_PROFILE_INFO_LIST,
-    dot11_BSS_type_any, wlan_connection_mode_profile,
+    DOT11_SSID, WLAN_AVAILABLE_NETWORK_CONNECTED, WLAN_AVAILABLE_NETWORK_HAS_PROFILE,
+    WLAN_AVAILABLE_NETWORK_LIST, WLAN_CONNECTION_PARAMETERS, WLAN_INTERFACE_INFO_LIST,
+    WLAN_PROFILE_INFO_LIST, dot11_BSS_type_any, dot11_BSS_type_infrastructure,
+    wlan_connection_mode_discovery_unsecure, wlan_connection_mode_profile,
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::System::LibraryLoader::{
@@ -177,6 +179,20 @@ type WlanConnectFn = unsafe extern "system" fn(
     *const std::ffi::c_void,
 ) -> u32;
 type WlanFreeFn = unsafe extern "system" fn(*mut std::ffi::c_void);
+type WlanAvailableFn = unsafe extern "system" fn(
+    HANDLE,
+    *const GUID,
+    u32,
+    *const std::ffi::c_void,
+    *mut *mut WLAN_AVAILABLE_NETWORK_LIST,
+) -> u32;
+type WlanScanFn = unsafe extern "system" fn(
+    HANDLE,
+    *const GUID,
+    *const DOT11_SSID,
+    *const std::ffi::c_void,
+    *const std::ffi::c_void,
+) -> u32;
 
 struct WlanApi {
     module: HMODULE,
@@ -186,6 +202,8 @@ struct WlanApi {
     get_profiles: WlanProfilesFn,
     connect: WlanConnectFn,
     free: WlanFreeFn,
+    available: WlanAvailableFn,
+    scan: WlanScanFn,
 }
 
 impl WlanApi {
@@ -202,6 +220,8 @@ impl WlanApi {
             Some(get_profiles),
             Some(connect),
             Some(free),
+            Some(available),
+            Some(scan),
         ) = (
             load(s!("WlanOpenHandle")),
             load(s!("WlanCloseHandle")),
@@ -209,6 +229,8 @@ impl WlanApi {
             load(s!("WlanGetProfileList")),
             load(s!("WlanConnect")),
             load(s!("WlanFreeMemory")),
+            load(s!("WlanGetAvailableNetworkList")),
+            load(s!("WlanScan")),
         )
         else {
             let _ = unsafe { FreeLibrary(module) };
@@ -224,6 +246,8 @@ impl WlanApi {
                 get_profiles: std::mem::transmute::<RawProc, WlanProfilesFn>(get_profiles),
                 connect: std::mem::transmute::<RawProc, WlanConnectFn>(connect),
                 free: std::mem::transmute::<RawProc, WlanFreeFn>(free),
+                available: std::mem::transmute::<RawProc, WlanAvailableFn>(available),
+                scan: std::mem::transmute::<RawProc, WlanScanFn>(scan),
             }
         })
     }
@@ -233,6 +257,123 @@ impl Drop for WlanApi {
     fn drop(&mut self) {
         let _ = unsafe { FreeLibrary(self.module) };
     }
+}
+
+/// Windows' WLAN service opened, its Wi-Fi adapters handed to `with`, closed after.
+fn with_wlan<T>(with: impl FnOnce(&WlanApi, HANDLE, &[GUID]) -> Option<T>) -> Option<T> {
+    unsafe {
+        let wlan = WlanApi::load()?;
+        let mut version = 0u32;
+        let mut handle = HANDLE::default();
+        if (wlan.open)(2, std::ptr::null(), &mut version, &mut handle) != ERROR_SUCCESS.0 {
+            return None;
+        }
+        let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
+        let interfaces: Vec<GUID> = if (wlan.enum_ifaces)(handle, std::ptr::null(), &mut list)
+            == ERROR_SUCCESS.0
+            && !list.is_null()
+        {
+            let count = (*list).dwNumberOfItems as usize;
+            let found = std::slice::from_raw_parts((*list).InterfaceInfo.as_ptr(), count)
+                .iter()
+                .map(|interface| interface.InterfaceGuid)
+                .collect();
+            (wlan.free)(list.cast());
+            found
+        } else {
+            Vec::new()
+        };
+        let result = with(&wlan, handle, &interfaces);
+        let _ = (wlan.close)(handle, std::ptr::null());
+        result
+    }
+}
+
+/// Asks each Wi-Fi adapter to look for networks again (it answers in a few seconds; `nearby` reads what it has).
+pub fn scan() {
+    with_wlan(|wlan, handle, interfaces| {
+        for interface in interfaces {
+            unsafe {
+                (wlan.scan)(
+                    handle,
+                    interface,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                );
+            }
+        }
+        Some(())
+    });
+}
+
+/// The Wi-Fi networks nearby as Windows last saw them; none where there is no Wi-Fi, or Windows does not let Isle
+/// see them (Windows 11 shows them only to apps it lets use the location).
+pub fn nearby() -> Option<Vec<crate::quick::Nearby>> {
+    with_wlan(|wlan, handle, interfaces| {
+        let mut found = Vec::new();
+        let mut any = false;
+        for interface in interfaces {
+            let mut list: *mut WLAN_AVAILABLE_NETWORK_LIST = std::ptr::null_mut();
+            let read =
+                unsafe { (wlan.available)(handle, interface, 0, std::ptr::null(), &mut list) };
+            if read != ERROR_SUCCESS.0 || list.is_null() {
+                continue;
+            }
+            any = true;
+            unsafe {
+                let count = (*list).dwNumberOfItems as usize;
+                for network in std::slice::from_raw_parts((*list).Network.as_ptr(), count) {
+                    let ssid = &network.dot11Ssid;
+                    let length = (ssid.uSSIDLength as usize).min(ssid.ucSSID.len());
+                    let name = String::from_utf8_lossy(&ssid.ucSSID[..length]).into_owned();
+                    // A network that hides its name has none to show or join by.
+                    if name.trim().is_empty() {
+                        continue;
+                    }
+                    found.push(crate::quick::Nearby {
+                        name,
+                        quality: network.wlanSignalQuality.min(100) as u8,
+                        secured: network.bSecurityEnabled.as_bool(),
+                        known: network.dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE != 0,
+                        connected: network.dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED != 0,
+                    });
+                }
+                (wlan.free)(list.cast());
+            }
+        }
+        any.then_some(found)
+    })
+}
+
+/// Joins the open network `name` nearby, Windows knowing nothing of it yet (it keeps it as known after).
+pub fn join_open(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes.len() > 32 {
+        return false;
+    }
+    let mut ssid = DOT11_SSID {
+        uSSIDLength: bytes.len() as u32,
+        ..Default::default()
+    };
+    ssid.ucSSID[..bytes.len()].copy_from_slice(bytes);
+    with_wlan(|wlan, handle, interfaces| {
+        let parameters = WLAN_CONNECTION_PARAMETERS {
+            wlanConnectionMode: wlan_connection_mode_discovery_unsecure,
+            strProfile: windows::core::PCWSTR::null(),
+            pDot11Ssid: &mut ssid,
+            pDesiredBssidList: std::ptr::null_mut(),
+            dot11BssType: dot11_BSS_type_infrastructure,
+            dwFlags: 0,
+        };
+        interfaces
+            .iter()
+            .any(|interface| unsafe {
+                (wlan.connect)(handle, interface, &parameters, std::ptr::null()) == ERROR_SUCCESS.0
+            })
+            .then_some(())
+    })
+    .is_some()
 }
 
 /// Joins a known Wi-Fi network by name.

@@ -7,7 +7,7 @@ mod look;
 #[cfg(feature = "probe")]
 pub mod probe;
 mod reg;
-mod switches;
+pub(super) mod switches;
 mod window;
 mod wmi;
 
@@ -74,10 +74,15 @@ pub fn act(action: &Value) -> Outcome {
             "nightlight",
             "Opened Settings at Night light: Windows lets no app switch it, so the user flips it there.",
         ),
-        "dnd" => settings(
+        "dnd" if super::is_eleven() => settings(
             "notifications",
             "Opened Settings at Notifications, where Do not disturb is the first switch: Windows lets no app \
              switch it, so the user flips it there.",
+        ),
+        "dnd" => settings(
+            "quiethours",
+            "Opened Settings at Focus assist (Windows 10's Do not disturb): Windows lets no app switch it, so the \
+             user picks it there.",
         ),
         "terminal" => command::terminal(text("command")),
         "volume" => switches::sound(text("command"), text("title")),

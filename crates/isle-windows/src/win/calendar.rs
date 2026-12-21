@@ -709,15 +709,34 @@ impl App {
         // Today and tomorrow read, even when the day's timer comes late (the computer slept through midnight).
         let today = Day::of(now);
         self.calendar_span(today);
-        if !self.settings.event_alerts {
-            return;
-        }
-        let lead = i64::from(self.settings.event_alert_minutes) * MINUTE_MS;
         let page = &self.island.calendar;
         // Yesterday too: an event whose start is a moment past (the computer slept) still gets its start alert.
         let mut events = events_on(today.add(-1), &page.system, page.own.events());
         events.extend(events_on(today, &page.system, page.own.events()));
         events.extend(events_on(today.add(1), &page.system, page.own.events()));
+        // An alert still waiting (the island was open as it came) for an event since removed or moved: gone too.
+        let alerted: Vec<String> = self
+            .island
+            .alerts
+            .of("meeting")
+            .map(|alert| alert.id.clone())
+            .collect();
+        let shown = self
+            .island
+            .alerts
+            .shown
+            .as_ref()
+            .map(|alert| alert.id.clone());
+        for id in crate::calendar::withdrawn(&alerted, &events) {
+            // One on show now plays out (its time is short); only those still waiting go.
+            if shown.as_ref() != Some(&id) {
+                self.island.alerts.remove("meeting", &id);
+            }
+        }
+        if !self.settings.event_alerts {
+            return;
+        }
+        let lead = i64::from(self.settings.event_alert_minutes) * MINUTE_MS;
         let Some(next) = next_alarm(&events, lead, now, &self.calendar.alarmed) else {
             return;
         };

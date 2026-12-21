@@ -54,19 +54,19 @@ pub const PILL_GAP: f64 = 8.0;
 pub const PILL_CLOSED_GAP: f64 = 3.0;
 pub const PILL_HEIGHT: f64 = 28.0;
 /// An alert: at most this wide, this tall, its shoulders (peek.js, PEEK_SHOULDER).
-pub const ALERT_MAX_WIDTH: f64 = 380.0;
+pub const ALERT_MAX_WIDTH: f64 = 400.0;
 /// The narrowest a song's alert gets (CSS px): a short title and artist ("20 Min", "Lil Uzi Vert") keep a
 /// notification's room, the cover at the left and the words after it, rather than shrinking to a sliver.
 pub const SONG_ALERT_LEAST: f64 = 300.0;
+/// The narrowest a notification's alert gets (CSS px; peek.js's NOTIFICATION_WIDTH): a short one is no narrower
+/// than a usual one, so one after another the island keeps its width; a longer one widens up to ALERT_MAX_WIDTH,
+/// then its words take a second line.
+pub const NOTIFICATION_ALERT_LEAST: f64 = 290.0;
 
-/// An alert's width for what it shows, `content` wide (CSS px, its own widest already kept): a song's at least
-/// SONG_ALERT_LEAST.
-pub fn alert_width(content: f64, song: bool) -> f64 {
-    if song {
-        content.max(SONG_ALERT_LEAST)
-    } else {
-        content
-    }
+/// An alert's width for what it shows, `content` wide (CSS px, its own widest already kept), at least `least` (a
+/// song's SONG_ALERT_LEAST, a notification's NOTIFICATION_ALERT_LEAST, any other's 0).
+pub fn alert_width(content: f64, least: f64) -> f64 {
+    content.max(least)
 }
 /// An alert that asks (a command to run, an agent's permission) is as wide as its words and its buttons on one line
 /// need, up to this (decision.rs; peek.js's ACTIONS_WIDTH): the island grows as wide as the alert it shows.
@@ -247,7 +247,7 @@ pub fn window(settings: &Settings, display: (f64, f64), home: Option<&[[f64; 2]]
         Shape::Notch => OPEN_SHOULDER,
     };
     let open = target(State::Open, settings, 0.0).height;
-    let most = crate::home::most_rows(display.1 / 2.0 - open, PAGE_HEIGHT);
+    let most = crate::home::most_rows(crate::home::room(display.1, open), PAGE_HEIGHT);
     let widest = crate::home::widest(display.0, shoulder);
     let rows = crate::home::rows(cards, 0.0, widest, most).1.len();
     let tall = (open + crate::home::rows_height(rows, PAGE_HEIGHT)) * OVERSHOOT + 2.0;
@@ -945,8 +945,10 @@ mod tests {
                                 }
                                 if let Some(cards) = home {
                                     // Home as `Island::home_layout` and `home_widest` lay it out.
-                                    let most_rows =
-                                        home::most_rows(half - open.height, PAGE_HEIGHT);
+                                    let most_rows = home::most_rows(
+                                        home::room(2.0 * half, open.height),
+                                        PAGE_HEIGHT,
+                                    );
                                     let room_w = f64::from(px.0) / scale - 2.0 * shoulder;
                                     let widest_home = home::widest(screen.0, shoulder)
                                         .min(2.0 * (room_w / 2.0).floor());
@@ -1017,11 +1019,17 @@ mod tests {
     #[test]
     fn a_song_alert_keeps_a_notifications_width() {
         // A short song: as wide as a notification's alert, not its words.
-        assert_eq!(alert_width(186.0, true), SONG_ALERT_LEAST);
+        assert_eq!(alert_width(186.0, SONG_ALERT_LEAST), SONG_ALERT_LEAST);
         // A long one: as wide as it is, up to the alerts' widest as before.
-        assert_eq!(alert_width(ALERT_MAX_WIDTH, true), ALERT_MAX_WIDTH);
+        assert_eq!(
+            alert_width(ALERT_MAX_WIDTH, SONG_ALERT_LEAST),
+            ALERT_MAX_WIDTH
+        );
         const { assert!(SONG_ALERT_LEAST < ALERT_MAX_WIDTH) };
+        // A notification: never narrower than a usual one.
+        assert_eq!(alert_width(186.0, NOTIFICATION_ALERT_LEAST), 290.0);
+        assert_eq!(alert_width(340.0, NOTIFICATION_ALERT_LEAST), 340.0);
         // Every other alert as its words make it.
-        assert_eq!(alert_width(186.0, false), 186.0);
+        assert_eq!(alert_width(186.0, 0.0), 186.0);
     }
 }

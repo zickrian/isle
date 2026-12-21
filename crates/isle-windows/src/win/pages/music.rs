@@ -186,6 +186,8 @@ type CoverOf = Weak<Vec<u8>>;
 #[derive(Default)]
 pub struct Music {
     pub playing: Option<Playing>,
+    /// Settings → Alerts → Album covers is off: a music note stands where a song's cover would be (GNOME's #140).
+    pub no_covers: bool,
     /// Where the held seekbar is (0..1): shown instead of the song's place while it is dragged.
     pub scrub: Option<f64>,
     /// The cover decoded, which bytes it is, and the drawing device it is on (a new one, after the graphics card
@@ -241,7 +243,8 @@ impl Music {
     /// The song's cover on `context`'s device, decoded once per song (and per device).
     pub fn cover(&self, context: &ID2D1DeviceContext5) -> Option<ID2D1Bitmap1> {
         let mut kept = self.cover.borrow_mut();
-        let Some(bytes) = self.playing.as_ref().and_then(|p| p.song.cover.as_ref()) else {
+        let shown = self.playing.as_ref().filter(|_| !self.no_covers);
+        let Some(bytes) = shown.and_then(|p| p.song.cover.as_ref()) else {
             // No cover now: the last one's pixels are let go.
             *kept = None;
             return None;

@@ -289,7 +289,7 @@ impl App {
         if !self.settings.alerts_over_fullscreen {
             return false;
         }
-        self.island.hidden = false;
+        self.island.set_hidden(false);
         self.surfaced = true;
         // Waiting at the screen's edge for a push: out whole for the alert.
         if std::mem::take(&mut self.lurking) {

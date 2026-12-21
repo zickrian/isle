@@ -238,8 +238,7 @@ pub fn text(facts: &Facts, settings: &Settings) -> String {
         match settings.look {
             Look::Black => "black".to_owned(),
             Look::Glass => format!(
-                "glass {}{}",
-                settings.glass_tint,
+                "glass{}",
                 match (facts.blur, facts.blurring) {
                     (None, _) => "",
                     (Some(false), _) => " (not blurred: Windows gave no blur)",
@@ -500,11 +499,11 @@ mod tests {
                 .unwrap_or_default()
                 .to_owned()
         };
-        assert!(island(Some(true), true).contains("glass 0 (blurred)"));
+        assert!(island(Some(true), true).contains("glass (blurred)"));
         assert!(island(Some(true), false).contains("(not blurred now: transparency effects off"));
         assert!(island(Some(false), false).contains("(not blurred: Windows gave no blur)"));
         // The software renderer's line says it already.
-        assert!(island(None, false).contains("glass 0,"));
+        assert!(island(None, false).contains("glass,"));
     }
 
     #[test]

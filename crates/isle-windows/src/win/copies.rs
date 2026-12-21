@@ -102,7 +102,7 @@ impl App {
         for copy in &mut self.copies {
             let hide = copy.monitor == here || copy.covered;
             if hide != copy.island.hidden {
-                copy.island.hidden = hide;
+                copy.island.set_hidden(hide);
                 unsafe {
                     let _ = ShowWindow(
                         copy.island.hwnd,

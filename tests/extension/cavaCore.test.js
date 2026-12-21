@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {FRAMERATE, LEVELS, buildConfig, levelAt, parseFrame, waveLevel} from '../../gnome-extension/src/cavaCore.js';
+import {FRAMERATE, LEVELS, SILENT_MS, barLevels, buildConfig, levelAt, listener, parseFrame, waveLevel} from '../../gnome-extension/src/cavaCore.js';
 
 test('the config prints numbers on a line, from PipeWire or PulseAudio', () => {
     const pipewire = buildConfig('pipewire');
@@ -58,4 +58,44 @@ test('the wave stands as high as the music is loud, also where a band is quiet',
     assert.equal(waveLevel(new Array(16).fill(0.005), 0.5), 0);
     assert.equal(waveLevel(null, 0.5), 0);
     assert.equal(waveLevel(new Array(16).fill(1), 0.5), 1);
+});
+
+test('the closed island\'s bars stand as high as their share of the bands, never gone', () => {
+    // Silence, or no frame yet: every bar at its least.
+    assert.deepEqual(barLevels(null, 4), [0.2, 0.2, 0.2, 0.2]);
+    assert.deepEqual(barLevels(Array(LEVELS).fill(0), 4), [0.2, 0.2, 0.2, 0.2]);
+    assert.deepEqual(barLevels(Array(LEVELS).fill(1), 4), [1, 1, 1, 1]);
+    // Low notes on the left: only the first quarter of the bands is loud.
+    const bass = barLevels(Array.from({length: LEVELS}, (_, i) => i < 4 ? 1 : 0), 4);
+    assert.deepEqual(bass, [1, 0.2, 0.2, 0.2]);
+    // More bars than bands: each still has one.
+    assert.equal(barLevels([0.25], 3).length, 3);
+    assert.ok(barLevels([0.25], 3).every(level => Math.abs(level - 0.6) < 1e-9));
+    assert.deepEqual(barLevels([1], 0), []);
+});
+
+test('silence from cava while a song plays hands the bars back after a moment, until it hears music', () => {
+    const heard = listener();
+    const silent = new Array(16).fill(0);
+    const music = silent.map((_, i) => (i === 3 ? 0.6 : 0.01));
+    assert.equal(heard(music, 0), music);
+    assert.equal(heard(silent, 100), silent, 'a rest in the music is shown as it is');
+    assert.equal(heard(silent, 100 + SILENT_MS - 1), silent);
+    assert.equal(heard(silent, 100 + SILENT_MS), null);
+    assert.equal(heard(silent, 100 + SILENT_MS + 500), null);
+    assert.equal(heard(music, 100 + SILENT_MS + 600), music);
+    assert.equal(heard(silent, 100 + SILENT_MS + 700), silent, 'counted anew after music');
+    assert.equal(heard(null, 0), null);
+});
+
+test('a cava that hears nothing yet leaves the bars dancing: never flat while a song plays', () => {
+    const heard = listener();
+    const silent = new Array(16).fill(0);
+    const music = silent.map((_, i) => (i === 3 ? 0.6 : 0.01));
+    assert.equal(heard(silent, 0), null, 'its first frames, silent');
+    assert.equal(heard(silent, SILENT_MS - 1), null);
+    assert.equal(heard(music, SILENT_MS), music);
+    // Stopped (the song paused) and started again: silent until it hears the music, as at first.
+    assert.equal(heard(null, SILENT_MS + 100), null);
+    assert.equal(heard(silent, SILENT_MS + 200), null);
 });

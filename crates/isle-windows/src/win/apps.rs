@@ -29,7 +29,9 @@ use windows::Win32::System::Power::{
     CallNtPowerInformation, ES_DISPLAY_REQUIRED, SystemExecutionState,
 };
 use windows::Win32::System::RemoteDesktop::{
-    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
+    NOTIFY_FOR_THIS_SESSION, WTS_CURRENT_SESSION, WTSFreeMemory, WTSINFOEXW,
+    WTSQuerySessionInformationW, WTSRegisterSessionNotification, WTSSessionInfoEx,
+    WTSUnRegisterSessionNotification,
 };
 use windows::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
 use windows::Win32::System::Threading::{
@@ -149,6 +151,32 @@ pub struct Service {
     session_notices: bool,
 }
 
+/// Whether this session's screen is locked now (`system::session_locked`): Windows tells of a lock only as it
+/// comes, so a start behind the lock screen (Isle started at sign-in, or by an update) asks.
+pub fn session_locked() -> bool {
+    let mut buffer = windows::core::PWSTR::null();
+    let mut size = 0u32;
+    let flags = unsafe {
+        WTSQuerySessionInformationW(
+            None,
+            WTS_CURRENT_SESSION,
+            WTSSessionInfoEx,
+            &mut buffer,
+            &mut size,
+        )
+    }
+    .ok()
+    .filter(|_| !buffer.is_null() && size as usize >= size_of::<WTSINFOEXW>())
+    .and_then(|_| {
+        let info = unsafe { std::ptr::read_unaligned(buffer.0.cast::<WTSINFOEXW>()) };
+        (info.Level == 1).then_some(unsafe { info.Data.WTSInfoExLevel1.SessionFlags })
+    });
+    if !buffer.is_null() {
+        unsafe { WTSFreeMemory(buffer.0.cast()) };
+    }
+    crate::system::session_locked(flags)
+}
+
 impl Service {
     /// Starts it for the island's window `hwnd`, its files in `dir` (beside Settings).
     pub fn start(hwnd: HWND, dir: &Path) -> Self {
@@ -175,7 +203,8 @@ impl Service {
             session: Session::default(),
             mark: 0,
             here: Here::Yes,
-            locked: false,
+            // Read after asking to be told of changes, so none falls between the two.
+            locked: session_locked(),
             disconnected: false,
             asleep: false,
             today: (0, 0, 0),
@@ -390,9 +419,8 @@ impl App {
         self.apps_follow_idle();
     }
 
-    /// Settings changed (or Isle started): timing on or off, and the glass for the page's switch.
+    /// Settings changed (or Isle started): timing on or off.
     pub(super) fn apps_settings(&mut self) {
-        self.island.apps.tint = self.settings.glass_tint;
         let on = self.settings.app_usage;
         if on == self.apps.on() {
             return;
@@ -656,38 +684,7 @@ pub(super) fn identify(window: HWND, own: u32, names: &mut Names) -> Option<Time
 /// The programs with a window of their own open now (what Task Manager lists as apps), each once: its file's name
 /// and its name as shown, by that name. For Settings' list of programs whose copies are never kept.
 pub(super) fn open_programs() -> Vec<(String, String)> {
-    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW,
-        IsWindowVisible, WS_EX_TOOLWINDOW,
-    };
-    unsafe extern "system" fn each(window: HWND, list: LPARAM) -> BOOL {
-        let list = unsafe { &mut *(list.0 as *mut Vec<HWND>) };
-        // A window of its own, with a title, in sight: not a tool's, not one another window owns, nor one of a
-        // Store app kept hidden (cloaked).
-        let shown = unsafe {
-            let mut cloaked = 0u32;
-            let _ = DwmGetWindowAttribute(
-                window,
-                DWMWA_CLOAKED,
-                (&raw mut cloaked).cast(),
-                size_of::<u32>() as u32,
-            );
-            IsWindowVisible(window).as_bool()
-                && cloaked == 0
-                && GetWindowTextLengthW(window) > 0
-                && GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW.0 as isize == 0
-                && GetWindow(window, GW_OWNER).is_err()
-        };
-        if shown {
-            list.push(window);
-        }
-        BOOL(1)
-    }
-    let mut windows: Vec<HWND> = Vec::new();
-    unsafe {
-        let _ = EnumWindows(Some(each), LPARAM(&raw mut windows as isize));
-    }
+    let windows = open_windows();
     let own = unsafe { GetCurrentProcessId() };
     let mut programs: Vec<(String, String)> = Vec::new();
     for window in windows {
@@ -724,6 +721,43 @@ pub(super) fn open_programs() -> Vec<(String, String)> {
     programs
 }
 
+/// The windows of their own open now (what the taskbar shows a button for), the one in front first.
+pub(super) fn open_windows() -> Vec<HWND> {
+    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW,
+        IsWindowVisible, WS_EX_TOOLWINDOW,
+    };
+    unsafe extern "system" fn each(window: HWND, list: LPARAM) -> BOOL {
+        let list = unsafe { &mut *(list.0 as *mut Vec<HWND>) };
+        // A window of its own, with a title, in sight: not a tool's, not one another window owns, nor one of a
+        // Store app kept hidden (cloaked).
+        let shown = unsafe {
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(
+                window,
+                DWMWA_CLOAKED,
+                (&raw mut cloaked).cast(),
+                size_of::<u32>() as u32,
+            );
+            IsWindowVisible(window).as_bool()
+                && cloaked == 0
+                && GetWindowTextLengthW(window) > 0
+                && GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW.0 as isize == 0
+                && GetWindow(window, GW_OWNER).is_err()
+        };
+        if shown {
+            list.push(window);
+        }
+        BOOL(1)
+    }
+    let mut windows: Vec<HWND> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&raw mut windows as isize));
+    }
+    windows
+}
+
 /// The program whose file is at `path`: its file's name, and its name as shown.
 pub(super) fn program(path: &str) -> (String, String) {
     let file = path.rsplit('\\').next().unwrap_or(path).to_owned();
@@ -733,13 +767,14 @@ pub(super) fn program(path: &str) -> (String, String) {
 
 /// The desktop and the taskbar (Explorer's, which is also File Explorer's program).
 pub(super) fn is_shell_window(window: HWND) -> bool {
+    apps::shell_part(&class_name(window)).is_some()
+}
+
+/// A window's class's name ("" where it can't be read).
+pub(super) fn class_name(window: HWND) -> String {
     let mut name = [0u16; 64];
     let length = unsafe { GetClassNameW(window, &mut name) } as usize;
-    let name = String::from_utf16_lossy(&name[..length.min(name.len())]);
-    matches!(
-        name.as_str(),
-        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-    )
+    String::from_utf16_lossy(&name[..length.min(name.len())])
 }
 
 /// A process's program (its full path) and, for a Store app, its app's id.
@@ -803,6 +838,13 @@ pub(super) fn inner_process(window: HWND, host: u32) -> Option<u32> {
 pub(super) fn window_app_id(window: HWND) -> Option<String> {
     unsafe {
         let store: IPropertyStore = SHGetPropertyStoreForWindow(window).ok()?;
+        store_app_id(&store)
+    }
+}
+
+/// The app id `store` (a window's, a shortcut's) holds, if it holds one.
+pub(super) fn store_app_id(store: &IPropertyStore) -> Option<String> {
+    unsafe {
         let mut value = store.GetValue(&APP_ID).ok()?;
         let mut text = [0u16; 260];
         let read = PropVariantToString(&value, &mut text).is_ok();

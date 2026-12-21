@@ -66,8 +66,6 @@ const RED_GLASS: [f64; 3] = [1.0, 0x96 as f64 / 255.0, 0x8d as f64 / 255.0];
 pub struct DevicesPage {
     /// Settings → Pages → Devices.
     pub on: bool,
-    /// The glass's tint (Settings): dark glass makes the cards' fill its own.
-    pub tint: u8,
     /// The connected devices, in the order they came.
     pub devices: Vec<Device>,
     /// How far the cards are scrolled, the most they can be, and how tall they show, in pixels (as last drawn).
@@ -102,7 +100,7 @@ impl DevicesPage {
         if count == 0 {
             return;
         }
-        let glass = Glass::of(cx, self.tint);
+        let glass = Glass::of(cx);
         let view = Rect::new(
             area.x,
             area.y + cx.px(PAGE_TOP),
@@ -146,11 +144,7 @@ impl DevicesPage {
 
 /// One device's card in `rect`: its tile and icon, its name and status, its battery at the right.
 fn draw_card(cx: &Cx, device: &Device, rect: Rect, card: &Card, glass: &Glass) {
-    let flat = cx.white(match (glass.on, glass.dark) {
-        (true, true) => 0.1,
-        (true, false) => 0.08,
-        (false, _) => 0.07,
-    });
+    let flat = cx.white(if glass.on { 0.08 } else { 0.07 });
     cx.pill(rect, cx.px(CARD_RADIUS), flat);
     let middle = rect.y + rect.h / 2.0;
     let percent = device.battery;
@@ -162,7 +156,7 @@ fn draw_card(cx: &Cx, device: &Device, rect: Rect, card: &Card, glass: &Glass) {
     // The tile and the device's icon on it.
     let tile = cx.px(card.tile);
     let tile_rect = Rect::new(rect.x + cx.px(card.left), middle - tile / 2.0, tile, tile);
-    let flat = cx.white(if glass.dark { 0.1 } else { 0.14 });
+    let flat = cx.white(0.14);
     cx.pill(tile_rect, cx.px(card.tile_radius), flat);
     let icon = cx.px(card.icon);
     let (tx, ty) = tile_rect.middle();

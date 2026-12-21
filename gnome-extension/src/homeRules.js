@@ -65,6 +65,36 @@ export function balancedRows(cards, count) {
     return rows;
 }
 
+/** Home keeps up to this many cards in one row; more go in two. */
+export const ONE_ROW_CARDS = 3;
+
+/** How many slots `cards` take, to balance two rows by width: two for the music card, one for any other. */
+export function slotsOf(cards) {
+    return cards.reduce((slots, card) => slots + (card === 'music' ? 2 : 1), 0);
+}
+
+/** `cards` as Home lays them out where there is room: one row up to `ONE_ROW_CARDS`; else two, in order, the top one
+ * taking half the slots, or the larger half (as near as the cards allow), and the music card never alone in its row,
+ * where it would stretch into a banner. */
+export function slotRows(cards) {
+    if (cards.length <= ONE_ROW_CARDS)
+        return [cards];
+    const slots = slotsOf(cards);
+    const half = Math.ceil(slots / 2);
+    let split = 1, best = Infinity;
+    for (let at = 1; at < cards.length; at++) {
+        const top = slotsOf(cards.slice(0, at));
+        const alone = [cards.slice(0, at), cards.slice(at)].some(row => row.length === 1 && row[0] === 'music');
+        // Off the half by as little as can be; of two as far off, the one with the larger top row.
+        const off = (alone ? slots : 0) + Math.abs(top - half) + (top < slots - top ? 0.5 : 0);
+        if (off < best) {
+            best = off;
+            split = at;
+        }
+    }
+    return [cards.slice(0, split), cards.slice(split)];
+}
+
 /** The Home page's cards and the open island's size (CSS px, even width) for `pages` (the picked pages with a card
  * now, in tab order), on a display `monitor` logical px wide at Text Size's `zoom`. */
 export function homeLayout({pages, monitor, header = 0, large = false, zoom = 1, shoulder = 0, side, height = Infinity}) {
@@ -76,8 +106,11 @@ export function homeLayout({pages, monitor, header = 0, large = false, zoom = 1,
     let rows = [];
     for (let count = eligible.length; count > 0 && !rows.length; count--) {
         const cards = eligible.slice(0, count);
-        for (let lines = 1; lines <= Math.min(most, count); lines++) {
-            const tried = balancedRows(cards, lines);
+        // As many rows as the cards ask for (see `slotRows`), fewer only where the height has no room for them, and
+        // more only where the display is too narrow.
+        const wanted = slotRows(cards);
+        for (let lines = Math.min(wanted.length, most); lines <= Math.min(most, count); lines++) {
+            const tried = lines === wanted.length ? wanted : balancedRows(cards, lines);
             if (tried.every(row => rowWidth(row, large) <= room)) {
                 rows = tried;
                 break;

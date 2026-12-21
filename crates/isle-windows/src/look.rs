@@ -8,12 +8,14 @@ use crate::settings::Look;
 /// RGBA in 0..1.
 pub type Rgba = [f64; 4];
 
-/// The rim of light inside the island's edge: its colour, and its alpha at the top and the bottom.
+/// The rim of light inside the island's edge: its colour, its alpha at the top and the bottom, and how strong the
+/// soft light is that the edge of thick glass throws inwards (none on black).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Edge {
     pub color: [f64; 3],
     pub top: f64,
     pub bottom: f64,
+    pub glow: f64,
 }
 
 /// What the island is drawn with: its fill over what is behind, the rim, and (glass) how what shows through is
@@ -27,6 +29,8 @@ pub struct Paint {
     /// over what is behind, smoked glass without the frost.
     pub haze: f64,
     pub edge: Option<Edge>,
+    /// Light falling in from the top of the glass: its alpha there, gone by the middle.
+    pub sheen: f64,
     pub glass: Option<Tone>,
 }
 
@@ -42,34 +46,31 @@ pub struct Tone {
     pub colour: f64,
 }
 
-const CLEAR_FILL: Rgba = [0.03, 0.04, 0.05, 0.22];
-const CLEAR_SOLID: [f64; 3] = [0.12, 0.13, 0.15];
-const CLEAR_EDGE: (f64, f64) = (0.16, 0.1);
-const CLEAR_TONE: Tone = Tone {
-    lo: 0.03,
-    span: 0.64,
-    top: 0.337,
-    curve: 2.4,
-    colour: 0.7,
-};
-const DARK_FILL: Rgba = [0.02, 0.025, 0.03, 0.3];
-pub const DARK_SOLID: [f64; 3] = [0.06, 0.07, 0.07];
-const DARK_EDGE: (f64, f64) = (0.07, 0.04);
-const DARK_TONE: Tone = Tone {
+/// Glass, as GNOME's Crystal (theme.js `crystal`): nothing of its own over what is behind it (no veil, no light
+/// from the top), only bright things held deeper and colours a little stronger, and a line of light along its
+/// edge, brighter at the top.
+const GLASS_FILL: Rgba = [0.0, 0.0, 0.0, 0.0];
+/// What it is where Windows gives no blur (Crystal's solid).
+pub const GLASS_SOLID: [f64; 3] = [0.2, 0.21, 0.23];
+const GLASS_EDGE: (f64, f64) = (0.6, 0.38);
+const GLASS_GLOW: f64 = 0.06;
+const GLASS_SHEEN: f64 = 0.0;
+const GLASS_TONE: Tone = Tone {
     lo: 0.0,
-    span: 0.48,
-    top: 0.36,
-    curve: 1.6,
-    colour: 0.38,
+    span: 1.0,
+    top: 0.46,
+    curve: 2.4,
+    colour: 1.3,
 };
-/// Where Windows blurs nothing but lets windows be seen through (no graphics card, Windows 10): how opaque the glass's own colour
-/// is over what is behind, from the clearest glass to the darkest.
-const FALLBACK_HAZE: (f64, f64) = (0.94, 0.98);
+/// Where Windows blurs nothing but lets windows be seen through (no graphics card, Windows 10): how opaque the
+/// glass's own colour is over what is behind.
+const GLASS_HAZE: f64 = 0.72;
 /// A pill on black stands apart from what is behind it with a faint hairline (PILL_EDGE in island.js).
 pub const PILL_EDGE: Edge = Edge {
     color: [1.0, 1.0, 1.0],
     top: 0.1,
     bottom: 0.04,
+    glow: 0.0,
 };
 
 fn mix(a: f64, b: f64, t: f64) -> f64 {
@@ -83,7 +84,6 @@ pub const GREEN: [f64; 3] = [
     0x58 as f64 / 255.0,
 ];
 pub const RED: [f64; 3] = [1.0, 0x45 as f64 / 255.0, 0x3a as f64 / 255.0];
-#[allow(dead_code)]
 pub const ORANGE: [f64; 3] = [1.0, 0x9f as f64 / 255.0, 0x0a as f64 / 255.0];
 
 /// Windows 11's own accent as its dark surfaces show it (its blue's "light 2", #4cc2ff), until Windows tells the
@@ -204,7 +204,9 @@ pub fn contrast_paint() -> Paint {
             color: [1.0; 3],
             top: 1.0,
             bottom: 1.0,
+            glow: 0.0,
         }),
+        sheen: 0.0,
         glass: None,
     }
 }
@@ -221,44 +223,43 @@ pub fn set_accent(fill: [f64; 3], ink: Option<[f64; 3]>) -> bool {
     was != (fill, ink)
 }
 
-/// The look for `look`, glass at `tint` (0..100). Not one blend, as GNOME's: the smoke's grey comes early, the tone
-/// of what shows through late, so along the slider the glass only ever greys and settles.
-pub fn paint(look: Look, tint: u8) -> Paint {
+/// The glass at its darkest (Settings' slider at Dark): a black veil this strong over what shows through, its solid
+/// and its haze where Windows gives no blur, and a dimmer line of light along its edge. At Light it is Crystal.
+const DARK_VEIL: f64 = 0.5;
+const DARK_SOLID: [f64; 3] = [0.06, 0.065, 0.075];
+const DARK_HAZE: f64 = 0.9;
+const DARK_EDGE: (f64, f64) = (0.42, 0.26);
+
+/// What `look` is drawn with, its glass at its lightest.
+pub fn paint(look: Look) -> Paint {
+    paint_at(look, 100)
+}
+
+/// What `look` is drawn with, its glass `light` of the way from dark (0) to light (100, GNOME's Crystal).
+pub fn paint_at(look: Look, light: u8) -> Paint {
+    let t = f64::from(light.min(100)) / 100.0;
     match look {
         Look::Black => Paint {
             fill: [0.0, 0.0, 0.0, 1.0],
             solid: [0.0; 3],
             haze: 1.0,
             edge: None,
+            sheen: 0.0,
             glass: None,
         },
-        Look::Glass => {
-            let t = f64::from(tint.min(100)) / 100.0;
-            let (early, late) = (t.sqrt(), t * t);
-            let fill = std::array::from_fn(|i| {
-                mix(CLEAR_FILL[i], DARK_FILL[i], if i < 3 { early } else { t })
-            });
-            let solid = std::array::from_fn(|i| mix(CLEAR_SOLID[i], DARK_SOLID[i], early));
-            let edge = Edge {
+        Look::Glass => Paint {
+            fill: [0.0, 0.0, 0.0, mix(DARK_VEIL, GLASS_FILL[3], t)],
+            solid: [0, 1, 2].map(|i| mix(DARK_SOLID[i], GLASS_SOLID[i], t)),
+            haze: mix(DARK_HAZE, GLASS_HAZE, t),
+            edge: Some(Edge {
                 color: [1.0; 3],
-                top: mix(CLEAR_EDGE.0, DARK_EDGE.0, t),
-                bottom: mix(CLEAR_EDGE.1, DARK_EDGE.1, t),
-            };
-            let tone = Tone {
-                lo: mix(CLEAR_TONE.lo, DARK_TONE.lo, late),
-                span: mix(CLEAR_TONE.span, DARK_TONE.span, late),
-                top: mix(CLEAR_TONE.top, DARK_TONE.top, late),
-                curve: mix(CLEAR_TONE.curve, DARK_TONE.curve, late),
-                colour: mix(CLEAR_TONE.colour, DARK_TONE.colour, late),
-            };
-            Paint {
-                fill,
-                solid,
-                haze: mix(FALLBACK_HAZE.0, FALLBACK_HAZE.1, early),
-                edge: Some(edge),
-                glass: Some(tone),
-            }
-        }
+                top: mix(DARK_EDGE.0, GLASS_EDGE.0, t),
+                bottom: mix(DARK_EDGE.1, GLASS_EDGE.1, t),
+                glow: GLASS_GLOW,
+            }),
+            sheen: GLASS_SHEEN,
+            glass: Some(GLASS_TONE),
+        },
     }
 }
 
@@ -267,14 +268,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn glass_ends_where_gnome_s_does() {
-        let clear = paint(Look::Glass, 0);
-        assert_eq!(clear.fill, CLEAR_FILL);
-        assert_eq!(clear.glass, Some(CLEAR_TONE));
-        let dark = paint(Look::Glass, 100);
-        assert_eq!(dark.fill, DARK_FILL);
-        assert_eq!(dark.glass, Some(DARK_TONE));
-        assert_eq!(paint(Look::Black, 50).fill, [0.0, 0.0, 0.0, 1.0]);
+    fn glass_goes_from_dark_to_light() {
+        // At Light it is Crystal as it was; towards Dark a veil comes over it and its fallbacks darken.
+        let (dark, half, light) = (
+            paint_at(Look::Glass, 0),
+            paint_at(Look::Glass, 50),
+            paint_at(Look::Glass, 100),
+        );
+        assert_eq!(light, paint(Look::Glass));
+        assert!(dark.fill[3] > half.fill[3] && half.fill[3] > light.fill[3]);
+        assert!(dark.haze > half.haze && half.haze > light.haze && dark.haze < 1.0);
+        assert!(luminance(dark.solid) < luminance(half.solid));
+        assert!(luminance(half.solid) < luminance(light.solid));
+        // Black has no glass to shade.
+        assert_eq!(paint_at(Look::Black, 0), paint(Look::Black));
+    }
+
+    #[test]
+    fn glass_is_one_clear_look_that_white_words_read_on() {
+        let glass = paint(Look::Glass);
+        let tone = glass.glass.unwrap();
+        // The brightest thing behind it ends dark enough for white words (3:1 at least), yet far from black.
+        let brightest = luminance([tone.top; 3]);
+        assert!(1.05 / (brightest + 0.05) >= 3.0, "{brightest}");
+        // Nothing of its own over what is behind it: no veil, no lift, no light from the top.
+        assert!(tone.top >= 0.45 && glass.fill[3] == 0.0 && tone.lo == 0.0 && glass.sheen == 0.0);
+        assert!(glass.edge.is_some_and(|edge| edge.top > edge.bottom));
+        let black = paint(Look::Black);
+        assert_eq!(black.fill, [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!((black.glass, black.edge, black.sheen), (None, None, 0.0));
     }
 
     #[test]
@@ -325,15 +347,5 @@ mod tests {
         assert!(set_contrast(None));
         assert_eq!(themed([0.3; 3]), [0.3; 3]);
         assert_eq!((contrast(), strength(0.5)), (None, 0.5));
-    }
-
-    #[test]
-    fn along_the_slider_it_only_settles() {
-        let mut last = paint(Look::Glass, 0).glass.unwrap().span;
-        for tint in (0..=100).step_by(5) {
-            let span = paint(Look::Glass, tint).glass.unwrap().span;
-            assert!(span <= last + 1e-12);
-            last = span;
-        }
     }
 }

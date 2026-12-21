@@ -8,7 +8,9 @@ pub struct Config {
     pub damping: f64,
 }
 
-/// The island's size: about 3.5% overshoot, its peak at about 0.37 s, at rest by about 0.57 s.
+/// A spring that overshoots (about 3.5%, its peak at about 0.37 s): the island's size once, now only what the
+/// tests hold the spring's sums to. The island goes straight to its size (GENTLE).
+#[cfg(test)]
 pub const ISLAND: Config = Config {
     stiffness: 155.0,
     damping: 18.0,

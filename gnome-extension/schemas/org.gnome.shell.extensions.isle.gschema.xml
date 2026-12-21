@@ -15,10 +15,16 @@
         <choice value="black"/>
         <choice value="glass"/>
         <choice value="clear"/>
+        <choice value="crystal"/>
       </choices>
       <default>'black'</default>
       <summary>The island's look</summary>
-      <description>black: Isle's own black island. glass: glass over what is behind it, blurred, its edge catching the light, as dark as glass-tint says. clear: the same glass, clearer: more of what is behind shows through, still blurred, with no tint.</description>
+      <description>black: Isle's own black island. glass: glass over what is behind it, blurred, its edge catching the light, as dark as glass-tint says. clear: the same glass, clearer: more of what is behind shows through, still blurred, with no tint. crystal: rippled glass with no smoke: what is behind keeps its light and colour, hardly blurred, in soft waves, inside a fine bright line.</description>
+    </key>
+    <key name="blur-my-shell" type="b">
+      <default>false</default>
+      <summary>Blur pill with Blur My Shell</summary>
+      <description>Use Blur My Shell for eligible Isle glass surfaces when its Popups component accepts them.</description>
     </key>
     <key name="icon-only-tabs" type="b">
       <default>false</default>
@@ -42,7 +48,7 @@
     <key name="clock-date" type="b">
       <default>false</default>
       <summary>The day beside the closed island's clock</summary>
-      <description>"Fri 6" before the time while the island shows the clock alone.</description>
+      <description>"Fri 6" before the time on the closed island, beside music, a call or the timer too.</description>
     </key>
     <key name="island-clock" type="b">
       <default>true</default>
@@ -66,7 +72,7 @@
         <choice value="date"/>
         <choice value="date-only"/>
       </choices>
-      <default>'time'</default>
+      <default>'date'</default>
       <summary>What Isle's clock in the top bar shows</summary>
       <description>"time": 20:40. "day": Wed 20:40. "date": Wed 18 Nov 20:40. "date-only": Wed 18 Nov, with no time (the island has it). The time 12- or 24-hour as clock-format says.</description>
     </key>
@@ -108,14 +114,128 @@
       <description>How black the top bar beside the island is, in %: 0 is glass, 100 is black and the island blends into it. Unset, top-bar-style decides.</description>
     </key>
     <key name="top-bar-color" type="b">
-      <default>true</default>
+      <default>false</default>
       <summary>Isle colours the top bar</summary>
       <description>On: the bar is as top-bar-opacity says, from glass to black, its text white. Off: Isle leaves its colour, transparency and text to the theme or another extension, and only sizes it round the island; the island then hangs below the bar as a notch.</description>
+    </key>
+    <key name="dock" type="b">
+      <default>false</default>
+      <summary>Isle's dock</summary>
+      <description>GNOME's own dash (favourites, running apps, Show Apps, their order and menus) shown on the desktop in a rounded shape at the bottom of the main display. It steps aside in the overview, where GNOME's dash shows, and under a fullscreen window. Not shown beside another extension's dock (see dock-hidden-docks) nor while another extension's panel holds the top bar (see dock-blocked).</description>
+    </key>
+    <key name="dock-look" type="s">
+      <choices>
+        <choice value="black"/>
+        <choice value="glass"/>
+        <choice value="clear"/>
+        <choice value="crystal"/>
+        <choice value="color"/>
+      </choices>
+      <default>'black'</default>
+      <summary>The dock's look</summary>
+      <description>"black", "glass" (at dock-tint), "clear" (the island's Clear Glass), "crystal" or "color" (dock-color at dock-opacity). Not used while follow-blur-my-shell is on.</description>
+    </key>
+    <key name="dock-tint" type="i">
+      <range min="0" max="100"/>
+      <default>0</default>
+      <summary>The dock's glass tint</summary>
+      <description>With dock-look "glass": how dark the dock's glass is, from 0 (clear) to 100 (dark frosted glass), apart from the island's glass-tint.</description>
+    </key>
+    <key name="overview-blur" type="b">
+      <default>false</default>
+      <summary>Blur the overview's background</summary>
+      <description>Behind the overview (Activities), the wallpaper blurred in place of the plain grey. Left to Blur My Shell while that extension is on.</description>
+    </key>
+    <key name="dock-trash" type="b">
+      <default>true</default>
+      <summary>Trash in the dock</summary>
+      <description>The Trash at the end of Isle's dock, after a line: a click opens it in Files, and its icon shows whether anything is in it.</description>
+    </key>
+    <key name="dock-color" type="s">
+      <default>'#1c1c1e'</default>
+      <summary>The dock's colour</summary>
+      <description>With dock-look "color": the dock's colour, as #rrggbb. Anything else reads as black.</description>
+    </key>
+    <key name="dock-opacity" type="i">
+      <range min="0" max="100"/>
+      <default>100</default>
+      <summary>The dock's opacity</summary>
+      <description>With dock-look "color": how solid the colour is, in %. Under 100 what is behind the dock shows through it, blurred; at 0 it is clear glass.</description>
+    </key>
+    <key name="dock-magnify" type="b">
+      <default>true</default>
+      <summary>Lift the dock's icons under the pointer</summary>
+      <description>The icon under the pointer rises 8 px and is drawn 1.2 times its size, those beside it half and 15% as much, following the pointer; only while the pointer is over the dock. The dock itself keeps its length and place.</description>
+    </key>
+    <key name="dock-hidden-docks" type="as">
+      <default>[]</default>
+      <summary>Other docks turned off for Isle's</summary>
+      <description>The uuids of other extensions' docks (Dash to Dock, Ubuntu Dock) the user agreed to hide while Isle's dock is on. Isle turns these extensions off while its dock shows and on again when its dock is turned off or Isle is turned off or removed. Written by Isle.</description>
+    </key>
+    <key name="dock-blocked" type="s">
+      <default>''</default>
+      <summary>Why the dock cannot show</summary>
+      <description>Written by Isle for its Settings window: "panel" while another extension's panel holds the top bar (Isle's dock then stays away), else empty.</description>
+    </key>
+    <key name="follow-blur-my-shell" type="b">
+      <default>false</default>
+      <summary>Follow Blur My Shell</summary>
+      <description>On, while the Blur My Shell extension runs: the island, the menus of Isle's bar items and Isle's dock take the blur and colour of the pipeline Blur My Shell gives the top bar, and the top bar's colour is left to Blur My Shell; island-theme, glass-tint and the bar's colour settings are kept, not used. Blur My Shell turned off or removed turns this off, and those apply again.</description>
+    </key>
+    <key name="top-bar-tone" type="s">
+      <choices>
+        <choice value="dark"/>
+        <choice value="light"/>
+      </choices>
+      <default>'dark'</default>
+      <summary>Whether the top bar is black or white at its opacity</summary>
+      <description>"dark": black at top-bar-opacity, its text white. "light": white at that opacity, its text dark from 35% up (below it the wallpaper decides, as on glass); the island keeps its own look and never blends into it. Black all the same over the overview, and beside a window with top-bar-black-with-windows.</description>
+    </key>
+    <key name="top-bar-items" type="b">
+      <default>false</default>
+      <summary>Isle's items in the top bar</summary>
+      <description>Left of the island: Isle's menu, the focused app's name, a Window menu and the workspaces. Right of it: a line between other extensions' items and the system's, and the assistant. Each has its own switch (top-bar-menu, -app, -window, -workspaces, -assistant). No other item is moved or removed: GNOME's workspace button is hidden while Isle's shows, and other extensions' items with no room beside the island wait behind "+n". None while the bar is hidden, off the top of the screen, or within another extension's panel.</description>
+    </key>
+    <key name="top-bar-menu" type="b">
+      <default>true</default>
+      <summary>Isle's menu in the top bar</summary>
+    </key>
+    <key name="top-bar-app" type="b">
+      <default>true</default>
+      <summary>The focused app's name in the top bar</summary>
+    </key>
+    <key name="top-bar-window" type="b">
+      <default>true</default>
+      <summary>The Window menu in the top bar</summary>
+    </key>
+    <key name="top-bar-workspaces" type="b">
+      <default>true</default>
+      <summary>The workspaces in the top bar</summary>
+    </key>
+    <key name="top-bar-assistant" type="b">
+      <default>true</default>
+      <summary>The assistant's sparkle in the top bar</summary>
+    </key>
+    <key name="island-clock-with-bar" type="b">
+      <default>true</default>
+      <summary>The island's clock beside the top bar's</summary>
+      <description>On (the default), the closed island keeps its clock while Isle's own clock shows in the top bar: both show. Off, the island shows none then, so the time is there once. The island's clock is back whenever the bar's is not there (turned off, no room for it, the bar hidden).</description>
     </key>
     <key name="top-bar-black-with-windows" type="b">
       <default>false</default>
       <summary>Black top bar beside windows</summary>
       <description>With a see-through or grey top bar: while an app's window reaches the bar (maximized, tiled to the top or moved up there), the bar turns black, so the wallpaper doesn't show above it. The island stays where it is.</description>
+    </key>
+    <key name="top-bar-dark-text" type="b">
+      <default>false</default>
+      <summary>Dark top bar text on a light wallpaper</summary>
+      <description>With a see-through top bar: while the wallpaper behind the bar is light, the bar's text and its one-colour icons (GNOME's and other extensions') turn dark; coloured icons keep their colours. The brightness is read from the wallpaper's picture when it changes, not from the screen. Not in the overview, nor while the bar is black beside a window.</description>
+    </key>
+    <key name="shelf-drag-distance" type="i">
+      <range min="20" max="300"/>
+      <default>120</default>
+      <summary>How near the island a dragged file opens the shelf</summary>
+      <description>In pixels at 100% scale, from the island's edge. The shelf closes again once the drag is 140 px further off than that.</description>
     </key>
     <key name="split-pills" type="b">
       <default>false</default>
@@ -130,6 +250,11 @@
       <default>'notch'</default>
       <summary>The island's shape</summary>
       <description>"notch": joined to the top of the screen, its shoulders flaring into it. "pill": floating free, round all over, a little below the top: centred in the top bar with the closed island inside it, else just below the bar, or 8 px from the top of a display without one.</description>
+    </key>
+    <key name="standalone-island" type="b">
+      <default>false</default>
+      <summary>Show the island without the top bar</summary>
+      <description>Let windows reach the top edge. Open GNOME Quick Settings from the island. The island moves out of the way in the overview.</description>
     </key>
     <key name="island-in-top-bar" type="b">
       <default>true</default>
@@ -229,6 +354,16 @@
       <default>true</default>
       <summary>Show volume and brightness in the island</summary>
     </key>
+    <key name="volume-island-only" type="b">
+      <default>false</default>
+      <summary>Show the volume in the island only</summary>
+      <description>With more than one display and the island on one of them: a volume change shows in the island and nowhere else. Off, GNOME also shows its own on the other displays, where the user may be looking. Brightness, which is one display's, is not changed by this.</description>
+    </key>
+    <key name="album-covers" type="b">
+      <default>true</default>
+      <summary>Show songs' covers</summary>
+      <description>Off, a music note is shown where a song's cover would be: on the closed island, as a song starts, on Home and on the Music page.</description>
+    </key>
     <key name="system-alerts" type="b">
       <default>true</default>
       <summary>Show battery, network, Bluetooth and Caps Lock alerts</summary>
@@ -300,6 +435,15 @@
       <summary>The Devices page</summary>
       <description>Shows the Devices page: each connected Bluetooth device with its battery. Its tab shows only while a device is connected. Off until you turn it on.</description>
     </key>
+    <key name="devices-layout" type="s">
+      <choices>
+        <choice value="list"/>
+        <choice value="tiles"/>
+      </choices>
+      <default>'list'</default>
+      <summary>How the Devices page lays the devices out</summary>
+      <description>list: a row per device, its battery drawn at the right. tiles: the devices side by side, each one's icon in a ring as long as its battery's level, the percentage under its name; more than five scroll sideways.</description>
+    </key>
     <key name="app-usage-clear" type="b">
       <default>false</default>
       <summary>Clear app usage once</summary>
@@ -328,7 +472,7 @@
     <key name="tall-notifications" type="b">
       <default>true</default>
       <summary>A taller Notifications page</summary>
-      <description>When on, the island open on its Notifications page is taller than on the others by up to three cards (327 px with Size on Standard, 399 on Large), so more show at once, and back to their height on another page. Never past the middle of the display: on a small one it grows by fewer cards, or none.</description>
+      <description>When on, the island open on its Notifications page is taller than on the others by up to three cards (276 px with Size on Standard, 342 on Large), so more show at once, and back to their height on another page. Never past the middle of the display: on a small one it grows by fewer cards, or none.</description>
     </key>
     <key name="tall-notifications-fit" type="b">
       <default>true</default>
@@ -603,6 +747,11 @@
       <summary>The seekbar waves with the music</summary>
       <description>While a song plays on the open player or lyrics, the played part of the seekbar waves as loud as the music, from cava (which must be installed). Cava runs only then; it listens on this computer and sends nothing anywhere.</description>
     </key>
+    <key name="bars-follow-music" type="b">
+      <default>false</default>
+      <summary>The closed island's bars move with the music</summary>
+      <description>While a song plays, the bars on the closed island stand as high as the music is loud, low notes on the left, from cava (which must be installed). Cava runs only while the bars show; it listens on this computer and sends nothing anywhere.</description>
+    </key>
     <key name="lyrics-netease" type="b">
       <default>false</default>
       <summary>Look up lyrics on NetEase too</summary>
@@ -662,9 +811,9 @@
       <summary>Show network speeds</summary>
     </key>
     <key name="system-network-graph" type="b">
-      <default>false</default>
-      <summary>Network speeds as a graph</summary>
-      <description>When on, the System page's network line draws the last minute's download and upload as a graph beside the two speeds; off, it shows the speeds as words alone ("↓ 1.2 MB/s   ↑ 40 KB/s") and keeps no samples for a graph.</description>
+      <default>true</default>
+      <summary>Graphs on the System page's cards</summary>
+      <description>When on, each of the System page's cards draws its last minute as a small graph (the network's download, with its upload as a dimmer line); off, the cards show their figures alone and keep no samples for a graph. Named for the network's graph, once the only one.</description>
     </key>
     <key name="system-interval" type="i">
       <range min="1" max="10"/>

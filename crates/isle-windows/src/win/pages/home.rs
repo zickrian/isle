@@ -64,12 +64,10 @@ pub struct Sources<'a> {
     pub now_ms: i64,
 }
 
-/// Home's own state: where the Music card's seekbar was last drawn (what a tick of the song changes), and the
-/// glass's tint (Settings), which makes its cards a step lighter on a dark glass.
+/// Home's own state: where the Music card's seekbar was last drawn (what a tick of the song changes).
 #[derive(Default)]
 pub struct HomePage {
     strip: Cell<Option<Rect>>,
-    pub tint: u8,
 }
 
 /// A card's least and preferred widths, in CSS pixels (homeRules.js's `cardWidths`).
@@ -137,17 +135,12 @@ impl HomePage {
         }
     }
 
-    /// Whether the glass is a dark one (`.isle-glass-dark`, as the other pages read it).
-    fn dark(&self, cx: &Cx) -> bool {
-        super::apps::Glass::of(cx, self.tint).dark
-    }
-
     fn card(&self, cx: &Cx, kind: Kind, card: Rect, s: &Sources) {
         let banner = kind == Kind::Music && s.music.playing.is_some();
         let lit = cx.hover(card, HOVER);
         let radius = cx.px(RADIUS);
         if !banner {
-            background(cx, card, radius, lit, self.dark(cx));
+            background(cx, card, radius, lit);
         }
         // A click anywhere on it opens its page; its buttons, drawn after, are over it.
         cx.target(card, Action::Tab(kind));
@@ -210,7 +203,7 @@ impl HomePage {
                 // One thin even shade: the words stay readable, and no bright part of the cover stands out.
                 cx.pill(card, radius, cx.rgba([0.0; 3], COVER_SHADE));
             }
-            None => background(cx, card, radius, lit, self.dark(cx)),
+            None => background(cx, card, radius, lit),
         }
         // The small cover and the artist (or the player) where the other cards' captions are.
         let small = cx.px(SMALL_COVER);
@@ -356,9 +349,9 @@ const COVER_SHADE: f64 = 0.20;
 
 /// A card's fill (GNOME's .isle-home-card): #1c1c1e, lighter under the pointer; on Glass a quiet white (a step
 /// lighter on a `dark` glass) with a hairline of light round its inside.
-fn background(cx: &Cx, card: Rect, radius: f64, lit: f64, dark: bool) {
+fn background(cx: &Cx, card: Rect, radius: f64, lit: f64) {
     if cx.glass {
-        let (rest, under) = if dark { (0.10, 0.15) } else { (0.08, 0.12) };
+        let (rest, under) = (0.08, 0.12);
         cx.pill(card, radius, cx.white(rest + (under - rest) * lit));
         hairline(cx, card, radius);
         return;
@@ -862,10 +855,12 @@ fn devices(cx: &Cx, body: Rect, page: &DevicesPage) {
         let middle = y + row / 2.0;
         let s = cx.px(CAPTION_ICON);
         cx.icon(device.icon, body.x, middle - s / 2.0, s, 0.85);
-        let level = device
+        // As on the Devices page: the level inside a small battery, red when low; none for a device that reports
+        // no battery (GNOME's #135).
+        let place = crate::battery::Place::Home;
+        let width = device
             .battery
-            .map_or_else(|| "\u{2014}".to_owned(), |b| format!("{b}%"));
-        let width = cx.line(&level, Style::Small).map_or(0.0, |t| t.width);
+            .map_or(0.0, |_| crate::win::battery::width(cx, place));
         let x = body.x + s + cx.px(6.0);
         words(
             cx,
@@ -876,18 +871,14 @@ fn devices(cx: &Cx, body: Rect, page: &DevicesPage) {
             body.right() - x - width - cx.px(6.0),
             cx.white(0.95),
         );
-        let low = device.battery.is_some_and(|b| b <= 20);
-        if let Some(text) = cx.line(&level, Style::Small) {
-            let ink = if low {
-                cx.rgba(crate::look::RED, 1.0)
-            } else {
-                cx.white(1.0)
-            };
-            let _ = text.draw(
-                cx.context,
-                body.right() - text.width,
-                middle - text.height / 2.0,
-                ink,
+        if let Some(level) = device.battery {
+            crate::win::battery::draw(
+                cx,
+                place,
+                f64::from(level),
+                false,
+                body.right() - width,
+                middle,
             );
         }
         y += row;
@@ -908,11 +899,11 @@ fn timer(cx: &Cx, inner: Rect, page: &TimerPage, now_ms: i64) {
     let side = cx.px(RING);
     let line = cx.px(RING_LINE);
     let button = cx.px(TIMER_BUTTON);
-    let rgb = super::timer::color(view.phase);
+    let rgb = super::timer::color(view.phase, cx.glass);
     let progress = if idle || view.duration_ms <= 0 {
-        0.0
+        1.0
     } else {
-        1.0 - remaining as f64 / view.duration_ms as f64
+        remaining as f64 / view.duration_ms as f64
     };
     let verb = if view.running {
         "Pause"

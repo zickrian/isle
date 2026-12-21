@@ -28,6 +28,11 @@ pub struct PomodoroConfig {
     pub auto_start_breaks: bool,
     /// Start the next focus session as soon as a break ends.
     pub auto_start_focus: bool,
+    /// Whether `auto_start_focus` comes from an Isle that starts focus after a break by default (1.9.0 on). A file
+    /// from before has it false: its `auto_start_focus` was the old default, off, and is turned on once
+    /// (`settled`), so a break no longer ends the cycle there.
+    #[serde(default)]
+    pub auto_focus_settled: bool,
 }
 
 impl Default for PomodoroConfig {
@@ -39,8 +44,20 @@ impl Default for PomodoroConfig {
             long_break_minutes: 15,
             sessions_before_long_break: 4,
             auto_start_breaks: true,
-            auto_start_focus: false,
+            auto_start_focus: true,
+            auto_focus_settled: true,
         }
+    }
+}
+
+impl PomodoroConfig {
+    /// A config as Isle 1.9.0 and on keep it: one saved before has focus start after a break, as it now comes.
+    pub fn settled(mut self) -> Self {
+        if !self.auto_focus_settled {
+            self.auto_start_focus = true;
+            self.auto_focus_settled = true;
+        }
+        self
     }
 }
 
@@ -118,7 +135,7 @@ impl Pomodoro {
     /// An idle timer.
     pub fn new(config: PomodoroConfig) -> Self {
         Self {
-            config,
+            config: config.settled(),
             ..Self::default()
         }
     }
@@ -126,6 +143,7 @@ impl Pomodoro {
     /// Picks up a saved timer. A running phase keeps its end time, so one that ran out
     /// meanwhile finishes on the next [`tick`](Self::tick).
     pub fn restore(config: PomodoroConfig, state: TimerState) -> Self {
+        let config = config.settled();
         if state.phase == Phase::Idle {
             return Self::new(config);
         }
@@ -166,7 +184,7 @@ impl Pomodoro {
     /// Applies new durations. The current phase keeps its length; later
     /// phases use the new one.
     pub fn set_config(&mut self, config: PomodoroConfig) {
-        self.config = config;
+        self.config = config.settled();
     }
 
     /// The current phase; `Idle` before the first start.
@@ -336,6 +354,7 @@ mod tests {
             sessions_before_long_break: 2,
             auto_start_breaks: true,
             auto_start_focus: true,
+            auto_focus_settled: true,
         })
     }
 
@@ -494,5 +513,36 @@ mod tests {
         assert_eq!(stats.on("2026-10-21"), (0, 0));
         stats.record("2026-10-21", 10 * MINUTE_MS);
         assert_eq!(stats.on("2026-10-21"), (1, 10 * MINUTE_MS));
+    }
+
+    #[test]
+    fn focus_starts_after_a_break_by_default_and_in_a_config_saved_before() {
+        // As Isle comes, and from a file an Isle before 1.9.0 saved (no settled mark, auto-start focus off).
+        assert!(PomodoroConfig::default().auto_start_focus);
+        let old: PomodoroConfig =
+            serde_json::from_str(r#"{"focus_minutes":25,"short_break_minutes":5,"long_break_minutes":15,"sessions_before_long_break":4,"auto_start_breaks":true,"auto_start_focus":false}"#)
+                .unwrap();
+        assert!(!old.auto_focus_settled);
+        let mut timer = Pomodoro::restore(old, TimerState::default());
+        assert!(timer.config().auto_start_focus && timer.config().auto_focus_settled);
+        // A whole round: the break ends and the next focus runs at once.
+        timer.start(0);
+        timer.tick(25 * MINUTE_MS);
+        assert_eq!(timer.phase(), Phase::ShortBreak);
+        timer.tick(30 * MINUTE_MS);
+        assert_eq!(timer.phase(), Phase::Focus);
+        assert!(timer.view(30 * MINUTE_MS).running);
+        // Turned off by hand once settled, it stays off, also saved and read again.
+        let mut off = timer.config().clone();
+        off.auto_start_focus = false;
+        timer.set_config(off);
+        assert!(!timer.config().auto_start_focus);
+        let saved = serde_json::to_string(timer.config()).unwrap();
+        let again: PomodoroConfig = serde_json::from_str(&saved).unwrap();
+        assert!(
+            !Pomodoro::restore(again, TimerState::default())
+                .config()
+                .auto_start_focus
+        );
     }
 }

@@ -9,6 +9,9 @@ import {buildConfig, parseFrame} from './cavaCore.js';
 /** After cava gave nothing (no sound server it could use), it is not tried again for this long. */
 const FAILED_PAUSE_MS = 60 * 1000;
 
+/** A cava that ended by itself after it gave frames is started again after this long, while still wanted. */
+const RESTART_MS = 5 * 1000;
+
 /** The sound servers cava may listen to, in the order tried: a cava built without PipeWire ends at once on it. */
 const METHODS = ['pipewire', 'pulse'];
 
@@ -43,6 +46,10 @@ export class CavaSource {
     /** Stops it, and everything it was going to say. */
     stop() {
         this._run++;
+        if (this._again) {
+            GLib.source_remove(this._again);
+            this._again = 0;
+        }
         this._cancellable?.cancel();
         this._cancellable = null;
         const process = this._process;
@@ -123,10 +130,12 @@ export class CavaSource {
         };
         read();
 
-        // It ended by itself: with no frame ever, the next sound server; with some, it is over until wanted again.
+        // It ended by itself: with no frame ever, the next sound server; with some, it is started again in a moment.
         process.wait_async(null, () => {
             if (run !== this._run)
                 return;
+            // A line it wrote last may be read after this: it is let go, or the bars would stand still on it.
+            this._run++;
             this._process = null;
             cancellable.cancel();
             this._cancellable = null;
@@ -135,7 +144,37 @@ export class CavaSource {
             if (!gotFrame) {
                 this._works = 0;
                 this._launch(attempt + 1);
+            } else {
+                // It went while still listened to (the sound server restarted): started again shortly.
+                this._again = GLib.timeout_add(GLib.PRIORITY_DEFAULT, RESTART_MS, () => {
+                    this._again = 0;
+                    this.start();
+                    return GLib.SOURCE_REMOVE;
+                });
             }
         });
+    }
+}
+
+/** One cava for every closed island (each display has one): it runs while any of them listens. */
+const listeners = new Set();
+let shared = null;
+
+/** Tells `listener` each frame of the music (see `CavaSource`) until `unlisten` is called with it. */
+export function listen(listener) {
+    listeners.add(listener);
+    shared ??= new CavaSource(frame => listeners.forEach(each => each(frame)));
+    shared.start();
+}
+
+/** Stops telling `listener`; cava ends with its last one. */
+export function unlisten(listener) {
+    if (!listeners.delete(listener))
+        return;
+    // Its bars go back to dancing by themselves.
+    listener(null);
+    if (!listeners.size) {
+        shared?.destroy();
+        shared = null;
     }
 }

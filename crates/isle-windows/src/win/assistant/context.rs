@@ -208,10 +208,10 @@ fn system() -> String {
     let build = machine_text(version, w!("CurrentBuild"))
         .map(|build| format!(" (build {build})"))
         .unwrap_or_default();
-    let name = if crate::win::windows_build() < crate::win::WINDOWS_11 {
-        "Windows 10"
-    } else {
+    let name = if crate::win::is_eleven() {
         "Windows 11"
+    } else {
+        "Windows 10"
     };
     format!("{name}{edition}{release}{build}")
 }

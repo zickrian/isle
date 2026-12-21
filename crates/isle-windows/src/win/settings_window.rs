@@ -292,6 +292,7 @@ pub struct SettingsWindow {
 fn section_icon(section: Section) -> (&'static str, &'static str) {
     match section {
         Section::Island => ("isle-nav-island", "isle-display-symbolic"),
+        Section::Bar => ("isle-nav-bar", "isle-display-symbolic"),
         Section::Pages => ("isle-nav-pages", "isle-apps"),
         Section::Calendar => ("isle-nav-calendar", "isle-calendar"),
         Section::Alerts => ("isle-nav-alerts", "isle-bell"),
@@ -316,10 +317,17 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         Key::AgentClaude => ("isle-claude", true),
         Key::AgentCodex => ("isle-openai", true),
         Key::Look => symbolic("isle-image"),
-        Key::GlassTint | Key::TopBar => symbolic("isle-sun-symbolic"),
-        Key::Shape | Key::IslandMonitor | Key::ReserveTop | Key::SplitPills => {
+        Key::TopBar => symbolic("isle-sun-symbolic"),
+        Key::Shape | Key::IslandMonitor | Key::ReserveTop | Key::SplitPills | Key::BarShow => {
             symbolic("isle-display-symbolic")
         }
+        Key::BarApp => symbolic("isle-apps"),
+        Key::Glass => symbolic("isle-sun-symbolic"),
+        Key::BarMicrophone => symbolic("isle-mic-symbolic"),
+        Key::BarVolume => symbolic("isle-speaker-3-symbolic"),
+        Key::BarNetwork => symbolic("isle-wifi-symbolic"),
+        Key::BarBattery => symbolic("isle-laptop-symbolic"),
+        Key::BarClock => symbolic("isle-calendar"),
         Key::UseSelection => symbolic("isle-text"),
         Key::ClockFormat
         | Key::ClockSeconds
@@ -333,7 +341,9 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         Key::OpenOnHover | Key::HoverTabs => symbolic("isle-mouse-symbolic"),
         Key::HideInFullscreen => symbolic("isle-gamepad-symbolic"),
         Key::StartWithWindows => symbolic("isle-laptop-symbolic"),
-        Key::SongTitle | Key::TrackPeek | Key::SeekbarWave => symbolic("isle-music"),
+        Key::SongTitle | Key::TrackPeek | Key::AlbumCovers | Key::SeekbarWave => {
+            symbolic("isle-music")
+        }
         Key::AutoHide | Key::SmallTab | Key::RevealInFullscreen => {
             symbolic("isle-chevron-up-symbolic")
         }
@@ -1910,13 +1920,7 @@ fn draw_tile(
             };
             // The top of a screen (a clear blue sky), the island on it.
             let screen = [x + 6.0 * s, y + 6.0 * s, w - 12.0 * s, 56.0 * s];
-            let _ = paint::gradient_pill(
-                context,
-                screen,
-                4.0 * s,
-                color(0.16, 0.33, 0.62, 1.0),
-                color(0.36, 0.58, 0.86, 1.0),
-            );
+            draw_wallpaper(context, screen, 4.0 * s);
             draw_island(cx, screen, (look, pill), clock_font);
             if let Ok(label) = Text::new(cx.graphics, name, label_font, 0.0) {
                 let _ = label.draw(
@@ -1944,13 +1948,7 @@ fn draw_tile(
         }
         Tiles::AutoHide => {
             let screen = [x + 6.0 * s, y + 6.0 * s, w - 12.0 * s, 56.0 * s];
-            let _ = paint::gradient_pill(
-                context,
-                screen,
-                4.0 * s,
-                color(0.16, 0.33, 0.62, 1.0),
-                color(0.36, 0.58, 0.86, 1.0),
-            );
+            draw_wallpaper(context, screen, 4.0 * s);
             if index == 2 {
                 // A window reaching the top, the island out of its way.
                 let _ = paint::pill(
@@ -2002,13 +2000,7 @@ fn draw_tile(
         }
         Tiles::Space => {
             let screen = [x + 6.0 * s, y + 6.0 * s, w - 12.0 * s, 56.0 * s];
-            let _ = paint::gradient_pill(
-                context,
-                screen,
-                4.0 * s,
-                color(0.16, 0.33, 0.62, 1.0),
-                color(0.36, 0.58, 0.86, 1.0),
-            );
+            draw_wallpaper(context, screen, 4.0 * s);
             // A maximised window: from the very top, under the island; or from below the island's strip.
             let band = if index == 1 { 9.0 * s } else { 0.0 };
             let window = [screen[0], screen[1] + band, screen[2], screen[3] - band];
@@ -2183,7 +2175,28 @@ fn draw_displays(cx: &Cx, area: [f64; 4], choice: usize) {
     }
 }
 
-/// A small picture of the island closed at the top of `screen`: black or glass, a notch or a pill, the time in it.
+/// The desktop a tile shows the island over: teal at the left, through a dark middle, to rust at the right, so a
+/// glass island and a black one tell apart on it.
+fn draw_wallpaper(context: &ID2D1DeviceContext5, screen: [f64; 4], radius: f64) {
+    let dark = color(0.2, 0.21, 0.16, 1.0);
+    let _ = paint::sideways_pill(
+        context,
+        screen,
+        radius,
+        (0.3, 0.72),
+        (color(0.31, 0.62, 0.58, 1.0), dark),
+    );
+    let _ = paint::sideways_pill(
+        context,
+        screen,
+        radius,
+        (0.72, 1.0),
+        (D2D1_COLOR_F { a: 0.0, ..dark }, color(0.5, 0.24, 0.1, 1.0)),
+    );
+}
+
+/// A small picture of the island closed at the top of `screen`: black or glass, a notch or a pill, a song's cover, the time
+/// and a timer's ring in it.
 fn draw_island(
     cx: &Cx,
     screen: [f64; 4],
@@ -2193,11 +2206,13 @@ fn draw_island(
     use windows_numerics::Matrix3x2;
     let (context, s) = (cx.context, cx.scale);
     let [sx, sy, sw, _] = screen;
-    let (width, body) = if pill {
-        (52.0 * s, 13.0 * s)
-    } else {
-        (58.0 * s, 14.0 * s)
-    };
+    // As the closed island is with a song and a timer: the cover, the time, the ring, each sign the height of the
+    // time's digits and as far from it either side.
+    let body = if pill { 13.0 * s } else { 14.0 * s };
+    let (sign, beside, inset) = (7.0 * s, 5.0 * s, 4.5 * s);
+    let time = Text::new(cx.graphics, "9:41", clock_font, 0.0).ok();
+    let words = time.as_ref().map_or(18.0 * s, |time| time.width);
+    let width = words + 2.0 * (beside + sign + inset) + if pill { 0.0 } else { 4.0 * s };
     let gap = if pill { 4.0 * s } else { 0.0 };
     let middle = (sw / 2.0).round();
     let outline = crate::shape::Outline {
@@ -2229,7 +2244,8 @@ fn draw_island(
                 let _ = paint::fill(context, &shape, color(0.0, 0.0, 0.0, smoke));
             }
         }
-        if let Ok(time) = Text::new(cx.graphics, "9:41", clock_font, 0.0) {
+        let centre = gap + body / 2.0;
+        if let Some(time) = &time {
             let _ = time.draw(
                 context,
                 middle - time.width / 2.0,
@@ -2237,6 +2253,37 @@ fn draw_island(
                 color(1.0, 1.0, 1.0, 1.0),
             );
         }
+        // The song's cover before the time.
+        let cover = middle - words / 2.0 - beside - sign;
+        let _ = paint::gradient_pill(
+            context,
+            [cover, centre - sign / 2.0, sign, sign],
+            2.0 * s,
+            color(0.3, 0.85, 0.45, 1.0),
+            color(0.1, 0.6, 0.3, 1.0),
+        );
+        let _ = paint::circle(
+            context,
+            cover + sign / 2.0,
+            centre,
+            1.4 * s,
+            color(1.0, 1.0, 1.0, 0.85),
+        );
+        // The timer's ring after it: amber on Black, white on Glass.
+        let ink = match look {
+            Look::Black => color(1.0, 0.62, 0.04, 1.0),
+            Look::Glass => color(1.0, 1.0, 1.0, 1.0),
+        };
+        let _ = paint::ring(
+            context,
+            middle + words / 2.0 + beside + sign / 2.0,
+            centre,
+            sign / 2.0 - 0.6 * s,
+            1.2 * s,
+            0.7,
+            ink,
+            D2D1_COLOR_F { a: 0.3, ..ink },
+        );
         context.SetTransform(&before);
     }
 }

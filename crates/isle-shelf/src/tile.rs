@@ -13,7 +13,8 @@ use log::warn;
 use crate::service;
 use crate::shelf::Item;
 
-/// Sizes in logical pixels; keep them in step with pages/files.js.
+/// Sizes in logical pixels at the usual Text Size ([`px`] gives them at the island's); keep them in step with
+/// pages/files.js.
 const TILE_WIDTH: i32 = 84;
 const PREVIEW_SIZE: i32 = 52;
 /// A file type's icon, drawn inside the preview's square.
@@ -65,6 +66,21 @@ thread_local! {
     static SAVES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+thread_local! {
+    /// How many times its usual size the island is drawn (its Text Size zoom), which the extension says with SetZoom.
+    static ZOOM: std::cell::Cell<f64> = const { std::cell::Cell::new(1.0) };
+}
+
+/// Sets the island's zoom; true if that changed.
+pub fn set_zoom(zoom: f64) -> bool {
+    ZOOM.with(|cell| cell.replace(zoom) != zoom)
+}
+
+/// `size` logical pixels of the usual Text Size at the island's zoom, to the whole pixel GTK lays out in.
+pub fn px(size: i32) -> i32 {
+    (f64::from(size) * ZOOM.with(std::cell::Cell::get)).round() as i32
+}
+
 /// Sets whether ↓ is shown; true if that changed.
 pub fn set_saves(saves: bool) -> bool {
     SAVES.with(|cell| cell.replace(saves) != saves)
@@ -96,7 +112,7 @@ pub fn new(item: &Item, fresh: bool, on_remove: impl Fn(String) + 'static) -> gt
     let preview = preview_square(&["preview"]);
     let icon = gtk::Image::builder()
         .icon_name("text-x-generic")
-        .pixel_size(ICON_SIZE)
+        .pixel_size(px(ICON_SIZE))
         .halign(gtk::Align::Center)
         .valign(gtk::Align::Center)
         .hexpand(true)
@@ -115,7 +131,7 @@ pub fn new(item: &Item, fresh: bool, on_remove: impl Fn(String) + 'static) -> gt
     copied.append(
         &gtk::Image::builder()
             .icon_name("object-select-symbolic")
-            .pixel_size(18)
+            .pixel_size(px(18))
             .hexpand(true)
             .halign(gtk::Align::Center)
             .build(),
@@ -127,7 +143,7 @@ pub fn new(item: &Item, fresh: bool, on_remove: impl Fn(String) + 'static) -> gt
         .child(
             &gtk::Image::builder()
                 .gicon(&gio::BytesIcon::new(&glib::Bytes::from_static(CLOSE_ICON)))
-                .pixel_size(10)
+                .pixel_size(px(10))
                 .build(),
         )
         .css_classes(["remove"])
@@ -139,7 +155,12 @@ pub fn new(item: &Item, fresh: bool, on_remove: impl Fn(String) + 'static) -> gt
     let save = (SAVES.with(std::cell::Cell::get) && is_shelf_copy(&file)).then(|| {
         let icon = gio::BytesIcon::new(&glib::Bytes::from_static(SAVE_ICON));
         let save = gtk::Button::builder()
-            .child(&gtk::Image::builder().gicon(&icon).pixel_size(10).build())
+            .child(
+                &gtk::Image::builder()
+                    .gicon(&icon)
+                    .pixel_size(px(10))
+                    .build(),
+            )
             .css_classes(["remove", "save"])
             .build();
         save.update_property(&[gtk::accessible::Property::Label("Save to Downloads")]);
@@ -164,7 +185,7 @@ pub fn new(item: &Item, fresh: bool, on_remove: impl Fn(String) + 'static) -> gt
     let drag_icon = preview.clone();
     source.connect_drag_begin(move |source, drag| {
         let paintable = gtk::WidgetPaintable::new(Some(&drag_icon));
-        source.set_icon(Some(&paintable), PREVIEW_SIZE / 2, PREVIEW_SIZE / 2);
+        source.set_icon(Some(&paintable), px(PREVIEW_SIZE) / 2, px(PREVIEW_SIZE) / 2);
         service::announce_dragging(true);
         // Mutter may never answer a drop from XWayland, leaving the icon on screen and the drag
         // open: once dropped the icon goes, and the drag ends by itself if no answer comes.
@@ -220,8 +241,8 @@ pub fn new(item: &Item, fresh: bool, on_remove: impl Fn(String) + 'static) -> gt
 /// The rounded square the icon or thumbnail sits in.
 fn preview_square(classes: &[&str]) -> gtk::Box {
     gtk::Box::builder()
-        .width_request(PREVIEW_SIZE)
-        .height_request(PREVIEW_SIZE)
+        .width_request(px(PREVIEW_SIZE))
+        .height_request(px(PREVIEW_SIZE))
         // Its icon expands within it only (see `tile_box`).
         .hexpand(false)
         .halign(gtk::Align::Center)
@@ -240,8 +261,8 @@ fn frame(
     save: Option<&gtk::Button>,
 ) -> gtk::Overlay {
     let room = gtk::Box::builder()
-        .width_request(TILE_WIDTH)
-        .height_request(FRAME_HEIGHT)
+        .width_request(px(TILE_WIDTH))
+        .height_request(px(FRAME_HEIGHT))
         .build();
     let frame = gtk::Overlay::builder().child(&room).build();
     preview.set_halign(gtk::Align::Center);
@@ -250,18 +271,20 @@ fn frame(
     if let Some(remove) = remove {
         remove.set_halign(gtk::Align::Start);
         remove.set_valign(gtk::Align::Start);
-        remove.set_size_request(REMOVE_SIZE, REMOVE_SIZE);
+        remove.set_size_request(px(REMOVE_SIZE), px(REMOVE_SIZE));
         // Its centre a few pixels inside the preview's corner.
-        remove.set_margin_start((TILE_WIDTH + PREVIEW_SIZE) / 2 - REMOVE_SIZE + 6);
+        remove.set_margin_start((px(TILE_WIDTH) + px(PREVIEW_SIZE)) / 2 - px(REMOVE_SIZE) + px(6));
         frame.add_overlay(remove);
     }
     if let Some(save) = save {
         save.set_halign(gtk::Align::Start);
         save.set_valign(gtk::Align::Start);
-        save.set_size_request(REMOVE_SIZE, REMOVE_SIZE);
+        save.set_size_request(px(REMOVE_SIZE), px(REMOVE_SIZE));
         // The ×'s place mirrored, over the preview's other corner.
         save.set_margin_start(
-            TILE_WIDTH - ((TILE_WIDTH + PREVIEW_SIZE) / 2 - REMOVE_SIZE + 6) - REMOVE_SIZE,
+            px(TILE_WIDTH)
+                - ((px(TILE_WIDTH) + px(PREVIEW_SIZE)) / 2 - px(REMOVE_SIZE) + px(6))
+                - px(REMOVE_SIZE),
         );
         frame.add_overlay(save);
     }
@@ -278,7 +301,7 @@ fn is_shelf_copy(file: &gio::File) -> bool {
 
 /// The frame above its name, in a fixed-width column.
 fn tile_box(frame: &gtk::Overlay, name: &str, fresh: bool) -> gtk::Box {
-    // NAME_WIDTH wide and two lines, as in the island: a tiny natural width keeps a long name from
+    // px(NAME_WIDTH) wide and two lines, as in the island: a tiny natural width keeps a long name from
     // widening the tile, and only a longer name loses its middle.
     let label = gtk::Label::builder()
         .label(name)
@@ -288,7 +311,7 @@ fn tile_box(frame: &gtk::Overlay, name: &str, fresh: bool) -> gtk::Box {
         .justify(gtk::Justification::Center)
         .valign(gtk::Align::Start)
         .ellipsize(pango::EllipsizeMode::Middle)
-        .width_request(NAME_WIDTH)
+        .width_request(px(NAME_WIDTH))
         .max_width_chars(1)
         .halign(gtk::Align::Center)
         .css_classes(["name"])
@@ -297,8 +320,8 @@ fn tile_box(frame: &gtk::Overlay, name: &str, fresh: bool) -> gtk::Box {
     // row and give one tile all the room left over.
     let tile = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(4)
-        .width_request(TILE_WIDTH)
+        .spacing(px(4))
+        .width_request(px(TILE_WIDTH))
         .hexpand(false)
         .valign(gtk::Align::Center)
         .css_classes(["tile"])
@@ -402,7 +425,7 @@ fn load_preview(
         if let Ok(Some(texture)) = texture {
             let picture = gtk::Image::builder()
                 .paintable(&texture)
-                .pixel_size(PREVIEW_SIZE)
+                .pixel_size(px(PREVIEW_SIZE))
                 .hexpand(true)
                 .build();
             preview.remove(&icon);

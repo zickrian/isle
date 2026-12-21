@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {alongTop, centreRoom} from '../../gnome-extension/src/barRules.js';
+import {alongTop, centreRoom, fitCount, overflowRange} from '../../gnome-extension/src/barRules.js';
 
 const monitor = {x: 0, y: 0, width: 1280, height: 720};
 
@@ -60,10 +60,10 @@ test('items on both sides widen the room by what one side has more', () => {
 test('a sign in a short bar keeps clear of the island, and is as it was in the bar Isle makes', async () => {
     const {SIGN_CLEAR, fitSigns} = await import('../../gnome-extension/src/barRules.js');
     const sizes = {clock: 140, art: 24, artRadius: 6, moon: 14, call: 16, bot: 19};
-    // Isle's 34 px bar with the space below the island: a 30 px body, the cover as it is, ring and bars as wide.
-    assert.deepEqual(fitSigns(sizes, 30), {...sizes, ring: 24, bars: 16});
+    // Isle's bar with the space below the island: a 30 px body, the cover as it is, ring and bars as wide.
+    assert.deepEqual(fitSigns(sizes, 30), {...sizes, ring: 24, bars: 20});
     // A 28 px bar with the space: a 24 px island, the cover 20 px and everything with it.
-    assert.deepEqual(fitSigns(sizes, 24), {...sizes, art: 20, artRadius: 5, ring: 20, bars: 12, bot: 16});
+    assert.deepEqual(fitSigns(sizes, 24), {...sizes, art: 20, artRadius: 5, ring: 20, bars: 16, bot: 16});
     assert.equal(fitSigns(sizes, 24).art, 24 - 2 * SIGN_CLEAR);
     // Never smaller than can be made out.
     assert.equal(fitSigns(sizes, 4).art, 12);
@@ -89,5 +89,47 @@ test('every sign is centred to the pixel: as odd or even as the body it sits in'
             assert.equal((body - bars) % 2, 0, `bars in a ${body} px body at ${scale}`);
             assert.equal((body - Math.round(fitted.moon * scale)) % 2, 0, `the moon in a ${body} px body at ${scale}`);
         }
+    }
+});
+
+test('items of the bar stay in order for as long as they fit', () => {
+    assert.equal(fitCount([20, 30, 40], 100), 3);
+    assert.equal(fitCount([20, 30, 40], 89), 2);
+    assert.equal(fitCount([20, 30, 40], 50), 2);
+    assert.equal(fitCount([20, 30, 40], 19), 0);
+    assert.equal(fitCount([], 0), 0);
+    // One too wide hides those after it too, however narrow.
+    assert.equal(fitCount([20, 300, 10], 100), 1);
+});
+
+test('other extensions’ items all show while they fit, with no “+n”', () => {
+    assert.deepEqual(overflowRange([30, 30, 30], 90, 28), {from: 0, to: 3, hidden: 0, pages: 1});
+    assert.deepEqual(overflowRange([], 0, 28), {from: 0, to: 0, hidden: 0, pages: 1});
+});
+
+test('those with no room wait behind “+n”: the ones nearest the system’s stay, each click shows the ones before, round again', () => {
+    const widths = [30, 30, 30, 30, 30];
+    // 100 px less the 28 of "+n": two fit.
+    assert.deepEqual(overflowRange(widths, 100, 28), {from: 3, to: 5, hidden: 3, pages: 3});
+    assert.deepEqual(overflowRange(widths, 100, 28, 1), {from: 1, to: 3, hidden: 3, pages: 3});
+    assert.deepEqual(overflowRange(widths, 100, 28, 2), {from: 0, to: 1, hidden: 4, pages: 3});
+    assert.deepEqual(overflowRange(widths, 100, 28, 3), {from: 3, to: 5, hidden: 3, pages: 3});
+    // Every one of them shows on some page, once.
+    const many = Array.from({length: 40}, (_item, i) => 20 + (i % 7) * 9);
+    const seen = [];
+    for (let page = 0; page < overflowRange(many, 300, 28).pages; page++) {
+        const {from, to} = overflowRange(many, 300, 28, page);
+        for (let i = from; i < to; i++)
+            seen.push(i);
+    }
+    assert.deepEqual(seen.sort((a, b) => a - b), many.map((_item, i) => i));
+    // No room even for "+n" beside one: none shows, all are counted.
+    assert.deepEqual(overflowRange(widths, 40, 28), {from: 5, to: 5, hidden: 5, pages: 1});
+    assert.deepEqual(overflowRange(widths, -10, 28), {from: 5, to: 5, hidden: 5, pages: 1});
+    // What shows never takes more than the room.
+    for (let room = 0; room < 200; room += 7) {
+        const {from, to, hidden} = overflowRange(widths, room, 28);
+        assert.equal(to - from + hidden, widths.length);
+        assert.ok(!hidden || (to - from) * 30 + 28 <= Math.max(room, 28));
     }
 });

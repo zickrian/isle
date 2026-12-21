@@ -118,7 +118,23 @@ impl Service {
         }
     }
 
-    /// Watches what uses the camera and the microphone while `on` (the privacy dots shown), and nothing otherwise.
+    /// Whether an app uses the microphone now, as far as it is watched (the top bar's sign).
+    pub fn microphone(&self) -> bool {
+        self.privacy
+            .as_ref()
+            .is_some_and(|privacy| privacy.now().microphone)
+    }
+
+    /// The apps using the microphone now, by their key in Windows' record (`Privacy::microphone_apps`).
+    pub fn microphone_apps(&self) -> Vec<(String, bool)> {
+        self.privacy
+            .as_ref()
+            .map(Privacy::microphone_apps)
+            .unwrap_or_default()
+    }
+
+    /// Watches what uses the camera and the microphone while `on` (the privacy dots or the top bar's microphone
+    /// shown), and nothing otherwise.
     fn watch_privacy(&mut self, on: bool) {
         if on != self.privacy.is_some() {
             self.privacy = on.then(|| Privacy::start(self.hwnd, MESSAGE, PRIVACY));
@@ -504,7 +520,7 @@ fn tell(window: isize) {
 }
 
 /// The computer's battery now; none without one (a desktop) or when Windows cannot say.
-fn read_battery() -> Option<Battery> {
+pub(super) fn read_battery() -> Option<Battery> {
     let mut status = SYSTEM_POWER_STATUS::default();
     unsafe { GetSystemPowerStatus(&mut status) }.ok()?;
     // 128: no battery; 255: unknown.
@@ -546,10 +562,8 @@ fn alert(told: Told) -> Alert {
         Tone::Neutral => None,
     };
     let lead = match told.ring {
-        Some((level, size)) => Lead::Ring {
+        Some(_) => Lead::Level {
             icon: told.icon,
-            size,
-            level,
             value: told.value,
         },
         None => Lead::Icon(told.icon),
@@ -597,15 +611,16 @@ impl App {
         self.devices_bluetooth();
     }
 
-    /// Settings changed (or Isle started): the page on or off, the glass, the dots, and whether Bluetooth is
+    /// Settings changed (or Isle started): the page on or off, the dots, and whether Bluetooth is
     /// watched at all.
     pub(super) fn devices_settings(&mut self) {
         let was = self.island.devices.available();
         self.island.devices.on = self.settings.devices_page;
-        self.island.devices.tint = self.settings.glass_tint;
         let wanted = self.devices_wanted();
         self.devices.watch(wanted);
-        self.devices.watch_privacy(self.settings.privacy_indicators);
+        self.devices.watch_privacy(
+            self.settings.privacy_indicators || crate::bar::parts(&self.settings).microphone,
+        );
         if !wanted {
             self.island.devices.devices.clear();
         }
@@ -633,6 +648,7 @@ impl App {
         {
             return;
         }
+        self.bar_menu_refresh(false);
         let event = self.devices.power.reading(now_ms(), read_battery());
         if let Some(event) = event
             && self.settings.alert_power
@@ -652,6 +668,14 @@ impl App {
             .shown(self.settings.privacy_indicators);
         let _ = self.island.set_dots(&self.graphics, dots, &self.settings);
         self.follow_ticks();
+        // The bar's microphone shows whether it is muted while in use; its card lists who uses it.
+        self.bar.microphone_muted = self
+            .devices
+            .microphone()
+            .then(super::audio::microphone_muted)
+            .flatten();
+        self.bar_menu_refresh(false);
+        self.bar_follow();
     }
 
     /// The Bluetooth devices changed: the page, the alerts, and the next device's wait.

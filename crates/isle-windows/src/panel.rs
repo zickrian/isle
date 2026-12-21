@@ -10,6 +10,8 @@ use crate::settings::{AutoHide, ClockFormat, Look, Monitor, Settings, Shape, Usa
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
     Island,
+    /// The top bar beside the island.
+    Bar,
     Pages,
     Calendar,
     /// What shows in the island on its own (GNOME Settings' Alerts page).
@@ -19,8 +21,9 @@ pub enum Section {
     About,
 }
 
-pub const SECTIONS: [Section; 7] = [
+pub const SECTIONS: [Section; 8] = [
     Section::Island,
+    Section::Bar,
     Section::Pages,
     Section::Calendar,
     Section::Alerts,
@@ -33,6 +36,7 @@ impl Section {
     pub fn name(self) -> &'static str {
         match self {
             Self::Island => "Island",
+            Self::Bar => "Top Bar",
             Self::Calendar => "Calendar",
             Self::Pages => "Pages",
             Self::Alerts => "Alerts",
@@ -97,10 +101,18 @@ const PERCENTS: [&str; 51] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
     Look,
-    GlassTint,
     Shape,
     /// The second and third activities in pills of their own (GNOME's `split-pills`; the pill shape only).
     SplitPills,
+    /// The top bar's contents, all of them (also keeps the top for the island when turned on), and each of them.
+    BarShow,
+    BarApp,
+    BarNetwork,
+    BarBattery,
+    BarVolume,
+    BarMicrophone,
+    BarClock,
+    Glass,
     /// The capture button in the open island's header (GNOME's `capture-button`).
     CaptureButton,
     /// The tabs without their names (GNOME's `icon-only-tabs`).
@@ -130,6 +142,8 @@ pub enum Key {
     AlertsOverFullscreen,
     RevealInFullscreen,
     TrackPeek,
+    /// Songs' covers, or a music note in their place (GNOME's `album-covers`).
+    AlbumCovers,
     /// A page's shortcut, by the page's name.
     PageShortcut(&'static str),
     CheckUpdates,
@@ -626,7 +640,7 @@ fn assistant(settings: &Settings) -> Vec<Group> {
                     subtitle: if installed.is_empty() {
                         "Off until Isle finds an AI: install one of the three below"
                     } else {
-                        "The shortcut and the \u{2726} in the open island. Off: Isle never asks an AI"
+                        "Opens with the shortcut below. Off: Isle never asks an AI"
                     },
                     control: Control::Switch,
                 },
@@ -821,6 +835,14 @@ fn about(settings: &Settings) -> Vec<Group> {
 }
 
 /// What the top bar's row says of its shade (prefs.js's `topBarRow`).
+fn glass_words(light: u8) -> &'static str {
+    match light {
+        0 => "Dark glass",
+        100.. => "Light, clear glass",
+        _ => kept(&format!("{light}% light")),
+    }
+}
+
 fn top_bar_words(level: u8) -> &'static str {
     match level {
         0 => "See-through glass",
@@ -833,7 +855,7 @@ fn top_bar_words(level: u8) -> &'static str {
 /// only the alert at the start.
 pub const EVENT_ALERT_MINUTES: [u32; 8] = [0, 1, 2, 5, 10, 15, 30, 60];
 /// Settings → Seconds' choices, in `Seconds`' order (prefs.js's).
-const SECONDS: [&str; 3] = ["As system", "Show", "Hide"];
+const SECONDS: [&str; 3] = ["As Windows", "Show", "Hide"];
 
 const EVENT_ALERT_NAMES: [&str; 8] = [
     "At the start only",
@@ -945,7 +967,74 @@ pub enum Value {
     Shortcut(String),
 }
 
-/// The groups of `section`, as they are with `settings` (glass's tint only while the island is glass).
+/// The Top Bar section: the top bar's contents (shown only in the strip kept for the island, so turning them on
+/// keeps it), each of them while they show.
+fn bar(settings: &Settings) -> Vec<Group> {
+    let mut rows = vec![Row {
+        key: Key::BarShow,
+        title: "Show top bar",
+        subtitle: "The app in front, sound, network, battery, date and time, beside the island",
+        control: Control::Switch,
+    }];
+    if bar_shown(settings) {
+        // The strip's shade, as Island has it beside the choice that keeps the strip.
+        rows.push(Row {
+            key: Key::TopBar,
+            title: "Colour",
+            subtitle: top_bar_words(settings.top_bar_opacity),
+            control: Control::Slider("Glass", "Black"),
+        });
+        let item = |key, title, subtitle| Row {
+            key,
+            title,
+            subtitle,
+            control: Control::Switch,
+        };
+        rows.extend([
+            item(
+                Key::BarApp,
+                "Active app",
+                "At the left: the icon and name of the app in front",
+            ),
+            item(
+                Key::BarMicrophone,
+                "Microphone in use",
+                "While an app uses it; click to see which and to mute it",
+            ),
+            item(
+                Key::BarVolume,
+                "Volume",
+                "Its level or muted; click for a slider and mute, or scroll",
+            ),
+            item(
+                Key::BarNetwork,
+                "Network",
+                "Wi-Fi with its signal, or the cable; click for Wi-Fi and networks",
+            ),
+            item(
+                Key::BarBattery,
+                "Battery",
+                "Only on a PC with a battery; click for its time and Battery saver",
+            ),
+            item(
+                Key::BarClock,
+                "Date and time",
+                "Click to open the island on its Calendar page",
+            ),
+        ]);
+    }
+    vec![Group {
+        title: "Top bar",
+        rows,
+    }]
+}
+
+/// Whether the top bar shows what it has: asked for, in the strip kept for the island.
+pub fn bar_shown(settings: &Settings) -> bool {
+    settings.reserve_top && settings.top_bar
+}
+
+/// The groups of `section`, as they are with `settings`.
 pub fn groups(section: Section, settings: &Settings) -> Vec<Group> {
     let mut groups = listed(section, settings);
     // The clipboard's groups after the Pages' shortcuts.
@@ -962,15 +1051,16 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
             let mut look = vec![Row {
                 key: Key::Look,
                 title: "Island",
-                subtitle: "Black, or glass that shows what is behind it, blurred",
+                subtitle: "Black, or glass: blurred see-through on Windows 11 with a graphics card, else tinted",
                 control: Control::Picker(&["Black", "Glass"], Tiles::Look),
             }];
+            // Glass from dark to light.
             if settings.look == Look::Glass {
                 look.push(Row {
-                    key: Key::GlassTint,
+                    key: Key::Glass,
                     title: "Glass",
-                    subtitle: "From clear glass to dark smoked glass",
-                    control: Control::Slider("Clear", "Dark"),
+                    subtitle: glass_words(settings.glass_light),
+                    control: Control::Slider("Dark", "Light"),
                 });
             }
             look.push(Row {
@@ -1025,7 +1115,7 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
             behaviour.push(Row {
                 key: Key::ReserveTop,
                 title: "Windows and the island",
-                subtitle: "Its own space: windows stay below the island, as below a notch",
+                subtitle: "Over windows, or in its own space at the top that windows stop below",
                 control: Control::Picker(&["Over windows", "Its own space"], Tiles::Space),
             });
             // Only while there is a strip to shade, right below the choice that keeps it.
@@ -1112,7 +1202,7 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
             clock.push(Row {
                 key: Key::IslandClock,
                 title: "Clock in the island",
-                subtitle: "Off: a plain dark island; the open island still shows the time",
+                subtitle: "The time on the closed island; off, the open island still shows it",
                 control: Control::Switch,
             });
             if settings.island_clock {
@@ -1167,6 +1257,7 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
                 },
             ]
         }
+        Section::Bar => bar(settings),
         Section::Calendar => {
             // GNOME's Alerts → Calendar and Timer, and Pages → World Clocks; the minutes only while alerts are on.
             let mut alerts = vec![Row {
@@ -1307,6 +1398,12 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
                 subtitle: "Briefly show the new song when the track changes",
                 control: Control::Switch,
             }];
+            music.push(Row {
+                key: Key::AlbumCovers,
+                title: "Album covers",
+                subtitle: "Off, a music note in their place",
+                control: Control::Switch,
+            });
             music.push(Row {
                 key: Key::Lyrics,
                 title: "Lyrics",
@@ -1702,9 +1799,16 @@ fn usage_place(settings: &Settings, plan: Plan) -> usize {
 pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value {
     match key {
         Key::Look => Value::Chosen(usize::from(settings.look == Look::Glass)),
-        Key::GlassTint => Value::Level(settings.glass_tint.min(100)),
         Key::Shape => Value::Chosen(usize::from(settings.shape == Shape::Pill)),
         Key::SplitPills => Value::On(settings.split_pills),
+        Key::BarShow => Value::On(bar_shown(settings)),
+        Key::BarApp => Value::On(settings.bar_app),
+        Key::BarNetwork => Value::On(settings.bar_network),
+        Key::BarBattery => Value::On(settings.bar_battery),
+        Key::BarVolume => Value::On(settings.bar_volume),
+        Key::BarMicrophone => Value::On(settings.bar_microphone),
+        Key::BarClock => Value::On(settings.bar_clock),
+        Key::Glass => Value::Level(settings.glass_light),
         Key::CaptureButton => Value::On(settings.capture_button),
         Key::IconOnlyTabs => Value::On(settings.icon_only_tabs),
         Key::ClockFormat => Value::Chosen(match settings.clock_format {
@@ -1744,6 +1848,7 @@ pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value 
         Key::AlertsOverFullscreen => Value::On(settings.alerts_over_fullscreen),
         Key::RevealInFullscreen => Value::On(settings.reveal_in_fullscreen),
         Key::TrackPeek => Value::On(settings.new_song_alert),
+        Key::AlbumCovers => Value::On(settings.album_covers),
         Key::PageShortcut(page) => {
             Value::Shortcut(settings.shortcuts.get(page).cloned().unwrap_or_default())
         }
@@ -1859,13 +1964,24 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
             }
         }
         (Key::Look, Value::Chosen(i)) => next.look = if i == 1 { Look::Glass } else { Look::Black },
-        (Key::GlassTint, Value::Level(level)) => next.glass_tint = level.min(100),
         (Key::CaptureButton, Value::On(on)) => next.capture_button = on,
         (Key::IconOnlyTabs, Value::On(on)) => next.icon_only_tabs = on,
         (Key::Shape, Value::Chosen(i)) => {
             next.shape = if i == 1 { Shape::Pill } else { Shape::Notch }
         }
         (Key::SplitPills, Value::On(on)) => next.split_pills = on,
+        (Key::BarShow, Value::On(on)) => {
+            next.top_bar = on;
+            // The bar is drawn in the strip kept for the island: asked for, the strip is kept.
+            next.reserve_top |= on;
+        }
+        (Key::BarApp, Value::On(on)) => next.bar_app = on,
+        (Key::BarNetwork, Value::On(on)) => next.bar_network = on,
+        (Key::BarBattery, Value::On(on)) => next.bar_battery = on,
+        (Key::BarVolume, Value::On(on)) => next.bar_volume = on,
+        (Key::BarMicrophone, Value::On(on)) => next.bar_microphone = on,
+        (Key::BarClock, Value::On(on)) => next.bar_clock = on,
+        (Key::Glass, Value::Level(level)) => next.glass_light = crate::settings::top_bar(level),
         (Key::ClockFormat, Value::Chosen(i)) => {
             next.clock_format = [
                 ClockFormat::Windows,
@@ -1905,6 +2021,7 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
         (Key::AlertsOverFullscreen, Value::On(on)) => next.alerts_over_fullscreen = on,
         (Key::RevealInFullscreen, Value::On(on)) => next.reveal_in_fullscreen = on,
         (Key::TrackPeek, Value::On(on)) => next.new_song_alert = on,
+        (Key::AlbumCovers, Value::On(on)) => next.album_covers = on,
         (Key::PageShortcut(page), Value::Shortcut(text)) => {
             if text.is_empty() {
                 next.shortcuts.remove(page);
@@ -2100,6 +2217,8 @@ mod tests {
             keys,
             [Key::Look, Key::Shape, Key::CaptureButton, Key::IconOnlyTabs]
         );
+        assert_eq!(value(Key::AlbumCovers, &settings, false), Value::On(true));
+        assert!(!set(&settings, Key::AlbumCovers, Value::On(false)).album_covers);
         let row = &look.rows[keys.len() - 1];
         assert_eq!(
             (row.title, row.subtitle),
@@ -2609,23 +2728,47 @@ mod tests {
     }
 
     #[test]
-    fn the_glass_slider_only_with_glass() {
-        let black = Settings::default();
-        let rows = |s: &Settings| {
-            groups(Section::Island, s)
+    fn the_top_bar_shows_in_its_own_space_and_asks_for_it() {
+        let keys = |s: &Settings| {
+            groups(Section::Bar, s)
                 .into_iter()
                 .flat_map(|g| g.rows)
                 .map(|r| r.key)
                 .collect::<Vec<_>>()
         };
-        assert!(!rows(&black).contains(&Key::GlassTint));
-        assert!(
-            rows(&Settings {
-                look: Look::Glass,
-                ..black
-            })
-            .contains(&Key::GlassTint)
+        // Without the strip there is nothing to show in: off, and only its switch.
+        let plain = Settings {
+            reserve_top: false,
+            ..Settings::default()
+        };
+        assert_eq!(value(Key::BarShow, &plain, false), Value::On(false));
+        assert_eq!(keys(&plain), [Key::BarShow]);
+        // Off as Isle comes: the user's to turn on.
+        assert_eq!(plain, Settings::default());
+        // Turned on, the strip is kept with it, and each part has its switch.
+        let on = set(&plain, Key::BarShow, Value::On(true));
+        assert!(on.reserve_top && on.top_bar);
+        assert_eq!(
+            keys(&on),
+            [
+                Key::BarShow,
+                Key::TopBar,
+                Key::BarApp,
+                Key::BarMicrophone,
+                Key::BarVolume,
+                Key::BarNetwork,
+                Key::BarBattery,
+                Key::BarClock,
+            ]
         );
+        // Turned off, the strip stays (Island's own choice).
+        let off = set(&on, Key::BarShow, Value::On(false));
+        assert!(off.reserve_top && !off.top_bar);
+        assert!(!set(&on, Key::BarClock, Value::On(false)).bar_clock);
+        // The sound's two each have their switch, on as the bar comes.
+        assert_eq!(value(Key::BarVolume, &on, false), Value::On(true));
+        assert!(!set(&on, Key::BarVolume, Value::On(false)).bar_volume);
+        assert!(!set(&on, Key::BarMicrophone, Value::On(false)).bar_microphone);
     }
 
     #[test]

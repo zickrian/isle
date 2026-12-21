@@ -10,12 +10,13 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {REMINDER_LATE_MS, alarmKey, alarmsDone, nextEventAlarm, nextWholeHour, parseReminderId, spanOf, standsInFor,
+import {EVENTS_AT_ONCE, REMINDER_LATE_MS, agendaMarks, alarmKey, alarmsDone, durationText, hiddenRows, hiddenText,
+    nextEventAlarm, nextWholeHour, parseReminderId, spanOf, standsInFor, untilText,
     suggestedTimes} from '../calendarRules.js';
 import {VERTICAL, cssLength, iconSize, onUiScale, px, uiScale} from '../compat.js';
 import * as Format from '../format.js';
 import {MonthGrid, addDays, busyDays, dayKey, startOfDay} from '../monthGrid.js';
-import {Lines, icon, iconButton, label, setEnabled, wrapLines} from '../widgets.js';
+import {icon, iconButton, label, setEnabled, wrapLines} from '../widgets.js';
 import * as WorldClocks from '../worldClocks.js';
 import {Page} from './page.js';
 
@@ -34,7 +35,8 @@ const PENDING_OPACITY = 140;
 /** The day's list's padding under its last row, CSS px (`.isle-cal-events`). */
 const LIST_PADDING = 2;
 /** An event's title in the day's list wraps on up to this many lines, the last ending in "…". */
-const TITLE_LINES = 2;
+/** The lines of a title the field shows at once: past them it scrolls with the caret, nothing cut. */
+const TITLE_LINES = 4;
 
 /** A row of the day's list, its least height its natural one: the scrolled list gives its rows their least, which a
  * box counts with its title on one line. */
@@ -166,19 +168,17 @@ export const CalendarPage = GObject.registerClass({
         this._editingTime = false;
         this._formKind = null;
 
-        /** CSS px the page asks for past its size's height for the time picker and the title's 2nd line (see
+        /** CSS px the page asks for past its size's height for the time picker and the title's further lines (see
          * `_syncExtraHeight`). */
         this._timeExtra = 0;
-        /** The title as last kept (see `_fitTitle`), and the width its lines were counted at. */
-        this._title = '';
+        this._titleFocused = false;
         /** Stage px past the day's last row, so the list can start on a row when scrolled (see `_scrollTo`). */
         this._listRoom = 0;
-        /** Whether something typed was refused for a 3rd line, so nothing more is taken (see `_fitTitle`). */
-        this._titleFull = false;
+        /** The width the title's lines were counted at. */
         this._titleWidth = 0;
-        /** The title's width with no time being set, stage px: its narrowest, where its 2 lines are counted. */
+        /** The title's width with no time being set, stage px: its narrowest, where its lines are counted. */
         this._narrowTitle = 0;
-        /** The title's height while it takes 2 lines, stage px; -1 on one line (see `_syncTitleHeight`). */
+        /** The title's height while it takes more than one line, stage px; -1 on one line (see `_syncTitleHeight`). */
         this._titleHeight = -1;
         /** Whether the width was last measured with a time being set, and the title's room then (stage px). */
         this._wide = false;
@@ -314,7 +314,7 @@ export const CalendarPage = GObject.registerClass({
 
     /** Header with month, year and arrows, the weekday letters, and the empty grid. */
     _buildMonth() {
-        const column = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-month', y_align: Clutter.ActorAlign.CENTER});
+        const column = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-month', y_align: Clutter.ActorAlign.START});
         // Another look, size or Text Size: the page's width measured again.
         column.connect('style-changed', () => this._syncNeededWidth());
 
@@ -327,14 +327,27 @@ export const CalendarPage = GObject.registerClass({
         title.add_child(this._year);
         const titleButton = new St.Button({style_class: 'isle-cal-month-title', child: title, can_focus: true, accessible_name: 'Go to today', x_expand: true, x_align: Clutter.ActorAlign.START});
         titleButton.connect('clicked', () => this._goToToday());
-        // Its text on the page's edge, as the other pages' titles; the pill it lights on hover reaches past it.
-        onUiScale(titleButton, scale => (titleButton.translation_x = -4 * scale));
         header.add_child(titleButton);
-        header.add_child(iconButton('isle-chevron-left-symbolic', 'isle-button-flat isle-cal-arrow',
-            () => this._moveMonth(-1), {size: 11, accessibleName: 'Previous month'}));
-        header.add_child(iconButton('isle-chevron-right-symbolic', 'isle-button-flat isle-cal-arrow',
-            () => this._moveMonth(1), {size: 11, accessibleName: 'Next month'}));
+        const arrows = [
+            iconButton('isle-chevron-left-symbolic', 'isle-button-flat isle-cal-arrow',
+                () => this._moveMonth(-1), {size: 11, accessibleName: 'Previous month'}),
+            iconButton('isle-chevron-right-symbolic', 'isle-button-flat isle-cal-arrow',
+                () => this._moveMonth(1), {size: 11, accessibleName: 'Next month'}),
+        ];
+        arrows.forEach(arrow => header.add_child(arrow));
         column.add_child(header);
+        // The title's text starts where a two-digit date in the first column starts (the last week's first day
+        // always is one), and the arrows end where one in the last column ends: moved by what the column's width
+        // leaves either side of the date, less their own padding (4). Moved, not laid out again.
+        column.connect('notify::allocation', () => {
+            const date = this._grid?.get_last_child()?.get_first_child()?.get_first_child()?.child?.get_first_child();
+            if (!date)
+                return;
+            const inset = Math.max(0, (this._grid.width / 7 - date.get_preferred_width(-1)[1]) / 2);
+            const move = Math.round(inset - px(4));
+            titleButton.translation_x = move;
+            arrows.forEach(arrow => (arrow.translation_x = -move));
+        });
 
         this._monthGrid = new MonthGrid({pick: day => this._select(day)});
         column.add_child(this._monthGrid.weekdays);
@@ -376,7 +389,8 @@ export const CalendarPage = GObject.registerClass({
         this._entry = new St.Entry({style_class: 'isle-entry isle-cal-add', can_focus: true, x_expand: true});
         this._entry.set_primary_icon(new St.Icon({gicon: icon('isle-plus-symbolic'), icon_size: iconSize(13), style_class: 'isle-task-add-icon'}));
         const text = this._entry.clutter_text;
-        // A text area of 2 rows at most (see `_fitTitle`); Enter still adds, as `activatable` stays on.
+        // A text area as tall as its lines, 4 at most, of a title as long as is typed (see `_syncTitleHeight`); Enter still
+        // adds, as `activatable` stays on.
         text.single_line_mode = false;
         text.line_wrap = true;
         text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
@@ -391,12 +405,17 @@ export const CalendarPage = GObject.registerClass({
             if (!this._fitTitle())
                 return;
             // Nothing to add yet without a title: Add and All day wait for one.
-            const titled = Boolean(this._entry.text.trim());
+            const titled = Boolean(this._titleText.trim());
             if (this._addButton)
                 setEnabled(this._addButton, titled);
             if (this._allDay)
                 setEnabled(this._allDay, titled);
         });
+        // Told while the field is laid out at times: the view moved and clipped after it.
+        text.connect('cursor-changed', () => this.later('caret', 0, () => this._followCaret(), {keep: true}));
+        // As the signal says: the stage may still name the field as it is left.
+        text.connect('key-focus-in', () => this._focusTitle(true));
+        text.connect('key-focus-out', () => this._focusTitle(false));
         text.connect('key-press-event', (_text, event) => {
             if (event.get_key_symbol() !== Clutter.KEY_Escape)
                 return Clutter.EVENT_PROPAGATE;
@@ -449,7 +468,9 @@ export const CalendarPage = GObject.registerClass({
         listArea.add_child(this._scroll);
         this._noEvents = new St.BoxLayout({...VERTICAL, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER,
             x_expand: true, y_expand: true});
-        this._noEvents.add_child(label('No events · add one above', 'isle-cal-empty', {x_align: Clutter.ActorAlign.CENTER}));
+        this._noEventsTitle = label('No events', 'isle-cal-empty', {x_align: Clutter.ActorAlign.CENTER});
+        this._noEvents.add_child(this._noEventsTitle);
+        this._noEvents.add_child(label('Type a title above, then Add', 'isle-cal-empty-hint', {x_align: Clutter.ActorAlign.CENTER}));
         this._noAccounts = new St.Button({style_class: 'isle-cal-accounts', label: 'Connect Google Calendar',
             can_focus: true, x_align: Clutter.ActorAlign.CENTER, visible: false});
         this._noAccounts.connect('clicked', () => this._openAccounts());
@@ -470,6 +491,16 @@ export const CalendarPage = GObject.registerClass({
             x_expand: true, y_expand: true, y_align: Clutter.ActorAlign.START});
         listArea.add_child(this._form);
         column.add_child(listArea);
+        // How many events lie out of sight (see `_syncHidden`); it holds its line while the list scrolls.
+        this._moreHint = label('', 'isle-cal-hidden', {x_align: Clutter.ActorAlign.CENTER, visible: false});
+        column.add_child(this._moreHint);
+        const adjustment = this._scroll.vadjustment;
+        // Laid out (a title on several lines at this width) or scrolled: the room 4 of them take and what is out of sight,
+        // once the layout is done, never in it (it would be laid out again from inside itself).
+        const settle = () => this.later('list-cap', 0, () => this._syncListCap(), {keep: true});
+        adjustment.connect('notify::value', settle);
+        adjustment.connect('changed', settle);
+        this._list.connect('notify::allocation', settle);
 
         // The cities at a glance, as GNOME's calendar menu lists them; a click shows them in full.
         this._worldStrip = new St.Button({style_class: 'isle-cal-world-strip', can_focus: true, x_expand: true,
@@ -749,16 +780,20 @@ export const CalendarPage = GObject.registerClass({
         this._renderDayHeader();
         const now = new Date();
         const events = this._eventsOn(this._selected);
+        // Today's against the time it is: what is over, on now and next, and where the line at now goes.
+        const marks = +this._selected === +this._today ? agendaMarks(events, now) : null;
         const agenda = JSON.stringify([
             this._selected.getTime(),
             Format.uses12Hour(),
+            marks,
             events.map(e => [e.title, +e.start, +e.end, e.allDay, e.ownId, !e.allDay && (e.end ?? e.start) < now,
                 cssColor(e.color), Boolean(e.pending), Boolean(e.waiting), e.id, e.desktop?.name]),
         ]);
         if (agenda !== this._shownAgenda) {
             this._shownAgenda = agenda;
-            this._renderAgenda(events);
+            this._renderAgenda(events, marks);
         }
+        this._tellTime(now);
         this._syncNoAccounts();
         this._syncListShown();
     }
@@ -799,9 +834,16 @@ export const CalendarPage = GObject.registerClass({
     }
 
     /** Rebuilds the list for the picked day. */
-    _renderAgenda(events) {
+    _renderAgenda(events, marks) {
         const day = this._selected;
         this._list.destroy_all_children();
+        this._nowTime = null;
+        this._nextRow = null;
+        if (Format.uses12Hour())
+            this._list.add_style_class_name('isle-cal-12h');
+        else
+            this._list.remove_style_class_name('isle-cal-12h');
+        this._noEventsTitle.text = +day === +this._today ? 'No events today' : 'No events';
         // Another day's list starts at its top.
         if (day.getTime() !== this._listedDay?.getTime()) {
             this._scroll.vadjustment.value = 0;
@@ -819,8 +861,10 @@ export const CalendarPage = GObject.registerClass({
         // Not on the list (it could not be added): none to show.
         if (!reveal)
             this._reveal = null;
-        for (const event of events) {
-            const row = this._eventRow(event, now, hasActions, hasEdits);
+        for (const [index, event] of events.entries()) {
+            if (index === marks?.line)
+                this._list.add_child(this._nowLine());
+            const row = this._eventRow(event, now, hasActions, hasEdits, marks?.states[index] ?? '');
             this._list.add_child(row);
             if (event === reveal) {
                 // Drawn again meanwhile (its calendar answered at once), the row is gone: the new list scrolls to it.
@@ -840,7 +884,71 @@ export const CalendarPage = GObject.registerClass({
                 scroll(10);
             }
         }
+        if (marks?.line === events.length)
+            this._list.add_child(this._nowLine());
+        this._syncListCap();
         this._syncListShown(events.length);
+    }
+
+    /** The time it is now among today's events: in the times' column, a line from there on. */
+    _nowLine() {
+        const row = new St.BoxLayout({style_class: 'isle-cal-now'});
+        this._nowTime = label('', 'isle-cal-event-at isle-cal-now-time', {y_align: Clutter.ActorAlign.CENTER});
+        row.add_child(this._nowTime);
+        row.add_child(new St.Widget({style_class: 'isle-cal-now-dot', y_align: Clutter.ActorAlign.CENTER}));
+        row.add_child(new St.Widget({style_class: 'isle-cal-now-rule', x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
+        return row;
+    }
+
+    /** What only says the time (the line's, how soon the next event starts), without drawing the list again. */
+    _tellTime(now) {
+        if (this._nowTime)
+            this._nowTime.text = timeText(now);
+        const next = this._nextRow;
+        if (next)
+            next.meta.text = [next.lasts, untilText(next.start, now)].filter(Boolean).join(' · ');
+    }
+
+    /** The day's events (not the line at now), as the list holds them. */
+    get _eventRows() {
+        return this._list.get_children().filter(child => child instanceof EventRow);
+    }
+
+    /** The list is as tall as `EVENTS_AT_ONCE` events at most, with what lies between them; more scroll. */
+    _syncListCap() {
+        const rows = this._eventRows;
+        let cap = null;
+        if (rows.length > EVENTS_AT_ONCE) {
+            const last = rows[EVENTS_AT_ONCE - 1];
+            // Laid out, where the last one to show ends; before, as many rows of one line.
+            const bottom = last.has_allocation() ? last.y + last.height
+                : this._list.get_children().slice(0, this._list.get_children().indexOf(last) + 1)
+                    .reduce((sum, child) => sum + child.get_preferred_height(-1)[1], 0);
+            cap = cssLength(Math.ceil(bottom) / uiScale() + LIST_PADDING);
+        }
+        if (cap !== this._listCap) {
+            this._listCap = cap;
+            this._scroll.style = cap ? `max-height: ${cap};` : null;
+        }
+        // Also with the cap as it was: a row laid out is as tall as its title's lines.
+        this._syncExtraHeight();
+        this._syncHidden();
+    }
+
+    /** Under a list with events out of sight: how many, below it or (at its end) above. */
+    _syncHidden() {
+        const rows = this._scroll.visible && this._listCap ? this._eventRows.filter(row => row.has_allocation()) : [];
+        const {value, page_size: size} = this._scroll.vadjustment;
+        const text = hiddenText(hiddenRows(rows.map(row => row.y), rows.map(row => row.y + row.height), value, value + size));
+        // Its line is held while there is more than shows, so the page keeps its height as the list scrolls.
+        const held = Boolean(this._scroll.visible && this._listCap);
+        if (text)
+            this._moreHint.text = text;
+        this._moreHint.opacity = text ? 255 : 0;
+        if (held !== this._moreHint.visible) {
+            this._moreHint.visible = held;
+            this._syncExtraHeight();
+        }
     }
 
     /** Scrolls the list just enough to show `row` whole, starting on a row: no sliver of one above under the add row
@@ -874,6 +982,7 @@ export const CalendarPage = GObject.registerClass({
         const events = agenda && !this._form.visible;
         this._noEvents.visible = events && count === 0;
         this._scroll.visible = events && count > 0;
+        this._syncHidden();
         this._syncExtraHeight();
         this._syncNeededWidth();
     }
@@ -895,7 +1004,7 @@ export const CalendarPage = GObject.registerClass({
         const wide = this._settingTime;
         if (wide !== this._wide) {
             this._wide = wide;
-            // The title's room as the Time row opens, kept while a time is set: a title of 2 lines stays 2.
+            // The title's room as the Time row opens, kept while a time is set: a title keeps its lines.
             this._wideField = wide && this._entry.text ? this._entry.clutter_text.allocation.get_width() : 0;
         }
         const key = [this._dayName.text, this._todayButton.visible, this._doneButton.visible, this._worldButton.visible,
@@ -961,62 +1070,66 @@ export const CalendarPage = GObject.registerClass({
         return widest;
     }
 
-    /** Keeps the title to 2 lines, as a text area of 2 rows: newlines (pasted) become spaces, and what would make a
-     * 3rd line is refused, a paste cut to what fits at a word's end where it can, and nothing more taken until the
-     * title gets shorter. False while it puts the title right (a change of its own). */
+    /** What is typed stays as it is, however long; only newlines (pasted) become spaces. False while it puts the
+     * title right (a change of its own). */
     _fitTitle() {
         if (this._fittingTitle)
             return false;
         const text = this._entry.clutter_text;
         const value = text.text.replace(/\r\n?|\n/g, ' ');
-        this._titleWidth = text.allocation.get_width();
-        // Counted at the field's narrowest (no time being set), so what is kept while the page is wide still takes
-        // 2 lines once it narrows.
-        const width = this._settingTime && this._narrowTitle > 0 ? Math.min(this._titleWidth, this._narrowTitle) : this._titleWidth;
-        const fits = shown => width <= 0 || this._titleLayout(shown, width).get_line_count() <= 2;
-        const [before, after] = [Array.from(this._title), Array.from(value)];
-        // Once something was refused, nothing more gets in (a narrower letter would, mangling the word) until the
-        // title gets shorter.
-        if (after.length < before.length)
-            this._titleFull = false;
-        if (value !== text.text || !fits(value) || (this._titleFull && after.length > before.length)) {
-            // What was put in: what differs from the title kept, by characters (as the cursor counts).
-            let head = 0;
-            while (head < before.length && head < after.length && before[head] === after[head])
-                head++;
-            let tail = 0;
-            while (tail < before.length - head && tail < after.length - head &&
-                before[before.length - 1 - tail] === after[after.length - 1 - tail])
-                tail++;
-            const added = after.slice(head, after.length - tail);
-            const shown = count => [...after.slice(0, head), ...added.slice(0, count), ...after.slice(after.length - tail)].join('');
-            let [low, high] = [0, this._titleFull ? 0 : added.length];
-            while (low < high) {
-                const middle = Math.ceil((low + high) / 2);
-                if (fits(shown(middle)))
-                    low = middle;
-                else
-                    high = middle - 1;
-            }
-            if (low < added.length) {
-                this._titleFull = true;
-                // A paste cut at a word's end, where what fits has one.
-                const space = /\s/;
-                let end = low;
-                while (end > 0 && !space.test(added[end]) && !space.test(added[end - 1]))
-                    end--;
-                if (end > 0)
-                    low = end;
-            }
-            this._fittingTitle = true;
-            text.text = shown(low);
-            text.set_cursor_position(head + low);
-            text.set_selection_bound(head + low);
-            this._fittingTitle = false;
+        if (value !== text.text) {
+            const at = text.cursor_position;
+            this._setTitleShown(value);
+            text.set_cursor_position(at);
+            text.set_selection_bound(at);
         }
-        this._title = text.text;
         this._syncTitleHeight();
         return true;
+    }
+
+    /** The event's title: all that was typed. */
+    get _titleText() {
+        return this._entry.text;
+    }
+
+    /** Puts `shown` in the field without it counting as typed. */
+    _setTitleShown(shown) {
+        this._fittingTitle = true;
+        this._entry.text = shown;
+        this._fittingTitle = false;
+    }
+
+    /** Left (the Time row, a button), a title past the field's lines shows from its start; typed in again, the lines
+     * by the caret (see `_followCaret`). */
+    _focusTitle(focused) {
+        this._titleFocused = focused;
+        this._followCaret();
+    }
+
+    /** A title past the field's lines shows those by the caret, as a text area scrolls. */
+    _followCaret() {
+        const text = this._entry.clutter_text;
+        const lines = this._titleLines ?? 1;
+        let top = 0;
+        if (lines > TITLE_LINES && this._titleFocused) {
+            // Laid out as its lines were counted: the field's own layout may not have the new text yet.
+            const layout = this._titleLayout(text.text);
+            const shown = Array.from(text.text);
+            const at = text.cursor_position < 0 ? shown.length : text.cursor_position;
+            const [line] = layout.index_to_line_x(new TextEncoder().encode(shown.slice(0, at).join('')).length, false);
+            // The caret's line in sight; where it was, if the caret is still in sight.
+            const was = this._titleTop ?? 0;
+            top = Math.min(lines - TITLE_LINES, line < was ? line : line > was + TITLE_LINES - 1 ? line - TITLE_LINES + 1 : was);
+        }
+        this._titleTop = top;
+        if (lines > TITLE_LINES) {
+            const offset = top * this._titleLine;
+            text.translation_y = -offset;
+            text.set_clip(0, offset, text.width, this._titleLine * TITLE_LINES);
+        } else {
+            text.translation_y = 0;
+            text.remove_clip();
+        }
     }
 
     /** `shown` laid out as the title field lays it out: its own layout (its type, wrapped at `width`, its own by
@@ -1029,14 +1142,19 @@ export const CalendarPage = GObject.registerClass({
         return layout;
     }
 
-    /** The title field as tall as its lines (1 or 2), its text and caret centred in it; the page grows with it. */
+    /** The title field as tall as its lines (4 at most), its text and caret centred in it; the page grows with it. */
     _syncTitleHeight() {
         const text = this._entry.clutter_text;
         this._titleWidth = text.allocation.get_width();
         const layout = this._titleLayout(this._entry.text);
-        const two = this._titleWidth > 0 && layout.get_line_count() > 1;
+        const lines = this._titleWidth > 0 ? layout.get_line_count() : 1;
+        const two = lines > 1;
         const scale = text.get_resource_scale();
-        const height = two ? Math.ceil(layout.get_pixel_size()[1] / scale) : -1;
+        // Each line's height, and the field's: 4 of them at most, the rest out of sight (see `_followCaret`).
+        this._titleLines = lines;
+        this._titleLine = layout.get_pixel_size()[1] / scale / lines;
+        const height = two ? Math.ceil(this._titleLine * Math.min(lines, TITLE_LINES)) : -1;
+        this._followCaret();
         if (height === this._titleHeight)
             return;
         this._titleHeight = height;
@@ -1054,7 +1172,7 @@ export const CalendarPage = GObject.registerClass({
         return this._timeExtra;
     }
 
-    /** The time picker open, or the title's 2nd line, takes no room from the day's events: the page grows by as much
+    /** The time picker open, or the title's further lines, take no room from the day's events: the page grows by as much
      * of their height as the list would lose (none on a page that has room to spare), and back once they go. */
     _syncExtraHeight() {
         let extra = 0;
@@ -1062,12 +1180,16 @@ export const CalendarPage = GObject.registerClass({
             ? this._timeEditor.get_preferred_height(-1)[1] + this._agenda.get_theme_node().get_length('spacing') : 0;
         const title = this._addRow.visible && this._titleHeight !== -1
             ? this._entry.height - this._entry.get_theme_node().get_height() : 0;
-        if ((editor || title) && this.get_stage()) {
+        // The day's events too, up to as many as show at once (see `_syncListCap`): past the page's usual height the
+        // island grows for them, and no further.
+        const list = this._scroll.visible;
+        if ((editor || title || list) && this.get_stage()) {
             const scale = uiScale();
             const room = (this.pageHeight - this._timeExtra) * scale - this.get_theme_node().get_vertical_padding();
-            // At its width: with none, a title on 2 lines would count as one.
+            // At its width: with none, a title on several lines would count as one.
             const needed = this._agenda.get_preferred_height(this._agenda.allocation.get_width() || -1)[1];
-            extra = Math.ceil(Math.min(editor + title, Math.max(0, needed - room)) / scale / 2) * 2;
+            const most = list ? Infinity : editor + title;
+            extra = Math.ceil(Math.min(most, Math.max(0, needed - room)) / scale / 2) * 2;
         }
         if (extra === this._timeExtra)
             return;
@@ -1213,7 +1335,7 @@ export const CalendarPage = GObject.registerClass({
     }
 
     /** A row with its calendar colour, title, time and any actions its calendar allows. */
-    _eventRow(event, now, hasActions, hasEdits) {
+    _eventRow(event, now, hasActions, hasEdits, state) {
         const row = new EventRow({style_class: 'isle-cal-event', reactive: event.ownId !== null});
         // Finished ones recede; one just added is faint until its calendar has it.
         const over = !event.allDay && (event.end ?? event.start) < now;
@@ -1222,23 +1344,24 @@ export const CalendarPage = GObject.registerClass({
         else if (over)
             row.opacity = 130;
 
-        row.add_child(new St.Widget({style_class: `isle-cal-event-dot${event.waiting ? ' waiting' : ''}`,
+        // When it starts, in a column of its own; one that began on an earlier day shows when it ends instead.
+        const startsToday = event.allDay || event.start >= startOfDay(this._selected);
+        row.add_child(label(event.allDay ? 'All day' : startsToday ? timeText(event.start) : '',
+            'isle-cal-event-at', {y_align: Clutter.ActorAlign.CENTER}));
+        row.add_child(new St.Widget({style_class: `isle-cal-event-bar${event.waiting ? ' waiting' : ''}`,
             style: `${event.waiting ? 'border-color' : 'background-color'}: ${cssColor(event.color)};`,
-            y_align: Clutter.ActorAlign.CENTER}));
-        // Filling its lines' height: given only its own (one line), it would show one.
-        const title = label(event.title, 'isle-cal-event-title', {y_align: Clutter.ActorAlign.FILL});
-        wrapLines(title, Pango.EllipsizeMode.END);
-        row.add_child(new Lines(title, TITLE_LINES, {y_align: Clutter.ActorAlign.CENTER}));
+            y_align: Clutter.ActorAlign.FILL}));
+        // Whole, over as many lines as it takes: the row is as tall as they are.
+        const title = label(event.title, 'isle-cal-event-title', {x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        wrapLines(title);
+        row.add_child(title);
 
-        let when = 'All day';
-        if (!event.allDay) {
-            // An event that began on an earlier day shows when it ends.
-            const startsToday = event.start >= startOfDay(this._selected);
-            when = startsToday ? timeText(event.start) : `until ${timeText(event.end)}`;
-            if (startsToday && event.end && event.end > event.start && event.end < addDays(startOfDay(this._selected), 1))
-                when = rangeText(event.start, event.end);
-        }
-        row.add_child(label(when, 'isle-cal-event-time'));
+        // How long it lasts; on now, so in green; the next one, how soon it starts too (see `_tellTime`).
+        const lasts = event.allDay ? '' : startsToday ? durationText(event.start, event.end) : `until ${timeText(event.end)}`;
+        row.meta = label(state === 'now' ? 'now' : lasts, `isle-cal-event-time${state === 'now' ? ' isle-cal-event-now' : ''}`);
+        row.add_child(row.meta);
+        if (state === 'next')
+            this._nextRow = {meta: row.meta, lasts, start: event.start};
 
         if (editable(event)) {
             row.add_child(iconButton('isle-edit-symbolic', 'isle-button-flat isle-task-remove',
@@ -1575,7 +1698,7 @@ export const CalendarPage = GObject.registerClass({
 
     /** Sends the event for the picked day and calendar, with an explicit time if one was selected. */
     async _add() {
-        const text = this._entry.text.trim();
+        const text = this._titleText.trim();
         if (!text || this._formKind)
             return;
         const time = this._quickTime;
@@ -1620,7 +1743,7 @@ export const CalendarPage = GObject.registerClass({
         if (!result) {
             this._dropPending(pending);
             // Refused (say, a time alone): back in the field to fix, unless something else is typed there.
-            if (this.active && +day === +this._selected && !this._entry.text && this._quickTime === null) {
+            if (this.active && +day === +this._selected && !this._titleText && this._quickTime === null) {
                 this._entry.text = text;
                 this._setQuickTime(time);
                 this._entry.hint_text = 'Could not save event';
@@ -1697,6 +1820,15 @@ export const CalendarPage = GObject.registerClass({
             this._refresh();
         }
         this._scheduleMidnight();
+        this._tickMinute();
+    }
+
+    /** Each minute while open: the line at now moves on, events begin and end. */
+    _tickMinute() {
+        this.later('minute', 60000 - Date.now() % 60000 + 50, () => {
+            this._refresh();
+            this._tickMinute();
+        });
     }
 
     /** Drops what was typed and stops the clocks' minute tick. */
@@ -1705,6 +1837,7 @@ export const CalendarPage = GObject.registerClass({
         this._closeForm();
         this._setPicking(false);
         this.cancel('world');
+        this.cancel('minute');
         // Keep the days around now for alerts and release the month the user was browsing.
         const today = startOfDay(new Date());
         this._isleRange = [addDays(today, -1), addDays(today, 2)];

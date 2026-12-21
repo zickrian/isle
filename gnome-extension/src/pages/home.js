@@ -8,7 +8,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {LOW_BATTERY} from '../batteryRules.js';
+import {BATTERY_SIZES} from '../batteryRules.js';
 import {timerColor} from '../compact.js';
 import {VERTICAL, iconSize, px} from '../compat.js';
 import {LARGE_PAGE_HEIGHT, PAGE_HEIGHT, TABS} from '../expanded.js';
@@ -18,7 +18,7 @@ import {MonthGrid, startOfDay} from '../monthGrid.js';
 import {showsClosed} from '../playback.js';
 import {notificationIcon, plainBody} from '../notifications.js';
 import {shownText} from '../notificationRules.js';
-import {Lines, Ring, deviceIcon, icon, iconButton, label, setButtonIcon, wrapLines} from '../widgets.js';
+import {BatteryPill, Lines, Ring, deviceIcon, icon, iconButton, label, setButtonIcon, wrapLines} from '../widgets.js';
 import {notificationBadge} from './notifications.js';
 import {Page} from './page.js';
 import {DEFAULT_STATE, remainingMs} from './timer.js';
@@ -100,6 +100,18 @@ class MonthColumn extends St.BoxLayout {
     vfunc_get_preferred_width(forHeight) {
         const [least, natural] = super.vfunc_get_preferred_width(forHeight);
         return [least, Math.max(natural, px(MONTH_WIDEST))];
+    }
+
+    /** Puts `title` over the first column: its left edge on the left edge of a two-digit date there (the last
+     * week's first day always is one), wherever the card's width leaves the month. Moved, not laid out again. */
+    vfunc_allocate(box) {
+        super.vfunc_allocate(box);
+        const day = this.title && this.get_last_child()?.get_last_child()?.get_first_child()?.get_first_child()?.child
+            ?.get_first_child();
+        if (!day)
+            return;
+        const inset = (box.get_width() / 7 - day.width) / 2;
+        this.title.translation_x = Math.round(box.x1 - this.title.allocation.x1 + Math.max(0, inset));
     }
 });
 
@@ -394,7 +406,7 @@ export const HomePage = GObject.registerClass({
             const idle = state.phase === 'idle';
             const remaining = remainingMs(state);
             ring.color = timerColor(state.phase);
-            ring.progress = idle ? 0 : 1 - remaining / state.duration_ms;
+            ring.progress = idle ? 0 : remaining / state.duration_ms;
             time.text = Format.duration(remaining);
             const verb = state.running ? 'Pause' : idle ? 'Start' : 'Resume';
             setButtonIcon(toggle.button, state.running ? 'isle-pause-symbolic' : 'isle-play-symbolic');
@@ -407,6 +419,8 @@ export const HomePage = GObject.registerClass({
         };
         const resize = large => ring.resize(large ? RING.large : RING.standard);
         resize(this._large);
+        // The ring's colour is the look's (see Island `refreshTheme`).
+        body.syncTheme = update;
         return {body, caption: false, update, resize, stop: () => this.cancel('focus')};
     }
 
@@ -420,6 +434,7 @@ export const HomePage = GObject.registerClass({
         title.add_child(year);
         const body = new MonthColumn({...VERTICAL, x_expand: true, x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER});
+        body.title = title;
         body.add_child(monthGrid.weekdays);
         body.add_child(monthGrid.grid);
         let shown;
@@ -721,11 +736,11 @@ export const HomePage = GObject.registerClass({
                 row.add_child(new St.Icon({gicon: icon(deviceIcon(device.icon)), icon_size: iconSize(14),
                     style_class: 'isle-home-device-icon', y_align: Clutter.ActorAlign.CENTER}));
                 row.add_child(line(device.name, 'isle-home-row-title', {x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
-                const percent = device.battery ?? null;
-                const level = label(percent === null ? '' : `${percent}%`, 'isle-home-row-figure', {y_align: Clutter.ActorAlign.CENTER});
-                if (percent !== null && percent <= LOW_BATTERY)
-                    level.add_style_class_name('critical');
-                row.add_child(level);
+                // As on the Devices page: the level inside a small battery, red when low; none for a device that
+                // reports no battery.
+                const battery = new BatteryPill(BATTERY_SIZES.home);
+                battery.setLevel(device.battery ?? null);
+                row.add_child(battery);
                 rows.add_child(row);
             }
             none.visible = devices.length === 0;

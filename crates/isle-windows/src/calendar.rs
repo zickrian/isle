@@ -392,7 +392,7 @@ pub const AGENDA_SPACING: f64 = 5.0;
 pub const SMALL_LINE: f64 = 22.0;
 /// The add field's title wraps to at most this many lines, each held at FIELD_LINE (13 px words; Segoe UI Variable's
 /// line is about 18 px).
-pub const TITLE_LINES: usize = 2;
+pub const TITLE_LINES: usize = 4;
 pub const FIELD_LINE: f64 = 22.0;
 
 /// The most the Calendar page makes the open island taller (CSS px), a line of its small words `small` tall: its
@@ -401,7 +401,9 @@ pub const FIELD_LINE: f64 = 22.0;
 pub fn most_growth(small: f64) -> f64 {
     let time_row = TimeRow::height_of(2) + TimeRow::error_height(small) + AGENDA_SPACING;
     let title = (TITLE_LINES - 1) as f64 * FIELD_LINE;
-    (time_row + title).max(form(0.0, small).height).ceil()
+    (time_row + title + LIST_GROWTH)
+        .max(form(0.0, small).height)
+        .ceil()
 }
 
 /// The month's column and the room between it and the day's (CSS px).
@@ -625,7 +627,7 @@ pub fn form_rects(x: f64, y: f64, w: f64, label: f64, scale: f64) -> FormRects {
     }
 }
 
-/// An event's row: at least EVENT_ROW tall, its title on up to TITLE_LINES lines; ROWS_SPACING between rows and
+/// An event's row: at least EVENT_ROW tall, its title whole on as many lines as it takes; ROWS_SPACING between rows and
 /// ROWS_BOTTOM under the last (`.isle-cal-event`, `.isle-cal-events`; CSS px).
 pub const EVENT_ROW: f64 = 26.0;
 pub const ROWS_SPACING: f64 = 3.0;
@@ -721,6 +723,7 @@ pub fn event_row(title: f64) -> f64 {
 
 /// How much of the time row's height (`row`, CSS px) the island grows by: only what the day's events (`content`
 /// tall) would lose of the room they have without it (`list`); nothing while they still fit (GNOME's rule).
+#[cfg(test)]
 pub fn time_row_growth(row: f64, list: f64, content: f64) -> f64 {
     (content - (list - row)).clamp(0.0, row)
 }
@@ -859,6 +862,7 @@ pub fn range_text(start: Wall, end: Wall, twelve: bool) -> String {
 
 /// When a listed event is, on the `day` shown: "All day", its start, its start and end, or "until" when it began
 /// on an earlier day (`_eventRow`).
+#[cfg(test)]
 pub fn when(event: &Listed, day: Day, twelve: bool) -> String {
     if event.all_day {
         return "All day".into();
@@ -876,6 +880,137 @@ pub fn when(event: &Listed, day: Day, twelve: bool) -> String {
         }
         _ => time_text(event.start, twelve),
     }
+}
+
+/// The day's list shows this many events at once, the island growing for them (by LIST_GROWTH at most); more
+/// scroll (calendarRules.js's EVENTS_AT_ONCE).
+pub const EVENTS_AT_ONCE: usize = 4;
+pub const LIST_GROWTH: f64 = 120.0;
+
+/// When a listed event starts, in the times' column: "All day", "08:30", "8:30 AM"; nothing for one begun on an
+/// earlier day (`_eventRow`).
+pub fn starts(event: &Listed, day: Day, twelve: bool) -> String {
+    if event.all_day {
+        "All day".into()
+    } else if event.start < day.start() {
+        String::new()
+    } else {
+        time_text(event.start, twelve)
+    }
+}
+
+/// How long it lasts, at its row's end: "45 min", "1 h", "1 h 30 min"; one begun on an earlier day, "until 10:00";
+/// nothing all day or with no end after its start (`durationText`).
+pub fn lasts(event: &Listed, day: Day, twelve: bool) -> String {
+    if event.all_day {
+        return String::new();
+    }
+    let Some(end) = event.end else {
+        return String::new();
+    };
+    if event.start < day.start() {
+        return format!("until {}", time_text(end, twelve));
+    }
+    let minutes = ((end - event.start) as f64 / 60_000.0).round() as i64;
+    match (minutes / 60, minutes % 60) {
+        _ if minutes <= 0 => String::new(),
+        (0, rest) => format!("{rest} min"),
+        (hours, 0) => format!("{hours} h"),
+        (hours, rest) => format!("{hours} h {rest} min"),
+    }
+}
+
+/// How long until `start` from `now`, as the next event's row says: "in 40 min", "in 2 h" (`untilText`).
+pub fn until_text(start: Wall, now: Wall) -> String {
+    let minutes = ((start - now) as f64 / 60_000.0).ceil().max(1.0) as i64;
+    if minutes < 60 {
+        format!("in {minutes} min")
+    } else {
+        format!("in {} h", minutes / 60)
+    }
+}
+
+/// An event of today's against the time it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    /// All day, or to start after the next one.
+    Plain,
+    Over,
+    Now,
+    /// The first still to start.
+    Next,
+}
+
+/// Today's `events` against `now`: each one's mark, and how many of them the line at the time it is now comes
+/// after (those all day, begun or over); none with no event (`agendaMarks`).
+pub fn agenda_marks(events: &[Listed], now: Wall) -> (Vec<Mark>, Option<usize>) {
+    let mut next = false;
+    let marks = events
+        .iter()
+        .map(|event| {
+            if event.all_day {
+                Mark::Plain
+            } else if event.start > now {
+                let first = !next;
+                next = true;
+                if first { Mark::Next } else { Mark::Plain }
+            } else if event.end.is_some_and(|end| end > now) {
+                Mark::Now
+            } else {
+                Mark::Over
+            }
+        })
+        .collect();
+    let line = (!events.is_empty()).then(|| {
+        events
+            .iter()
+            .filter(|event| event.all_day || event.start <= now)
+            .count()
+    });
+    (marks, line)
+}
+
+/// An event's row's end: "now" while it is on, how long it lasts, and for the next one how soon it starts too
+/// ("1 h \u{b7} in 40 min").
+pub fn row_end(event: &Listed, mark: Mark, day: Day, now: Wall, twelve: bool) -> String {
+    let lasts = lasts(event, day, twelve);
+    match mark {
+        Mark::Now => "now".into(),
+        Mark::Next if lasts.is_empty() => until_text(event.start, now),
+        Mark::Next => format!("{lasts} \u{b7} {}", until_text(event.start, now)),
+        Mark::Plain | Mark::Over => lasts,
+    }
+}
+
+/// Of rows at `tops`, `heights` tall, in a list showing `from` to `to`: how many lie wholly or partly above and
+/// below what shows (`hiddenRows`).
+pub fn hidden_rows(tops: &[f64], heights: &[f64], from: f64, to: f64) -> (usize, usize) {
+    (
+        tops.iter().filter(|&&top| top < from - 0.5).count(),
+        tops.iter()
+            .zip(heights)
+            .filter(|&(top, height)| top + height > to + 0.5)
+            .count(),
+    )
+}
+
+/// What the line under a list with rows out of sight says: those below first, at its end those above
+/// (`hiddenText`).
+pub fn hidden_text((above, below): (usize, usize)) -> Option<String> {
+    if below > 0 {
+        Some(format!("{below} more \u{b7} scroll"))
+    } else if above > 0 {
+        Some(format!("{above} earlier \u{b7} scroll up"))
+    } else {
+        None
+    }
+}
+
+/// How much the island grows for the day's events and the rows over them (the time row, the title's lines; `row`
+/// tall): what the events (`content` tall, as many as show at once) need past the room they have (`list`), by
+/// LIST_GROWTH at most for the events themselves.
+pub fn list_growth(row: f64, list: f64, content: f64) -> f64 {
+    (content - (list - row)).clamp(0.0, row + LIST_GROWTH)
 }
 
 /// Today's events still to come or under way at `now`, at most `most` (the Home card's): those all day first, as
@@ -938,6 +1073,7 @@ pub fn home_day(day: Day) -> (String, String) {
 }
 
 /// Whether a listed event is over: it recedes (`_eventRow`'s `over`).
+#[cfg(test)]
 pub fn ended(event: &Listed, now: Wall) -> bool {
     !event.all_day && event.end.unwrap_or(event.start) < now
 }
@@ -965,6 +1101,17 @@ pub fn occurrence(event: &Listed) -> String {
         None => event.id.unwrap_or(event.title).to_owned(),
     };
     format!("{id}@{}", event.start)
+}
+
+/// The alerts of `alerted` (occurrences, as `occurrence` names them) whose event is no longer among `events`: removed,
+/// or moved to another time. An alert waiting for the island to close goes with its event.
+pub fn withdrawn(alerted: &[String], events: &[Listed]) -> Vec<String> {
+    let live: HashSet<String> = events.iter().map(occurrence).collect();
+    alerted
+        .iter()
+        .filter(|id| !live.contains(*id))
+        .cloned()
+        .collect()
 }
 
 /// One of an occurrence's two alarms (`alarmKey`'s `phase`): `lead` before the event's start, or as it starts.
@@ -1246,6 +1393,80 @@ mod tests {
     }
 
     #[test]
+    fn a_row_says_when_it_starts_how_long_it_lasts_and_how_it_stands_now() {
+        let d = Day::new(2026, 11, 26).unwrap();
+        let system = vec![
+            appointment("Trip", d.add(-1).start(), d.add(2).start()),
+            appointment("Late", at(d.add(-1), 22, 0), at(d, 1, 0)),
+            appointment("Standup", at(d, 9, 0), at(d, 9, 45)),
+            appointment("Review", at(d, 10, 0), at(d, 11, 30)),
+            appointment("Lunch", at(d, 12, 0), at(d, 13, 0)),
+            appointment("Dinner", at(d, 19, 0), at(d, 19, 0)),
+        ];
+        let events = events_on(d, &system, &[]);
+        let starts: Vec<_> = events.iter().map(|e| starts(e, d, false)).collect();
+        assert_eq!(starts, ["All day", "", "09:00", "10:00", "12:00", "19:00"]);
+        assert_eq!(super::starts(&events[2], d, true), "9:00 AM");
+        let lasts: Vec<_> = events.iter().map(|e| lasts(e, d, false)).collect();
+        assert_eq!(
+            lasts,
+            ["", "until 01:00", "45 min", "1 h 30 min", "1 h", ""]
+        );
+
+        let now = at(d, 10, 20);
+        let (marks, line) = agenda_marks(&events, now);
+        assert_eq!(
+            marks,
+            [
+                Mark::Plain,
+                Mark::Over,
+                Mark::Over,
+                Mark::Now,
+                Mark::Next,
+                Mark::Plain
+            ]
+        );
+        assert_eq!(line, Some(4));
+        let ends: Vec<_> = events
+            .iter()
+            .zip(&marks)
+            .map(|(e, &mark)| row_end(e, mark, d, now, false))
+            .collect();
+        assert_eq!(
+            ends,
+            ["", "until 01:00", "45 min", "now", "1 h \u{b7} in 1 h", ""]
+        );
+        assert_eq!(agenda_marks(&[], now), (vec![], None));
+        assert_eq!(until_text(at(d, 11, 0), now), "in 40 min");
+        assert_eq!(until_text(now, now), "in 1 min");
+    }
+
+    #[test]
+    fn rows_out_of_sight_are_counted_under_the_list() {
+        let (tops, heights) = ([0.0, 29.0, 58.0, 87.0, 116.0, 145.0], [26.0; 6]);
+        let hidden = |from: f64| hidden_rows(&tops, &heights, from, from + 115.0);
+        assert_eq!(hidden(0.0), (0, 2));
+        assert_eq!(hidden(29.0), (1, 1));
+        assert_eq!(hidden(58.0), (2, 0));
+        assert_eq!(hidden_text((0, 2)).as_deref(), Some("2 more \u{b7} scroll"));
+        assert_eq!(hidden_text((1, 1)).as_deref(), Some("1 more \u{b7} scroll"));
+        assert_eq!(
+            hidden_text((2, 0)).as_deref(),
+            Some("2 earlier \u{b7} scroll up")
+        );
+        assert_eq!(hidden_text((0, 0)), None);
+    }
+
+    #[test]
+    fn the_island_grows_for_the_events_that_show_at_once_and_no_further() {
+        // They fit: nothing. Past their room: what they lack. Far past: the rows over them and LIST_GROWTH.
+        assert_eq!(list_growth(0.0, 72.0, 55.0), 0.0);
+        assert_eq!(list_growth(0.0, 72.0, 131.0), 59.0);
+        assert_eq!(list_growth(49.0, 72.0, 131.0), 108.0);
+        assert_eq!(list_growth(49.0, 72.0, 900.0), 49.0 + LIST_GROWTH);
+    }
+
+    #[test]
     fn home_lists_the_next_two_events_not_yet_over() {
         let today = day(2026, 12, 12);
         assert_eq!(
@@ -1475,6 +1696,31 @@ mod tests {
             Phase::Start
         );
         assert!(next_alarm(standup, lead, at(d, 9, 0) + MINUTE_MS, &before).is_none());
+    }
+
+    #[test]
+    fn an_alert_waiting_for_a_removed_or_moved_event_is_withdrawn() {
+        let d = day(2026, 11, 26);
+        let system = [
+            appointment("Standup", at(d, 9, 0), at(d, 9, 15)),
+            appointment("Review", at(d, 11, 0), at(d, 12, 0)),
+        ];
+        let events = events_on(d, &system, &[]);
+        let alerted: Vec<String> = events.iter().map(occurrence).collect();
+        // Both still there: none withdrawn.
+        assert!(withdrawn(&alerted, &events).is_empty());
+        // Standup removed: its alert goes; Review's stays.
+        let left = events_on(d, &system[1..], &[]);
+        assert_eq!(withdrawn(&alerted, &left), [alerted[0].clone()]);
+        // Review moved to the afternoon: its alert (for 11:00) goes too.
+        let moved = [
+            system[0].clone(),
+            appointment("Review", at(d, 14, 0), at(d, 15, 0)),
+        ];
+        assert_eq!(
+            withdrawn(&alerted, &events_on(d, &moved, &[])),
+            [alerted[1].clone()]
+        );
     }
 
     #[test]

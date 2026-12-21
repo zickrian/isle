@@ -53,6 +53,11 @@ const INTERFACE: &str = r#"
     <method name="SetScale">
       <arg name="scale" type="i" direction="in"/>
     </method>
+    <!-- 1.9.0: how many times its usual size the island is drawn (a larger Text Size): the
+         tiles are drawn that much larger too, as the island's own beneath them. -->
+    <method name="SetZoom">
+      <arg name="zoom" type="d" direction="in"/>
+    </method>
     <!-- A file is being dragged towards the island: show where it will
          land before the pointer gets to the window. -->
     <method name="SetDropping">
@@ -80,6 +85,9 @@ const INTERFACE: &str = r#"
 
 /// The largest scale `SetScale` takes.
 const MAX_SCALE: i32 = 4;
+/// The zooms `SetZoom` takes: wider than any the island is drawn at (textSizeRules.js).
+const MIN_ZOOM: f64 = 0.5;
+const MAX_ZOOM: f64 = 4.0;
 const OBJECT_PATH: &str = "/io/github/zickrian/isle/ShelfWindow";
 const INTERFACE_NAME: &str = "io.github.zickrian.isle.ShelfWindow1";
 
@@ -133,6 +141,14 @@ pub fn register(connection: &gio::DBusConnection, window: ShelfWindow) -> Result
                 }
                 _ => invocation
                     .return_error(gio::DBusError::InvalidArgs, "expected a scale of 1 to 4"),
+            },
+            "SetZoom" => match params.get::<(f64,)>() {
+                Some((zoom,)) if (MIN_ZOOM..=MAX_ZOOM).contains(&zoom) => {
+                    window.set_zoom(zoom);
+                    invocation.return_value(None);
+                }
+                _ => invocation
+                    .return_error(gio::DBusError::InvalidArgs, "expected a zoom of 0.5 to 4"),
             },
             "Hide" => {
                 window.hide();

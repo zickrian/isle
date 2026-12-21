@@ -377,9 +377,11 @@ export const ClipsView = GObject.registerClass({
         });
         card.set_pivot_point(0.5, 0.5);
         card.add_child(this._body(item));
+        // Under the actions, which cover the app's name while the pointer is on the card.
+        const header = this._header(item, card);
+        card.add_child(header);
         const actions = this._actions(item, card);
         card.add_child(actions);
-        card.add_child(this._header(item, card));
 
         const feedback = new St.BoxLayout({
             style_class: 'isle-clip-feedback',
@@ -397,7 +399,12 @@ export const ClipsView = GObject.registerClass({
         card.add_child(feedback);
         card._feedback = feedback;
 
-        card.connect('notify::hover', () => actions.ease({opacity: card.hover ? 255 : 0, duration: 120}));
+        card.connect('notify::hover', () => {
+            actions.ease({opacity: card.hover ? 255 : 0, duration: 120});
+            // The age makes way for them, where it is at the card's end.
+            if (header._atEnd)
+                header._age.ease({opacity: card.hover ? 0 : 255, duration: 120});
+        });
         card.connect('button-release-event', (_actor, event) => {
             if (event.get_button() !== Clutter.BUTTON_PRIMARY)
                 return Clutter.EVENT_PROPAGATE;
@@ -442,23 +449,32 @@ export const ClipsView = GObject.registerClass({
         });
     }
 
-    /** Pin, app icon and age in the top-left corner. */
+    /** Along the top: a pin, the icon and name of the app it was copied from, and its age at the end. Over a
+     * picture, a pill in the corner with the icon and the age. */
     _header(item, card) {
+        const app = appFor(item.app_id);
+        const named = Boolean(app) && item.kind !== 'image';
         const header = new St.BoxLayout({
             style_class: 'isle-clip-header',
             x_expand: true,
             y_expand: true,
-            x_align: Clutter.ActorAlign.START,
+            x_align: named ? Clutter.ActorAlign.FILL : Clutter.ActorAlign.START,
             y_align: Clutter.ActorAlign.START,
         });
-        const app = appFor(item.app_id);
         if (item.pinned)
             header.add_child(new St.Icon({gicon: icon('isle-pin-fill'), icon_size: iconSize(11), style_class: 'isle-clip-pin', y_align: Clutter.ActorAlign.CENTER}));
         if (app)
-            header.add_child(new St.Icon({gicon: app.get_icon(), icon_size: iconSize(13), y_align: Clutter.ActorAlign.CENTER}));
+            header.add_child(new St.Icon({gicon: app.get_icon(), icon_size: iconSize(14), y_align: Clutter.ActorAlign.CENTER}));
+        if (named) {
+            const name = label(app.get_name(), 'isle-clip-app', {x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+            name.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            header.add_child(name);
+        }
+        header._atEnd = named;
         const age = GLib.DateTime.new_from_unix_local(Math.floor(item.at_ms / 1000));
         const ageLabel = label(Format.ago(age), 'isle-clip-age', {y_align: Clutter.ActorAlign.CENTER});
         card._age = [ageLabel, age];
+        header._age = ageLabel;
         header.add_child(ageLabel);
         return header;
     }

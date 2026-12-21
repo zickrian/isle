@@ -107,3 +107,59 @@ export function suggestedTimes(now) {
     const end = nextWholeHour(start);
     return {start: field(start), end: end === null ? '' : field(end)};
 }
+
+/** The day's list shows this many events at once; more scroll. */
+export const EVENTS_AT_ONCE = 4;
+
+const MINUTE_MS = 60 * 1000;
+
+/** How long an event from `start` to `end` (Dates) lasts, as its row says it: "45 min", "1 h", "1 h 30 min"; ''
+ * with no end after its start. */
+export function durationText(start, end) {
+    const minutes = end ? Math.round((end - start) / MINUTE_MS) : 0;
+    if (minutes <= 0)
+        return '';
+    const hours = Math.floor(minutes / 60), rest = minutes % 60;
+    return [hours && `${hours} h`, rest && `${rest} min`].filter(Boolean).join(' ');
+}
+
+/** How long until `start` from `now`, as the next event's row says it: "in 40 min", "in 2 h" (whole hours begun). */
+export function untilText(start, now) {
+    const minutes = Math.max(1, Math.ceil((start - now) / MINUTE_MS));
+    return minutes < 60 ? `in ${minutes} min` : `in ${Math.floor(minutes / 60)} h`;
+}
+
+/** Today's `events` (all-day ones first, then by start) against `now`: each one's `states` ('over', 'now', 'next'
+ * for the first still to start, or '' for the rest and all-day ones), and `line`, how many of them the line at
+ * the time it is now comes after (those all day, begun or over); null with no event. */
+export function agendaMarks(events, now) {
+    let next = false;
+    const states = events.map(event => {
+        if (event.allDay)
+            return '';
+        if (event.start > now) {
+            const first = !next;
+            next = true;
+            return first ? 'next' : '';
+        }
+        return event.end && event.end > now ? 'now' : 'over';
+    });
+    const line = events.length ? events.filter(event => event.allDay || event.start <= now).length : null;
+    return {states, line};
+}
+
+/** Of rows `tops` and `bottoms` (px, in order) in a list scrolled to show `from` to `to`: how many lie wholly or
+ * partly `above` and `below` what shows. */
+export function hiddenRows(tops, bottoms, from, to) {
+    return {
+        above: tops.filter(top => top < from - 0.5).length,
+        below: bottoms.filter(bottom => bottom > to + 0.5).length,
+    };
+}
+
+/** What the line under a list with rows out of sight says: those below first, at its end those above; '' with none. */
+export function hiddenText({above, below}) {
+    if (below > 0)
+        return `${below} more · scroll`;
+    return above > 0 ? `${above} earlier · scroll up` : '';
+}

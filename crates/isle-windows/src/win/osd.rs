@@ -601,6 +601,15 @@ impl App {
     /// The volume or the brightness changed.
     pub(super) fn osd_message(&mut self) {
         let (volume, brightness, outputs) = self.osd.take();
+        // The top bar's speaker follows; with another default output, all of it is read again from that one.
+        if outputs {
+            self.bar.volume = None;
+        } else if let Some((level, muted, device)) = &volume {
+            self.bar.volume = Some(Some((*level, *muted, device.clone())));
+        }
+        if outputs || volume.is_some() {
+            self.bar_follow();
+        }
         // "Volume and output" on screen: its slider, its words and its list of outputs follow (the keys, Windows'
         // own slider, an app, a headset plugged in).
         if (volume.is_some() || outputs)
@@ -615,7 +624,10 @@ impl App {
         if !self.settings.replace_osd {
             return;
         }
-        if let Some((level, muted, device)) = volume {
+        // The volume's card open, its slider says the level: no alert over it.
+        if let Some((level, muted, device)) = volume
+            && self.bar.popup.item() != Some(crate::bar::Item::Volume)
+        {
             self.show_level(crate::osd::volume(level, muted, &device));
         }
         if let Some(percent) = brightness {

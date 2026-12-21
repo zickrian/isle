@@ -724,7 +724,6 @@ impl App {
     pub(super) fn assistant_ask(&mut self, ask: Ask) {
         let ideas = crate::voice::IDEAS;
         match ask {
-            Ask::Open => self.assistant_open(),
             // The face too: on Windows a request is typed.
             Ask::Type | Ask::Field | Ask::Face => {
                 if !self.island.voice.typing() {

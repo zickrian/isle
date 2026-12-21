@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_GRADIENT_STOP};
 use windows::Win32::Graphics::Direct2D::{
@@ -30,7 +31,7 @@ const BELL_PADDING: f64 = 6.0;
 const CLEAR_PADDING: (f64, f64) = (5.0, 12.0);
 /// The header gear's icon (GEAR_ICON in widgets.js): with nothing to clear the bell hangs under it (`underGear`).
 const GEAR_ICON: f64 = 15.0;
-/// Do Not Disturb's line: a 10 px moon at 130 of 255, 10 px before its words (an icon's gap to its text), 8 px over the list
+/// Do Not Disturb's line: a 10 px crossed-out bell at 130 of 255, 10 px before its words (an icon's gap to its text), 8 px over the list
 /// (`.isle-notifications-dnd-note`).
 const NOTE_ICON: f64 = 10.0;
 const NOTE_ICON_OPACITY: f64 = 130.0 / 255.0;
@@ -47,8 +48,25 @@ const LIST_BELOW: f64 = 8.0;
 const CARD_RADIUS: f64 = 12.0;
 const CARD_PADDING: (f64, f64) = (8.0, 10.0);
 const CARD_SPACING: f64 = 10.0;
-const TEXTS_SPACING: f64 = 2.0;
-const BODY_LINES: u32 = 3;
+/// Who and what on one line, 8 px apart (`.isle-notification-line`); the title gives way to the text after it past
+/// 17 em of its 13 px (`.isle-notification-title`'s `max-width`).
+const LINE_SPACING: f64 = 8.0;
+const TITLE_MOST: f64 = 17.0 * 13.0;
+/// The word over the first card of a kind ("NOW"), 4 px over it, 5 under and 10 from the left
+/// (`.isle-notification-caption`).
+const CAPTION_PADDING: (f64, f64, f64) = (4.0, 5.0, 10.0);
+/// "Delete" behind a card dragged aside: a 12 px bin, 6 px before its word, 12 px in (`.isle-notification-delete`),
+/// whole once the card is 56 px aside (DELETE_HINT_PX); #ff453a, #ff968d on glass.
+const DELETE_ICON: f64 = 12.0;
+const DELETE_SPACING: f64 = 6.0;
+const DELETE_PADDING: f64 = 12.0;
+const DELETE_WHOLE: f64 = 56.0;
+const DELETE_RED: [f64; 3] = [1.0, 0x45 as f64 / 255.0, 0x3a as f64 / 255.0];
+const DELETE_RED_GLASS: [f64; 3] = [1.0, 0x96 as f64 / 255.0, 0x8d as f64 / 255.0];
+/// A card let go short of going glides back over this long; one that goes slides on out and folds away over this
+/// long (SWIPE_BACK_MS, LEAVE_MS).
+const SWIPE_BACK: Duration = Duration::from_millis(180);
+const LEAVE: Duration = Duration::from_millis(240);
 /// The app's icon: a colour one 20 px; without one, a symbolic 12 px on a 20 px tile 6 px round
 /// (`notificationBadge`, `.isle-notification-glyph`).
 const BADGE: f64 = 20.0;
@@ -71,7 +89,7 @@ const EMPTY_SPACING: f64 = 4.0;
 /// over it than they are apart.
 const PILL_PADDING: (f64, f64) = (5.0, 14.0);
 const PILL_ABOVE: f64 = 8.0;
-/// The greys of the stylesheet's dark palette: #2c2c2e, #3a3a3c; Do Not Disturb on, #5e5ce6 and #6e6cf0, and on glass
+/// The greys of the stylesheet's dark palette: #2c2c2e, #3a3a3c; Do Not Disturb on, #ffffff and #e6e6e6, and on glass
 /// Windows' accent (`.isle-dnd-toggle:checked`, GNOME's own blue there).
 const GREY: [f64; 3] = [
     0x2c as f64 / 255.0,
@@ -83,18 +101,7 @@ const GREY_LIGHT: [f64; 3] = [
     0x3a as f64 / 255.0,
     0x3c as f64 / 255.0,
 ];
-const INDIGO: [[f64; 3]; 2] = [
-    [
-        0x5e as f64 / 255.0,
-        0x5c as f64 / 255.0,
-        0xe6 as f64 / 255.0,
-    ],
-    [
-        0x6e as f64 / 255.0,
-        0x6c as f64 / 255.0,
-        0xf0 as f64 / 255.0,
-    ],
-];
+const LIT: [[f64; 3]; 2] = [[1.0; 3], [0xe6 as f64 / 255.0; 3]];
 
 /// The offer to read Windows' own list, where Windows shares no notifications with this Isle: what is asked, what
 /// saying yes does (in full: nothing else happens), and its button.
@@ -118,10 +125,9 @@ pub enum Ask {
     Dismiss(u32),
     /// Clear: every notification, as GNOME's Clear does (Windows' Clear all, too).
     Clear,
-    /// The bell: Isle's own Do Not Disturb on or off (no app may switch Windows' own).
+    /// The bell, and the note while Do Not Disturb is on: Windows' notification settings, where it is switched
+    /// (no app may switch it itself).
     DoNotDisturb,
-    /// The note while Windows' own Do Not Disturb is on: its settings, where it is switched off.
-    WindowsDoNotDisturb,
     /// Windows' privacy settings, where reading notifications is allowed.
     Privacy,
 }
@@ -150,9 +156,8 @@ pub enum Reach {
 #[derive(Default)]
 pub struct NotificationsPage {
     pub reach: Reach,
-    /// Windows' Do Not Disturb, as last read; and Isle's own (Settings' `notifications_muted`), the bell's.
+    /// Windows' Do Not Disturb, as last read: what the bell shows.
     pub dnd: bool,
-    pub muted: bool,
     pub list: RefCell<List>,
     /// Each app's logo as Windows gave it, and decoded on the island's device (none where it won't decode).
     logos: HashMap<String, Arc<Vec<u8>>>,
@@ -160,6 +165,26 @@ pub struct NotificationsPage {
     /// How far the list is scrolled (CSS px), and its height and the room it has (pixels), as last drawn.
     scroll: Cell<f64>,
     extent: Cell<(f64, f64)>,
+    /// The card dragged aside, or gliding back; and the one that went, sliding out as the list closes over it.
+    swipe: Cell<Option<Swipe>>,
+    gone: RefCell<Option<Gone>>,
+}
+
+/// A card aside: `x` pixels right of its place, itself `width` wide; let go short, gliding back from there.
+#[derive(Clone, Copy)]
+struct Swipe {
+    id: u32,
+    x: f64,
+    width: f64,
+    back: Option<Instant>,
+}
+
+/// A card that went: what it showed, its place in the list, how far aside it was let go, and when.
+struct Gone {
+    item: Item,
+    place: usize,
+    x: f64,
+    since: Instant,
 }
 
 impl NotificationsPage {
@@ -221,6 +246,89 @@ impl NotificationsPage {
         bitmap
     }
 
+    /// Card `id` (`width` pixels wide) follows the pointer `x` pixels to the right of its place.
+    pub fn swipe_to(&self, id: u32, x: f64, width: f64) {
+        self.swipe.set(Some(Swipe {
+            id,
+            x: x.clamp(0.0, width.max(0.0)),
+            width,
+            back: None,
+        }));
+    }
+
+    /// The dragged card let go at `now`: far enough, it goes (its id; it slides on out as the list closes over
+    /// it); short of that it glides back. Not `moves` (Windows' animations off): at once.
+    pub fn swipe_end(&self, now: Instant, moves: bool) -> Option<u32> {
+        let held = self.swipe.take().filter(|swipe| swipe.back.is_none())?;
+        if !notifications::swiped_out(held.x, held.width, notifications::CARD_SHARE) {
+            if moves {
+                self.swipe.set(Some(Swipe {
+                    back: Some(now),
+                    ..held
+                }));
+            }
+            return None;
+        }
+        let list = self.list.borrow();
+        let place = notifications::list_order(list.items())
+            .iter()
+            .position(|item| item.id == held.id)?;
+        if moves {
+            *self.gone.borrow_mut() = Some(Gone {
+                item: list.get(held.id)?.clone(),
+                place,
+                x: held.x,
+                since: now,
+            });
+        }
+        Some(held.id)
+    }
+
+    /// The drag broken off (the island closed, another window took the pointer): the card back in its place.
+    pub fn swipe_cancel(&self) {
+        self.swipe.set(None);
+        *self.gone.borrow_mut() = None;
+    }
+
+    /// Whether a card still glides back or slides out at `now`. One gliding back is let go of by the frame that
+    /// draws it arrived (`aside`), however often this is asked before: left held, it could not be clicked or
+    /// dragged again.
+    pub fn moving(&self, now: Instant) -> bool {
+        let back = self.swipe.get().and_then(|swipe| swipe.back);
+        // Its card gone from the list meanwhile, no frame draws it: let go of here, well after.
+        if back.is_some_and(|since| now.saturating_duration_since(since) >= 2 * SWIPE_BACK) {
+            self.swipe.set(None);
+        }
+        let mut gone = self.gone.borrow_mut();
+        let going = gone.is_some();
+        if gone
+            .as_ref()
+            .is_some_and(|gone| now.saturating_duration_since(gone.since) >= LEAVE)
+        {
+            *gone = None;
+        }
+        going || back.is_some()
+    }
+
+    /// How far aside card `id` is drawn at `now` (pixels), with its width.
+    fn aside(&self, id: u32, now: Instant) -> Option<(f64, f64)> {
+        let swipe = self.swipe.get().filter(|swipe| swipe.id == id)?;
+        let x = match swipe.back {
+            None => swipe.x,
+            Some(since) => {
+                let t =
+                    now.saturating_duration_since(since).as_secs_f64() / SWIPE_BACK.as_secs_f64();
+                if t >= 1.0 {
+                    // Arrived: in its place, a card like the others again.
+                    self.swipe.set(None);
+                    return None;
+                }
+                swipe.x * (1.0 - crate::motion::Curve::OutQuad.at(t))
+            }
+        };
+        Some((x, swipe.width))
+    }
+
     /// The wheel over the page: the list scrolls (St's step: the room's height to the power ⅔, a notch); whether it
     /// moved.
     pub fn wheel(&self, delta: i32, scale: f64) -> bool {
@@ -265,7 +373,7 @@ impl NotificationsPage {
             cx.target(rect, Action::Notifications(Ask::Clear));
             right = rect.x - cx.px(BAR_SPACING);
         }
-        // Do Not Disturb: a bell, a moon on indigo while it is on (on glass on Windows' accent, written on as
+        // Do Not Disturb: a bell, crossed out on white while it is on (on glass on Windows' accent, written on as
         // Windows writes on it); alone, it hangs under the gear.
         let hang = if clear {
             0.0
@@ -273,14 +381,14 @@ impl NotificationsPage {
             (bar - cx.px(GEAR_ICON)) / 2.0
         };
         let bell = Rect::new(right - bar + hang, middle - bar / 2.0, bar, bar);
-        // Lit for Isle's own, the bell's to switch; Windows' own says so in the note below.
-        let lit = self.muted;
+        // Lit while Windows' Do Not Disturb is on; a click leads to where Windows switches it.
+        let lit = self.dnd;
         if !lit && !cx.glass {
             let lit = cx.hover(bell, super::HOVER);
             cx.pill(bell, bar / 2.0, cx.control_fill(lit, 1.0));
         } else {
             let fill = cx.hover_fill(bell, |hover| match (lit, cx.glass) {
-                (true, false) => cx.rgba(INDIGO[usize::from(hover)], 1.0),
+                (true, false) => cx.rgba(LIT[usize::from(hover)], 1.0),
                 (true, true) if hover => cx.rgba(crate::look::accent_hover(), 1.0),
                 (true, true) => cx.rgba(crate::look::accent(), 1.0),
                 (false, _) => grey(cx, hover),
@@ -289,12 +397,17 @@ impl NotificationsPage {
         }
         let icon = cx.px(BELL_ICON);
         let (x, y) = (bell.x + (bar - icon) / 2.0, middle - icon / 2.0);
-        if lit && cx.glass {
-            let ink = crate::look::on_accent();
+        if lit {
+            // Crossed out on a lit button: dark on Black's white, as Windows writes on its accent on glass.
+            let ink = if cx.glass {
+                crate::look::on_accent()
+            } else {
+                [0.0; 3]
+            };
             cx.icons
-                .draw_colored(cx.context, "isle-moon", x, y, icon, cx.alpha, ink);
+                .draw_colored(cx.context, "isle-bell-off", x, y, icon, cx.alpha, ink);
         } else {
-            cx.icon(if lit { "isle-moon" } else { "isle-bell" }, x, y, icon, 1.0);
+            cx.icon("isle-bell", x, y, icon, 1.0);
         }
         // The heading, in what is left of the row.
         let heading_room = bell.x - cx.px(BAR_SPACING) - area.x;
@@ -308,7 +421,7 @@ impl NotificationsPage {
             );
         }
         let mut top = area.y + bar + cx.px(BAR_BELOW);
-        if self.muted || self.dnd {
+        if self.dnd {
             top = self.draw_note(cx, area, top);
         }
         let column = Rect::new(area.x, top, area.w, (area.bottom() - top).max(0.0));
@@ -373,16 +486,13 @@ impl NotificationsPage {
         cx.target(bell, Action::Notifications(Ask::DoNotDisturb));
     }
 
-    /// Do Not Disturb's words under the heading, in a page `width` wide (pixels): Isle's own (the bell's), or
-    /// Windows' own, which only its settings switch (the note leads there).
+    /// Do Not Disturb's words under the heading, in a page `width` wide (pixels): it is Windows' own, which only
+    /// its settings switch (the note leads there).
     fn note(&self, m: Measure, width: f64) -> Option<Text> {
         let room = width - m.px(NOTE_ICON + NOTE_SPACING);
+        let (quiet, _) = crate::system::quiet(crate::win::is_eleven());
         m.fitted(
-            if self.dnd && !self.muted {
-                "Windows\u{2019} Do not disturb is on \u{2022} Open its settings"
-            } else {
-                "Do not disturb: new ones wait here"
-            },
+            &format!("{quiet} is on in Windows \u{2022} Open its settings"),
             Style::NotificationsNote,
             room,
         )
@@ -409,16 +519,14 @@ impl NotificationsPage {
         };
         let width = width * scale;
         let mut above = BELL_ICON + 2.0 * BELL_PADDING + BAR_BELOW;
-        if (self.muted || self.dnd)
+        if self.dnd
             && let Some(words) = self.note(m, width)
         {
             above += (words.height / scale).max(NOTE_ICON) + NOTE_BELOW;
         }
         let now = crate::win::island::now_ms();
-        let cards = list
-            .items()
-            .iter()
-            .map(|item| card(m, item, width, now).height / scale);
+        let rows = rows(m, list.items(), width, now);
+        let cards = rows.iter().map(|row| row.height() / scale);
         notifications::fitted_page(
             cards,
             above + SCROLL_PADDING,
@@ -432,25 +540,22 @@ impl NotificationsPage {
     /// Do Not Disturb's line under the heading; where the list starts after it.
     fn draw_note(&self, cx: &Cx, area: Rect, top: f64) -> f64 {
         let icon = cx.px(NOTE_ICON);
-        let windows = self.dnd && !self.muted;
         let Some(words) = self.note(Measure::of(cx), area.w) else {
             return top;
         };
-        if windows {
-            cx.target(
-                Rect::new(
-                    area.x,
-                    top,
-                    icon + cx.px(NOTE_SPACING) + words.width,
-                    words.height.max(icon),
-                ),
-                Action::Notifications(Ask::WindowsDoNotDisturb),
-            );
-        }
+        cx.target(
+            Rect::new(
+                area.x,
+                top,
+                icon + cx.px(NOTE_SPACING) + words.width,
+                words.height.max(icon),
+            ),
+            Action::Notifications(Ask::DoNotDisturb),
+        );
         let height = words.height.max(icon);
         let middle = top + height / 2.0;
         cx.icon(
-            "isle-moon",
+            "isle-bell-off",
             area.x,
             middle - icon / 2.0,
             icon,
@@ -465,16 +570,39 @@ impl NotificationsPage {
         top + height + cx.px(NOTE_BELOW)
     }
 
-    /// The cards in `view`, scrolled, faded at an end with more past it.
+    /// The cards in `view`, scrolled, faded at an end with more past it: urgent ones first, "NOW" over the rest
+    /// in a list that holds both.
     fn draw_list(&self, cx: &Cx, view: Rect, items: &[Item]) {
         let now = crate::win::island::now_ms();
-        let cards: Vec<Card> = items
-            .iter()
-            .map(|item| card(Measure::of(cx), item, view.w, now))
-            .collect();
+        let m = Measure::of(cx);
+        let mut rows = rows(m, items, view.w, now);
+        // The one that went keeps its place a moment, folding away as it slides on out.
+        let gone = self.gone.borrow();
+        let leaving = gone.as_ref().and_then(|gone| {
+            let t =
+                cx.now.saturating_duration_since(gone.since).as_secs_f64() / LEAVE.as_secs_f64();
+            (t < 1.0 && !items.iter().any(|item| item.id == gone.item.id))
+                .then(|| (gone, crate::motion::Curve::OutQuad.at(t)))
+        });
+        if let Some((gone, t)) = leaving {
+            let place = gone.place.min(rows.len());
+            rows.insert(
+                place,
+                Row {
+                    item: &gone.item,
+                    caption: None,
+                    card: card(m, &gone.item, view.w, now),
+                    left: 1.0 - t,
+                },
+            );
+        }
+        let spacing = cx.px(LIST_SPACING);
         let content = cx.px(SCROLL_PADDING + LIST_BELOW + SCROLL_PADDING)
-            + cards.iter().map(|c| c.height).sum::<f64>()
-            + cx.px(LIST_SPACING) * cards.len().saturating_sub(1) as f64;
+            + rows
+                .iter()
+                .map(|row| row.height() + spacing * row.left)
+                .sum::<f64>()
+            - if rows.is_empty() { 0.0 } else { spacing };
         self.extent.set((content, view.h));
         let most = (content - view.h).max(0.0);
         let offset = (self.scroll.get() * cx.scale).clamp(0.0, most);
@@ -484,27 +612,63 @@ impl NotificationsPage {
         let whole = more
             .then(|| {
                 let mut bottom = cx.px(SCROLL_PADDING) - offset;
-                let bottoms = cards.iter().map(|card| {
-                    bottom += card.height;
+                let bottoms = rows.iter().map(|row| {
+                    bottom += row.height();
                     let at = bottom;
-                    bottom += cx.px(LIST_SPACING);
+                    bottom += spacing * row.left;
                     at
                 });
-                crate::notifications::whole_rows(bottoms, view.h, cx.px(LIST_SPACING))
+                crate::notifications::whole_rows(bottoms, view.h, spacing)
             })
             .flatten();
         let view = Rect::new(view.x, view.y, view.w, whole.unwrap_or(view.h));
-        // Its end at the last card shown whole: nothing past it to fade (unless not even one fits whole).
+        // Its end at the last card shown whole: nothing past it to fade (unless not even one fits).
         faded(cx, view, offset > 0.5, more && whole.is_none(), || {
             let mut y = view.y + cx.px(SCROLL_PADDING) - offset;
-            for (item, card) in items.iter().zip(&cards) {
-                let rect = Rect::new(view.x, y, view.w, card.height);
-                if rect.bottom() > view.y && rect.y < view.bottom() {
-                    self.draw_card(cx, item, card, rect, view);
+            for row in &rows {
+                let height = row.height();
+                if y + height > view.y && y < view.bottom() {
+                    let mut top = y;
+                    if let Some(caption) = &row.caption {
+                        let _ = caption.draw(
+                            cx.context,
+                            view.x + cx.px(CAPTION_PADDING.2),
+                            top + cx.px(CAPTION_PADDING.0),
+                            cx.white(if cx.glass { 0.6 } else { 0.4 }),
+                        );
+                        top += row.caption_height();
+                    }
+                    let rect = Rect::new(view.x, top, view.w, row.card.height);
+                    self.draw_row(cx, row, rect, view, leaving.filter(|_| row.left < 1.0));
                 }
-                y += card.height + cx.px(LIST_SPACING);
+                y += height + spacing * row.left;
             }
         });
+    }
+
+    /// `row`'s card at `rect`: in its place, aside as it is dragged, or `leaving` (how far it has gone, 0 to 1).
+    fn draw_row(&self, cx: &Cx, row: &Row, rect: Rect, view: Rect, leaving: Option<(&Gone, f64)>) {
+        // Aside, it is only held: nothing of it is clicked.
+        let held = |alpha: f64| Cx {
+            alpha: cx.alpha * alpha,
+            live: false,
+            ..*cx
+        };
+        if let Some((gone, t)) = leaving {
+            // Going: on out to the right, fading the rest away, cut to what is left of its height.
+            let x = gone.x + (view.w - gone.x) * t;
+            let cx = &held(notifications::swipe_opacity(gone.x, view.w) * (1.0 - t));
+            let kept = Rect::new(view.x, rect.y, view.w, rect.h * row.left);
+            clipped(cx.context, kept, || {
+                self.draw_card(cx, row.item, &row.card, shifted(rect, x), view)
+            });
+        } else if let Some((x, width)) = self.aside(row.item.id, cx.now) {
+            delete_hint(cx, rect, x);
+            let cx = &held(notifications::swipe_opacity(x, width));
+            self.draw_card(cx, row.item, &row.card, shifted(rect, x), view);
+        } else {
+            self.draw_card(cx, row.item, &row.card, rect, view);
+        }
     }
 
     fn draw_card(&self, cx: &Cx, item: &Item, card: &Card, rect: Rect, view: Rect) {
@@ -519,7 +683,15 @@ impl NotificationsPage {
         // Lighter under the pointer, eased (the card's 120 ms).
         let hover = cx.hovered(shown);
         let lit = cx.hover(shown, super::HOVER);
-        let flat = cx.white(if cx.glass { 0.08 } else { 0.05 } + 0.04 * lit);
+        // An urgent one's card is on red, its time in red (GNOME's `.isle-notification-row.critical`, #156).
+        let flat = if item.urgent {
+            cx.rgba(
+                crate::look::RED,
+                if cx.glass { 0.26 } else { 0.16 } + 0.06 * lit,
+            )
+        } else {
+            cx.white(if cx.glass { 0.08 } else { 0.05 } + 0.04 * lit)
+        };
         cx.pill(rect, cx.px(CARD_RADIUS), flat);
         cx.target(shown, Action::Notifications(Ask::Open(item.id)));
         let inner = Rect::new(
@@ -528,9 +700,9 @@ impl NotificationsPage {
             rect.w - cx.px(2.0 * CARD_PADDING.1),
             card.inner,
         );
-        // Several lines: from the top, the icon and the time level with the title; one line, all in the middle.
+        // Buttons under the line: from the top, the icon and the time level with the title; else all in the middle.
         let at = |height: f64| {
-            if card.body.is_some() || !card.buttons.is_empty() {
+            if !card.buttons.is_empty() {
                 inner.y
             } else {
                 inner.y + (inner.h - height) / 2.0
@@ -559,35 +731,30 @@ impl NotificationsPage {
             }
         }
         let texts_x = inner.x + badge + cx.px(CARD_SPACING);
-        let texts_h = card.title_height()
-            + card
-                .body
-                .as_ref()
-                .map(|b| cx.px(TEXTS_SPACING) + b.height)
-                .unwrap_or(0.0)
-            + card.actions;
-        let mut y = at(texts_h);
+        let line = card.line_height();
+        let mut y = at(line + card.actions);
         if let Some(title) = &card.title {
-            let _ = title.draw(cx.context, texts_x, y, cx.white(1.0));
-        }
-        y += card.title_height() + cx.px(TEXTS_SPACING);
-        if let Some(body) = &card.body {
-            clipped(
+            let _ = title.draw(
                 cx.context,
-                Rect::new(texts_x, y, card.texts, body.height),
-                || {
-                    let _ = body.draw(
-                        cx.context,
-                        texts_x,
-                        y,
-                        cx.white(if cx.glass { 0.7 } else { 0.55 }),
-                    );
-                },
+                texts_x,
+                y + (line - title.height) / 2.0,
+                cx.white(1.0),
             );
-            y += body.height;
-        } else {
-            y -= cx.px(TEXTS_SPACING);
         }
+        if let Some(body) = &card.body {
+            let after = card
+                .title
+                .as_ref()
+                .map(|title| title.width + cx.px(LINE_SPACING))
+                .unwrap_or(0.0);
+            let _ = body.draw(
+                cx.context,
+                texts_x + after,
+                y + (line - body.height) / 2.0,
+                cx.white(if cx.glass { 0.7 } else { 0.55 }),
+            );
+        }
+        y += line;
         // Its own buttons, on top of the card's own click.
         let actions_y = y + cx.px(ACTIONS_TOP);
         for (index, (word, place)) in card.buttons.iter().enumerate() {
@@ -653,11 +820,20 @@ impl NotificationsPage {
                 cx.context,
                 inner.right() - time.width,
                 corner_y + (corner_h - time.height) / 2.0,
-                cx.white(if cx.glass { 0.64 } else { 0.46 }),
+                match (item.urgent, cx.glass) {
+                    (true, true) => cx.rgba(URGENT_TIME_GLASS, 1.0),
+                    (true, false) => cx.rgba(URGENT_TIME, 1.0),
+                    (false, true) => cx.white(0.64),
+                    (false, false) => cx.white(0.46),
+                },
             );
         }
     }
 }
+
+/// An urgent card's time: #ff6961, on glass #ff8a84 (GNOME's `.critical .isle-notification-time`).
+const URGENT_TIME: [f64; 3] = [1.0, 0x69 as f64 / 255.0, 0x61 as f64 / 255.0];
+const URGENT_TIME_GLASS: [f64; 3] = [1.0, 0x8a as f64 / 255.0, 0x84 as f64 / 255.0];
 
 /// An app's logo decoded: from which bytes, on which device, and the picture.
 struct Decoded {
@@ -666,12 +842,93 @@ struct Decoded {
     bitmap: Option<ID2D1Bitmap1>,
 }
 
+/// A card in the list: whose it is, the word over it, the card laid out, and how much of its height is left (1,
+/// less as one that went folds away).
+struct Row<'a> {
+    item: &'a Item,
+    caption: Option<Text>,
+    card: Card,
+    left: f64,
+}
+
+impl Row<'_> {
+    /// The word over the card with the room over and under it.
+    fn caption_height(&self) -> f64 {
+        self.caption
+            .as_ref()
+            .map(|caption| {
+                caption.height + (CAPTION_PADDING.0 + CAPTION_PADDING.1) * self.card.scale
+            })
+            .unwrap_or(0.0)
+    }
+
+    fn height(&self) -> f64 {
+        self.card.height * self.left + self.caption_height()
+    }
+}
+
+/// `items` as the list shows them, `width` pixels wide: urgent ones first, "NOW" over the first of the rest in a
+/// list that holds both.
+fn rows<'a>(m: Measure, items: &'a [Item], width: f64, now: i64) -> Vec<Row<'a>> {
+    let order = notifications::list_order(items);
+    let urgent: Vec<bool> = order.iter().map(|item| item.urgent).collect();
+    order
+        .into_iter()
+        .zip(notifications::captions(&urgent))
+        .map(|(item, caption)| Row {
+            item,
+            caption: caption
+                .and_then(|word| m.line(&word.to_uppercase(), Style::NotificationCaption)),
+            card: card(m, item, width, now),
+            left: 1.0,
+        })
+        .collect()
+}
+
+/// `rect` moved `x` pixels to the right.
+fn shifted(rect: Rect, x: f64) -> Rect {
+    Rect::new(rect.x + x, rect.y, rect.w, rect.h)
+}
+
+/// "Delete" where the card at `rect` was, showing as the card is `x` pixels aside.
+fn delete_hint(cx: &Cx, rect: Rect, x: f64) {
+    let shown = (x / cx.px(DELETE_WHOLE)).clamp(0.0, 1.0);
+    if shown <= 0.0 {
+        return;
+    }
+    let red = if cx.glass {
+        DELETE_RED_GLASS
+    } else {
+        DELETE_RED
+    };
+    let icon = cx.px(DELETE_ICON);
+    let (_, middle) = rect.middle();
+    let left = rect.x + cx.px(DELETE_PADDING);
+    cx.icons.draw_colored(
+        cx.context,
+        "isle-trash",
+        left,
+        middle - icon / 2.0,
+        icon,
+        cx.alpha * shown,
+        red,
+    );
+    if let Some(word) = cx.line("Delete", Style::PillSmall) {
+        let _ = word.draw(
+            cx.context,
+            left + icon + cx.px(DELETE_SPACING),
+            middle - word.height / 2.0,
+            cx.rgba(red, shown),
+        );
+    }
+}
+
 /// A card laid out: its height, its insides' height, its texts' width, and its words (none where they would not
 /// lay out: the card keeps its place, so the list still adds up).
 struct Card {
+    scale: f64,
     height: f64,
     inner: f64,
-    texts: f64,
     title: Option<Text>,
     body: Option<Text>,
     time: Option<Text>,
@@ -682,8 +939,10 @@ struct Card {
 }
 
 impl Card {
-    fn title_height(&self) -> f64 {
-        self.title.as_ref().map(|t| t.height).unwrap_or(0.0)
+    /// Its line's height: who and what side by side.
+    fn line_height(&self) -> f64 {
+        let height = |text: &Option<Text>| text.as_ref().map(|t| t.height).unwrap_or(0.0);
+        height(&self.title).max(height(&self.body))
     }
 
     fn time_height(&self) -> f64 {
@@ -730,19 +989,21 @@ fn card(m: Measure, item: &Item, width: f64, now: i64) -> Card {
     let corner_w = (time_w + m.px(TIME_PADDING)).max(dismiss);
     let texts =
         (width - m.px(2.0 * CARD_PADDING.1 + BADGE + 2.0 * CARD_SPACING) - corner_w).max(m.px(1.0));
-    let title = m.fitted(&item.title, Style::NotificationTitle, texts);
-    let body = (!item.body.is_empty())
-        .then(|| {
-            m.texts
-                .clamped(
-                    m.graphics,
-                    &item.body,
-                    Style::NotificationBody,
-                    texts,
-                    BODY_LINES,
-                )
-                .ok()
-        })
+    // Who and what on one line, the rest of a long text cut with "…": the title up to TITLE_MOST while there is
+    // text after it, which takes what is left.
+    let said: String = item.body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title_room = if said.is_empty() {
+        texts
+    } else {
+        texts.min(m.px(TITLE_MOST))
+    };
+    let title = m.fitted(&item.title, Style::NotificationTitle, title_room);
+    let after = title
+        .as_ref()
+        .map(|title| title.width + m.px(LINE_SPACING))
+        .unwrap_or(0.0);
+    let body = (!said.is_empty() && texts - after >= m.px(2.0 * BADGE))
+        .then(|| m.fitted(&said, Style::NotificationBody, texts - after))
         .flatten();
     // Its buttons whole, never cut: those that don't fit go on to a line below.
     let mut buttons = Vec::new();
@@ -772,22 +1033,16 @@ fn card(m: Measure, item: &Item, width: f64, now: i64) -> Card {
         m.px(ACTIONS_TOP) + y + row
     };
     let mut card = Card {
+        scale: m.scale,
         height: 0.0,
         inner: 0.0,
-        texts,
         title,
         body,
         time,
         buttons,
         actions,
     };
-    let texts_h = card.title_height()
-        + card
-            .body
-            .as_ref()
-            .map(|b| m.px(TEXTS_SPACING) + b.height)
-            .unwrap_or(0.0)
-        + card.actions;
+    let texts_h = card.line_height() + card.actions;
     card.inner = m
         .px(BADGE)
         .max(texts_h)

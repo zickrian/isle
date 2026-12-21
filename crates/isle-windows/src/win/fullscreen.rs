@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
@@ -12,8 +12,8 @@ use windows::Win32::UI::Shell::{
     SHQueryUserNotificationState,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_SYSTEM_FOREGROUND, GWL_STYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW,
-    GetWindowRect, IsZoomed, PostMessageW, WINEVENT_OUTOFCONTEXT, WS_CAPTION, WS_THICKFRAME,
+    EVENT_SYSTEM_FOREGROUND, GWL_STYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+    IsZoomed, PostMessageW, WINEVENT_OUTOFCONTEXT, WS_CAPTION, WS_THICKFRAME,
 };
 
 /// What Windows sends the island's window: app-bar news (full screen on or off) and a window come to the front.
@@ -235,22 +235,18 @@ fn display_rect(monitor: HMONITOR) -> RECT {
     info.rcMonitor
 }
 
-/// The desktop and the taskbar cover the display too, but are not full screen.
+/// The desktop, the taskbar and the shell's moments (the previews of an app's windows cover the display in a window
+/// of their own) cover the display too, but are not full screen.
 fn is_desktop(window: HWND) -> bool {
-    let mut name = [0u16; 64];
-    let length = unsafe { GetClassNameW(window, &mut name) } as usize;
-    let name = String::from_utf16_lossy(&name[..length.min(name.len())]);
-    matches!(
-        name.as_str(),
-        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-    )
+    super::apps::is_shell_window(window)
 }
 
 /// A window came to the front: the island looks again, on its own thread's turn.
+/// The window Windows says came is told along (`WPARAM`): asked later, the one in front may already be another.
 unsafe extern "system" fn foreground_changed(
     _hook: HWINEVENTHOOK,
     _event: u32,
-    _window: HWND,
+    window: HWND,
     _object: i32,
     _child: i32,
     _thread: u32,
@@ -260,7 +256,7 @@ unsafe extern "system" fn foreground_changed(
         let _ = PostMessageW(
             Some(ISLAND),
             FOREGROUND_MESSAGE,
-            Default::default(),
+            WPARAM(window.0 as usize),
             LPARAM(0),
         );
     }

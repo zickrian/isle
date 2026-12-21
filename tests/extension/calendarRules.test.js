@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {REMINDER_LATE_MS, alarmKey, alarmsDone, nextEventAlarm, nextWholeHour, parseReminderId, spanOf, standsInFor,
-    suggestedTimes} from '../../gnome-extension/src/calendarRules.js';
+import {REMINDER_LATE_MS, agendaMarks, alarmKey, alarmsDone, durationText, hiddenRows, hiddenText, nextEventAlarm,
+    nextWholeHour, parseReminderId, spanOf, standsInFor, suggestedTimes, untilText} from '../../gnome-extension/src/calendarRules.js';
 
 const MINUTE = 60 * 1000;
 const NOW = new Date(2026, 9, 28, 8, 45).getTime();
@@ -187,4 +187,46 @@ test('a start gets the next whole hour as its end', () => {
     assert.equal(nextWholeHour(10 * 60), 11 * 60);
     assert.equal(nextWholeHour(23 * 60 + 58), 23 * 60 + 59);
     assert.equal(nextWholeHour(23 * 60 + 59), null);
+});
+
+test('an event row says how long it lasts, and the next one how soon it starts', () => {
+    assert.equal(durationText(at(9), at(9, 15)), '15 min');
+    assert.equal(durationText(at(9), at(10)), '1 h');
+    assert.equal(durationText(at(10), at(11, 30)), '1 h 30 min');
+    assert.equal(durationText(at(10), null), '');
+    assert.equal(durationText(at(10), at(10)), '');
+    assert.equal(untilText(at(14), at(13, 20)), 'in 40 min');
+    assert.equal(untilText(at(14), at(13, 59, 30)), 'in 1 min');
+    assert.equal(untilText(at(14), at(13)), 'in 1 h');
+    assert.equal(untilText(at(18, 30), at(13, 20)), 'in 5 h');
+});
+
+test('the line at the time it is now comes after what began; the first event still to start is the next', () => {
+    const day = [
+        {allDay: true, start: at(0)},
+        {start: at(9), end: at(9, 15)},
+        {start: at(12), end: at(13, 30)},
+        {start: at(13)},
+        {start: at(15, 30), end: at(16)},
+        {start: at(18)},
+    ];
+    assert.deepEqual(agendaMarks(day, at(13, 20)), {states: ['', 'over', 'now', 'over', 'next', ''], line: 4});
+    assert.deepEqual(agendaMarks(day, at(8)), {states: ['', 'next', '', '', '', ''], line: 1});
+    assert.deepEqual(agendaMarks(day, at(23)), {states: ['', 'over', 'over', 'over', 'over', 'over'], line: 6});
+    // Starting this minute, it has begun.
+    assert.deepEqual(agendaMarks([{start: at(9), end: at(10)}], at(9)), {states: ['now'], line: 1});
+    assert.deepEqual(agendaMarks([], at(9)), {states: [], line: null});
+});
+
+test('rows out of sight are counted under the list: those below, at its end those above', () => {
+    const tops = [0, 30, 60, 90, 120, 150], bottoms = [27, 57, 87, 117, 147, 177];
+    assert.deepEqual(hiddenRows(tops, bottoms, 0, 117), {above: 0, below: 2});
+    assert.deepEqual(hiddenRows(tops, bottoms, 30, 147), {above: 1, below: 1});
+    assert.deepEqual(hiddenRows(tops, bottoms, 60, 177), {above: 2, below: 0});
+    // Cut through a row, it counts as out of sight.
+    assert.deepEqual(hiddenRows(tops, bottoms, 10, 100), {above: 1, below: 3});
+    assert.equal(hiddenText({above: 0, below: 2}), '2 more · scroll');
+    assert.equal(hiddenText({above: 1, below: 1}), '1 more · scroll');
+    assert.equal(hiddenText({above: 2, below: 0}), '2 earlier · scroll up');
+    assert.equal(hiddenText({above: 0, below: 0}), '');
 });

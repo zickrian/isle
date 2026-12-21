@@ -70,8 +70,8 @@ const RING_FADE_MS: f64 = 160.0;
 const TITLE_FADE_MS: f64 = 200.0;
 /// The longest title a field takes: as long as a to-do's may be (isled refuses a longer one).
 const MAX_LENGTH: usize = crate::reminders::MAX_TITLE;
-/// The island's lighter orange on glass (#ffb340): the title and the count.
-const GLASS_ORANGE: [f64; 3] = [1.0, 0xb3 as f64 / 255.0, 0x40 as f64 / 255.0];
+/// On glass the title, the count and a ticked ring are white, not orange: what is behind has colours of its own.
+const GLASS_ORANGE: [f64; 3] = [1.0; 3];
 
 /// The page's fields: the one adding a reminder, and the one a title becomes while renamed.
 pub const NEW: u8 = 0;
@@ -99,7 +99,7 @@ const RING_PART: usize = 2;
 const TITLE_PART: usize = 3;
 const PART_MS: [f64; 4] = [TICK_MS, STRIKE_MS, RING_FADE_MS, TITLE_FADE_MS];
 
-/// The orange of a ticked ring on this look.
+/// The colour of a ticked ring on this look: orange on black, white on glass.
 pub fn orange(glass: bool) -> [f64; 3] {
     if glass { GLASS_ORANGE } else { ORANGE }
 }
@@ -688,7 +688,7 @@ impl RemindersPage {
             draw_ring(
                 cx,
                 ring,
-                mix(([1.0; 3], border), (ORANGE, 1.0), part(RING_PART)),
+                mix(([1.0; 3], border), (orange(cx.glass), 1.0), part(RING_PART)),
                 part(DOT_PART),
             );
             target_in(cx, ring, list, Action::Reminders(Ask::Tick(item.id)));
@@ -847,7 +847,7 @@ fn draw_ring(cx: &Cx, rect: Rect, (rgb, opacity): ([f64; 3], f64), dot: f64) {
             x,
             y,
             cx.px(DOT) / 2.0 * dot,
-            cx.rgba(ORANGE, 1.0),
+            cx.rgba(orange(cx.glass), 1.0),
         );
     }
 }

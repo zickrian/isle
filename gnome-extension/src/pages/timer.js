@@ -8,8 +8,9 @@ import St from 'gi://St';
 import {timerColor} from '../compact.js';
 import {VERTICAL, iconSize, onUiScale, px} from '../compat.js';
 import * as Format from '../format.js';
-import {LENGTHS, SWITCHES, canStep, heldNow, stepped, typedMinutes} from '../timerRules.js';
-import {Ring, icon, iconButton, label, setEnabled, underGear} from '../widgets.js';
+import {LENGTHS, PRESETS, SWITCHES, canStep, heldNow, presetName, presetOf, roundNote, roundOf, stepped,
+    typedMinutes} from '../timerRules.js';
+import {Ring, icon, iconButton, label, setEnabled} from '../widgets.js';
 import {PAGE_HEIGHT} from '../expanded.js';
 import {Page} from './page.js';
 
@@ -26,21 +27,18 @@ const RING_SIZE = 104;
 export function remainingMs(state) {
     return state.running ? Math.max(0, state.ends_at_ms - Format.nowMs()) : state.remaining_ms;
 }
-/** Reset and Start, at the right, in a slot as wide as both with "Resume" (CSS px): Reset appearing moves nothing;
- * the steppers sit midway between the ring and Start as it is before a session (`_centreSteppers`). */
-const CONTROLS_WIDTH = 160;
+/** "More" has a row more than the page's height holds: the page is this much taller while it is open (CSS px). */
+const MORE_EXTRA = 16;
 /** Shown until isled reports the timer: a fresh 25-minute focus session. */
 export const DEFAULT_STATE = {phase: 'idle', running: false, remaining_ms: 25 * 60000, duration_ms: 25 * 60000, today_sessions: 0};
-/** The lengths beside the ring: work and break. "More" shows every one (`LENGTHS`) and the switches. */
-const FRONT_LENGTHS = LENGTHS.slice(0, 2);
 /** ClutterText's room either side of an editable line (its TEXT_PADDING), in device pixels. */
 const CARET_ROOM = 2;
 /** A switch's knob travels this far from off to on (CSS px): its 30 px track less the 14 px knob and 2 px each side. */
 const KNOB_TRAVEL = 12;
 const KNOB_MS = 150;
 
-// The Timer page: a ring with the time left, the lengths of work and break as steppers, "More", and Start. "More"
-// turns its right side over to every length and what starts on its own; ✓ turns it back.
+// The Timer page: a ring with the time left, and beside it the round, what it holds, and Reset, Start and More in a
+// row. "More" takes the whole page: the presets, every length, and what starts on its own; Back or Done turns it back.
 export const TimerPage = GObject.registerClass(
 class TimerPage extends Page {
     /** `height` is the expanded island's page height. */
@@ -52,7 +50,7 @@ class TimerPage extends Page {
         });
         this.name = 'focus';
 
-        // A ring that fills clockwise as the phase runs; the time and the phase inside.
+        // A ring lit for the time left, running down as the phase runs; the time and the phase inside.
         const inside = new St.BoxLayout({...VERTICAL, y_align: Clutter.ActorAlign.CENTER});
         this._time = label('25:00', 'isle-timer-time', {x_align: Clutter.ActorAlign.CENTER});
         this._phase = label('Focus', 'isle-timer-phase', {x_align: Clutter.ActorAlign.CENTER});
@@ -63,8 +61,9 @@ class TimerPage extends Page {
         this.add_child(this._ring);
 
         // Each length's field ({length, entry}), its − and + ({length, step, button}), the rows of the lengths a
-        // session holds still, and the switches by their key: on both sides, the front's two and the other's four.
+        // session holds still, the presets' buttons, and the switches by their key.
         this._fields = [];
+        this._presets = [];
         this._buttons = [];
         this._heldRows = [];
         this._switches = new Map();
@@ -81,75 +80,98 @@ class TimerPage extends Page {
         this._syncConfig();
     }
 
-    /** Work and Break, "More" under them, then Reset and Start (Pause, Resume) at the right. */
+    /** The round and its dots, a line on what it holds, then Reset, Start (Pause, Resume) and More, each as wide. */
     _buildFront() {
-        const front = new St.BoxLayout({x_expand: true});
-        front.add_child(new St.Widget({x_expand: true}));
-        const steppers = new St.BoxLayout({...VERTICAL, style_class: 'isle-steppers', y_align: Clutter.ActorAlign.CENTER});
-        for (const length of FRONT_LENGTHS)
-            steppers.add_child(this._buildStepper(length));
-        this._moreButton = this._buildRowButton('More', 'isle-stepper-name', 'isle-timer-more');
-        this._moreButton.accessible_name = 'More timer settings';
-        const chevron = new St.Icon({gicon: icon('isle-chevron-right-symbolic'), icon_size: iconSize(10), opacity: 178,
+        const front = new St.BoxLayout({...VERTICAL, style_class: 'isle-timer-front', x_expand: true,
             y_align: Clutter.ActorAlign.CENTER});
-        this._moreButton.child.add_child(chevron);
-        // Bundled icons are white pictures, which take no colour: brighter under the pointer by their opacity.
-        this._moreButton.connect('notify::hover', () => (chevron.opacity = this._moreButton.hover ? 255 : 178));
-        this._moreButton.connect('clicked', () => this._showMore(true));
-        steppers.add_child(this._moreButton);
-        front.add_child(steppers);
-        this._steppers = steppers;
-        front.add_child(new St.Widget({x_expand: true}));
+        const head = new St.BoxLayout({style_class: 'isle-timer-round-row'});
+        this._round = label('', 'isle-timer-round', {y_align: Clutter.ActorAlign.CENTER});
+        this._dots = new St.BoxLayout({style_class: 'isle-timer-dots', y_align: Clutter.ActorAlign.CENTER});
+        head.add_child(this._round);
+        head.add_child(this._dots);
+        this._note = label('', 'isle-timer-note');
+        front.add_child(head);
+        front.add_child(this._note);
 
-        // Reset only once started; then Start, Pause or Resume.
-        const controls = new St.BoxLayout({style_class: 'isle-timer-controls', x_expand: true,
-            x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.CENTER});
-        this._reset = iconButton('isle-reset', 'isle-button-round',
-            () => this.daemon.call('pomodoro', 'Stop'), {size: 14, accessibleName: 'Reset the timer'});
-        this._reset.y_align = Clutter.ActorAlign.CENTER;
-        controls.add_child(this._reset);
-        const pill = new St.BoxLayout({style_class: 'isle-start-pill-box'});
-        this._playIcon = new St.Icon({gicon: icon('isle-play-symbolic'), icon_size: iconSize(13), y_align: Clutter.ActorAlign.CENTER});
-        this._playLabel = label('Start', 'isle-start-pill-label');
-        pill.add_child(this._playIcon);
-        pill.add_child(this._playLabel);
-        this._play = new St.Button({style_class: 'isle-start-pill', child: pill, can_focus: true, accessible_name: 'Start or pause'});
-        this._play.connect('clicked', () => this._toggle());
-        controls.add_child(this._play);
-        const slot = new St.Widget({layout_manager: new Clutter.BinLayout()});
-        onUiScale(slot, scale => {
-            slot.width = CONTROLS_WIDTH * scale;
-            if (this.mapped)
-                this._centreSteppers();
-        });
-        slot.add_child(controls);
-        front.add_child(slot);
-        this._slot = slot;
+        const controls = new St.BoxLayout({style_class: 'isle-timer-controls', x_expand: true});
+        controls.layout_manager.homogeneous = true;
+        // Reset is there before a session too, dimmed: nothing moves as one starts.
+        this._reset = this._buildControl('Reset', 'isle-reset', () => this.daemon.call('pomodoro', 'Stop'));
+        this._reset.button.accessible_name = 'Reset the timer';
+        this._play = this._buildControl('Start', 'isle-play-symbolic', () => this._toggle(), 'isle-timer-go');
+        this._play.button.accessible_name = 'Start or pause';
+        this._moreButton = this._buildControl('More', null, () => this._showMore(true)).button;
+        this._moreButton.accessible_name = 'More timer settings';
+        for (const button of [this._reset.button, this._play.button, this._moreButton])
+            controls.add_child(button);
+        front.add_child(controls);
         return front;
     }
 
-    /** Every length and what starts on its own, in two columns between the ring and ✓ (Done), which hangs under the
-     * header's gear as every page's last button does. */
+    /** One of the row's buttons: `caption`, after `iconName`'s sign when it has one; {button, sign, text}. */
+    _buildControl(caption, iconName, onClick, styleClass = '') {
+        const box = new St.BoxLayout({style_class: 'isle-start-pill-box', x_align: Clutter.ActorAlign.CENTER});
+        const sign = iconName
+            ? new St.Icon({gicon: icon(iconName), icon_size: iconSize(13), y_align: Clutter.ActorAlign.CENTER})
+            : null;
+        const text = label(caption, 'isle-start-pill-label', {y_align: Clutter.ActorAlign.CENTER});
+        if (sign)
+            box.add_child(sign);
+        box.add_child(text);
+        const button = new St.Button({style_class: `isle-start-pill ${styleClass}`.trim(), child: box, can_focus: true,
+            x_expand: true});
+        button.connect('clicked', () => onClick());
+        return {button, sign, text};
+    }
+
+    /** Back, "More" and Done; the presets, one tap each; then every length and what starts on its own, in two
+     * columns. Over the whole page: the ring is put away meanwhile. */
     _buildMore() {
-        const side = new St.BoxLayout({x_expand: true, visible: false});
-        side.add_child(new St.Widget({x_expand: true}));
-        const columns = new St.BoxLayout({style_class: 'isle-timer-columns', y_align: Clutter.ActorAlign.CENTER});
-        const lengths = new St.BoxLayout({...VERTICAL, style_class: 'isle-steppers'});
-        for (const length of LENGTHS.slice(0, 3))
-            lengths.add_child(this._buildStepper(length, {wide: true}));
-        const rest = new St.BoxLayout({...VERTICAL, style_class: 'isle-steppers'});
-        rest.add_child(this._buildStepper(LENGTHS[3], {wide: true}));
-        for (const one of SWITCHES)
-            rest.add_child(this._buildSwitch(one));
-        columns.add_child(lengths);
-        columns.add_child(rest);
+        const side = new St.BoxLayout({...VERTICAL, style_class: 'isle-timer-more-side', x_expand: true, visible: false});
+        const bar = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true});
+        bar.add_child(label('More', 'isle-timer-more-title', {x_expand: true, x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER}));
+        const ends = new St.BoxLayout({x_expand: true});
+        this._back = this._buildSmall('Back', () => this._showMore(false));
+        this._done = this._buildSmall('Done', () => this._showMore(false));
+        ends.add_child(this._back);
+        ends.add_child(new St.Widget({x_expand: true}));
+        ends.add_child(this._done);
+        bar.add_child(ends);
+        side.add_child(bar);
+
+        const presets = new St.BoxLayout({style_class: 'isle-timer-presets', x_expand: true});
+        presets.layout_manager.homogeneous = true;
+        PRESETS.forEach((preset, index) => {
+            const button = this._buildSmall(presetName(preset), () => this._setPreset(preset), 'isle-timer-preset');
+            button.accessible_name = `${preset.focus_minutes} minutes of work, ${preset.short_break_minutes} of break`;
+            this._presets[index] = button;
+            presets.add_child(button);
+        });
+        // Custom: any other pair, typed or stepped below; pressed, it hands the keys to Work's field.
+        this._custom = this._buildSmall('Custom', () => this._fields[0].entry.clutter_text.grab_key_focus(), 'isle-timer-preset');
+        presets.add_child(this._custom);
+        side.add_child(presets);
+
+        const columns = new St.BoxLayout({style_class: 'isle-timer-columns', x_expand: true});
+        columns.layout_manager.homogeneous = true;
+        const left = new St.BoxLayout({...VERTICAL, style_class: 'isle-steppers', x_expand: true});
+        const right = new St.BoxLayout({...VERTICAL, style_class: 'isle-steppers', x_expand: true});
+        // Row by row, left then right: Work and Break, Long break and Sessions, the two switches.
+        LENGTHS.forEach((length, index) => (index % 2 ? right : left).add_child(this._buildStepper(length)));
+        SWITCHES.forEach((one, index) => (index % 2 ? right : left).add_child(this._buildSwitch(one)));
+        columns.add_child(left);
+        columns.add_child(right);
         side.add_child(columns);
-        side.add_child(new St.Widget({x_expand: true}));
-        this._done = iconButton('isle-check-symbolic', 'isle-button-round isle-timer-done', () => this._showMore(false),
-            {size: 14, accessibleName: 'Done'});
-        underGear(this._done);
-        side.add_child(this._done);
         return side;
+    }
+
+    /** A small pill with `caption`: Back, Done, a preset. */
+    _buildSmall(caption, onClick, styleClass = '') {
+        const button = new St.Button({style_class: `isle-pill isle-pill-small isle-timer-small ${styleClass}`.trim(),
+            label: caption, can_focus: true, x_expand: Boolean(styleClass)});
+        button.connect('clicked', () => onClick());
+        return button;
     }
 
     /** A row that is a button as a whole, as tall as a stepper, `name` at its left: "More", or a switch. */
@@ -160,12 +182,12 @@ class TimerPage extends Page {
             x_expand: true});
     }
 
-    /** "Work  25  −  +": a length to type, and buttons one down or up; `wide` with room for "Long break". */
-    _buildStepper(length, {wide = false} = {}) {
-        const row = new St.BoxLayout({style_class: 'isle-stepper'});
+    /** "Work  25  −  +": a length to type, and buttons one down or up. */
+    _buildStepper(length) {
+        const row = new St.BoxLayout({style_class: 'isle-stepper', x_expand: true});
         if (length.held)
             this._heldRows.push(row);
-        row.add_child(label(length.label, wide ? 'isle-stepper-name isle-stepper-name-wide' : 'isle-stepper-name'));
+        row.add_child(label(length.label, 'isle-stepper-name', {x_expand: true}));
         // The number is a field: click it, type a number, Enter or a click away keeps it. The buttons still step
         // one, which stays quicker for a small change.
         const value = new St.Entry({
@@ -257,7 +279,7 @@ class TimerPage extends Page {
         button.connect('notify::checked', place);
         onUiScale(knob, place);
         // Toggled already as the click arrives.
-        button.connect('clicked', () => this._setConfig(key, button.checked));
+        button.connect('clicked', () => this._setConfig({[key]: button.checked}));
         this._switches.set(key, button);
         return button;
     }
@@ -290,30 +312,32 @@ class TimerPage extends Page {
         this._setNumber(length, typed);
     }
 
-    /** A number from this page, as isled will hold it; its fields on both sides show it at once. */
+    /** A number from this page, as isled will hold it; its field shows it at once. */
     _setNumber(length, number) {
         if (!this._config())
             return;
-        for (const {length: other, entry} of this._fields) {
-            if (other === length)
-                entry.text = String(number);
-        }
-        this._setConfig(length.key, number);
+        this._setConfig({[length.key]: number});
     }
 
-    /** Asks isled to keep `value` for `key`, counted from what was last asked: changes faster than isled answers each
-     * count. Without isled's config yet, nothing is asked and the page shows what it has. */
-    _setConfig(key, value) {
+    /** A preset's work and break, in one change; not while a session holds them still. */
+    _setPreset(preset) {
+        if (this._locked)
+            return;
+        this._cancelTyping();
+        this._setConfig(preset);
+    }
+
+    /** Asks isled to keep `changes` (values by key), counted from what was last asked: changes faster than isled
+     * answers each count. Without isled's config yet, nothing is asked and the page shows what it has. */
+    _setConfig(changes) {
         const config = this._config();
-        if (!config) {
-            this._syncConfig();
+        if (config && Object.keys(changes).every(key => config[key] === changes[key]))
             return;
+        if (config) {
+            this._asked = {...config, ...changes};
+            this.daemon.call('pomodoro', 'SetConfig', JSON.stringify(this._asked));
         }
-        if (config[key] === value)
-            return;
-        this._asked = {...config, [key]: value};
-        this.daemon.call('pomodoro', 'SetConfig', JSON.stringify(this._asked));
-        this._syncSteps();
+        this._showConfig();
     }
 
     /** The number isled holds, or the change it hasn't answered yet. */
@@ -370,7 +394,19 @@ class TimerPage extends Page {
             if (length.held)
                 entry.reactive = entry.can_focus = entry.clutter_text.reactive = !locked;
         }
+        this._syncPresetLock();
         this._syncSteps();
+    }
+
+    /** While a session holds the lengths still no preset takes a click: the others dim, the one picked reads on
+     * as it is, so what is running shows. */
+    _syncPresetLock() {
+        for (const button of [...this._presets, this._custom]) {
+            const picked = button.has_style_pseudo_class('checked');
+            setEnabled(button, !this._locked || picked);
+            if (this._locked && picked)
+                button.reactive = button.can_focus = false;
+        }
     }
 
     /** Each − and + dimmed where it would change nothing (at a limit) or while its length holds still. One that has
@@ -390,6 +426,11 @@ class TimerPage extends Page {
         // isled has caught up with the changes (or another came): its config holds again.
         if (this._asked && (!config || Object.keys(this._asked).every(key => config[key] === this._asked[key])))
             this._asked = null;
+        this._showConfig();
+    }
+
+    /** Shows the config as it is asked for or held: the fields, the switches, the preset picked, the front's line. */
+    _showConfig() {
         for (const {length, entry} of this._fields) {
             // Not while a number is being typed: its field is the user's until they leave it.
             if (entry.clutter_text.has_key_focus())
@@ -402,21 +443,37 @@ class TimerPage extends Page {
             if (button.checked !== on)
                 button.checked = on;
         }
+        const picked = shown ? presetOf(shown) : null;
+        [...this._presets, this._custom].forEach((button, index) => {
+            if (picked === (index < PRESETS.length ? index : -1))
+                button.add_style_pseudo_class('checked');
+            else
+                button.remove_style_pseudo_class('checked');
+        });
+        this._syncPresetLock();
         this._syncSteps();
+        this._syncNote();
     }
 
-    /** "More": every length and the switches in the steppers' and Start's place; ✓ puts them back. A number being
-     * typed is kept. */
+    /** "More": the presets, every length and the switches over the whole page, which grows a row for them; Back or
+     * Done puts the ring and Start back. A number being typed is kept. */
     _showMore(more) {
         if (more === this._more)
             return;
-        const fromKeys = (more ? this._moreButton : this._done).has_key_focus();
+        const leaving = [this._moreButton, this._back, this._done].find(button => button.has_key_focus());
         this._settleTyping();
         this._more = more;
+        this._ring.visible = !more;
         this._front.visible = !more;
         this._moreSide.visible = more;
-        if (fromKeys)
+        this.emit('extra-height-changed');
+        if (leaving)
             (more ? this._done : this._moreButton).grab_key_focus();
+    }
+
+    /** "More" is a row taller than the page. */
+    get extraHeight() {
+        return this._more ? MORE_EXTRA : 0;
     }
 
     /** Only once a session has started. */
@@ -433,6 +490,12 @@ class TimerPage extends Page {
         this.daemon.call('pomodoro', state?.running ? 'Pause' : 'Start');
     }
 
+    /** The theme changed (the island asks, see its `refreshTheme`): the ring takes that look's colour. */
+    syncTheme() {
+        this._dotsKey = null;
+        this._update();
+    }
+
     /** Ring, time, phase and buttons from isled's timer state. */
     _update() {
         const state = this.daemon.state.pomodoro ?? DEFAULT_STATE;
@@ -440,15 +503,55 @@ class TimerPage extends Page {
         const remaining = remainingMs(state);
 
         this._ring.color = timerColor(state.phase);
-        this._ring.progress = idle ? 0 : 1 - remaining / state.duration_ms;
+        this._ring.progress = idle ? 0 : remaining / state.duration_ms;
         this._time.text = Format.duration(remaining);
         this._phase.text = PHASES[state.phase] ?? 'Focus';
-        this._playIcon.gicon = icon(state.running ? 'isle-pause-symbolic' : 'isle-play-symbolic');
-        this._playLabel.text = state.running ? 'Pause' : idle ? 'Start' : 'Resume';
-        this._reset.visible = !idle;
+        this._play.sign.gicon = icon(state.running ? 'isle-pause-symbolic' : 'isle-play-symbolic');
+        this._play.text.text = state.running ? 'Pause' : idle ? 'Start' : 'Resume';
+        // Start takes the ring's colour: green on a break.
+        if (state.phase === 'short_break' || state.phase === 'long_break')
+            this._play.button.add_style_class_name('break');
+        else
+            this._play.button.remove_style_class_name('break');
+        if (this._reset.button._isleDisabled !== idle)
+            setEnabled(this._reset.button, !idle);
         this._phaseNow = state.phase;
         this._syncLock(!idle);
+        this._syncRound(state);
+        this._syncNote();
         this._scheduleTick(state);
+    }
+
+    /** "Round 2 of 4" and a dot a session: lit for one finished, a ring for the one under way, grey to come. Built
+     * again only when they change: this runs every tick. */
+    _syncRound(state) {
+        const {total, done, working, now} = roundOf(state);
+        const key = `${total}:${done}:${working}:${state.phase}`;
+        if (key === this._dotsKey)
+            return;
+        this._dotsKey = key;
+        this._round.text = `Round ${now} of ${total}`;
+        this._dots.destroy_all_children();
+        const [r, g, b] = timerColor(state.phase).map(c => Math.round(c * 255));
+        for (let index = 0; index < total; index++) {
+            const dot = new St.Widget({style_class: 'isle-timer-dot', y_align: Clutter.ActorAlign.CENTER});
+            if (index < done)
+                dot.style = `background-color: rgb(${r}, ${g}, ${b});`;
+            else if (working && index === done)
+                dot.set({style_class: 'isle-timer-dot now', style: `border-color: rgb(${r}, ${g}, ${b});`});
+            this._dots.add_child(dot);
+        }
+    }
+
+    /** The line under the round; the time a running phase ends moves only when it is paused, so it is told once. */
+    _syncNote() {
+        const state = this.daemon.state.pomodoro ?? DEFAULT_STATE;
+        const endsAt = state.running
+            ? Format.timeOfDay(Format.localDateTime(new Date(state.ends_at_ms)))
+            : null;
+        const note = roundNote(state, this._config(), endsAt);
+        if (this._note.text !== note)
+            this._note.text = note;
     }
 
     /** Re-renders just after the displayed second changes. */
@@ -471,23 +574,10 @@ class TimerPage extends Page {
     onActivate() {
         this._update();
         this._syncConfig();
-        this._centreSteppers();
     }
 
-    /** Midway between the ring and Start, measured as "Start" whatever the button says now: the same shift
-     * idle, running or paused, so nothing moves as Reset and Pause take the room on the right. */
-    _centreSteppers() {
-        const text = this._playLabel.clutter_text;
-        const [, button] = this._play.get_preferred_width(-1);
-        const [shown] = text.create_pango_layout(text.text).get_pixel_size();
-        const [start] = text.create_pango_layout('Start').get_pixel_size();
-        const shift = Math.round((this._slot.width - (button - shown + start)) / 2);
-        if (this._steppers.translation_x !== shift)
-            this._steppers.translation_x = shift;
-    }
-
-    /** Forgets unanswered changes, settles a number still being typed, and turns back to the ring and Start: the
-     * other side is for one visit. */
+    /** Forgets unanswered changes, settles a number still being typed, and turns back to the ring and Start: "More"
+     * is for one visit. */
     onDeactivate() {
         // A change isled refused, or one from elsewhere meanwhile: what it holds shows next time. A number just typed
         // stays shown until isled answers it.

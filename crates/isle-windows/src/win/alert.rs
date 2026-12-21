@@ -2,14 +2,14 @@
 // Copyright (C) 2026 zickrian
 
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::decision::{self, Decision, Holes};
 use super::osd::{self, Trail};
 use super::pages::{Action, Cx, Kind, Rect};
 use super::paint;
 use super::text::Style;
-use crate::motion::{Curve, IconMotion};
+use crate::motion::IconMotion;
 
 /// As much room left of the badge as above and below it; more at the right end, where words or a button end, clear of
 /// the corner's curve; between the parts (`.isle-peek-row`).
@@ -20,13 +20,6 @@ const BADGE: f64 = 32.0;
 const BADGE_ICON: f64 = 16.0;
 const COVER_RADIUS: f64 = 8.0;
 pub const MAX_WIDTH: f64 = crate::layout::ALERT_MAX_WIDTH;
-/// A level's ring round the badge (peek.js's Ring: 32 px, its line 3, its track 0.18 of its colour, half as bright
-/// again on glass) and the lit badge inside it (`.isle-peek-ring-badge`, 22 px).
-const RING_LINE: f64 = 3.0;
-const RING_TRACK: f64 = 0.18;
-const RING_BADGE: f64 = 22.0;
-/// A logo inside the ring (an AI plan's): 12 px (ringIconSize).
-const RING_ICON: f64 = 12.0;
 /// The part below the screen's top: the badge and its room above and below (HEIGHT).
 pub const HEIGHT: f64 = BADGE + 2.0 * PADDING;
 /// Its button (`.isle-pill-small`): 5 px above and below its word, 14 at its sides.
@@ -41,20 +34,11 @@ pub enum Lead {
     Icon(&'static str),
     /// A new song: its cover, or its player's logo (`app`) while it has none (`art`).
     Song { app: String, art: SongArt },
-    /// A level as a ring round a small lit badge with one of Isle's icons (`size` px), and the level's figure at
-    /// the right end ("42%"): an alert's `ring`, `ringIconSize` and `value` in peek.js.
-    Ring {
+    /// A level (a battery's, an AI plan's use): one of Isle's icons on the badge as any other, and the level's
+    /// figure at the right end ("42%"). No ring round it: a ring is the timer's alone.
+    Level {
         icon: &'static str,
-        size: f64,
-        level: f64,
         value: Option<String>,
-    },
-    /// A level as a ring round a smaller lit badge, its icon in its own colours (an AI plan's logo), and the level
-    /// as a figure at the right end ("86%"; peek.js's ring and value).
-    Gauge {
-        icon: &'static str,
-        share: f64,
-        value: String,
     },
     /// The speaker whose waves follow the volume (VolumeGlyph in widgets.js).
     Volume(crate::osd::Glyph),
@@ -164,13 +148,11 @@ impl Alert {
         self.showed = Some(Instant::now());
     }
 
-    /// Whether its icon is still in its motion, or its ring sweeping.
+    /// Whether its icon is still in its motion.
     pub fn moving(&self) -> bool {
-        let ring = matches!(self.lead, Lead::Ring { .. } | Lead::Gauge { .. });
         self.showed.is_some_and(|at| {
             self.motion
                 .is_some_and(|motion| at.elapsed() < motion.length())
-                || (ring && at.elapsed() < SWEEP_DELAY + SWEEP)
         })
     }
 }
@@ -289,6 +271,47 @@ struct Measure {
     trail: Option<f64>,
     /// Its title over more than one line.
     lines: usize,
+    /// Its line under the title over two (a notification's words too long for the widest alert).
+    wrapped: bool,
+}
+
+/// The most lines a notification's words take under its title, the last ending in "…".
+const SUBTITLE_LINES: u32 = 2;
+
+/// Whether `alert` is a notification's: never narrower than a usual one, its words on a second line when the
+/// widest alert is too narrow for them.
+fn notification(alert: &Alert) -> bool {
+    alert.key == super::notifications::KEY
+}
+
+/// The narrowest `alert` gets (CSS px).
+fn least(alert: &Alert) -> f64 {
+    if matches!(alert.lead, Lead::Song { .. }) {
+        crate::layout::SONG_ALERT_LEAST
+    } else if notification(alert) {
+        crate::layout::NOTIFICATION_ALERT_LEAST
+    } else {
+        0.0
+    }
+}
+
+/// `alert`'s line under its title, `width` wide: on two lines where `wrapped`.
+fn subtitle(cx: &Cx, alert: &Alert, width: f64, wrapped: bool) -> Option<super::paint::Text> {
+    if alert.subtitle.is_empty() {
+        None
+    } else if wrapped {
+        cx.texts
+            .clamped(
+                cx.graphics,
+                &alert.subtitle,
+                Style::PeekSubtitle,
+                width,
+                SUBTITLE_LINES,
+            )
+            .ok()
+    } else {
+        cx.fitted(&alert.subtitle, Style::PeekSubtitle, width)
+    }
 }
 
 fn measure(cx: &Cx, alert: &Alert) -> Measure {
@@ -323,8 +346,9 @@ fn measure(cx: &Cx, alert: &Alert) -> Measure {
         .line(&alert.subtitle, Style::PeekSubtitle)
         .map(|t| t.width)
         .unwrap_or(0.0);
+    let wrapped = lines == 1 && notification(alert) && subtitle > room + 0.5;
     Measure {
-        texts: if lines > 1 {
+        texts: if lines > 1 || wrapped {
             room
         } else {
             title.max(subtitle).min(room).ceil()
@@ -332,14 +356,14 @@ fn measure(cx: &Cx, alert: &Alert) -> Measure {
         button,
         trail,
         lines,
+        wrapped,
     }
 }
 
 /// The figure at its right end, if it has one.
 fn value(alert: &Alert) -> Option<&str> {
     match &alert.lead {
-        Lead::Ring { value, .. } => value.as_deref(),
-        Lead::Gauge { value, .. } => Some(value),
+        Lead::Level { value, .. } => value.as_deref(),
         _ => None,
     }
 }
@@ -359,6 +383,17 @@ pub fn size(cx: &Cx, alert: &Alert) -> (f64, f64) {
             (HEIGHT + (at.lines - 1) as f64 * line / cx.scale).ceil(),
         );
     }
+    if at.wrapped {
+        // A line more than one line of its words takes.
+        let one = cx
+            .line("M", Style::PeekSubtitle)
+            .map(|t| t.height)
+            .unwrap_or(0.0);
+        let more = subtitle(cx, alert, at.texts, true)
+            .map(|t| (t.height - one).max(0.0))
+            .unwrap_or(0.0);
+        return (MAX_WIDTH, (HEIGHT + more / cx.scale).ceil());
+    }
     let pixels = cx.px(PADDING + alert.lead.width() + SPACING + END_PADDING)
         + at.texts
         + at.button
@@ -367,10 +402,7 @@ pub fn size(cx: &Cx, alert: &Alert) -> (f64, f64) {
             .map(|w| w + cx.px(SPACING))
             .unwrap_or(0.0);
     let width = (pixels / cx.scale).min(MAX_WIDTH).ceil();
-    (
-        crate::layout::alert_width(width, matches!(alert.lead, Lead::Song { .. })),
-        HEIGHT,
-    )
+    (crate::layout::alert_width(width, least(alert)), HEIGHT)
 }
 
 /// Draws `alert` in its body, `body` the island's part below the screen's top (or a pill's gap), with `cover` the
@@ -400,9 +432,7 @@ pub fn draw(
     } else {
         cx.fitted(&alert.title, Style::PeekTitle, at.texts)
     };
-    let subtitle = (!alert.subtitle.is_empty())
-        .then(|| cx.fitted(&alert.subtitle, Style::PeekSubtitle, at.texts))
-        .flatten();
+    let subtitle = subtitle(cx, alert, at.texts, at.wrapped);
     let height = title.as_ref().map(|t| t.height).unwrap_or(0.0)
         + subtitle.as_ref().map(|t| t.height).unwrap_or(0.0);
     let mut ty = middle - height / 2.0;
@@ -452,15 +482,11 @@ pub fn draw(
         }
         cx.target(rect, action.clone());
     } else if let Some(value) = value(alert) {
-        // Counting up with the sweep, its room kept: right-aligned as the whole figure is.
-        let whole = cx.line(value, Style::PeekValue);
-        let now =
-            counted(value, sweep(alert, cx.now).0).and_then(|v| cx.line(&v, Style::PeekValue));
-        if let (Some(whole), Some(now)) = (whole, now) {
-            let _ = now.draw(
+        if let Some(figure) = cx.line(value, Style::PeekValue) {
+            let _ = figure.draw(
                 cx.context,
-                body.right() - cx.px(END_PADDING) - whole.width.max(now.width),
-                middle - now.height / 2.0,
+                body.right() - cx.px(END_PADDING) - figure.width,
+                middle - figure.height / 2.0,
                 cx.white(1.0),
             );
         }
@@ -476,45 +502,6 @@ pub fn draw(
         );
     }
     Holes::new()
-}
-
-/// A new alert's ring sweeps from empty to its level once the island made room (SWEEP_DELAY), over SWEEP, eased out
-/// cubically, as its badge pops in from POP_FROM of its size over POP (ease-out-back); its figure counts up with it.
-const SWEEP_DELAY: Duration = Duration::from_millis(350);
-const SWEEP: Duration = Duration::from_millis(1000);
-const POP: Duration = Duration::from_millis(450);
-const POP_FROM: f64 = 0.6;
-
-/// How far a ring alert's sweep has come (0 to 1), and its badge's size (to 1).
-fn sweep(alert: &Alert, now: Instant) -> (f64, f64) {
-    let Some(at) = alert.showed else {
-        return (1.0, 1.0);
-    };
-    let gone = now
-        .saturating_duration_since(at)
-        .saturating_sub(SWEEP_DELAY);
-    let part = |length: Duration| (gone.as_secs_f64() / length.as_secs_f64()).min(1.0);
-    (
-        Curve::OutCubic.at(part(SWEEP)),
-        POP_FROM + (1.0 - POP_FROM) * Curve::OutBack.at(part(POP)),
-    )
-}
-
-/// The ring's figure as it counts up with the sweep ("64%" is "  7%" a moment in, in figure spaces so it keeps
-/// its width), none before it starts (it would read as empty); other figures as they are.
-fn counted(value: &str, swept: f64) -> Option<String> {
-    let Some(number) = value
-        .strip_suffix('%')
-        .and_then(|digits| digits.parse::<u32>().ok())
-    else {
-        return Some(value.to_owned());
-    };
-    let shown = (f64::from(number) * swept).round().min(f64::from(number)) as u32;
-    if shown == 0 {
-        return None;
-    }
-    let digits = value.len() - 1;
-    Some(format!("{shown:\u{2007}>digits$}%"))
 }
 
 /// Draws `draw` (the alert's icon, centred on `middle`) where its motion has it now: bigger, across, down, faded;
@@ -613,30 +600,6 @@ fn badge(
         (Lead::App(_), Some(logo)) => {
             super::pages::notifications::draw_logo(cx.context, logo, x, y, badge, cx.alpha);
         }
-        (
-            Lead::Ring {
-                icon, size, level, ..
-            },
-            _,
-        ) => {
-            let (rx, ry, grown) = ring(cx, alert, x + badge / 2.0, y + badge / 2.0, *level);
-            let glyph = cx.px(*size);
-            let (ix, iy) = (rx - glyph / 2.0, ry - glyph / 2.0);
-            posed(cx, alert, (rx, ry), grown, |cx| match alert.tone {
-                Some(rgb) => cx
-                    .icons
-                    .draw_colored(cx.context, icon, ix, iy, glyph, cx.alpha, rgb),
-                None => cx.icon(icon, ix, iy, glyph, 1.0),
-            });
-        }
-        (Lead::Gauge { icon, share, .. }, _) => {
-            // The logo in its own colours.
-            let (rx, ry, grown) = ring(cx, alert, x + badge / 2.0, y + badge / 2.0, *share);
-            let glyph = cx.px(RING_ICON);
-            posed(cx, alert, (rx, ry), grown, |cx| {
-                cx.icon(icon, rx - glyph / 2.0, ry - glyph / 2.0, glyph, 1.0)
-            });
-        }
         (lead, _) => {
             // Lit from the top in the alert's colour, grey when neutral or behind a mark in its own colour; a
             // hairline along its top.
@@ -659,9 +622,7 @@ fn badge(
                 cx.scale,
             );
             let name = match lead {
-                Lead::Icon(name)
-                | Lead::Ring { icon: name, .. }
-                | Lead::Gauge { icon: name, .. } => name,
+                Lead::Icon(name) | Lead::Level { icon: name, .. } => name,
                 Lead::Song { .. } | Lead::Volume(_) => "isle-music",
                 Lead::App(_) => "isle-info-symbolic",
             };
@@ -692,46 +653,9 @@ fn badge(
 /// Whether `lead` shows an AI's mark drawn in its own colour (`usage::coloured_mark`).
 fn coloured_mark(lead: &Lead) -> bool {
     match lead {
-        Lead::Icon(name) | Lead::Gauge { icon: name, .. } | Lead::Ring { icon: name, .. } => {
-            crate::usage::coloured_mark(name)
-        }
+        Lead::Icon(name) | Lead::Level { icon: name, .. } => crate::usage::coloured_mark(name),
         _ => false,
     }
-}
-
-/// A level's ring round (`rx`, `ry`) in the alert's colour (white when neutral), sweeping to it as a new alert shows,
-/// its badge inside lit from the top as the others are and popping in; its middle, and how far the badge has grown.
-fn ring(cx: &Cx, alert: &Alert, rx: f64, ry: f64, level: f64) -> (f64, f64, f64) {
-    let (swept, grown) = sweep(alert, cx.now);
-    let rgb = alert.tone.unwrap_or([1.0, 1.0, 1.0]);
-    let badge = cx.px(BADGE);
-    let line = cx.px(RING_LINE);
-    let track = RING_TRACK * if cx.glass { 1.5 } else { 1.0 };
-    let _ = paint::ring(
-        cx.context,
-        rx,
-        ry,
-        badge / 2.0 - line / 2.0,
-        line,
-        level.clamp(0.0, 1.0) * swept,
-        cx.rgba(rgb, 1.0),
-        cx.rgba(rgb, track),
-    );
-    let inner = cx.px(RING_BADGE) * grown;
-    // The badge in the ring's colour, grey when neutral or behind a mark in its own colour.
-    let (lit, top, bottom) = if alert.tone.is_some() && !coloured_mark(&alert.lead) {
-        (rgb, 0.34, 0.16)
-    } else {
-        ([1.0, 1.0, 1.0], 0.16, 0.08)
-    };
-    let _ = paint::gradient_pill(
-        cx.context,
-        [rx - inner / 2.0, ry - inner / 2.0, inner, inner],
-        inner / 2.0,
-        cx.rgba(lit, top),
-        cx.rgba(lit, bottom),
-    );
-    (rx, ry, grown)
 }
 
 impl super::App {

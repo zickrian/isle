@@ -14,7 +14,7 @@ import {EXPANDED_WIDTH, LARGE_WIDTH, PAGE_HEIGHT} from '../expanded.js';
 import * as Format from '../format.js';
 import {SIZES, cardWidths} from '../homeRules.js';
 import * as Playback from '../playback.js';
-import {Art, Bars, Slider, fence, icon, iconButton, label, memoByFile, ownIcon, restsAt, setButtonIcon, setEnabled, smallCover, coverKey, underGear} from '../widgets.js';
+import {Art, Bars, Slider, fence, icon, iconButton, label, memoByFile, ownIcon, restsAt, setButtonIcon, setEnabled, smallCover, coverKey, coversAreShown, underGear} from '../widgets.js';
 import {LyricsPane} from './lyrics.js';
 import {Page} from './page.js';
 
@@ -97,6 +97,11 @@ export const MediaPage = GObject.registerClass({
         // The seekbar's wave (#78): cava's levels to every scrubber; null puts back the plain line.
         this._cava = new CavaSource(levels => this._scrubbers.forEach(scrubber => (scrubber.levels = levels)));
         this._waveSetting = settings.connect('changed::seekbar-wave', () => this._syncWave());
+        // After Isle's own handler has shown or hidden the covers.
+        this._coversSetting = settings.connect('changed::album-covers', () => Promise.resolve().then(() => {
+            if (!this._destroyed)
+                this._updateTint(coversAreShown() ? this.daemon.state.nowPlaying?.art_path ?? '' : '');
+        }));
         /** 'player', 'lyrics' or 'audio' (volume and outputs). */
         this._mode = 'player';
         /** The lyrics' pin (#62): the island stays open on them with the pointer away; see `holdsOpen`. */
@@ -543,7 +548,8 @@ export const MediaPage = GObject.registerClass({
         sideArtist.text = nowPlaying.artist || nowPlaying.identity;
         for (const art of this._arts)
             art.setPath(nowPlaying.art_path, art !== this._card?.banner && art !== this._card?.small);
-        this._updateTint(nowPlaying.art_path);
+        // The lyrics take no colour from a cover that is not shown (#140).
+        this._updateTint(coversAreShown() ? nowPlaying.art_path : '');
 
         const playIcon = nowPlaying.status === 'Playing' ? 'isle-pause-symbolic' : 'isle-play-symbolic';
         this._dismiss.visible = nowPlaying.status !== 'Playing';
@@ -823,6 +829,7 @@ export const MediaPage = GObject.registerClass({
     /** Stops listening to the audio outputs, and isled reading the player. */
     _onDestroy() {
         this._settings.disconnect(this._waveSetting);
+        this._settings.disconnect(this._coversSetting);
         this._cava.destroy();
         this._audioIds.forEach(id => this._audio.disconnect(id));
         if (this._watching)

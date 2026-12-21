@@ -14,6 +14,7 @@ import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 
 import {namesProject} from './actionRules.js';
 import * as Alerts from './alerts.js';
+import {AlertSwipe} from './alertSwipe.js';
 import {AppUsage} from './appUsage.js';
 import {paletteFor} from './bot.js';
 import {ClipboardHistory} from './clipboard.js';
@@ -22,6 +23,9 @@ import {HAS_ACCENT, cssLength, displayScale, grabsKeyboard, inhibitScanout, isWa
 import {Daemon} from './daemon.js';
 import {BOTTOM_PADDING, ExpandedView, PAGE_HEIGHT} from './expanded.js';
 import {Island} from './island.js';
+import {BarItems} from './barItems.js';
+import {EdgeReveal, hidePanel} from './standalone.js';
+import {QuickSettingsLink} from './quickSettings.js';
 import {MirrorIsland} from './mirror.js';
 import {AudioOutputs} from './audio.js';
 import {CallMonitor} from './call.js';
@@ -50,6 +54,10 @@ import {UsagePage} from './pages/usage.js';
 import {SystemPage} from './pages/system.js';
 import {ReminderWatcher} from './reminders.js';
 import * as Theme from './theme.js';
+import {BmsFollow} from './bmsFollow.js';
+import {Dock} from './dock.js';
+import {OverviewBlur} from './overviewBlur.js';
+import {setCoversShown} from './widgets.js';
 import {GREETING, InstalledApps, UNDO_MS, VoiceView, stopUnit, actionTypes, aiSettings, openSetUp, openSignIn, runActions, signInHint, stopPending, voiceContext} from './voice.js';
 import {autoHide, fullscreenTakes, revealBand} from './visibilityRules.js';
 import {TextWriter} from './writer.js';
@@ -110,6 +118,8 @@ const KEYBOARD_LESS_CLOSE_MS = 4000;
 /** Notifications waiting to be shown past this many come as one summary. */
 const MAX_QUEUED_NOTIFICATIONS = 3;
 /** Without input for this long, the user is away and animations rest; sooner on battery. */
+/** How far down the display Home's rows of cards may reach (see `_syncNotificationsRoom`). */
+const HOME_SHARE = 0.75;
 const IDLE_MS = 60 * 1000;
 const IDLE_ON_BATTERY_MS = 15 * 1000;
 
@@ -135,9 +145,9 @@ const EXPANDED_SHOULDER = 22;
 /** Logical px the open island (shoulders included) keeps from the top bar's own items each side. */
 const PANEL_CLEAR = 8;
 const VOICE_RADIUS = 26;
-// The pill (Settings → Shape) floats with room above it: centred in the top bar, 3 px above and below (the bar keeps
-// the notch's 34 px, so windows start where they do with a notch); just below a bar it hangs under.
-const PILL_IN_BAR_GAP = 3;
+// The pill (Settings → Shape) floats with room above it: centred in the top bar, 2 px above and below (the bar keeps
+// the notch's 32 px, so windows start where they do with a notch); just below a bar it hangs under.
+const PILL_IN_BAR_GAP = 2;
 const PILL_OPEN_GAP = 8;
 const PILL_BELOW_BAR_GAP = 6;
 const PILL_EDGE_GAP = 8;
@@ -201,6 +211,7 @@ export class Controller {
     constructor(extension) {
         this._extension = extension;
         this._settings = extension.getSettings();
+        this._standalone = this._settings.get_boolean('standalone-island');
         // Before any view shows a time: 24 or 12 hours, or as GNOME's clock (Settings → Appearance → Clock).
         Format.setClockFormat(this._settings.get_string('clock-format'), this._settings.get_boolean('clock-meridiem'),
             this._settings.get_string('clock-seconds'));
@@ -330,6 +341,7 @@ export class Controller {
     /** The island and its closed, alert and voice views; the pages follow a step at a time. */
     _buildViews() {
         this._island = new Island();
+        this._bmsFollow = new BmsFollow(this._settings, () => this._syncTheme());
         this._syncTheme();
         this._compact = new CompactView(this._daemon, this._settings, this._privacy, this._call);
         // Two, taking turns: a new alert fades in over the one it replaces, rather than swapping in a frame.
@@ -343,12 +355,18 @@ export class Controller {
     // The bar and the island appear together: the clock gives way to it in the same frame.
     _buildIsland() {
         this._topBar = new TopBar(this._settings);
-        // Followed from the first layout on: the bar takes Isle's height (34 px, 36 on Large) a frame after it is styled,
+        // Followed from the first layout on: the bar takes Isle's height (32 px, 34 on Large) a frame after it is styled,
         // between this step and the last, and the island's open header must have it (it stayed 2 px short otherwise).
         for (const signal of ['height-changed', 'style-changed', 'moved'])
             this._topBar.connect(signal, () => this._updateGeometry());
+        this._barItems = new BarItems(this._settings, this._topBar, this);
+        this._dock = new Dock(this._settings, this._extension.uuid);
+        this._overviewBlur = new OverviewBlur(this._settings);
+        this._barItems.connect('settings-requested', () => this._extension.openPreferences());
+        this._barItems.connect('assistant-requested', () => this._onVoiceKey());
         this._shelf = this._expanded.pageNamed('shelf');
         this._shelfHelper = new ShelfHelper(this._island, this._shelf);
+        this._syncDragDistance();
         for (const view of [this._compact, ...this._peeks, this._expanded, this._voice])
             this._island.addView(view);
         Main.layoutManager.addChrome(this._island, this._chromeParams());
@@ -380,6 +398,8 @@ export class Controller {
             const focus = global.display.focus_window;
             if (this._voiceOpen && this._voiceAnswered && focus && focus !== this._voiceTarget)
                 this.collapse();
+            if (this._standalone)
+                this._syncAutoHide();
             this._passToAgentWindow(focus);
             this._syncMonitor();
         });
@@ -428,6 +448,7 @@ export class Controller {
         // show in it, or go (see `_fullscreenOn`); shown or hidden, the island syncs auto-hide and scanout again.
         this._scanoutWatches.push(...['notify::mapped', 'notify::y', 'notify::translation-y'].map(signal =>
             [Main.layoutManager.panelBox, Main.layoutManager.panelBox.connect(signal, () => this._syncBarOverFullscreen())]));
+        this._syncStandalone();
         this._syncBand();
         this._syncScanout();
         // Once GNOME has placed it, which it does right after this; another extension's panel once the bar is in it.
@@ -472,7 +493,7 @@ export class Controller {
             () => new ShelfPage(this._daemon, this._clipboard, this._settings, size),
             () => new CalendarPage(this._daemon, this._settings, size),
             () => new AppsPage(this._daemon, this._appUsage, size),
-            () => new DevicesPage(this._daemon, size),
+            () => new DevicesPage(this._daemon, this._settings, size),
             () => new UsagePage(this._daemon, this._settings, size),
             () => new SystemPage(this._daemon, this._settings, size),
         ];
@@ -589,6 +610,18 @@ export class Controller {
         });
         // Before the field under it sees the press: see `_onFieldPress`.
         island.connect('captured-event', (_actor, event) => this._onFieldPress(event));
+        // An alert that can be put away is dragged aside to do so; one that asks (Allow, Deny) stays for its answer.
+        this._alertSwipe = new AlertSwipe(island, {
+            canStart: () => this._presentation === 'peek' && !this._expandWanted &&
+                Boolean(this._alert?.closable) && !this._alert.onDismissed,
+            onStart: () => this._cancel('alert'),
+            // Back in place it is timed again; under the pointer it waits, and opens, as any alert does.
+            onBack: () => {
+                this._timeAlert();
+                this._onHoverChanged(true);
+            },
+            onOut: () => this._alert && !this._expandWanted && this._dismissAlert(true),
+        });
         island.connect('button-release-event', (_actor, event) => this._onClick(event));
         island.connect('touch-event', (_actor, event) => this._onTap(event));
         island.connect('scroll-event', (_actor, event) => this._onAlertScroll(event));
@@ -634,9 +667,15 @@ export class Controller {
 
         this._settingsChanged = ['notch-depth', 'island-in-top-bar', 'open-size'].map(key =>
             this._settings.connect(`changed::${key}`, () => this._render()));
+        this._settingsChanged.push(this._settings.connect('changed::standalone-island', () => {
+            this._syncStandalone();
+            this._updateGeometry();
+            this._syncBarOverFullscreen();
+        }));
         // Notch or pill: where the island starts, whether it blends into a black bar, and its open header.
         this._settingsChanged.push(this._settings.connect('changed::island-shape', () => this._updateGeometry()));
         this._settingsChanged.push(this._settings.connect('changed::split-pills', () => this._updateGeometry()));
+        this._settingsChanged.push(this._settings.connect('changed::shelf-drag-distance', () => this._syncDragDistance()));
         // A pill inside the bar or below it: its open header moves, and the taller Notifications page's room with it.
         for (const key of ['island-in-top-bar', 'tall-notifications', 'tall-notifications-fit'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncNotificationsRoom()));
@@ -694,7 +733,10 @@ export class Controller {
             if (this._presentation === 'expanded')
                 this._render();
         }));
-        for (const key of ['island-theme', 'glass-tint'])
+        this._settingsChanged.push(this._settings.connect('changed::album-covers',
+            () => setCoversShown(this._settings.get_boolean('album-covers'))));
+        setCoversShown(this._settings.get_boolean('album-covers'));
+        for (const key of ['island-theme', 'glass-tint', 'blur-my-shell'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncTheme()));
         // Changed: the clocks on show change at once, the rest as they next draw.
         for (const key of ['clock-format', 'clock-meridiem', 'clock-seconds']) {
@@ -711,7 +753,9 @@ export class Controller {
                 this._hookAgent(provider, true)));
         }
 
-        this._settingsChanged.push(this._settings.connect('changed::island-clock', () => this._updateGeometry()));
+        for (const key of ['island-clock', 'island-clock-with-bar'])
+            this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._updateGeometry()));
+        this._topBar.connect('clock-changed', () => this._updateGeometry());
         this._topBar.connect('calendar-requested', (_bar, page) => this._toggleFromKeyboard(page));
         island.connect('key-press-event', (_actor, event) => {
             // A command waiting on the user: Enter runs it, Esc denies it.
@@ -875,20 +919,30 @@ export class Controller {
 
         // GNOME's notifications appear in the island instead of as banners.
         const notifications = this._notifications;
-        notifications.connect('banner', (_center, notification) => {
-            const urgent = notification.urgency === MessageTray.Urgency.CRITICAL;
-            this._post(Alerts.notification(notification, urgent, this._settings.get_int('notification-seconds'), {
+        const alertFor = notification => Alerts.notification(notification,
+            notification.urgency === MessageTray.Urgency.CRITICAL, this._settings.get_int('notification-seconds'), {
                 // Its sound as it comes; read once someone is there to see it (see `_timeAlert`).
                 onShown: () => notification.playSound(),
                 onSeen: () => notifications.acknowledge(notification),
                 // Taken back by its app: it goes from the island too.
                 onWithdrawn: key => !this._destroying && this._withdrawAlert(key),
-            }, this._sharing));
+            }, this._sharing);
+        notifications.connect('banner', (_center, notification) => this._post(alertFor(notification)));
+        // Its text changed while unread: its alert, on screen or waiting, says the new one (without sounding again).
+        notifications.connect('updated', (_center, notification) => {
+            if (!notification)
+                return;
+            const shown = this._alert?.item === notification ? this._alert : null;
+            if (!shown && !this._queue.some(alert => alert.item === notification))
+                return;
+            const fresh = alertFor(notification);
+            fresh.shown = Boolean(shown?.shown);
+            this._post(fresh);
         });
-        notifications.connect('dnd-changed', () => this._setCompact('doNotDisturb', notifications.dnd));
+        notifications.connect('dnd-changed', () => this._syncDnd());
         notifications.connect('changed', () => this._syncUnseen());
         notifications.connect('seen-changed', () => this._syncUnseen());
-        this._setCompact('doNotDisturb', notifications.dnd);
+        this._syncDnd();
         this._syncUnseen();
     }
 
@@ -897,6 +951,13 @@ export class Controller {
         this._compactState[name] = value;
         for (const compact of [this._compact, ...this._mirrors.map(mirror => mirror.compact)])
             compact[name] = value;
+    }
+
+    /** Do Not Disturb, seen from every page: the closed island's sign, and the Notifications tab's bell crossed out. */
+    _syncDnd() {
+        const {dnd} = this._notifications;
+        this._setCompact('doNotDisturb', dnd);
+        this._expanded.setTabIcon('notifications', dnd ? 'isle-bell-off' : null);
     }
 
     /** The unread dot, unless the Notifications page it leads to is left out. */
@@ -925,9 +986,11 @@ export class Controller {
         // A copy of the island in the bar keeps the clock away as the island does.
         this._topBar.clockShown = !this._onBar && !this._mirrors.some(mirror => this._isOnBar(mirror.monitor));
         // Settings → Clock in the island off: the closed island, and its copies, keep their size with no clock (#62).
-        const clockAway = !this._settings.get_boolean('island-clock');
-        for (const compact of [this._compact, ...this._mirrors.map(mirror => mirror.compact)]) {
-            compact.clockAway = clockAway;
+        // Nor while Isle's clock shows in the bar the island is in, unless Settings keep both.
+        const inBar = this._topBar.barClockShown && !this._standalone && !this._settings.get_boolean('island-clock-with-bar');
+        const clockAway = monitor => !this._settings.get_boolean('island-clock') || inBar && this._isOnBar(monitor);
+        for (const [compact, monitor] of [[this._compact, this._monitor], ...this._mirrors.map(mirror => [mirror.compact, mirror.monitor])]) {
+            compact.clockAway = clockAway(monitor);
             compact.split = this._settings.get_boolean('split-pills');
         }
         for (const mirror of this._mirrors) {
@@ -1075,7 +1138,8 @@ export class Controller {
         if (!monitor)
             return false;
         const panelBox = Main.layoutManager.panelBox;
-        if (this._isOnBar(monitor) && panelBox.mapped && panelBox.get_transformed_position()[1] >= monitor.y)
+        if (this._isOnBar(monitor) && panelBox.mapped && panelBox.opacity > 0 &&
+            panelBox.get_transformed_position()[1] >= monitor.y)
             return false;
         const workspace = global.workspace_manager.get_active_workspace();
         const top = global.get_window_actors().map(actor => actor.meta_window).reverse().find(window =>
@@ -1118,7 +1182,8 @@ export class Controller {
     _syncFullscreen() {
         if (this._destroying)
             return;
-        this._island.visible = this._canShowOverFullscreen() || !this._fullscreenOn(this._monitor);
+        this._island.visible = !(this._standalone && Main.overview.visible) &&
+            (this._canShowOverFullscreen() || !this._fullscreenOn(this._monitor));
         // Hidden under a full-screen app (or kept there for the pointer alone), pinned lyrics let go: kept open,
         // they would hold the alerts back after it.
         if (!this._alertsAllowed && this._lyricsHeld)
@@ -1162,7 +1227,8 @@ export class Controller {
     _autoHideState(mirror = null) {
         const island = mirror?.island ?? this._island;
         const monitor = mirror?.monitor ?? this._monitor;
-        const mode = this._settings.get_string('auto-hide');
+        const configured = this._settings.get_string('auto-hide');
+        const mode = this._standalone && configured === 'top-bar' ? 'windows' : configured;
         const fullscreen = this._overFullscreenOn(monitor);
         const revealInFullscreen = this._revealsOverFullscreen(monitor);
         const when = autoHide({
@@ -1281,12 +1347,18 @@ export class Controller {
         if (!this._isOnBar(monitor))
             return false;
         const panelBox = Main.layoutManager.panelBox;
-        return !panelBox.mapped || panelBox.get_transformed_position()[1] + panelBox.height <= monitor.y + 1;
+        return this._standalone || !panelBox.mapped || panelBox.get_transformed_position()[1] + panelBox.height <= monitor.y + 1;
     }
 
     /** Whether an app's window under the island (or `island`, a copy on `monitor`) reaches the top of its display:
      * maximized, tiled or moved up there. */
     _windowAtTop(monitor = this._monitor, island = this._island) {
+        if (this._standalone) {
+            const focus = global.display.focus_window;
+            return Boolean(monitor && focus && global.window_group.visible && !focus.minimized &&
+                focus.get_monitor() === monitor.index &&
+                ![Meta.WindowType.DESKTOP, Meta.WindowType.DOCK].includes(focus.get_window_type()));
+        }
         const top = monitor ? monitor.y + (this._isOnBar(monitor) ? this._topBar.height : 0) : 0;
         return windowAtTop(monitor, top + REACH_PX * uiScale(), [island.x, island.x + island.width]);
     }
@@ -1325,7 +1397,7 @@ export class Controller {
         // What the items want, not what the panel leaves them: once open the island takes the bar's centre and
         // squeezes them, which read back as room would widen it again (and again) as it opens.
         const width = box => box.visible ? box.get_preferred_width(-1)[1] : 0;
-        const widest = this._onBar && Main.panel.visible
+        const widest = !this._standalone && this._onBar && Main.panel.visible
             ? Math.max(width(Main.panel._leftBox), width(Main.panel._rightBox)) / displayScale() : 0;
         this._expanded.room = {monitor: this._monitor.width / displayScale(),
             shoulder: this._pillOpenGapOn(this._onBar) === null ? EXPANDED_SHOULDER : 0,
@@ -1380,7 +1452,12 @@ export class Controller {
     /** Whether the closed island's contents take the bar's size (a 15 px clock), notch or pill alike; hanging below
      * the bar, or on a display without it, their larger one (17 px). */
     _compactInBar(onBar) {
-        return onBar && this._settings.get_boolean('island-in-top-bar');
+        return onBar && this._insideBar;
+    }
+
+    /** A standalone island keeps its compact height whatever the saved panel placement. */
+    get _insideBar() {
+        return this._standalone || this._settings.get_boolean('island-in-top-bar');
     }
 
     /** Whether the island is a pill (Settings → Shape) rather than a notch. */
@@ -1397,7 +1474,7 @@ export class Controller {
         // Whole pixels at any Text Size, so the signs in it are centred to the pixel.
         if (!onBar)
             return Math.round(PILL_EDGE_GAP * scale);
-        return Math.round(this._settings.get_boolean('island-in-top-bar') ? this._topBar.offset + PILL_IN_BAR_GAP * scale
+        return Math.round(this._insideBar ? this._topBar.offset + PILL_IN_BAR_GAP * scale
             : this._topBar.height + PILL_BELOW_BAR_GAP * scale);
     }
 
@@ -1446,12 +1523,15 @@ export class Controller {
         this._syncNotificationsRoom();
     }
 
-    /** The room down to the middle of the display: Home's further rows of cards go no lower (see `homeLayout`), and
-     * with Settings → Alerts → Taller page (#94) the Notifications page grows into it (see `tallPageHeight`). */
+    /** The room down to the middle of the display, which with Settings → Alerts → Taller page (#94) the Notifications
+     * page grows into (see `tallPageHeight`); Home's second row of cards may go down to three quarters of it (see
+     * `homeLayout`), or a 1366 × 768 or 150% display would keep its cards in one wide row. */
     _syncNotificationsRoom() {
         const scale = uiScale();
-        const room = this._monitor ? (this._monitor.height / 2 - this._expandedHeader()) / scale - BOTTOM_PADDING : Infinity;
-        this._expanded.pageRoom = room;
+        const down = share => this._monitor ? (this._monitor.height * share - this._expandedHeader()) / scale - BOTTOM_PADDING
+            : Infinity;
+        const room = down(1 / 2);
+        this._expanded.pageRoom = down(HOME_SHARE);
         this._expanded.notificationsFit = this._settings.get_boolean('tall-notifications-fit');
         this._expanded.notificationsRoom = this._settings.get_boolean('tall-notifications') && this._monitor ? room : null;
     }
@@ -1466,9 +1546,27 @@ export class Controller {
         return this._onBar ? this._topBar.height : HEADER_WITHOUT_BAR * scale;
     }
 
+    /** How near the island a dragged file opens the shelf (#148). */
+    _syncDragDistance() {
+        this._shelfHelper.dragDistance = this._settings.get_int('shelf-drag-distance');
+    }
+
+    /** Whether Isle is going for good (turned off, or removed), not being turned off and on again by GNOME as it
+     * reorders its extensions, nor for the lock screen. */
+    _leaving() {
+        const uuid = this._extension.uuid;
+        const listed = global.settings.get_strv('enabled-extensions').includes(uuid) &&
+            !global.settings.get_strv('disabled-extensions').includes(uuid) &&
+            !global.settings.get_boolean('disable-user-extensions');
+        return !listed || !this._extension.dir.query_exists(null);
+    }
+
     /** The island in Isle's black or in glass, the glass with GNOME's accent (see theme.js). */
     _syncTheme() {
         Theme.setTheme(this._settings.get_string('island-theme'), this._settings.get_int('glass-tint'));
+        Theme.setFollowed(this._bmsFollow?.look ?? null);
+        this._topBar?.refreshColors();
+        this._dock?.refresh();
         for (const island of [this._island, ...this._mirrors.map(mirror => mirror.island)])
             this._styleIsland(island);
         // An agent's alert glows in the new theme's colours on the copies too.
@@ -1485,16 +1583,20 @@ export class Controller {
     _styleIsland(island) {
         const see = Theme.translucent();
         // The controls follow the tint in three steps (CSS can't blend): clear, middle, and dark like GNOME's menus.
-        const tint = see && this._settings.get_string('island-theme') === 'glass'
-            ? this._settings.get_int('glass-tint') : 0;
+        const look = Theme.name();
+        // A followed look is shaded as the tint that lets as much light through.
+        const tint = !see ? 0 : look === 'glass' ? this._settings.get_int('glass-tint')
+            : look === 'followed' ? Math.round(100 * (1 - Theme.followedLight())) : 0;
         for (const [name, on] of [['isle-translucent', see], ['isle-accent-system', see && HAS_ACCENT],
-            ['isle-glass-mid', see && tint >= 34 && tint < 67], ['isle-glass-dark', see && tint >= 67]]) {
+            ['isle-glass-mid', see && tint >= 34 && tint < 67], ['isle-glass-dark', see && tint >= 67],
+            ['isle-crystal', see && look === 'crystal']]) {
             if (on)
                 island.add_style_class_name(name);
             else
                 island.remove_style_class_name(name);
         }
-        island.refreshTheme();
+        // Crystal is Isle's own glass, whole: only Glass and Clear Glass are handed to Blur My Shell.
+        island.refreshTheme(this._settings.get_boolean('blur-my-shell') && ['glass', 'clear'].includes(look));
     }
 
     /** Times the app in front while the Apps page's switch is on; clears when asked. */
@@ -1693,9 +1795,8 @@ export class Controller {
         return windows.filter(named).sort((a, b) => b.get_user_time() - a.get_user_time())[0] ?? null;
     }
 
-    /** Sizes and shapes the island for what it shows now: the assistant, the pages, an alert, or nothing. With
-     * `answer`, the assistant's answer came on: the island grows to it without bouncing (see `morph`). */
-    _render({answer = false} = {}) {
+    /** Sizes and shapes the island for what it shows now: the assistant, the pages, an alert, or nothing. */
+    _render() {
         if (this._destroying)
             return;
         // Several changes made as one (see `_renderOnce`): shown once they are all made.
@@ -1783,7 +1884,7 @@ export class Controller {
                 : this._footprint(this._compact);
             this._topBar.reserveWidth(span);
         }
-        this._island.morph(size, view, {gentle: answer && presentation === 'voice' && this._island.view === view});
+        this._island.morph(size, view);
         this._expanded.setActive(presentation === 'expanded');
         this._voice.setActive(presentation === 'voice');
         // A new alert under the pointer: its × shows (or not) at once.
@@ -1810,7 +1911,7 @@ export class Controller {
     _compactShape(compact, onBar) {
         const scale = uiScale();
         const top = onBar ? this._topBar.height : 0;
-        const inBar = onBar && this._settings.get_boolean('island-in-top-bar');
+        const inBar = onBar && this._insideBar;
         compact.inBar = this._compactInBar(onBar);
         const large = this._settings.get_string('open-size') === 'large';
         compact.large = large;
@@ -1847,7 +1948,7 @@ export class Controller {
      * none), in stage px. The bar's items must keep clear of it all (see TopBar `reserveWidth`). */
     _footprint(compact) {
         const pill = this._pillGapOn(true) !== null;
-        const inBar = this._settings.get_boolean('island-in-top-bar');
+        const inBar = this._insideBar;
         const shoulder = pill ? 0 : Math.round((inBar ? IN_BAR_SHOULDER : COMPACT_SHOULDER) * uiScale());
         return compact.preferredWidth + 2 * shoulder;
     }
@@ -2203,7 +2304,8 @@ export class Controller {
     _expandOnRest() {
         const [x, y] = global.get_pointer();
         this._later('expand', this._settings.get_int('hover-delay'), () => {
-            if (this._alertHoldsHover)
+            // Nor an alert held aside (see `AlertSwipe`): the pointer resting there is still dragging it.
+            if (this._alertHoldsHover || this._alertSwipe.busy)
                 return;
             const [nowX, nowY] = global.get_pointer();
             // The assistant still at work: its progress, rather than the pages (as a click does).
@@ -2266,6 +2368,8 @@ export class Controller {
 
     /** Closes, unless the pointer is on the shelf helper's window over the island, or the lyrics are pinned open. */
     _collapseUnlessHeld() {
+        if (this._quickSettings?.held)
+            return;
         // The shelf helper window covers the island; the pointer may be on it.
         if (this._shelfHelper.containsPointer()) {
             this._later('collapse', COLLAPSE_DELAY_MS, () => this._collapseUnlessHeld());
@@ -2300,6 +2404,13 @@ export class Controller {
         }
     }
 
+    /** The page of the closed island's sign under the pointer (the timer, the song, the call, the bell), if it has
+     * one to open: a click there opens that page rather than the one the island would pick. */
+    _pagePointedAt() {
+        const name = this._compact.pageUnder(...global.get_pointer());
+        return name && this._expanded.pageNamed(name) && !this._expanded.pageNamed(name).hidden ? name : null;
+    }
+
     /** What a click on the closed island does: an alert's own action, or else the island opens. */
     _openFromClosed() {
         // Clicking a notification opens it, like GNOME's banner did.
@@ -2321,7 +2432,7 @@ export class Controller {
             return Clutter.EVENT_STOP;
         }
         if (!this._expandWanted) {
-            this.expand();
+            this.expand(this._pagePointedAt());
             return Clutter.EVENT_STOP;
         }
         return Clutter.EVENT_PROPAGATE;
@@ -2792,16 +2903,24 @@ export class Controller {
             this._cancel('alert');
             return;
         }
+        // Nor while it is held aside (see `AlertSwipe`).
+        if (this._alertSwipe.busy) {
+            this._cancel('alert');
+            return;
+        }
         this._later('alert', alert.duration ?? 3000, () => this._dismissAlert(true));
     }
 
     /** Puts the alert away; with `showNext`, the next in line comes on. */
     _dismissAlert(showNext) {
         this._cancel('alert');
+        this._alertSwipe.reset();
+        const alert = this._alert;
         // Put away without an answer, it says so (an agent then asks in its terminal).
-        if (this._alert && !this._alert.answered)
-            this._alert.onDismissed?.();
+        if (alert && !alert.answered)
+            alert.onDismissed?.();
         this._alert = null;
+        alert?.onGone?.();
         if (showNext)
             this._nextAlert();
     }
@@ -2811,6 +2930,7 @@ export class Controller {
     _shelveAlert() {
         const alert = this._alert;
         this._cancel('alert');
+        this._alertSwipe.reset();
         this._alert = null;
         if (alert && !alert.transient && !alert.answered)
             this._queue.unshift(alert);
@@ -2882,11 +3002,13 @@ export class Controller {
             return this._mirrors.length ? true : [own];
         }
         // The volume, about every display: the island's display's is the island's wherever the pointer is, and GNOME
-        // shows its own on the other displays only, where the user may be looking (#66).
+        // shows its own on the other displays only, where the user may be looking (#66), unless told the island's
+        // is enough (#87).
         if (own === undefined && Main.layoutManager.monitors.length > 1)
             return false;
         this._postOsd(icon, label, level, maxLevel);
-        return Main.layoutManager.monitors.length > 1 && !this._mirrors.length ? [own] : true;
+        return Main.layoutManager.monitors.length > 1 && !this._mirrors.length &&
+            !this._settings.get_boolean('volume-island-only') ? [own] : true;
     }
 
     /** Shows an OSD as the island's alert. */
@@ -3085,7 +3207,7 @@ export class Controller {
 
     /** Runs `change`, which may ask to render several times over (the field, then the conversation above it), and
      * renders once after it: each render measures and lays out the island. */
-    _renderOnce(change, options = {}) {
+    _renderOnce(change) {
         if (this._renderHeld) {
             change();
             return;
@@ -3097,7 +3219,7 @@ export class Controller {
         } finally {
             this._renderHeld = false;
             if (this._renderWaits)
-                this._render(options);
+                this._render();
         }
     }
 
@@ -3372,11 +3494,11 @@ export class Controller {
             return;
         }
         this._voice.setState(state);
-        this._render({answer: true});
+        this._render();
         // New text is only measured right once styled; fit the island again then.
         this._later('voice-fit', ALERT_FIT_DELAY_MS, () => {
             if (this._presentation === 'voice')
-                this._render({answer: true});
+                this._render();
         });
         // Once answered, typing goes back to the windows; the answer closes on its own.
         if (state.phase === 'reply' || state.phase === 'error') {
@@ -3440,9 +3562,7 @@ export class Controller {
 
     /** The conversation changed; one brought back by Undo opens again. */
     _onHistory() {
-        // An answer joining the open conversation grows the island as the answer itself does (see `_render`).
-        const grew = this._history.length > this._voice.history.length;
-        this._renderOnce(() => this._voice.setHistory(this._history), {answer: grew});
+        this._renderOnce(() => this._voice.setHistory(this._history));
         // Laid out ahead once the island next rests closed (see `_warmUp`).
         this._chatCold = true;
         this._scheduleWarm();
@@ -3749,6 +3869,39 @@ export class Controller {
         }
     }
 
+    /** Change placement in place so a running activity keeps its view and the daemon stays connected. */
+    _syncStandalone() {
+        this._standalone = this._settings.get_boolean('standalone-island');
+        if (!this._standalone) {
+            this._leaveStandalone();
+            return;
+        }
+        if (this._restorePanel)
+            return;
+        this._quickSettings = new QuickSettingsLink(this);
+        this._edgeReveal = new EdgeReveal(this);
+        // Only release the work area once the replacement controls are ready.
+        this._restorePanel = hidePanel();
+        Main.overview.connectObject('showing', () => {
+            this._cancel('expand');
+            this._syncBarOverFullscreen();
+            if (this._expandWanted || this._voiceOpen)
+                this.collapse();
+        }, 'hidden', () => this._syncBarOverFullscreen(), this._island);
+        this._syncBarOverFullscreen();
+    }
+
+    _leaveStandalone() {
+        if (this._restorePanel) {
+            Main.overview.disconnectObject(this._island);
+            this._restorePanel();
+            this._restorePanel = null;
+        }
+        this._quickSettings?.destroy();
+        this._edgeReveal?.destroy();
+        this._quickSettings = this._edgeReveal = null;
+    }
+
     /** Turns Isle off: agents' asks go back to their terminals, then all it built is torn down. */
     destroy() {
         // Failed to start: what it built went then.
@@ -3772,6 +3925,7 @@ export class Controller {
             this._daemon.call('share', 'Stop');
         // What waits goes with Isle, never shown (a notification marked read, its sound played) as it goes.
         this._queue = [];
+        this._alertSwipe.destroy();
         Alerts.stopWatching();
         global.display.get_selection().disconnect(this._primaryChanged);
         Main.layoutManager.uiGroup.disconnect(this._panelAdded);
@@ -3808,6 +3962,7 @@ export class Controller {
         this._settingsChanged.forEach(id => this._settings.disconnect(id));
         Main.layoutManager.disconnect(this._monitorsChanged);
         this._panelBoxesChanged.forEach(([box, id]) => box.disconnect(id));
+        this._leaveStandalone();
         this._releaseScanout();
         this._osd.destroy();
         this._keyboard.destroy();
@@ -3828,7 +3983,12 @@ export class Controller {
         this._privacy.destroy();
         this._audio.destroy();
         this._notifications.destroy();
+        this._dock.destroy(this._leaving());
+        this._overviewBlur.destroy();
+        this._barItems.destroy();
         this._topBar.destroy();
+        this._bmsFollow.destroy();
+        Theme.setFollowed(null);
         this._daemon.destroy();
         this._settings = null;
         Format.release();
@@ -3889,10 +4049,14 @@ export class Controller {
         if (this._monitorsChanged)
             Main.layoutManager.disconnect(this._monitorsChanged);
         this._panelBoxesChanged?.forEach(([box, id]) => box.disconnect(id));
+        this._leaveStandalone();
         this._releaseScanout();
         for (const part of [this._osd, this._keyboard, this._reminders, this._installedApps])
             part?.destroy();
         this._shelfHelper?.destroy();
+        this._dock?.destroy(this._leaving());
+        for (const part of [this._overviewBlur, this._barItems, this._bmsFollow])
+            part?.destroy();
         // No island to answer agents' asks: they ask in their terminals.
         this._sayPresent(false);
         // The views are the island's once it is on screen (see `_buildIsland`); before, each goes by itself.

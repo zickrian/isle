@@ -8,7 +8,7 @@ pub const KEEP_DAYS: i64 = 400;
 /// At most this many events are kept; adding more drops the oldest.
 pub const CAPACITY: usize = 2000;
 /// A title is cut to this many characters.
-const MAX_TITLE_CHARS: usize = 200;
+pub const MAX_TITLE_CHARS: usize = 200;
 
 /// One event of Isle's own, as saved and as sent to the extension.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

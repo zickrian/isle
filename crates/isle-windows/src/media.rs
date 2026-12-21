@@ -163,6 +163,49 @@ pub fn song_lead(has_cover: bool, waited: std::time::Duration) -> SongLead {
     }
 }
 
+/// A player is read once more this long after it last said something changed: players say a change in steps (the
+/// title, then the cover, then that it plays), and the last step can come with no word of its own, or be read before
+/// the player has it in place.
+pub const SETTLE_AGAIN: std::time::Duration = std::time::Duration::from_millis(1000);
+
+/// When that one more read is due: once, SETTLE_AGAIN after the last change a player told of.
+#[derive(Debug, Default)]
+pub struct Settle {
+    due: Option<Instant>,
+}
+
+impl Settle {
+    /// A player told of a change at `now`.
+    pub fn told(&mut self, now: Instant) {
+        self.due = Some(now + SETTLE_AGAIN);
+    }
+
+    /// How long until the read is due; none with none to make.
+    pub fn wait(&self, now: Instant) -> Option<std::time::Duration> {
+        self.due.map(|due| due.saturating_duration_since(now))
+    }
+
+    /// The read made: none due until the next change.
+    pub fn done(&mut self) {
+        self.due = None;
+    }
+}
+
+/// How long to wait before asking Windows for its players again after it gave none (just after sign-in its media
+/// service may not be up yet): a second, doubling to half a minute at most.
+pub fn players_again(tries: u32) -> std::time::Duration {
+    std::time::Duration::from_secs(1u64 << tries.min(5)).min(std::time::Duration::from_secs(30))
+}
+
+/// The program file a player's app id names ("Spotify.exe"): Windows gives that for a desktop program that set no
+/// app id of its own, and the apps folder knows no app by it. None for an app id ("Spotify.Spotify", "MSEdge",
+/// "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic") or a full path (which names its icon as it is).
+pub fn program_of(app: &str) -> Option<&str> {
+    let lower = app.to_ascii_lowercase();
+    (lower.len() > ".exe".len() && lower.ends_with(".exe") && !app.contains(['\\', '/', '!', ':']))
+        .then_some(app)
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -196,6 +239,56 @@ mod tests {
             length_ms: 354_000.0,
             rate: 1.0,
             at: Instant::now(),
+        }
+    }
+
+    #[test]
+    fn a_player_is_read_once_more_after_its_last_change() {
+        let start = Instant::now();
+        let mut settle = Settle::default();
+        // Nothing told: nothing to wait for.
+        assert_eq!(settle.wait(start), None);
+        settle.told(start);
+        assert_eq!(settle.wait(start), Some(SETTLE_AGAIN));
+        // Another change meanwhile: from that one.
+        let later = start + Duration::from_millis(600);
+        settle.told(later);
+        assert_eq!(
+            settle.wait(start + SETTLE_AGAIN),
+            Some(Duration::from_millis(600))
+        );
+        // Made once, then none until the next change.
+        settle.done();
+        assert_eq!(settle.wait(later + SETTLE_AGAIN), None);
+        settle.told(later + SETTLE_AGAIN);
+        assert_eq!(settle.wait(later + SETTLE_AGAIN), Some(SETTLE_AGAIN));
+    }
+
+    #[test]
+    fn windows_is_asked_for_its_players_again_sooner_then_less_often() {
+        assert_eq!(players_again(0), Duration::from_secs(1));
+        assert_eq!(players_again(1), Duration::from_secs(2));
+        assert_eq!(players_again(4), Duration::from_secs(16));
+        assert_eq!(players_again(5), Duration::from_secs(30));
+        assert_eq!(players_again(u32::MAX), Duration::from_secs(30));
+    }
+
+    #[test]
+    fn a_desktop_program_s_player_is_named_by_its_file() {
+        assert_eq!(program_of("Spotify.exe"), Some("Spotify.exe"));
+        assert_eq!(program_of("foobar2000.EXE"), Some("foobar2000.EXE"));
+        for app in [
+            "",
+            ".exe",
+            "Spotify.Spotify",
+            "MSEdge",
+            "Chrome",
+            "Chrome._crx_abcdef",
+            "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic",
+            r"C:\Program Files\VideoLAN\VLC\vlc.exe",
+            "308046B0AF4A39CB",
+        ] {
+            assert_eq!(program_of(app), None, "{app}");
         }
     }
 

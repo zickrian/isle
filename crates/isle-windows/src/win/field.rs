@@ -142,6 +142,8 @@ pub struct FieldLook {
     /// Its words wrap by word onto at most this many lines (the field drawn as tall as they take), and what is typed
     /// must fit on them at this width (pixels); none: one line that scrolls.
     pub wrap: Option<(usize, f64)>,
+    /// Wrapped words past their most lines scroll to keep the caret in view, rather than being refused.
+    pub scrolls: bool,
 }
 
 const WHITE: [f64; 3] = [1.0, 1.0, 1.0];
@@ -163,6 +165,7 @@ impl FieldLook {
             selection: if glass { (accent, 0.6) } else { (WHITE, 0.28) },
             end: false,
             wrap: None,
+            scrolls: false,
         }
     }
 
@@ -192,6 +195,7 @@ impl FieldLook {
             selection: (accent, 0.5),
             end: false,
             wrap: None,
+            scrolls: false,
         }
     }
 
@@ -215,6 +219,7 @@ impl FieldLook {
             selection: if glass { (accent, 0.5) } else { (WHITE, 0.28) },
             end: true,
             wrap: None,
+            scrolls: false,
         }
     }
 }
@@ -242,6 +247,8 @@ pub struct Field {
     composing: bool,
     /// How far its words are scrolled to keep the caret in view (pixels).
     scroll: Cell<f64>,
+    /// The same down its lines, for wrapped words that scroll (`FieldLook::scrolls`).
+    scroll_down: Cell<f64>,
     shown: RefCell<Option<Shown>>,
 }
 
@@ -262,6 +269,7 @@ impl Field {
             caret_on: true,
             composing: false,
             scroll: Cell::new(0.0),
+            scroll_down: Cell::new(0.0),
             shown: RefCell::default(),
         }
     }
@@ -342,12 +350,16 @@ impl Field {
         let wrap = look
             .wrap
             .map(|(most, _)| (most, (inner.w - caret).max(1.0)));
+        let mut all = 1;
         let (text, lines) = match (words.is_empty(), wrap) {
             (true, _) => (None, 1),
             (false, Some((most, width))) => cx
                 .texts
                 .unkept_wrapped(cx.graphics, words, look.style, width)
-                .map_or((None, 1), |(text, lines)| (Some(text), lines.min(most))),
+                .map_or((None, 1), |(text, lines)| {
+                    all = lines;
+                    (Some(text), lines.min(most))
+                }),
             (false, None) => (cx.texts.unkept(cx.graphics, words, look.style).ok(), 1),
         };
         let line = match &text {
@@ -355,11 +367,20 @@ impl Field {
             _ => cx.line("", look.style).map(|t| t.height).unwrap_or(inner.h),
         };
         // Its lines centred down it: a box grown a line at a time keeps its first line where one line sits.
-        let y = inner.y + (inner.h - lines as f64 * line) / 2.0;
+        let top = inner.y + (inner.h - lines as f64 * line) / 2.0;
         let (caret_x, caret_y) = text
             .as_ref()
             .map(|t| point_of(t, words, self.edit.caret()))
             .unwrap_or((0.0, 0.0));
+        // More lines than it shows: typed in, the caret's line stays in view; at rest, they show from the first.
+        let mut down = 0.0;
+        if self.focused && look.scrolls && all > lines {
+            let room = (lines - 1) as f64 * line;
+            down = self.scroll_down.get().clamp(caret_y - room, caret_y);
+            down = down.clamp(0.0, (all - lines) as f64 * line);
+        }
+        self.scroll_down.set(down);
+        let y = top - down;
         // Typed in, the caret stays in view; at rest, the words show from their start. Wrapped, they never scroll.
         let mut scroll = 0.0;
         if self.focused && wrap.is_none() {
@@ -381,7 +402,12 @@ impl Field {
         }
         self.scroll.set(scroll.max(0.0));
         let x = inner.x - scroll;
-        clipped(cx, inner, || {
+        let view = if all > lines {
+            Rect::new(inner.x, top, inner.w, lines as f64 * line)
+        } else {
+            inner
+        };
+        clipped(cx, view, || {
             if let (true, Some(text)) = (self.focused && self.edit.has_selection(), &text) {
                 let (rgb, opacity) = look.selection;
                 for part in parts(text, words, self.edit.selection()) {
@@ -430,7 +456,7 @@ impl Field {
             x,
             y,
             line,
-            wrap: look.wrap.map(|(most, width)| {
+            wrap: look.wrap.filter(|_| !look.scrolls).map(|(most, width)| {
                 let words = width - cx.px(look.padding.0 + look.padding.1) - caret;
                 (most, words.max(1.0), look.style)
             }),

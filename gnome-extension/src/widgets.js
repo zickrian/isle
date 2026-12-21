@@ -17,7 +17,7 @@ import {BATTERY_COLORS, BATTERY_OUTLINE, batteryGeometry, batteryName, batterySt
     from './batteryRules.js';
 import {backgroundScale} from './pictureRules.js';
 import * as Theme from './theme.js';
-import {loudestOf, waveLevel} from './cavaCore.js';
+import {barLevels, loudestOf, waveLevel} from './cavaCore.js';
 
 let iconDir = null;
 /** Icons by name, made once: a GIcon never changes, and looking for the file is a disk access. */
@@ -460,8 +460,9 @@ export const Ring = GObject.registerClass({
             GObject.ParamFlags.READWRITE, 0, 1, 0),
     },
 }, class Ring extends St.Widget {
-    /** `size` in CSS pixels; `child` (a badge) sits in the middle and pops in with a sweep. */
-    _init({size, lineWidth = 2.5, color = [1, 1, 1], trackOpacity = 0.18, child = null}) {
+    /** `size` in CSS pixels; `child` (a badge) sits in the middle and pops in with a sweep; with `hand`, a hand from
+     * the middle points at the end of what is drawn, as a timer's dial, and the rest of the ring keeps its colour. */
+    _init({size, lineWidth = 2.5, color = [1, 1, 1], trackOpacity = 0.18, child = null, hand = false}) {
         super._init({
             layout_manager: new Clutter.BinLayout(),
             y_align: Clutter.ActorAlign.CENTER,
@@ -471,6 +472,7 @@ export const Ring = GObject.registerClass({
         this._lineWidth = lineWidth;
         this._color = color;
         this._trackOpacity = trackOpacity;
+        this._hand = hand;
         /** A sweep to run once on screen ({progress, delay}): off screen, ease() skips to the end. */
         this._pendingFill = null;
         this._sweeping = null;
@@ -604,7 +606,7 @@ export const Ring = GObject.registerClass({
         cr.setLineCap(1); // round
 
         // A track half as bright again on glass, which is lighter than black.
-        cr.setSourceRGBA(r, g, b, this._trackOpacity * (Theme.translucent() ? 1.5 : 1));
+        cr.setSourceRGBA(r, g, b, this._hand ? 0.34 : this._trackOpacity * (Theme.translucent() ? 1.5 : 1));
         cr.arc(width / 2, height / 2, radius, 0, 2 * Math.PI);
         cr.stroke();
 
@@ -612,6 +614,16 @@ export const Ring = GObject.registerClass({
             const start = -Math.PI / 2;
             cr.setSourceRGBA(r, g, b, 1);
             cr.arc(width / 2, height / 2, radius, start, start + this._progress * 2 * Math.PI);
+            cr.stroke();
+        }
+        if (this._hand) {
+            // From just off the middle to short of the ring, so neither end touches.
+            const angle = -Math.PI / 2 + this._progress * 2 * Math.PI;
+            const inner = radius - lineWidth;
+            cr.setSourceRGBA(r, g, b, 1);
+            cr.setLineWidth(lineWidth * 0.85);
+            cr.moveTo(width / 2 + Math.cos(angle) * inner * 0.12, height / 2 + Math.sin(angle) * inner * 0.12);
+            cr.lineTo(width / 2 + Math.cos(angle) * inner * 0.72, height / 2 + Math.sin(angle) * inner * 0.72);
             cr.stroke();
         }
         cr.$dispose();
@@ -784,6 +796,8 @@ class Bar extends St.Widget {
 
 /** One bar's width, as the stylesheet's `.isle-bar` has it (CSS px). */
 const BAR_WIDTH = 3;
+/** How much of the way to the music's newest levels the bars go each frame. */
+const BARS_EASE = 0.4;
 
 /** Equaliser bars that dance while music plays. */
 export const Bars = GObject.registerClass(
@@ -793,6 +807,7 @@ class Bars extends St.BoxLayout {
         super._init({style_class: 'isle-bars', y_align: Clutter.ActorAlign.CENTER});
         this._maxHeight = height;
         this._playing = false;
+        this._following = false;
         this._bars = [];
         /** Each bar's bounce: its scale goes `from` → `to` over `duration` ms from `start` (-1: the next frame). */
         this._bounces = [];
@@ -844,6 +859,23 @@ class Bars extends St.BoxLayout {
         return [0.45, 1, 0.7, 0.35, 0.8][index % 5];
     }
 
+    /** The music's levels (0..1 each, from cava) for the bars to stand as high as, or null to dance by themselves.
+     * Each call is a frame: the bars go part of the way there. */
+    set levels(levels) {
+        const following = Boolean(levels);
+        if (following !== this._following) {
+            this._following = following;
+            if (following)
+                this._stop();
+            else if (this._playing)
+                this._bars.forEach((_bar, index) => this._bounce(index));
+        }
+        if (!following || !this._playing || !this.mapped)
+            return;
+        const heights = barLevels(levels, this._bars.length);
+        this._bars.forEach((bar, index) => (bar.scale_y += (heights[index] - bar.scale_y) * BARS_EASE));
+    }
+
     /** Animates the bars. Costs a redraw per frame, so only use when visible. */
     set playing(playing) {
         if (playing === this._playing)
@@ -867,8 +899,8 @@ class Bars extends St.BoxLayout {
         const bounce = this._bounces[index];
         const bar = this._bars[index];
         const settings = St.Settings.get();
-        // With animations off the bars rest where they are.
-        bounce.on = this._playing && bar.mapped && settings.enable_animations;
+        // With animations off the bars rest where they are; following the music, they are moved by its frames.
+        bounce.on = this._playing && !this._following && bar.mapped && settings.enable_animations;
         if (bounce.on) {
             bounce.from = bar.scale_y;
             bounce.to = 0.25 + Math.random() * 0.75;
@@ -1224,6 +1256,27 @@ function roundedBox(cr, width, height, [topLeft, topRight, bottomRight, bottomLe
     cr.closePath();
 }
 
+/** Whether songs' covers are shown (Settings → Alerts → Music, #140), and the art alive to tell of a change. */
+let coversShown = true;
+const arts = new Set();
+
+/** Whether songs' covers are shown now. */
+export function coversAreShown() {
+    return coversShown;
+}
+
+/** Shows songs' covers, or the music note in their place, on every art there is and any made later. */
+export function setCoversShown(shown) {
+    if (coversShown === shown)
+        return;
+    coversShown = shown;
+    for (const art of arts)
+        art.setPath(art._wanted);
+}
+
+/** How many times an unreadable cover is looked at again, a second apart (see `Art._recheck`). */
+const COVER_RECHECKS = 10;
+
 /** Square cover art with rounded corners and a placeholder. */
 export const Art = GObject.registerClass({
     // The image changed; `showsIcon` may have too.
@@ -1238,8 +1291,13 @@ export const Art = GObject.registerClass({
         this._size = size;
         this._radius = radius;
         this._path = null;
+        /** The cover asked for, shown or not (see `setCoversShown`). */
+        this._wanted = '';
         /** `coverKey` of the cover shown: a player may write the next song's under the same name. */
         this._key = null;
+        /** Looks at an unreadable cover again (see `_recheck`), and how often it has for this path. */
+        this._recheckId = 0;
+        this._rechecks = 0;
         this._showsIcon = false;
         this._placeholder = new St.Icon({
             gicon: icon('isle-music'),
@@ -1250,8 +1308,12 @@ export const Art = GObject.registerClass({
         onUiScale(this, scale => this.set_size(this._size * scale, this._size * scale));
         /** The cover, drawn here rather than as St's `background-image` (see `Picture`). */
         this._picture = new Picture(this);
+        arts.add(this);
         this.connect('destroy', () => {
             this._destroyed = true;
+            if (this._recheckId)
+                GLib.source_remove(this._recheckId);
+            arts.delete(this);
             // Only one of them is a child at a time.
             for (const part of [this._placeholder, this._picture]) {
                 if (!part.get_parent())
@@ -1267,13 +1329,18 @@ export const Art = GObject.registerClass({
         this._placeholder.icon_size = iconSize(Math.round(size * 0.42));
         this._radius = radius;
         this._key = null;
-        this.setPath(this._path);
+        this.setPath(this._wanted);
     }
 
     setPath(path, keepPrevious = true) {
+        this._wanted = path;
+        if (!coversShown)
+            path = '';
         const key = coverKey(path);
         if (key === this._key)
             return;
+        if (path !== this._path)
+            this._rechecks = 0;
         this._path = path;
         this._key = key;
         if (!path) {
@@ -1283,8 +1350,29 @@ export const Art = GObject.registerClass({
         if (!keepPrevious)
             this._show(null);
         smallCover(path).then(cover => {
-            if (key === this._key && !this._destroyed)
+            if (key === this._key && !this._destroyed) {
                 this._show(cover, {unreadable: !cover});
+                if (!cover)
+                    this._recheck(key);
+            }
+        });
+    }
+
+    /** A player may name its cover's file before it has written it all: looked at again each second for a while,
+     * as nothing else says when it is done. A file written since has another `coverKey`. */
+    _recheck(key) {
+        if (this._recheckId || this._rechecks >= COVER_RECHECKS)
+            return;
+        this._rechecks++;
+        this._recheckId = GLib.timeout_add(GLib.PRIORITY_LOW, 1000, () => {
+            this._recheckId = 0;
+            if (this._key !== key)
+                return GLib.SOURCE_REMOVE;
+            if (coverKey(this._path) === key)
+                this._recheck(key);
+            else
+                this.setPath(this._wanted);
+            return GLib.SOURCE_REMOVE;
         });
     }
 

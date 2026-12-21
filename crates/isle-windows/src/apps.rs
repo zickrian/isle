@@ -299,6 +299,30 @@ pub fn kept_days(today: (i32, u32, u32)) -> Vec<String> {
     days_back(today, KEEP_DAYS)
 }
 
+/// A window of Windows' own shell, by its class: the desktop (shown with Win+D), or a part that comes to the front
+/// for a moment (the taskbar, its previews of an app's windows, its menus, Task View) and leaves the app before it
+/// the one in use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellPart {
+    Desktop,
+    Passing,
+}
+
+pub fn shell_part(class: &str) -> Option<ShellPart> {
+    match class {
+        "Progman" | "WorkerW" => Some(ShellPart::Desktop),
+        "Shell_TrayWnd"
+        | "Shell_SecondaryTrayWnd"
+        | "XamlExplorerHostIslandWindow"
+        | "TaskListThumbnailWnd"
+        | "MultitaskingViewFrame"
+        | "ForegroundStaging"
+        | "NotifyIconOverflowWindow"
+        | "TopLevelWindowForOverflowXamlIsland" => Some(ShellPart::Passing),
+        _ => None,
+    }
+}
+
 /// Programs that are Windows itself, never an app someone uses: the lock screen, Start and its search, the notification
 /// centre and quick settings, the touch keyboard and emoji panel.
 pub fn is_shell(file_name: &str) -> bool {
@@ -336,9 +360,104 @@ pub fn name_from_path(path: &str) -> String {
     }
 }
 
+/// A bar's white on glass, by the app's place in the list: the most used the brightest.
+const GLASS_SHADES: [f64; 4] = [1.0, 0.78, 0.6, 0.45];
+
+/// The colour an icon is mostly: the mean of its opaque, coloured pixels, each counted by how vivid it is, and
+/// lifted to read on black; None for an icon with none (grey, black or white). `pixels` are premultiplied BGRA.
+pub fn icon_color(pixels: &[u8]) -> Option<[u8; 3]> {
+    let (mut sums, mut weight) = ([0.0f64; 3], 0.0f64);
+    for pixel in pixels.as_chunks::<4>().0 {
+        let alpha = f64::from(pixel[3]);
+        if alpha < 128.0 {
+            continue;
+        }
+        let straight = |channel: u8| (f64::from(channel) * 255.0 / alpha).min(255.0);
+        let (b, g, r) = (straight(pixel[0]), straight(pixel[1]), straight(pixel[2]));
+        let most = r.max(g).max(b);
+        let vivid = most - r.min(g).min(b);
+        // Near grey or near black: not the icon's colour.
+        if vivid < 40.0 || most < 60.0 {
+            continue;
+        }
+        for (sum, channel) in sums.iter_mut().zip([r, g, b]) {
+            *sum += channel * vivid;
+        }
+        weight += vivid;
+    }
+    if weight <= 0.0 {
+        return None;
+    }
+    let color = sums.map(|sum| sum / weight);
+    // As bright as a bar on black needs: its strongest channel at 200 at least, its hue kept.
+    let lift = (200.0 / color.iter().copied().fold(1.0, f64::max)).max(1.0);
+    Some(color.map(|channel| (channel * lift).round().min(255.0) as u8))
+}
+
+/// A bar's colour and opacity: the app's own on black (white without one), white on glass, dimmer down the list
+/// (`place` from 0).
+pub fn bar_color(color: Option<[u8; 3]>, place: usize, glass: bool) -> ([u8; 3], f64) {
+    if glass {
+        ([255; 3], GLASS_SHADES[place.min(GLASS_SHADES.len() - 1)])
+    } else {
+        (color.unwrap_or([255; 3]), 1.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_own_shell_is_told_by_its_class() {
+        assert_eq!(shell_part("Progman"), Some(ShellPart::Desktop));
+        assert_eq!(shell_part("WorkerW"), Some(ShellPart::Desktop));
+        for passing in [
+            "Shell_TrayWnd",
+            "Shell_SecondaryTrayWnd",
+            "XamlExplorerHostIslandWindow",
+            "TaskListThumbnailWnd",
+            "MultitaskingViewFrame",
+        ] {
+            assert_eq!(shell_part(passing), Some(ShellPart::Passing), "{passing}");
+        }
+        // Apps' own windows, File Explorer's among them, and a Store app's frame.
+        for app in [
+            "Chrome_WidgetWin_1",
+            "CabinetWClass",
+            "ApplicationFrameWindow",
+            "",
+        ] {
+            assert_eq!(shell_part(app), None, "{app}");
+        }
+    }
+
+    #[test]
+    fn an_icon_is_the_colour_of_its_vivid_pixels() {
+        // BGRA: a red, a white, a grey and a clear blue.
+        let pixels = [
+            [30, 40, 230, 255],
+            [255, 255, 255, 255],
+            [90, 90, 90, 255],
+            [0, 0, 0, 0],
+        ]
+        .concat();
+        assert_eq!(icon_color(&pixels), Some([230, 40, 30]));
+        // A dark colour is lifted to read on black, its hue kept.
+        assert_eq!(icon_color(&[100, 60, 20, 255]), Some([40, 120, 200]));
+        // Premultiplied pixels are read as their own colour.
+        assert_eq!(icon_color(&[50, 30, 10, 128]), Some([40, 120, 200]));
+        assert_eq!(icon_color(&[120, 120, 120, 255, 0, 0, 0, 255]), None);
+        assert_eq!(icon_color(&[0, 0, 20, 20]), None);
+    }
+
+    #[test]
+    fn bars_take_the_apps_colour_on_black_and_four_whites_on_glass() {
+        assert_eq!(bar_color(Some([10, 20, 30]), 3, false), ([10, 20, 30], 1.0));
+        assert_eq!(bar_color(None, 0, false), ([255; 3], 1.0));
+        assert_eq!(bar_color(Some([10, 20, 30]), 0, true), ([255; 3], 1.0));
+        assert_eq!(bar_color(None, 9, true), bar_color(None, 3, true));
+    }
 
     fn app(id: &str) -> App {
         App {

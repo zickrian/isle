@@ -659,6 +659,17 @@ impl Follow {
     }
 }
 
+/// The line under a call's name: what kind it is, and the app it runs in unless that is its name already
+/// ("Voice call \u{b7} Chrome"; `_sync`).
+pub fn kind(video: bool, name: &str, app: &str) -> String {
+    let kind = if video { "Video call" } else { "Voice call" };
+    if app.is_empty() || app == name {
+        kind.into()
+    } else {
+        format!("{kind} \u{b7} {app}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -669,6 +680,16 @@ mod tests {
             title: title.to_owned(),
             focused,
         }
+    }
+
+    #[test]
+    fn the_kind_names_the_app_a_service_runs_in() {
+        assert_eq!(
+            kind(false, "Google Meet", "Chrome"),
+            "Voice call \u{b7} Chrome"
+        );
+        assert_eq!(kind(true, "Zoom", "Zoom"), "Video call");
+        assert_eq!(kind(true, "Zoom", ""), "Video call");
     }
 
     #[test]

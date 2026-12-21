@@ -42,7 +42,7 @@ pub enum Shape {
 pub enum Look {
     #[default]
     Black,
-    /// The desktop showing through, blurred, `glass_tint` from clear (0) to dark (100). GNOME's Clear Glass
+    /// The desktop showing through clear glass, blurred. GNOME's Clear Glass
     /// ("clear", which a settings file may still say) is Glass here.
     #[serde(alias = "clear")]
     Glass,
@@ -84,7 +84,8 @@ pub enum UsageLayout {
 #[serde(default)]
 pub struct Settings {
     pub look: Look,
-    pub glass_tint: u8,
+    /// The glass from dark (0) to light (100, GNOME's Crystal, as it comes), in steps of 5.
+    pub glass_light: u8,
     pub shape: Shape,
     /// The second and third activities in pills of their own at the closed island's right edge (GNOME's
     /// `split-pills`; only with the pill shape).
@@ -106,15 +107,22 @@ pub struct Settings {
     pub island_clock: bool,
     /// The day before the time on the closed island ("Thu 26").
     pub show_date: bool,
-    /// Isle's own Do Not Disturb, the Notifications page's bell (Windows lets no app switch its own): new
-    /// notifications wait in the list rather than show on the island.
-    pub notifications_muted: bool,
     /// The top of the island's display kept for it (Windows' own way, as the taskbar keeps its edge): windows,
     /// maximised or snapped, start below the closed island rather than under it. Off at first.
     pub reserve_top: bool,
     /// That strip from see-through glass (0, as it always was) to black (100) for a black notch to blend into, in
     /// steps of 5 (GNOME's `top-bar-opacity`).
     pub top_bar_opacity: u8,
+    /// What that strip shows beside the island (while it is kept): the app in front at its left; the microphone in
+    /// use, the volume, the network, the battery, and the date and time at its right. Each can be turned off, and all of them with `top_bar`.
+    pub top_bar: bool,
+    pub bar_app: bool,
+    pub bar_network: bool,
+    pub bar_battery: bool,
+    /// The sound's volume (its speaker, slashed while muted), and the microphone while an app uses it.
+    pub bar_volume: bool,
+    pub bar_microphone: bool,
+    pub bar_clock: bool,
     /// Opening when the pointer rests on it, after `hover_delay_ms`.
     pub open_on_hover: bool,
     pub hover_delay_ms: u32,
@@ -124,6 +132,8 @@ pub struct Settings {
     pub song_title: bool,
     /// A new song shows for a moment as it starts (`track-peek`).
     pub new_song_alert: bool,
+    /// Songs' covers are shown (GNOME's `album-covers`); off, a music note stands where one would be.
+    pub album_covers: bool,
     /// Resting the pointer on a tab turns to its page (`hover-tabs`).
     pub hover_tabs: bool,
     /// Alerts over a full-screen app, the island hidden again between them (`alerts-over-fullscreen`).
@@ -255,7 +265,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             look: Look::Black,
-            glass_tint: 0,
+            glass_light: 100,
             shape: Shape::Notch,
             clock_format: ClockFormat::Windows,
             clock_seconds: crate::clock::Seconds::System,
@@ -263,13 +273,20 @@ impl Default for Settings {
             island_clock: true,
             reserve_top: false,
             top_bar_opacity: 0,
-            notifications_muted: false,
+            top_bar: false,
+            bar_app: true,
+            bar_network: true,
+            bar_battery: true,
+            bar_volume: true,
+            bar_microphone: true,
+            bar_clock: true,
             show_date: false,
             open_on_hover: true,
             hover_delay_ms: 120,
             hide_in_fullscreen: true,
             song_title: false,
             new_song_alert: true,
+            album_covers: true,
             hover_tabs: false,
             alerts_over_fullscreen: false,
             reveal_in_fullscreen: false,
@@ -357,8 +374,8 @@ impl Settings {
     /// From `text`: what it has, the rest at its defaults; anything that isn't settings, all at their defaults.
     pub fn parse(text: &str) -> Self {
         let mut settings = Self::read(without_bom(text));
-        settings.glass_tint = settings.glass_tint.min(100);
         settings.top_bar_opacity = top_bar(settings.top_bar_opacity);
+        settings.glass_light = top_bar(settings.glass_light);
         // The schema's ranges.
         settings.hover_delay_ms = settings.hover_delay_ms.clamp(60, 1000);
         settings.auto_hide_delay_s = settings.auto_hide_delay_s.clamp(1, 60);
@@ -611,11 +628,12 @@ mod tests {
         // A look this Isle doesn't know (a newer one's, or a slip by hand) takes its default; the rest is kept, and
         // unknown keys, including the legacy size string, are kept on save.
         let settings = Settings::parse(
-            r#"{"shape": "pill", "glass_tint": 250, "colour": "teal", "look": "neon", "size": "large", "show_date": 3}"#,
+            r#"{"shape": "pill", "glass_tint": 40, "colour": "teal", "look": "neon", "size": "large", "show_date": 3}"#,
         );
         assert_eq!(settings.look, Look::Black);
         assert_eq!(settings.shape, Shape::Pill);
-        assert_eq!(settings.glass_tint, 100);
+        // An older Isle's glass tint is no setting any more: kept as any unknown key.
+        assert_eq!(settings.newer.get("glass_tint"), Some(&40.into()));
         assert!(!settings.show_date);
         assert_eq!(settings.newer.get("colour"), Some(&"teal".into()));
         let text = serde_json::to_string(&settings).unwrap();
@@ -623,6 +641,13 @@ mod tests {
         assert_eq!(Settings::parse(&text), settings);
         assert_eq!(Settings::parse("not json"), Settings::default());
         assert_eq!(Settings::parse("[1, 2]"), Settings::default());
+        // The top bar is the user's to turn on: off as Isle comes and over an older Isle's file, the island's clock
+        // on; turned on, it stays on.
+        let older = Settings::parse(r#"{"reserve_top": false, "shape": "pill"}"#);
+        assert!(!older.reserve_top && !older.top_bar && older.island_clock);
+        let new = Settings::default();
+        assert!(!new.top_bar && new.island_clock);
+        assert!(Settings::parse(r#"{"top_bar": true}"#).top_bar);
         let marks = Settings::parse(r#"{"usage_warn": 120, "usage_critical": 60}"#);
         assert_eq!((marks.usage_warn, marks.usage_critical), (99, 99));
         // From before the agents' switches: on, as GNOME's are by default.
@@ -641,6 +666,10 @@ mod tests {
             Settings::parse(r#"{"reserve_top": true}"#).top_bar_opacity,
             0
         );
+        // From before the strip showed anything: what it shows now, each part on.
+        let old = Settings::parse(r#"{"reserve_top": true}"#);
+        assert!(!old.top_bar && old.bar_app && old.bar_network && old.bar_battery && old.bar_clock);
+        assert!(!Settings::parse(r#"{"top_bar": false}"#).top_bar);
         assert_eq!(
             Settings::parse(r#"{"top_bar_opacity": 37}"#).top_bar_opacity,
             35
@@ -659,7 +688,7 @@ mod tests {
     fn a_list_keeps_its_good_items_and_a_number_comes_within_range() {
         let settings = Settings::parse(
             r#"{"clipboard_ignored_apps": ["Mine.exe", 5, "Other.exe"], "shortcuts": {"music": "Ctrl+Alt+M", "focus": 1},
-                "glass_tint": 300, "usage_warn": 300, "hover_delay_ms": -5, "auto_hide_delay_s": 7.6, "shape": "pill"}"#,
+                "usage_warn": 300, "hover_delay_ms": -5, "auto_hide_delay_s": 7.6, "shape": "pill"}"#,
         );
         assert_eq!(settings.clipboard_ignored_apps, ["Mine.exe", "Other.exe"]);
         assert_eq!(
@@ -668,12 +697,11 @@ mod tests {
         );
         assert_eq!(
             (
-                settings.glass_tint,
                 settings.usage_warn,
                 settings.hover_delay_ms,
                 settings.auto_hide_delay_s
             ),
-            (100, 99, 60, 8)
+            (99, 60, 8)
         );
         assert_eq!(settings.shape, Shape::Pill);
     }
@@ -685,6 +713,9 @@ mod tests {
         // And no second pill, no capture button: off until said (as GNOME's).
         assert!(!settings.split_pills);
         assert!(!settings.capture_button);
+        // Covers show until switched off.
+        assert!(settings.album_covers);
+        assert!(!Settings::parse(r#"{"album_covers": false}"#).album_covers);
         assert!(!settings.icon_only_tabs);
         assert!(Settings::parse(r#"{"icon_only_tabs": true}"#).icon_only_tabs);
         assert!(settings.tall_notifications);
@@ -736,8 +767,8 @@ mod tests {
 
     #[test]
     fn gnome_s_clear_look_is_read_as_glass_and_never_written() {
-        let settings = Settings::parse(r#"{"look": "clear", "glass_tint": 30}"#);
-        assert_eq!((settings.look, settings.glass_tint), (Look::Glass, 30));
+        let settings = Settings::parse(r#"{"look": "clear"}"#);
+        assert_eq!(settings.look, Look::Glass);
         let text = serde_json::to_string(&settings).unwrap();
         assert!(text.contains(r#""look":"glass""#), "{text}");
         for look in [Look::Black, Look::Glass] {
@@ -788,13 +819,26 @@ mod tests {
     }
 
     #[test]
+    fn a_file_from_a_build_with_the_dock_is_read_whole() {
+        // The dock was in builds before 1.9.0 and is gone: its keys are kept as any unknown one, and nothing else
+        // in such a file falls back to its default.
+        let text = r#"{"dock": true, "dock_look": "glass", "dock_glass_light": 40, "top_bar": true, "shape": "pill"}"#;
+        let settings = Settings::parse(text);
+        assert!(settings.top_bar);
+        assert_eq!(settings.shape, Shape::Pill);
+        assert_eq!(settings.newer.get("dock"), Some(&true.into()));
+        assert_eq!(settings.newer.get("dock_look"), Some(&"glass".into()));
+        let saved = serde_json::to_string(&settings).unwrap();
+        assert_eq!(Settings::parse(&saved), settings);
+    }
+
+    #[test]
     fn saved_settings_read_back_the_same() {
         let dir =
             std::env::temp_dir().join(format!("isle-windows-settings-{}", std::process::id()));
         let path = dir.join("settings.json");
         let settings = Settings {
             look: Look::Glass,
-            glass_tint: 40,
             clock_format: ClockFormat::Twelve,
             ..Settings::default()
         };
@@ -913,6 +957,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_file_that_cannot_be_read_is_never_saved_over() {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("isle-windows-locked-{}", std::process::id()));

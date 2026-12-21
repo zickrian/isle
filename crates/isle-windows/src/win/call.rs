@@ -97,6 +97,8 @@ pub struct Now {
     pub since: Instant,
     /// Its service ("Google Meet") once its window named one, else its app's name (call.js's `name`).
     pub name: String,
+    /// Its app's name, as the Start menu names it ("Chrome").
+    pub app: String,
     /// Its window (0: none known).
     pub window: isize,
     /// The camera on too: a video call.
@@ -1032,6 +1034,7 @@ impl Worker {
                     .service
                     .map(str::to_owned)
                     .unwrap_or_else(|| call.name.clone()),
+                app: call.name.clone(),
                 window: self.follow.window.unwrap_or(0),
                 video: self.video,
                 muted: self.muted,

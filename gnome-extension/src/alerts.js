@@ -2,6 +2,7 @@
 // Copyright (C) 2026 zickrian
 
 import GLib from 'gi://GLib';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 
 import * as Format from './format.js';
 import * as Playback from './playback.js';
@@ -27,7 +28,7 @@ const ANSWER_MAX_DURATION = 8000;
 /** A critical notification stays this long once someone is there to see it. */
 const CRITICAL_DURATION = 20000;
 
-/** A battery on its side; the ring around it shows the level. */
+/** A battery on its side. */
 function batteryIcon(percent) {
     return percent <= LOW_BATTERY ? 'isle-battery-low-symbolic' : 'isle-battery-symbolic';
 }
@@ -107,15 +108,11 @@ export function capsLock(on) {
 /** A `SystemEvent` from the daemon, or null if it is not worth showing. */
 export function system(event) {
     switch (event.kind) {
-    // Charging and battery alerts: a ring that sweeps up to the
-    // charge level around a bolt, with the percentage large on the right.
+    // Charging and battery alerts: a bolt or a battery in its colour, with the percentage large on the right.
     case 'power':
         return {
             key: 'power',
             icon: event.plugged ? 'isle-bolt' : batteryIcon(event.percent),
-            motion: event.plugged ? 'pulse' : undefined,
-            ringIconSize: event.plugged ? undefined : 14,
-            ring: event.percent / 100,
             title: event.plugged ? 'Charging' : 'On battery',
             subtitle: event.plugged ? 'Charger connected' : 'Charger disconnected',
             value: percentText(event.percent),
@@ -126,8 +123,6 @@ export function system(event) {
         return {
             key: 'power',
             icon: batteryIcon(event.percent),
-            ringIconSize: 14,
-            ring: event.percent / 100,
             title: 'Low battery',
             subtitle: 'Plug in your charger soon',
             value: percentText(event.percent),
@@ -138,8 +133,6 @@ export function system(event) {
         return {
             key: 'power',
             icon: 'isle-bolt',
-            motion: 'pulse',
-            ring: 1,
             title: 'Fully charged',
             subtitle: 'You can unplug your charger',
             value: '100%',
@@ -165,7 +158,6 @@ export function system(event) {
         return {
             key: `bluetooth:${device.path}`,
             icon: deviceIcon(device.icon),
-            ring: battery !== null ? battery / 100 : null,
             title: device.name,
             subtitle: event.connected ? 'Connected' : 'Disconnected',
             value: battery !== null ? percentText(battery) : null,
@@ -173,13 +165,12 @@ export function system(event) {
             duration: STATUS_DURATION,
         };
     }
-    // As the laptop's low battery, its level in a red ring round the device.
+    // As the laptop's low battery: the device in red, its level beside it.
     case 'bluetooth_low': {
         const {device} = event;
         return {
             key: `bluetooth:${device.path}`,
             icon: deviceIcon(device.icon),
-            ring: device.battery / 100,
             title: device.name,
             subtitle: 'Low battery',
             value: percentText(device.battery),
@@ -327,6 +318,11 @@ export function notification(item, urgent, seconds, {onShown, onSeen, onWithdraw
             if (!withdrawn.has(item))
                 onSeen();
         },
+        // A transient one goes with its alert, as with GNOME's banner: it was not to be kept in the list.
+        onGone: () => {
+            if (item.isTransient && !withdrawn.has(item))
+                item.destroy(MessageTray.NotificationDestroyedReason.EXPIRED);
+        },
         appIcon: true,
         gicon: notificationIcon(item),
         icon: 'dialog-information-symbolic',
@@ -375,7 +371,7 @@ function limitName(window) {
  * reads; a white mark (OpenAI's, Grok's) stands on a badge of its AI's colour. */
 const COLOURED_MARKS = ['isle-claude', 'isle-agy'];
 
-/** An AI plan limit nears its end: the provider's logo in a ring of the share, "86%" beside it. */
+/** An AI plan limit nears its end: the provider's logo, "86%" beside it. */
 export function usage(provider, window, percent, resetsAt, critical) {
     const at = GLib.DateTime.new_from_unix_local(Math.floor(resetsAt / 1000));
     // Within the next 20 hours (later today or tomorrow morning), the time alone; later, with the day.
@@ -390,7 +386,6 @@ export function usage(provider, window, percent, resetsAt, critical) {
         key: `usage:${provider}:${window}`,
         icon: mark,
         plainBadge: COLOURED_MARKS.includes(mark),
-        ring: Math.min(1, percent / 100),
         title: provider,
         subtitle: resetsAt > 0 ? `${limitName(window)} · resets ${when}` : limitName(window),
         value: percentText(percent),

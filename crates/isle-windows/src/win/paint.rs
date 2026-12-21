@@ -218,12 +218,65 @@ pub fn fill(
     Ok(())
 }
 
+/// `rgb` from alpha `alphas.0` at y `from` to `alphas.1` at y `to` (pixels), each kept past its end.
+fn fade(
+    context: &ID2D1DeviceContext5,
+    rgb: [f64; 3],
+    alphas: (f64, f64),
+    (from, to): (f64, f64),
+) -> Result<ID2D1LinearGradientBrush> {
+    let stop = |position: f32, alpha: f64| D2D1_GRADIENT_STOP {
+        position,
+        color: shown(color(rgb[0], rgb[1], rgb[2], alpha)),
+    };
+    let stops = [stop(0.0, alphas.0), stop(1.0, alphas.1)];
+    unsafe {
+        let target: ID2D1RenderTarget = context.cast()?;
+        let collection =
+            target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+        context.CreateLinearGradientBrush(
+            &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: Vector2 {
+                    x: 0.0,
+                    y: from as f32,
+                },
+                endPoint: Vector2 {
+                    x: 0.0,
+                    y: to as f32,
+                },
+            },
+            None,
+            &collection,
+        )
+    }
+}
+
+/// Glass's light falling in over `shape`: white, `alpha` at y `from`, gone by `to` (pixels).
+pub fn sheen(
+    context: &ID2D1DeviceContext5,
+    shape: &ID2D1Geometry,
+    alpha: f64,
+    from: f64,
+    to: f64,
+) -> Result<()> {
+    if alpha <= 0.0 || to <= from {
+        return Ok(());
+    }
+    unsafe {
+        let brush = fade(context, [1.0; 3], (alpha, 0.0), (from, to))?;
+        context.FillGeometry(shape, &brush, None);
+    }
+    Ok(())
+}
+
 /// A rim of light: its colour, its alpha at the `top` and the `bottom` of the gradient running from `from` to `to`
-/// (y, pixels), and no rim above `skip` (the screen's top edge, which a notch runs along).
+/// (y, pixels), no rim above `skip` (the screen's top edge, which a notch runs along), and how strong the soft
+/// light inside it is (thick glass's edge; none at 0).
 pub struct Rim {
     pub rgb: [f64; 3],
     pub top: f64,
     pub bottom: f64,
+    pub glow: f64,
     pub from: f64,
     pub to: f64,
     pub skip: f64,
@@ -240,38 +293,13 @@ pub fn rim(
         rgb,
         top,
         bottom,
+        glow,
         from,
         to,
         skip,
     } = *rim;
     unsafe {
-        let stops = [
-            D2D1_GRADIENT_STOP {
-                position: 0.0,
-                color: shown(color(rgb[0], rgb[1], rgb[2], top)),
-            },
-            D2D1_GRADIENT_STOP {
-                position: 1.0,
-                color: shown(color(rgb[0], rgb[1], rgb[2], bottom)),
-            },
-        ];
-        let target: ID2D1RenderTarget = context.cast()?;
-        let collection =
-            target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
-        let brush = context.CreateLinearGradientBrush(
-            &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                startPoint: Vector2 {
-                    x: 0.0,
-                    y: from as f32,
-                },
-                endPoint: Vector2 {
-                    x: 0.0,
-                    y: to as f32,
-                },
-            },
-            None,
-            &collection,
-        )?;
+        let brush = fade(context, rgb, (top, bottom), (from, to))?;
         // Twice as wide, kept within the shape: one pixel inside its edge, as GNOME's.
         context.PushAxisAlignedClip(
             &D2D_RECT_F {
@@ -282,7 +310,15 @@ pub fn rim(
             },
             D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
         );
+        // The soft light first, in two steps fading inwards (5 and 2.5 pixels deep), as bright as the rim is there.
+        let soft = (glow > 0.0)
+            .then(|| fade(context, rgb, (glow * top, glow * bottom), (from, to)).ok())
+            .flatten();
         within(context, shape, 1.0, || {
+            if let Some(soft) = &soft {
+                context.DrawGeometry(shape, soft, (10.0 * scale) as f32, None);
+                context.DrawGeometry(shape, soft, (5.0 * scale) as f32, None);
+            }
             context.DrawGeometry(shape, &brush, (2.0 * scale) as f32, None)
         });
         context.PopAxisAlignedClip();
@@ -802,6 +838,49 @@ pub fn ring(
     Ok(())
 }
 
+/// A clock's hand `length` pixels from (`cx`, `cy`) towards where `fraction` of the way round from the top is,
+/// `line` thick with round ends.
+pub fn hand(
+    context: &ID2D1DeviceContext5,
+    cx: f64,
+    cy: f64,
+    length: f64,
+    line: f64,
+    fraction: f64,
+    ink: D2D1_COLOR_F,
+) -> Result<()> {
+    use windows::Win32::Graphics::Direct2D::{
+        D2D1_CAP_STYLE_ROUND, D2D1_STROKE_STYLE_PROPERTIES1, ID2D1Factory1,
+    };
+    let angle = fraction.clamp(0.0, 1.0) * std::f64::consts::TAU;
+    unsafe {
+        let brush = solid(context, ink)?;
+        let factory: ID2D1Factory1 = context.GetFactory()?.cast()?;
+        let style = factory.CreateStrokeStyle(
+            &D2D1_STROKE_STYLE_PROPERTIES1 {
+                startCap: D2D1_CAP_STYLE_ROUND,
+                endCap: D2D1_CAP_STYLE_ROUND,
+                ..Default::default()
+            },
+            None,
+        )?;
+        context.DrawLine(
+            Vector2 {
+                x: cx as f32,
+                y: cy as f32,
+            },
+            Vector2 {
+                x: (cx + length * angle.sin()) as f32,
+                y: (cy - length * angle.cos()) as f32,
+            },
+            &brush,
+            line as f32,
+            &style,
+        );
+    }
+    Ok(())
+}
+
 /// A filled circle `radius` pixels round (`cx`, `cy`).
 pub fn circle(
     context: &ID2D1DeviceContext5,
@@ -936,6 +1015,25 @@ pub fn gradient_pill(
         radius,
         ((left, y), (left, y + height)),
         (top, bottom),
+    )
+}
+
+/// A rounded rectangle going from `from` to `to` across the part of its width between `span.0` and `span.1`
+/// (each 0 at its left, 1 at its right), `from` before it and `to` after.
+pub fn sideways_pill(
+    context: &ID2D1DeviceContext5,
+    bounds: [f64; 4],
+    radius: f64,
+    span: (f64, f64),
+    (from, to): (D2D1_COLOR_F, D2D1_COLOR_F),
+) -> Result<()> {
+    let [left, y, width, _] = bounds;
+    fill_fading(
+        context,
+        bounds,
+        radius,
+        ((left + width * span.0, y), (left + width * span.1, y)),
+        (from, to),
     )
 }
 

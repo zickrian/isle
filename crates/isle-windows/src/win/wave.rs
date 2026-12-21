@@ -49,6 +49,9 @@ pub struct Wave {
     window: usize,
     /// The thread hearing now: told to stop through this.
     stop: Option<Arc<AtomicBool>>,
+    /// Whether that thread still runs: it ends by itself when hearing fails, and the page's feed then never fills
+    /// again (a plain line under a song that plays) unless it is started anew.
+    alive: Arc<AtomicBool>,
     failed_at: Arc<Mutex<Option<Instant>>>,
 }
 
@@ -57,6 +60,7 @@ impl Wave {
         Self {
             window: hwnd.0 as usize,
             stop: None,
+            alive: Arc::default(),
             failed_at: Arc::default(),
         }
     }
@@ -76,13 +80,25 @@ impl Wave {
         let feed = Feed::default();
         let (window, failed_at) = (self.window, self.failed_at.clone());
         let (stopped, slot) = (stop.clone(), feed.clone());
+        // A new flag for each thread: one told to stop may end after the next has started.
+        self.alive = Arc::new(AtomicBool::new(true));
+        let alive = self.alive.clone();
         std::thread::Builder::new()
             .name("isle-wave".into())
             .stack_size(256 * 1024)
-            .spawn(move || run(window, &stopped, &slot, &failed_at))
+            .spawn(move || {
+                run(window, &stopped, &slot, &failed_at);
+                alive.store(false, Ordering::Relaxed);
+                tell(window);
+            })
             .ok()?;
         self.stop = Some(stop);
         Some(feed)
+    }
+
+    /// Whether a thread hears now.
+    fn hearing(&self) -> bool {
+        self.stop.is_some() && self.alive.load(Ordering::Relaxed)
     }
 
     /// Stops hearing: the thread ends within a frame.
@@ -114,9 +130,8 @@ fn run(
     {
         *at = Some(Instant::now());
     }
-    let had = feed.lock().ok().and_then(|mut slot| slot.take()).is_some();
-    if had {
-        tell(window);
+    if let Ok(mut slot) = feed.lock() {
+        *slot = None;
     }
 }
 
@@ -405,7 +420,9 @@ impl App {
         let wanted = self.settings.seekbar_wave
             && self.island.shows(Kind::Music)
             && self.island.music.ticks();
-        if wanted == self.island.music.feed.is_some() {
+        // Hearing that ended by itself (it failed) is started again, after its pause (`Wave::start`).
+        let hearing = self.island.music.feed.is_some() && self.wave.hearing();
+        if wanted == hearing {
             return;
         }
         if wanted {
@@ -421,6 +438,9 @@ impl App {
 
     /// The wave started moving (its first levels) or stopped: drawn, and on each frame while it moves.
     pub(super) fn wave_message(&mut self) {
+        if !self.wave.hearing() {
+            self.island.music.feed = None;
+        }
         if !self.island.moving() {
             let _ = self.island.draw(&self.graphics);
         }

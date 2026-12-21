@@ -89,6 +89,7 @@ export const ExpandedView = GObject.registerClass({
         'voice-requested': {},
         // The gear by the clock: Isle's settings.
         'settings-requested': {},
+        'quick-settings-requested': {},
         'capture-requested': {},
     },
 }, class ExpandedView extends St.BoxLayout {
@@ -142,7 +143,8 @@ export const ExpandedView = GObject.registerClass({
         });
         this.add_child(this._header);
         this.add_child(this._buildPager());
-        const bottom = new St.Widget();
+        // Anchor the native menu at the bottom of the island, clear of the open page.
+        const bottom = this.menuAnchor = new St.Widget();
         this.add_child(bottom);
         onUiScale(bottom, scale => {
             bottom.height = BOTTOM_PADDING * scale;
@@ -183,6 +185,10 @@ export const ExpandedView = GObject.registerClass({
         this._settings.connectObject('changed::home-cards', () => this._syncWidth(),
             'changed::icon-only-tabs', () => {
                 this._iconOnly = this._settings.get_boolean('icon-only-tabs');
+                this._syncWidth();
+            },
+            'changed::standalone-island', () => {
+                this.quickSettingsButton.visible = this._settings.get_boolean('standalone-island');
                 this._syncWidth();
             },
             'changed::capture-button', () => {
@@ -243,7 +249,7 @@ export const ExpandedView = GObject.registerClass({
         this._syncCaptureButton();
 
         const clock = new St.BoxLayout({y_align: Clutter.ActorAlign.CENTER, style_class: 'isle-header-clock'});
-        this._headerRing = new Ring({size: 15, lineWidth: 2.5});
+        this._headerRing = new Ring({size: 15, lineWidth: 2.5, hand: true});
         this._date = label('', 'isle-header-date');
         this._time = label('', 'isle-header-time', {y_align: Clutter.ActorAlign.END});
         // With a 12-hour clock, AM or PM after it, smaller (a label of its own, as in the closed island).
@@ -255,6 +261,10 @@ export const ExpandedView = GObject.registerClass({
         clock.add_child(this._date);
         clock.add_child(time);
         status.add_child(clock);
+        this.quickSettingsButton = iconButton('open-menu-symbolic', 'isle-button-flat isle-header-settings',
+            () => this.emit('quick-settings-requested'), {size: 15, accessibleName: _('Quick Settings')});
+        this.quickSettingsButton.visible = this._settings.get_boolean('standalone-island');
+        status.add_child(this.quickSettingsButton);
         const settings = iconButton('isle-settings', 'isle-button-flat isle-header-settings',
             () => this.emit('settings-requested'), {size: 15, accessibleName: 'Settings'});
         // Its icon is an image, which takes no CSS colour: dimmed as the sparkle beside it, lit under the pointer.
@@ -395,6 +405,15 @@ export const ExpandedView = GObject.registerClass({
             easeTo(tabIcon, {opacity}, 150);
     }
 
+    /** `name`'s tab shows `iconName` (and its `-fill` while open) in place of its own; null gives its own back. */
+    setTabIcon(name, iconName) {
+        const entry = this._tabs.find(({page}) => page.name === name);
+        const own = TABS[name];
+        const [plain, filled] = iconName ? [iconName, `${iconName}-fill`] : [own.icon, own.filled ?? `${own.icon}-fill`];
+        entry.gicons = [icon(plain), icon(filled)];
+        entry.icon.gicon = entry.gicons[entry.open ? 1 : 0];
+    }
+
     /** Lights the open page's tab and shows which pages have news. */
     _syncTabs() {
         const animate = this.mapped && St.Settings.get().enable_animations;
@@ -507,8 +526,7 @@ export const ExpandedView = GObject.registerClass({
         return Boolean(this._large);
     }
 
-    /** The room below the header down to the middle of the display (CSS px): Home's further rows of cards go no
-     * lower (see `homeLayout`). */
+    /** The room below the header Home's further rows of cards may take (CSS px; see `homeLayout`). */
     set pageRoom(room) {
         if (room === this._pageRoom)
             return;
@@ -625,7 +643,8 @@ export const ExpandedView = GObject.registerClass({
         // The tabs without their names, whose widths ease while switching, then room for the longest name.
         const shown = this._tabs.reduce((sum, {nameClip}) => sum + nameClip.width, 0);
         const [, tabs] = this._tabsBox.get_preferred_width(-1);
-        const [, status] = this._status.get_preferred_width(-1);
+        const [, shownStatus] = this._status.get_preferred_width(-1);
+        const status = shownStatus + this._reserved();
         const bare = Math.ceil(tabs - shown + status + this._header.get_theme_node().get_horizontal_padding() +
             px(HEADER_GAP));
         // Against the whole display: beside a wide bar's items the island opens over them instead (`_fittingRoom`).
@@ -636,6 +655,19 @@ export const ExpandedView = GObject.registerClass({
             this._syncTabs();
         }
         return compact ? bare : Math.ceil(bare + longest);
+    }
+
+    /** Room kept in the header for the signs that come and go with what the user starts (the timer's ring, a song's
+     * bars) while they are not there, each with its gap: starting a timer or a song never resizes the island. None
+     * for the bars with the Music page turned off: they never show. */
+    _reserved() {
+        let room = 0;
+        for (const [sign, never] of [[this._headerRing, false], [this._headerBars, this.pageNamed('music')?.hidden ?? true]]) {
+            if (sign.visible || never)
+                continue;
+            room += sign.get_preferred_width(-1)[1] + (sign.get_parent().layout_manager.spacing ?? 0);
+        }
+        return Math.ceil(room);
     }
 
     /** The widest tab name with its gap from the icon, measured once per font: names never change. */
@@ -915,6 +947,11 @@ export const ExpandedView = GObject.registerClass({
         this._updateHeader();
     }
 
+    /** The theme changed (the island asks, see its `refreshTheme`): the timer's ring takes that look's colour. */
+    syncTheme() {
+        this._updateHeader();
+    }
+
     _updateHeader() {
         const {nowPlaying, pomodoro} = this._daemon.state;
         const timerActive = pomodoro && pomodoro.phase !== 'idle';
@@ -922,7 +959,7 @@ export const ExpandedView = GObject.registerClass({
         if (timerActive) {
             const remaining = pomodoro.running ? Math.max(0, pomodoro.ends_at_ms - Format.nowMs()) : pomodoro.remaining_ms;
             this._headerRing.color = timerColor(pomodoro.phase);
-            this._headerRing.progress = 1 - remaining / pomodoro.duration_ms;
+            this._headerRing.progress = remaining / pomodoro.duration_ms;
         }
         const playing = Playback.isPlaying(nowPlaying);
         // There for as long as there is a song, dimmed while paused as on the closed island: play and

@@ -181,6 +181,30 @@ package's takes over. Releases can be checked with
 `gh attestation verify <file> --repo zickrian/isle` (see
 [SECURITY.md](SECURITY.md#verifying-a-release)).
 
+**NixOS.** Isle can be installed declaratively via the included NixOS module,
+Home Manager module, or as a flake. See [`NIXOS.md`](NIXOS.md) for full
+instructions. Quick example with flakes:
+
+```nix
+# flake.nix
+{
+  inputs.isle.url = "github:zickrian/isle";
+
+  outputs = { self, nixpkgs, isle, ... }: {
+    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        isle.nixosModules.default
+        { programs.isle.enable = true; }
+      ];
+    };
+  };
+}
+```
+
+Rebuild with `sudo nixos-rebuild switch --flake .#myhost`. Log out and back in
+for GNOME Shell to load the extension.
+
 <details>
 <summary><b>From the release tarball, or from source</b></summary>
 
@@ -232,7 +256,9 @@ cd isle
 The island reopens on the page you picked last (for five minutes), or on
 what is urgent (a call, unseen notifications), else on Home. Click a Home card to open its page; its buttons
 (play, the timer's start, a reminder's tick) work right on the card. Home's cards follow the tabs' order, and the
-island grows as wide as they need, in one row, wrapping into balanced rows only on a display too narrow for them; in the top bar it keeps 8 px clear
+island grows as wide as they need: up to three cards in one row, four or more in two rows as wide as each other, the
+top one taking the larger half (Music counting as two; never alone in its row), and a third row only on a display too
+narrow for two; in the top bar it keeps 8 px clear
 of the bar's own items where it fits beside them, and opens over them where another extension makes a side of the bar too wide.
 Settings → Pages → Home picks which cards show (Notifications, Timer, Reminders and Calendar at first; a card needs its tab
 on). Settings → Island → Icon-only tabs (off by default) leaves the tabs' names out for a clean, simple island with
@@ -272,13 +298,21 @@ Click the gear right of the clock in the open island (or Isle's gear in the
   - *Clock:* a 24- or 12-hour clock (or as GNOME's), with or without AM/PM, with seconds as the desktop's clock shows them, or always or never (Seconds); **Clock in the island**
     (on by default; off, the closed island keeps its size with nothing in it)
     and the date beside it; the song's title in the island while music plays
-    (off by default); **Clock in the top bar** (off by default), an extra clock
-    at the left or right end of the bar showing the time, the day and time, the date and time, or
-    the date alone; a click on it opens the Calendar.
+    (off by default).
+- **Bar and Dock** (GNOME)
   - *Top Bar:* **Colour the top bar** (on by default; off, a theme or another
     extension keeps the bar's colour, and Isle only sizes it round the island);
-    the bar on a slider from glass (default) to black, and black anyway while a
-    window reaches it (off by default). The bar keeps GNOME's own type and spacing; with the island inside it, it is 34 px tall rather than 32.
+    black or white (**Colour**), on a slider from glass (default) to solid, and black anyway while a
+    window reaches it (off by default). The bar keeps GNOME's own height, type and spacing: 32 px, the island
+    in it 28 px tall (a notch with 4 px below it, a pill with 2 px above and below).
+  - *Items:* Isle's own items in the bar, each with a switch: left of the island the **Isle menu** (Isle Settings,
+    Lock, Suspend, Restart, Power Off), the **App name** (its windows, New Window, Quit), a **Window menu**
+    (Minimize, Maximize, Tile Left and Right, Move to Workspace, Close) and the **Workspaces** as dots (click or
+    scroll); right of it the **Assistant**'s sparkle. Other extensions' items and GNOME's Quick Settings stay
+    as they are, theirs to draw and open; those with no room beside the island wait behind "+n".
+  - *Clock:* **Clock in the top bar** (Right by default; Left or Off), showing the time, the day and time, the
+    date and time (default), or the date alone; a click on it opens the Calendar. While it shows, the closed
+    island leaves its own clock out unless **Keep the island's clock too** is on.
   - *Behaviour:* opening when the pointer rests on it (and for how long) or
     only on a click; switching tabs on hover (off by default); auto-hide
     (always, with a top bar that hides, or beside maximized windows; off by

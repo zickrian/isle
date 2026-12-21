@@ -5,13 +5,14 @@ use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH, InvalidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABN_POSCHANGED, APPBARDATA,
-    SHAppBarMessage,
+    ABE_TOP, ABM_GETSTATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABM_SETSTATE,
+    ABN_POSCHANGED, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
-    GetWindowRect, LWA_ALPHA, MoveWindow, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE,
-    SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow, WM_APP, WNDCLASSEXW, WS_EX_LAYERED,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, FindWindowW, GWLP_USERDATA, GetWindowLongPtrW,
+    GetWindowRect, HWND_TOP, LWA_ALPHA, MoveWindow, RegisterClassExW, SW_HIDE, SW_SHOWNA,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetLayeredWindowAttributes,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_APP, WNDCLASSEXW, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::w;
@@ -25,6 +26,8 @@ pub struct Space {
     hwnd: Option<HWND>,
     kept: Option<(RECT, i32)>,
     shade: u8,
+    /// Whether what a run of Isle that was ended (not quit) left kept has been let go.
+    swept: bool,
 }
 
 impl Space {
@@ -33,6 +36,7 @@ impl Space {
             hwnd: None,
             kept: None,
             shade: 0,
+            swept: false,
         }
     }
 
@@ -49,6 +53,10 @@ impl Space {
 
     /// Kept at the top of `display`, `height` pixels tall; or let go (`None`).
     pub fn set(&mut self, want: Option<(RECT, i32)>) {
+        if want.is_none() && !self.swept {
+            self.sweep();
+        }
+        self.swept = true;
         if want == self.kept {
             return;
         }
@@ -82,10 +90,52 @@ impl Space {
         (kept == display && unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok()).then_some(rect.top)
     }
 
+    /// The strip's window and where it is on the screen, while it is kept: what shows in it is laid over it.
+    pub fn strip(&self) -> Option<(HWND, RECT)> {
+        let hwnd = self.hwnd.filter(|_| self.kept.is_some())?;
+        let mut rect = RECT::default();
+        unsafe { GetWindowRect(hwnd, &mut rect) }
+            .is_ok()
+            .then_some((hwnd, rect))
+    }
+
+    /// Over the other windows that are not always on top (the desktop come over it), not taking the keyboard.
+    pub fn raise(&self) {
+        if let (Some(hwnd), Some(_)) = (self.hwnd, self.kept) {
+            unsafe {
+                let _ = SetWindowPos(
+                    hwnd,
+                    Some(HWND_TOP),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+                );
+            }
+        }
+    }
+
     /// Explorer started again (its toolbars forgotten): kept again where it was.
     pub fn again(&mut self) {
         let kept = self.kept.take();
         self.set(kept);
+    }
+
+    /// Lets go of the room a run of Isle that was ended (by Task Manager, a crash, an update) left kept: Windows
+    /// keeps it for a window that is gone until a toolbar is next placed, so one is, with no height, and taken away.
+    /// Asking for the strip does the same, so this is only for a start without it.
+    fn sweep(&mut self) {
+        let Some(hwnd) = self.window() else {
+            return;
+        };
+        let mut data = data(hwnd);
+        unsafe {
+            if SHAppBarMessage(ABM_NEW, &mut data) != 0 {
+                SHAppBarMessage(ABM_SETPOS, &mut data);
+                SHAppBarMessage(ABM_REMOVE, &mut data);
+            }
+        }
     }
 
     fn remove(&mut self) {
@@ -147,6 +197,40 @@ impl Drop for Space {
             }
         }
     }
+}
+
+/// Puts the taskbar back as it was before a test build's dock (it came before 1.9.0 and went before its release),
+/// if a run of one was ended while its dock was on: Windows keeps the taskbar hidden, and set to hide until pointed
+/// at, after the app that asked is gone. That build wrote what the taskbar was in this note first; nothing to do
+/// without it. Kept only for the computers that ran such a build, until no Isle older than 1.9.0 is about.
+pub fn restore_taskbar() {
+    let note = super::paths::local().join("taskbar-before-dock");
+    let Ok(was) = std::fs::read_to_string(&note) else {
+        return;
+    };
+    // Explorer not up yet (just after login): tried again when its taskbar comes.
+    let Ok(tray) = (unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }) else {
+        return;
+    };
+    let mut data = APPBARDATA {
+        cbSize: size_of::<APPBARDATA>() as u32,
+        hWnd: tray,
+        ..Default::default()
+    };
+    unsafe {
+        let _ = ShowWindow(tray, SW_SHOWNA);
+        let state = SHAppBarMessage(ABM_GETSTATE, &mut data) as u32;
+        let wanted = if was.trim() == "hidden" {
+            state | ABS_AUTOHIDE
+        } else {
+            state & !ABS_AUTOHIDE
+        };
+        if wanted != state {
+            data.lParam = LPARAM(wanted as isize);
+            SHAppBarMessage(ABM_SETSTATE, &mut data);
+        }
+    }
+    let _ = std::fs::remove_file(&note);
 }
 
 /// The strip's window `shade` (0 to 100) black, painted again at it.
@@ -226,6 +310,8 @@ unsafe extern "system" fn space_proc(
         if packed != 0 {
             let (display, height) = unpack(packed);
             place(hwnd, display, height);
+            // What shows in the strip moves with it.
+            super::with_app(|app| app.bar_follow());
         }
         return LRESULT(0);
     }

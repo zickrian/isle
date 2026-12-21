@@ -67,6 +67,8 @@ icons![
     "isle-battery-low-symbolic",
     "isle-bolt",
     "isle-moon",
+    "isle-bell-off",
+    "isle-bell-off-fill",
     "isle-file",
     "isle-image",
     "isle-open-symbolic",
@@ -109,6 +111,7 @@ icons![
     "isle-speaker-wave-3-symbolic",
     "isle-capslock-symbolic",
     "isle-wifi-off-symbolic",
+    "isle-wifi-symbolic",
     "isle-save-symbolic",
     "isle-text",
     "isle-link",
@@ -123,6 +126,28 @@ static UNMASKED: &[(&str, &str)] = &[
     (
         "isle-nav-island",
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 48 48"><defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#A7B0BA"/><stop offset="1" stop-color="#5D6670"/></linearGradient><linearGradient id="s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6CC4FF"/><stop offset="1" stop-color="#1D6FE0"/></linearGradient></defs><rect x="3" y="7" width="42" height="29" rx="5" fill="url(#f)"/><rect x="5.5" y="9.5" width="37" height="24" rx="3" fill="url(#s)"/><path d="M18 9.5H30V12.5A3.5 3.5 0 0 1 26.5 16H21.5A3.5 3.5 0 0 1 18 12.5Z" fill="#0C1117"/><path d="M5.5 26L16 19L26 25L33 21L42.5 27V30.5A3 3 0 0 1 39.5 33.5H8.5A3 3 0 0 1 5.5 30.5Z" fill="#ffffff" fill-opacity="0.18"/><rect x="20" y="36" width="8" height="4.5" fill="#6E7782"/><rect x="13" y="40" width="22" height="3.5" rx="1.75" fill="#8A939E"/></svg>"##,
+    ),
+    (
+        "isle-nav-bar",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 48 48"><defs><linearGradient id="w" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9B8CFF"/><stop offset="1" stop-color="#5A45D6"/></linearGradient></defs><rect x="4" y="6" width="40" height="36" rx="7" fill="url(#w)"/><rect x="8" y="10" width="32" height="6" rx="3" fill="#FFFFFF" fill-opacity="0.9"/><rect x="19" y="11.5" width="10" height="3" rx="1.5" fill="#2B2170"/></svg>"##,
+    ),
+    // Wi-Fi with only the arcs its signal reaches (the extension's sign, cut short): over the whole sign, faint.
+    (
+        "isle-wifi-0-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#ffffff" fill-rule="evenodd" d="M9.08 14.06C9.08 14.66 8.6 15.14 8 15.14C7.4 15.14 6.92 14.66 6.92 14.06C6.92 13.46 7.4 12.98 8 12.98C8.6 12.98 9.08 13.46 9.08 14.06Z"/></svg>"##,
+    ),
+    (
+        "isle-wifi-1-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#ffffff" fill-rule="evenodd" d="M5.29 10.84Q8 8.56 10.7 10.84Q11.28 11.32 10.79 11.89Q10.31 12.47 9.74 11.98Q7.99 10.52 6.25 11.98Q5.97 12.23 5.7 12.2Q5.44 12.18 5.2 11.89Q4.71 11.32 5.29 10.84ZM9.08 14.06C9.08 14.66 8.6 15.14 8 15.14C7.4 15.14 6.92 14.66 6.92 14.06C6.92 13.46 7.4 12.98 8 12.98C8.6 12.98 9.08 13.46 9.08 14.06Z"/></svg>"##,
+    ),
+    (
+        "isle-wifi-2-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#ffffff" fill-rule="evenodd" d="M3.2 8.34Q7.99 4.31 12.79 8.34Q13.37 8.82 12.88 9.39Q12.4 9.97 11.83 9.48Q7.99 6.27 4.16 9.48Q3.59 9.97 3.11 9.39Q2.86 9.11 2.89 8.84Q2.91 8.58 3.2 8.34ZM5.29 10.84Q8 8.56 10.7 10.84Q11.28 11.32 10.79 11.89Q10.31 12.47 9.74 11.98Q7.99 10.52 6.25 11.98Q5.97 12.23 5.7 12.2Q5.44 12.18 5.2 11.89Q4.71 11.32 5.29 10.84ZM9.08 14.06C9.08 14.66 8.6 15.14 8 15.14C7.4 15.14 6.92 14.66 6.92 14.06C6.92 13.46 7.4 12.98 8 12.98C8.6 12.98 9.08 13.46 9.08 14.06Z"/></svg>"##,
+    ),
+    // A wired network, in the icons' own line style (the extension ships none: GNOME's bar has its own).
+    (
+        "isle-ethernet-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="2" width="5" height="4" rx="1"/><rect x="1.5" y="10.5" width="4" height="3.5" rx="1"/><rect x="10.5" y="10.5" width="4" height="3.5" rx="1"/><path d="M8 6v2.25M3.5 10.5V8.25h9v2.25"/></svg>"##,
     ),
     (
         "isle-nav-pages",

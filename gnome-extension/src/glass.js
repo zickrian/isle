@@ -21,6 +21,11 @@ const TONE = ['saturation', 'lo', 'span', 'gamma', 'deep', 'sheen', 'glow'];
 // And: from how light (`knee`, 0..1) a backdrop is held deeper; near the edge, `band` px deep, what is behind bent in
 // by up to `lens` px, its red and blue `spread` apart (a thin rainbow where it bends most); the edge lit by `rim`.
 const LENS = ['knee', 'lens', 'band', 'spread', 'rim', 'rimWidth'];
+// And: flowing glass (Crystal), what is behind drawn from where simplex noise sends it, more the further from the
+// middle: `frost` its waves' strength and `ripple` how close they lie (Blur my Shell's wave amplitude and frequency,
+// as 0..1), `unit` the size of a pixel at 100%, under a `grain` (how far each pixel goes towards a mid grey, at most).
+// Its edge is a round bezel `lens` px thick, lit as glass is (see the shader): `band` and `spread` as above.
+const FROST = ['frost', 'ripple', 'grain', 'unit'];
 
 // How far `p` is inside the outline's sides, bottom and corners. Beside a shoulder the side is its arc, so the edge
 // runs on from the screen's top into the body's side with no line between the two.
@@ -67,6 +72,61 @@ float isleInner(vec2 p) {
     }
     return d;
 }
+// Simplex noise, from webgl-noise (https://github.com/ashima/webgl-noise, MIT licence):
+// Copyright (C) 2011 Ashima Arts. Copyright (C) 2011-2016 Stefan Gustavson.
+vec3 isleWrap(vec3 x) {
+    return x - floor(x * (1.0 / 289.0)) * 289.0;
+}
+vec3 islePermute(vec3 x) {
+    return isleWrap((x * 34.0 + 10.0) * x);
+}
+float isleNoise(vec2 v) {
+    const vec4 C = vec4(0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439);
+    vec2 i = floor(v + dot(v, C.yy));
+    vec2 x0 = v - i + dot(i, C.xx);
+    vec2 i1 = x0.x > x0.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+    vec4 x12 = x0.xyxy + C.xxzz;
+    x12.xy -= i1;
+    i = i - floor(i * (1.0 / 289.0)) * 289.0;
+    vec3 q = islePermute(islePermute(i.y + vec3(0.0, i1.y, 1.0)) + i.x + vec3(0.0, i1.x, 1.0));
+    vec3 m = max(0.5 - vec3(dot(x0, x0), dot(x12.xy, x12.xy), dot(x12.zw, x12.zw)), 0.0);
+    m = m * m;
+    m = m * m;
+    vec3 x = 2.0 * fract(q * C.www) - 1.0;
+    vec3 h = abs(x) - 0.5;
+    vec3 a0 = x - floor(x + 0.5);
+    m *= 1.79284291400159 - 0.85373472095314 * (a0 * a0 + h * h);
+    vec3 g;
+    g.x = a0.x * x0.x + h.x * x0.y;
+    g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+    return 130.0 * dot(m, g);
+}
+// Where Crystal draws the pixel at p from, as Blur my Shell's Vapor Wave does (its wave.glsl, GPL-3.0, Copyright (C)
+// the Blur my Shell authors), holding still: two octaves of wide waves, four of fine ridged vapour, each scaling how
+// far from the body's middle the pixel is read, so the middle is calm and the sides flow.
+vec2 isleFlow(vec2 p) {
+    vec2 span2 = vec2(right - left, bottom) * 0.5, middle = vec2(left, 0.0) + span2;
+    // In pixels at 100%, so a scaled display shows the same glass.
+    vec2 from = (p - middle) / unit;
+    // The waves keep their shape on an island up to 300 px, then widen and calm with it.
+    float fit = max(0.15, 300.0 * unit / max(2.0 * max(span2.x, span2.y), 1.0)), calm = min(1.0, fit);
+    vec2 wave = vec2(0.0);
+    float vapour = 0.0, a = 2.0 * frost * calm, f = 0.01 * ripple * calm;
+    for (int i = 0; i < 2; i++) {
+        wave += a * vec2(isleNoise((from * fit + vec2(150.0, 0.0)) * f), isleNoise((from * fit + vec2(-38.7, 220.5)) * f));
+        a *= 0.5;
+        f *= 2.0;
+    }
+    a = 3.0 * frost * calm;
+    f = 0.03 * ripple * calm;
+    for (int i = 0; i < 4; i++) {
+        float n = isleNoise((from + vec2(90.0, 0.0)) * f);
+        vapour += a * (sqrt(n * n + 2.25) - 1.5);
+        a *= 0.5;
+        f *= 2.0;
+    }
+    return middle + (p - middle) * (1.0 - vapour) * (1.0 - wave * 0.5 + isleNoise(p / unit) * 0.002);
+}
 // Which way is in, at p near the edge (a template literal: no backquotes in here).
 vec2 isleNormal(vec2 p) {
     return normalize(vec2(isleInner(p + vec2(1.0, 0.0)) - isleInner(p - vec2(1.0, 0.0)),
@@ -101,18 +161,52 @@ if (shoulder > 0.0 && p.y < shoulder) {
     else if (p.x > right && p.x < right + shoulder)
         flare = clamp(length(p - vec2(right + shoulder, shoulder)) - shoulder + 0.5, 0.0, 1.0);
 }
+// Where what is behind is read from: its own place, moved by Crystal's flow and bent in at the edge; red and blue
+// read a little apart (fringe, and the bend's spread). Read anew, so times the paint's own colour as Clutter's
+// was (its opacity: the island fading as it hides).
+vec2 size = vec2(width, height) + 3.0;
+vec2 uv = cogl_tex_coord_in[0].xy, shift = vec2(0.0), fringe = vec2(0.0);
+// Glass has nothing behind it past its own edge: Crystal holds to what is there.
+vec2 low = vec2(-1.0), high = vec2(2.0);
+bool moved = false;
+if (frost > 0.0 && p.x > left && p.x < right && p.y > 0.0 && p.y < bottom) {
+    low = 2.5 / size;
+    high = 1.0 - low;
+    uv = (isleFlow(p) + vec2(2.0, 2.0 + drop)) / size;
+    fringe = 0.3 * unit * (p - vec2((left + right) * 0.5, bottom * 0.5)) / (vec2(right - left, bottom) * 0.5) / size;
+    moved = true;
+}
+// How far in, and which way in is: near an edge only (the body's middle has neither).
+float edgeIn = -1.0, apart = spread;
+vec2 inward = vec2(0.0);
+// Crystal's edge is as deep as its corner is round, band at most.
+float deepest = frost > 0.0 ? min(band, max(radius, 1.0)) : band;
 if (lens > 0.0) {
-    float edgeIn = isleInner(p);
-    if (edgeIn >= 0.0 && edgeIn < band) {
-        // Inwards across the edge, most at the rim: there it shows what lies a little further in, as thick glass. Read
-        // anew, so times the paint's own colour as Clutter's was (its opacity: the island fading as it hides).
-        vec2 n = isleNormal(p);
-        vec2 shift = n * lens * pow(1.0 - edgeIn / band, 2.0) / (vec2(width, height) + 3.0);
-        vec2 uv = cogl_tex_coord_in[0].xy;
-        vec4 bent = texture2D(cogl_sampler0, uv + shift);
-        cogl_color_out = vec4(texture2D(cogl_sampler0, uv + shift * (1.0 + spread)).r, bent.g,
-            texture2D(cogl_sampler0, uv + shift * (1.0 - spread)).b, bent.a) * cogl_color_in;
+    // The outline's own pixels (half covered) are lit and bent as the first ones inside: its line is not stepped.
+    edgeIn = isleInner(p);
+    if (edgeIn > -1.0)
+        edgeIn = max(edgeIn, 0.0);
+    if (edgeIn >= 0.0 && edgeIn < deepest) {
+        inward = isleNormal(p);
+        if (frost > 0.0) {
+            // A round bezel lens px thick: at the rim it shows what lies as far in as the edge is deep, and its
+            // colours part there alone.
+            float t = min(edgeIn / lens, 1.0);
+            float bend = pow(max(1.0 - sqrt(t * (2.0 - t)), 0.0), 0.7);
+            // Never past the middle of a shape thinner than its bezel (the closed island): beyond is not glass.
+            shift = inward * min(bend * 1.4 * (deepest - edgeIn), 0.5 * min(right - left, bottom) - edgeIn) / size;
+            apart = spread * bend;
+        } else {
+            // Inwards across the edge, most at the rim: there it shows what lies a little further in, as thick glass.
+            shift = inward * lens * pow(1.0 - edgeIn / band, 2.0) / size;
+        }
+        moved = true;
     }
+}
+if (moved) {
+    vec4 bent = texture2D(cogl_sampler0, clamp(uv + shift, low, high));
+    cogl_color_out = vec4(texture2D(cogl_sampler0, clamp(uv + shift * (1.0 + apart) - fringe, low, high)).r, bent.g,
+        texture2D(cogl_sampler0, clamp(uv + shift * (1.0 - apart) + fringe, low, high)).b, bent.a) * cogl_color_in;
 }
 float alpha = max(cogl_color_out.a, 0.0001);
 vec3 rgb = cogl_color_out.rgb / alpha;
@@ -125,6 +219,8 @@ if (inner >= 0.0)
 if (rim > 0.0) {
     // Thick glass's edge catching the light: brightest where it faces up and left, again (less) down and right.
     float e = isleInner(p);
+    if (e > -1.0)
+        e = max(e, 0.0);
     if (e >= 0.0 && e < rimWidth * 8.0) {
         vec2 facing = -isleNormal(p);
         vec2 light = normalize(vec2(-1.0, -1.25));
@@ -132,12 +228,53 @@ if (rim > 0.0) {
         rgb += rim * (0.22 + lit) * (exp(-e / rimWidth) + 0.3 * exp(-e / (rimWidth * 3.5)));
     }
 }
+if (frost > 0.0) {
+    // Crystal's colours run deeper, their lightest part kept: as Blur my Shell's Vapor Glass shows them.
+    rgb = max(vec3(max(rgb.r, max(rgb.g, rgb.b))) - (vec3(max(rgb.r, max(rgb.g, rgb.b))) - rgb) * 1.3, 0.0);
+    // Its edge, lit as Blur my Shell's refraction lights a pill (its refraction.glsl, GPL-3.0, after Liquid
+    // Glass by winaviation): the colour behind gathers at the rim, a line of light runs along the top and the bottom
+    // and thins out round the corners, a fine dark line down the straight sides; the glass a shade deeper lower down.
+    if (edgeIn >= 0.0 && edgeIn < deepest) {
+        float within = max(1.5 * unit, deepest * 0.6);
+        if (edgeIn < within) {
+            vec3 gathered = vec3(0.0);
+            for (int i = 1; i <= 3; i++)
+                gathered += texture2D(cogl_sampler0, clamp(cogl_tex_coord_in[0].xy + inward * deepest * float(i) * 0.6 / size, low, high)).rgb;
+            gathered /= 3.0 * alpha;
+            float most = max(gathered.r, max(gathered.g, gathered.b)), least = min(gathered.r, min(gathered.g, gathered.b));
+            float chroma = most - least;
+            if (chroma > 0.001) {
+                float near = 1.0 - smoothstep(0.0, within, edgeIn);
+                rgb = mix(rgb, clamp((gathered - least) / chroma * most * 1.15, 0.0, 1.0),
+                    near * near * smoothstep(0.06, 0.4, chroma) * 0.425);
+            }
+        }
+        float lit = abs(inward.y);
+        float line = clamp(deepest * 0.12, unit, 3.75 * unit) * lit;
+        float ring = line > 0.001
+            ? clamp(edgeIn + 0.5, 0.0, 1.0) * clamp(line - edgeIn + 0.5, 0.0, 1.0) * (1.0 - clamp(edgeIn / line, 0.0, 1.0)) * sqrt(lit) : 0.0;
+        // Down a straight side, from where the corners' light has thinned out.
+        float along = min(p.y - max(crown, shoulder), bottom - radius - p.y);
+        float side = step(0.5, abs(inward.x)) * smoothstep(-37.0 * unit, 16.0 * unit, along - radius);
+        rgb *= 1.0 - 0.7 * side * (1.0 - smoothstep(side * unit - 0.5, side * unit + 0.5, edgeIn))
+            * mix(0.5, 1.0, dot(rgb, vec3(0.2126, 0.7152, 0.0722)));
+        float light = ring / (1.0 + (1.0 - ring) * 1.35);
+        rgb = 1.0 - (1.0 - rgb) * (1.0 - min(light * mix(0.32, 1.0, dot(rgb, vec3(0.2126, 0.7152, 0.0722))), 0.35));
+        // The light itself, mirrored: white whatever is behind, fuller on the edge that faces it.
+        float glare = (ring + exp(-edgeIn / max(1.5 * unit, deepest * 0.25)) * 0.35 * lit * lit) * (inward.y > 0.0 ? 1.0 : 0.6) * 0.1;
+        rgb = 1.0 - (1.0 - clamp(rgb, 0.0, 1.0)) * (1.0 - min(glare, 0.85));
+    }
+    rgb *= 1.0 - 0.06 * smoothstep(0.25, 1.0, p.y / max(bottom, 1.0));
+}
+// A grain that holds still, one value a pixel: each a little towards a mid grey, as Blur my Shell's noise.
+if (grain > 0.0)
+    rgb = mix(rgb, vec3(0.4), grain * fract(sin(dot(floor(p), vec2(12.9898, 78.233))) * 43758.5453));
 cogl_color_out.rgb = clamp(rgb, 0.0, 1.0) * cogl_color_out.a;
 cogl_color_out *= max(body, flare);
 `;
 
 /** Cuts what it is on to the island's shape, and tones it. */
-const ShapeMask = shaderEffect('ShapeMask', Object.fromEntries([...SHAPE, ...TONE, ...LENS].map(name => [name, 1])), CODE,
+const ShapeMask = shaderEffect('ShapeMask', Object.fromEntries([...SHAPE, ...TONE, ...LENS, ...FROST].map(name => [name, 1])), CODE,
     FUNCTIONS);
 
 /** `names` paired with `values`, as `setUniforms` takes them. */
@@ -159,6 +296,7 @@ export function roundCorners(actor, radius) {
         mask = actor._roundMask = new ShapeMask();
         mask.setUniforms(zip(TONE, [1, 0, 1, 1, 0, 0, 0]));
         mask.setUniforms(zip(LENS, [0.55, 0, 1, 0, 0, 1]));
+        mask.setUniforms(zip(FROST, [0, 1, 0, 1]));
         mask._sizeId = actor.connect('notify::allocation', () => syncRound(actor));
         actor.add_effect(mask);
     }
@@ -325,7 +463,7 @@ class GlassBackdrop extends St.Widget {
         global.display.connectObject('restacked', later, this);
         // A bar that hides or slides away (another extension) shows here as it is.
         Main.layoutManager.panelBox.connectObject('notify::allocation', later, 'notify::mapped', later,
-            'notify::translation-y', later, this);
+            'notify::translation-y', later, 'notify::opacity', later, this);
         Main.panel.connectObject('notify::allocation', later, this);
         // The overview hides the windows and shows itself in their place (#85).
         Main.overview.connectObject('showing', () => this._syncOverview(), 'hidden', () => this._syncOverview(), this);
@@ -443,7 +581,12 @@ class GlassBackdrop extends St.Widget {
     /** Whether all of `clone`'s window is under other windows; follows each of its surfaces, to show it again the
      * moment that changes. */
     _covered(clone) {
-        const surfaces = surfacesIn(clone.source);
+        // Clutter clears a clone's source when the application surface is destroyed.
+        // That can happen after pruning was queued for the previous frame.
+        const source = clone.source;
+        if (!source)
+            return false;
+        const surfaces = surfacesIn(source);
         clone._surfaces ??= new Set();
         for (const surface of surfaces) {
             if (clone._surfaces.has(surface))
@@ -547,9 +690,15 @@ class GlassBackdrop extends St.Widget {
             this._overview.set_size(overview.width, overview.height);
             place(this._overview, overview.x, overview.y);
         }
+        // Where the bar is really drawn, through every holder: another extension may take it out of GNOME's box into
+        // its own (a taskbar at the screen's bottom), and read from the box alone its copy lands under the island.
         const bar = Main.layoutManager.panelBox;
-        this._bar.visible = bar.mapped;
-        place(this._bar, bar.x + bar.translation_x + Main.panel.x, bar.y + bar.translation_y + Main.panel.y);
+        // Hide the top bar keeps it mapped, at no opacity (see `hidePanel`).
+        this._bar.visible = Main.panel.mapped && bar.opacity > 0;
+        let {x, y} = Main.panel.apply_relative_transform_to_point(Main.layoutManager.uiGroup, new Graphene.Point3D());
+        if (!Number.isFinite(x) || !Number.isFinite(y))
+            ({x, y} = {x: bar.x + bar.translation_x + Main.panel.x, y: bar.y + bar.translation_y + Main.panel.y});
+        place(this._bar, x, y);
         // A window scales its surfaces up itself on a display scaled without scaled views (GNOME 46 at 200%).
         this._windows.forEach((clone, actor) => {
             // A window with no surfaces yet is copied whole, until they come (see `surfaceOf`).
@@ -582,6 +731,7 @@ class GlassBackdrop extends St.Widget {
             tone.deep ?? 0, tone.sheen, tone.glow]));
         this._mask.setUniforms(zip(LENS, [tone.knee ?? 0.55, (tone.lens ?? 0) * uiScale(), (tone.band ?? 1) * uiScale(),
             tone.spread ?? 0, tone.rim ?? 0, (tone.rimWidth ?? 1) * uiScale()]));
+        this._mask.setUniforms(zip(FROST, [tone.frost ?? 0, tone.ripple ?? 1, tone.grain ?? 0, uiScale()]));
         // A new size can bring other windows under it.
         if (!old || old.stageX !== stageX || old.stageY !== stageY || old.width !== width || old.height !== height)
             this._syncWindows();

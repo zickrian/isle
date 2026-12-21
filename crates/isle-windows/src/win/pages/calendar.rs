@@ -17,17 +17,17 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 use super::{Action, Cx, Rect};
 use crate::calendar::{
-    Appointment, CONTROL_GAP, CONTROL_H, Day, FIELD_INSET, HINT, Listed, MINUTE_MS, PANEL_PADDING,
-    TIME_CONTROL_H, TIME_PADDING, TimeRow, View, Wall, busy_days, civil, day_text, day_title,
-    ended, events_on, grid, hhmm, month_title, offset_text, range_text, row_height, sky, time_row,
-    time_text, weekday_letters, when,
+    Appointment, CONTROL_GAP, CONTROL_H, Day, FIELD_INSET, HINT, Listed, MINUTE_MS, Mark,
+    PANEL_PADDING, TIME_CONTROL_H, TIME_PADDING, TimeRow, View, Wall, busy_days, civil, day_text,
+    day_title, events_on, grid, hhmm, month_title, offset_text, range_text, row_height, sky,
+    time_row, time_text, weekday_letters,
 };
 use crate::look;
 use crate::package::Status;
 use crate::win::calendar::{now_wall, zone_now};
 use crate::win::graphics::Graphics;
 use crate::win::identity;
-use crate::win::paint::{Text, color};
+use crate::win::paint::{self, Text, color};
 use crate::win::text::Style;
 use crate::win::text::Texts;
 
@@ -56,6 +56,15 @@ const CELL: f64 = 28.0;
 const WEEKDAYS_BOTTOM: f64 = 1.0;
 /// A day's circle: [five weeks, six] (`.isle-cal-day`, `.isle-cal-six-weeks`).
 const DAY: [f64; 2] = [19.0, 17.0];
+/// From a column's left to where its two-figure days start, the column `cell` wide: the month's name starts
+/// there over the first column, on the page and on Home's card, however wide the columns.
+fn first_figures(cx: &Cx, cell: f64) -> f64 {
+    let figures = cx
+        .line("28", style(Type::Day { today: false }))
+        .map_or(0.0, |text| text.width);
+    ((cell - figures) / 2.0).max(0.0)
+}
+
 /// A day with events: a 3 px dot this far above its row's bottom, in the circle's bottom edge (`.isle-cal-dot`).
 const DOT: f64 = 3.0;
 const DOT_BOTTOM: f64 = 2.0;
@@ -88,8 +97,17 @@ const TEXTS_APART: f64 = 12.0;
 const ROWS_SPACING: f64 = crate::calendar::ROWS_SPACING;
 /// An event's dot: 7 px, 4 px into its 16 px slot (`.isle-cal-event-dot`); every row's title (and the field's
 /// words) start past the slot, at 34.
-const EVENT_DOT: f64 = 7.0;
-const DOT_LEFT: f64 = 4.0;
+const BAR: (f64, f64) = (3.0, 14.0);
+const BAR_RADIUS: f64 = 2.0;
+/// How much of a title's height is the room above its first line's letters and below its last's.
+const BAR_LEADING: f64 = 4.0;
+/// A row of more lines than one: this much above and below its title.
+const ROW_INSET: f64 = 4.0;
+/// The line at the time it is now (`.isle-cal-now`): this tall with the rows' spacing under it; its dot 5 px.
+const NOW_LINE: f64 = 14.0 + ROWS_SPACING;
+const NOW_DOT: f64 = 5.0;
+/// The line under a list with events out of sight (`.isle-cal-hidden`).
+const HIDDEN_LINE: f64 = 16.0;
 const SLOT: f64 = 16.0;
 const TITLE_X: f64 = ROW_PADDING.0 + SLOT + ROW_SPACING;
 /// The ×: a 10 px icon, 3 px round it (REMOVE_SIZE, `.isle-task-remove`).
@@ -298,11 +316,13 @@ pub struct CalendarPage {
 }
 
 impl CalendarPage {
-    /// A page on today's events, its short fields (the time row's) taking "HH:MM"/"YYYY-MM-DD" at most.
+    /// A page on today's events, its add field taking a title's most characters, its short fields (the time row's) taking "HH:MM"/"YYYY-MM-DD" at most.
     pub fn new() -> Self {
         let page = Self {
             time_start: crate::win::field::Field::new("", SHORT_MAX),
             time_end: crate::win::field::Field::new("", SHORT_MAX),
+            // No more than a title keeps: nothing typed is dropped unseen.
+            add: crate::win::field::Field::new("", isle_core::calendar::MAX_TITLE_CHARS),
             ..Self::default()
         };
         page.add.set_placeholder(HINT);
@@ -406,12 +426,12 @@ impl CalendarPage {
         self.rows_used
             .set(self.rows_h.get().map_or(0.0, |(_, h)| h));
         self.empty_used.set(self.empty_need.get());
-        let time_row = if adding && (self.time_open || title > 0.0) {
+        let time_row = if adding {
             let error = self
                 .time_error
                 .as_ref()
                 .map_or(0.0, |_| TimeRow::error_height(small));
-            // The title's second line takes room as the time row does.
+            // The title's further lines take room as the time row does.
             let row = if self.time_open {
                 TimeRow::height_of(self.time_lines.get().max(1)) + error + AGENDA_SPACING
             } else {
@@ -432,7 +452,8 @@ impl CalendarPage {
                 // An empty day's words, as measured when last drawn (`draw_empty`).
                 self.empty_need.get().clamp(0.0, row)
             } else {
-                crate::calendar::time_row_growth(row, room, self.rows_content(events))
+                // As many events as show at once: the island grows for them, and no further.
+                crate::calendar::list_growth(row, room, self.rows_content(events))
             }
         } else {
             0.0
@@ -456,12 +477,17 @@ impl CalendarPage {
             || self.rows_h.get().map_or(0.0, |(_, h)| h) != self.rows_used.get()
     }
 
-    /// How tall `events` events are in the list (CSS px): as last drawn while it had as many, else each on one line
-    /// until it is drawn (and the island fits again, `refit`).
+    /// How tall the list wants to be for `events` events (CSS px; as many as show at once, and the line under them
+    /// for the rest): as last drawn while it had as many, else each on one line until it is drawn (and the island
+    /// fits again, `refit`).
     fn rows_content(&self, events: usize) -> f64 {
         match self.rows_h.get() {
             Some((drawn, content)) if drawn == events => content,
-            _ => crate::calendar::event_rows(&vec![ROW; events]).1,
+            _ => {
+                let shown = events.min(crate::calendar::EVENTS_AT_ONCE);
+                let hint = if events > shown { HIDDEN_LINE } else { 0.0 };
+                crate::calendar::event_rows(&vec![ROW; shown]).1 + hint
+            }
         }
     }
 
@@ -508,7 +534,15 @@ impl CalendarPage {
         } else {
             crate::calendar::rows_rest(&self.tops.borrow(), most, self.scroll)
         };
-        let rows = row_heights(texts, graphics, scale, list.w, &events, day, twelve);
+        let rows = lay_out(
+            texts,
+            graphics,
+            scale,
+            list.w,
+            &events,
+            (day, now_wall(), twelve),
+        )
+        .rows;
         let (tops, _) = crate::calendar::event_rows(&rows);
         let to = crate::calendar::rows_reveal(&tops, shown, (tops[row], rows[row]), height);
         self.scroll_from = ((to - shown).abs() > 0.5).then_some((shown, now));
@@ -597,9 +631,10 @@ impl CalendarPage {
             + cx.px(MONTH_SPACING + grid_height);
         let top = column.y + ((column.h - total) / 2.0).max(0.0);
 
+        let left = column.x + first_figures(cx, cx.px(CELL));
         // "NOVEMBER 2026", the pill under the pointer reaching past its words; a click is today.
         let title = Rect::new(
-            column.x - cx.px(TITLE_PADDING.1),
+            left - cx.px(TITLE_PADDING.1),
             top,
             name.width + cx.px(TITLE_SPACING + 2.0 * TITLE_PADDING.1) + number.width,
             header,
@@ -615,13 +650,13 @@ impl CalendarPage {
         let red = if cx.glass { GLASS_RED } else { look::RED };
         let _ = name.draw(
             cx.context,
-            column.x,
+            left,
             top + (header - name.height) / 2.0,
             cx.rgba(red, 1.0),
         );
         let _ = number.draw(
             cx.context,
-            column.x + name.width + cx.px(TITLE_SPACING),
+            left + name.width + cx.px(TITLE_SPACING),
             top + (header - number.height) / 2.0,
             cx.white(if cx.glass { 0.67 } else { 0.5 }),
         );
@@ -658,6 +693,9 @@ impl CalendarPage {
     /// its month (`home.js`'s `_calendarCard`), over this month's grid.
     pub fn draw_home(&self, cx: &Cx, inner: Rect) {
         let today = Day::of(crate::win::calendar::now_wall());
+        // Its columns 36 px at most, the grid in the middle of a wide card.
+        let (x, w) = crate::calendar::home_grid(inner.x, inner.w, cx.scale);
+        let left = x + first_figures(cx, w / 7.0);
         if let (Some(name), Some(number)) = (
             cx.line(&month_title(today.month), style(Type::MonthName)),
             cx.line(&today.year.to_string(), style(Type::Year)),
@@ -666,20 +704,18 @@ impl CalendarPage {
             let red = if cx.glass { GLASS_RED } else { look::RED };
             let _ = name.draw(
                 cx.context,
-                inner.x,
+                left,
                 middle - name.height / 2.0,
                 cx.rgba(red, 1.0),
             );
             let _ = number.draw(
                 cx.context,
-                inner.x + name.width + cx.px(TITLE_SPACING),
+                left + name.width + cx.px(TITLE_SPACING),
                 middle - number.height / 2.0,
                 cx.white(if cx.glass { 0.67 } else { 0.5 }),
             );
         }
         let top = inner.y + cx.px(33.0);
-        // Its columns 36 px at most, the grid in the middle of a wide card; the caption row spans the card.
-        let (x, w) = crate::calendar::home_grid(inner.x, inner.w, cx.scale);
         let area = Rect::new(x, top, w, inner.bottom() - top);
         self.draw_grid(
             cx,
@@ -960,8 +996,8 @@ impl CalendarPage {
             );
             // Its words where the hint's are, past the + (the hint is not set in, as StEntry's is).
             look.indent = 0.0;
-            // The title wraps onto TITLE_LINES at most, what is typed held to what fits them with the Time button at
-            // its widest, so a time picked later never needs another line.
+            // The title wraps onto TITLE_LINES at most and is never cut: longer, it scrolls to the caret.
+            look.scrolls = true;
             let widest = crate::calendar::time_captions(twelve)
                 .iter()
                 .filter_map(|caption| self.control(cx, caption, clock))
@@ -1075,20 +1111,33 @@ impl CalendarPage {
         let events = events_on(day, &self.system, self.own.events());
         if events.is_empty() {
             self.list.set((list, 0.0, list.h / cx.scale, false));
-            self.draw_empty(cx, list);
+            self.draw_empty(cx, list, day == Day::of(now));
             return;
         }
-        let rows = row_heights(
+        let laid = lay_out(
             cx.texts,
             cx.graphics,
             cx.scale,
             list.w,
             &events,
-            day,
-            twelve,
+            (day, now, twelve),
         );
-        let (tops, content) = crate::calendar::event_rows(&rows);
-        self.rows_h.set(Some((events.len(), content)));
+        let (tops, content) = crate::calendar::event_rows(&laid.rows);
+        // As many as show at once, and under them a line for those out of sight, held while there are more.
+        let more = events.len() > crate::calendar::EVENTS_AT_ONCE;
+        let hint = if more { HIDDEN_LINE } else { 0.0 };
+        let cap = if more {
+            tops[crate::calendar::EVENTS_AT_ONCE] - ROWS_SPACING + crate::calendar::ROWS_BOTTOM
+        } else {
+            content
+        };
+        self.rows_h.set(Some((events.len(), cap + hint)));
+        let list = Rect::new(
+            list.x,
+            list.y,
+            list.w,
+            (list.h - cx.px(hint)).min(cx.px(cap)).max(0.0),
+        );
         // At rest at a row's top (`calendar::rows_most`); only easing to an event just added passes between.
         let height = list.h / cx.scale;
         let most = crate::calendar::rows_most(&tops, content, height);
@@ -1098,101 +1147,193 @@ impl CalendarPage {
         } else {
             crate::calendar::rows_rest(&tops, most, self.scroll)
         };
-        // Faded at the top only while a row is cut there; at the foot while rows go on past it.
+        // Faded only where a row is cut: at the top while easing between rows, at the foot while one crosses it
+        // (the line under the list says there are more).
+        let foot = scroll + height;
         let fades = (
             !crate::calendar::at_row(&tops, scroll),
-            scroll + height < content - 0.5,
+            tops.iter()
+                .zip(&laid.rows)
+                .any(|(top, row)| *top < foot - 0.5 && top + row > foot + 0.5),
         );
+        if more {
+            let hidden = crate::calendar::hidden_rows(&tops, &laid.rows, scroll, scroll + height);
+            if let Some(words) = crate::calendar::hidden_text(hidden)
+                .and_then(|words| cx.line(&words, style(Type::Small)))
+            {
+                let (middle, _) = list.middle();
+                let _ = words.draw(
+                    cx.context,
+                    middle - words.width / 2.0,
+                    list.bottom() + (cx.px(hint) - words.height) / 2.0,
+                    cx.white(if cx.glass { 0.62 } else { 0.45 }),
+                );
+            }
+        }
         let slots = slots(&events);
-        let scroll = cx.px(scroll);
+        let offset = cx.px(scroll);
         scrolled(cx, list, fades, || {
-            for ((event, top), row) in events.iter().zip(&tops).zip(rows) {
-                let rect = Rect::new(list.x, list.y - scroll + cx.px(*top), list.w, cx.px(row));
-                if rect.bottom() > list.y && rect.y < list.bottom() {
-                    self.draw_event(cx, rect, list, event, (day, now, twelve), slots);
+            for (at, (event, top)) in events.iter().zip(&tops).enumerate() {
+                // The line at the time it is now lies over the first event not yet begun, or under the last.
+                let lead = if laid.line == Some(at) { NOW_LINE } else { 0.0 };
+                let last = at + 1 == events.len() && laid.line == Some(events.len());
+                let trail = if last { NOW_LINE } else { 0.0 };
+                let slot = Rect::new(
+                    list.x,
+                    list.y - offset + cx.px(*top),
+                    list.w,
+                    cx.px(laid.rows[at]),
+                );
+                if slot.bottom() <= list.y || slot.y >= list.bottom() {
+                    continue;
                 }
+                let rect = Rect::new(
+                    slot.x,
+                    slot.y + cx.px(lead),
+                    slot.w,
+                    slot.h - cx.px(lead + trail),
+                );
+                if lead > 0.0 {
+                    self.draw_now(
+                        cx,
+                        Rect::new(slot.x, slot.y, slot.w, cx.px(NOW_LINE)),
+                        &laid,
+                        now,
+                        twelve,
+                        0.0,
+                    );
+                }
+                if last {
+                    self.draw_now(
+                        cx,
+                        Rect::new(slot.x, rect.bottom(), slot.w, cx.px(NOW_LINE)),
+                        &laid,
+                        now,
+                        twelve,
+                        ROWS_SPACING,
+                    );
+                }
+                self.draw_event(cx, rect, list, event, (&laid, at), slots);
             }
         });
         self.tops.replace(tops);
     }
 
-    /// An event's row: its calendar's colour as a dot, its title, when it is, and a pencil and × for Isle's own
-    /// while the pointer is on it (`_eventRow`).
+    /// The time it is now among today's events: in the times' column, a dot on the events' bars, and a line from
+    /// it to the list's edge (`_nowLine`); `down` under the row before it.
+    fn draw_now(&self, cx: &Cx, slot: Rect, laid: &Laid, now: Wall, twelve: bool, down: f64) {
+        let red = cx.rgba(if cx.glass { GLASS_RED } else { look::RED }, 1.0);
+        // Between the rows it lies between: the room under it is the rows' own spacing.
+        let middle = (slot.y + cx.px(down) + (slot.h - cx.px(ROWS_SPACING)) / 2.0).round();
+        let x = slot.x + cx.px(ROW_PADDING.0);
+        if let Some(time) = cx.line(&time_text(now, twelve), style(Type::SmallBold)) {
+            let _ = time.draw(cx.context, x, middle - time.height / 2.0, red);
+        }
+        let bar = x + laid.at + cx.px(ROW_SPACING);
+        let dot = cx.px(NOW_DOT);
+        let centre = bar + cx.px(BAR.0) / 2.0;
+        cx.pill(
+            Rect::new(centre - dot / 2.0, middle - dot / 2.0, dot, dot),
+            dot / 2.0,
+            red,
+        );
+        let rule = cx.px(1.0).max(1.0);
+        cx.pill(
+            Rect::new(centre, middle - rule / 2.0, slot.right() - centre, rule),
+            0.0,
+            red,
+        );
+    }
+
+    /// An event's row: when it starts, its calendar's colour as a bar, its title whole, how long it lasts (or
+    /// "now"), and a pencil and × for Isle's own while the pointer is on it (`_eventRow`).
     fn draw_event(
         &self,
         cx: &Cx,
         rect: Rect,
         list: Rect,
         event: &Listed,
-        (day, now, twelve): (Day, Wall, bool),
+        (laid, at): (&Laid, usize),
         (has_edits, has_actions): (bool, bool),
     ) {
-        let fade = if ended(event, now) { ENDED } else { 1.0 };
+        let mark = laid.marks[at];
+        let fade = if mark == Mark::Over { ENDED } else { 1.0 };
         cx.pill(
             rect,
             cx.px(ROW_RADIUS),
             cx.white(if cx.glass { 0.08 } else { 0.07 } * fade),
         );
         let (_, middle) = rect.middle();
-        let dot = cx.px(EVENT_DOT);
-        cx.pill(
-            Rect::new(
-                rect.x + cx.px(ROW_PADDING.0 + DOT_LEFT),
-                middle - dot / 2.0,
-                dot,
-                dot,
-            ),
-            dot / 2.0,
-            cx.rgba(rgb(event.color), fade),
-        );
-        let (time, title) = event_texts(
-            cx.texts,
-            cx.graphics,
-            cx.scale,
-            rect.w,
-            event,
-            (day, twelve),
-            (has_edits, has_actions),
-        );
-        let mut right = rect.right() - cx.px(ROW_PADDING.1);
-        // The action slots, from the right: the ×, the pencil beside it (each kept for every row once any needs
-        // it, so the times stay in one column).
-        let remove = has_actions.then(|| {
-            right -= cx.px(REMOVE);
-            let rect = Rect::new(
-                right,
-                middle - cx.px(REMOVE) / 2.0,
-                cx.px(REMOVE),
-                cx.px(REMOVE),
-            );
-            right -= cx.px(ROW_SPACING);
-            rect
-        });
-        let edit = has_edits.then(|| {
-            right -= cx.px(REMOVE);
-            let rect = Rect::new(
-                right,
-                middle - cx.px(REMOVE) / 2.0,
-                cx.px(REMOVE),
-                cx.px(REMOVE),
-            );
-            right -= cx.px(ROW_SPACING);
-            rect
-        });
-        if let Some(time) = time {
-            right -= time.width;
-            let _ = time.draw(
+        let (starts, ends, title) = &laid.texts[at];
+        let left = rect.x + cx.px(ROW_PADDING.0);
+        let dim = if cx.glass { 0.77 } else { 0.65 } * fade;
+        if let Some(starts) = starts {
+            let _ = starts.draw(
                 cx.context,
-                right,
-                middle - time.height / 2.0,
-                cx.white(if cx.glass { 0.77 } else { 0.65 } * fade),
+                left,
+                middle - starts.height / 2.0,
+                cx.white(dim),
             );
         }
-        let title_x = rect.x + cx.px(TITLE_X);
+        // Its calendar's colour; one kept in Isle until its calendar is in reach, only the bar's outline. As tall
+        // as the title beside it: one on three lines has it from its first line's top to its last line's foot.
+        let tall = title
+            .as_ref()
+            .map_or(0.0, |title| title.height - cx.px(BAR_LEADING))
+            .max(cx.px(BAR.1));
+        let bar = Rect::new(
+            left + laid.at + cx.px(ROW_SPACING),
+            middle - tall / 2.0,
+            cx.px(BAR.0),
+            tall,
+        );
+        let ink = cx.rgba(rgb(event.color), fade);
+        if event.pending {
+            let _ = paint::outline_pill(
+                cx.context,
+                [bar.x, bar.y, bar.w, bar.h],
+                cx.px(BAR_RADIUS),
+                ink,
+                cx.scale,
+            );
+        } else {
+            cx.pill(bar, cx.px(BAR_RADIUS), ink);
+        }
+        let mut right = rect.right() - cx.px(ROW_PADDING.1);
+        // The action slots, from the right: the ×, the pencil beside it (each kept for every row once any needs
+        // it, so the rows' ends stay in one column).
+        let mut slot = |has: bool| {
+            has.then(|| {
+                right -= cx.px(REMOVE);
+                let rect = Rect::new(
+                    right,
+                    middle - cx.px(REMOVE) / 2.0,
+                    cx.px(REMOVE),
+                    cx.px(REMOVE),
+                );
+                right -= cx.px(ROW_SPACING);
+                rect
+            })
+        };
+        let remove = slot(has_actions);
+        let edit = slot(has_edits);
+        if let Some(ends) = ends {
+            let ink = if mark == Mark::Now {
+                cx.rgba(super::call::green(cx.glass), 1.0)
+            } else {
+                cx.white(dim)
+            };
+            let _ = ends.draw(
+                cx.context,
+                right - ends.width,
+                middle - ends.height / 2.0,
+                ink,
+            );
+        }
         if let Some(title) = title {
             let _ = title.draw(
                 cx.context,
-                title_x,
+                bar.right() + cx.px(ROW_SPACING),
                 middle - title.height / 2.0,
                 cx.white(fade),
             );
@@ -1570,10 +1711,9 @@ impl CalendarPage {
 
     /// No events (or its calendars can't be read): "No events" and why, where a click fixes it
     /// (`.isle-empty`).
-    fn draw_empty(&self, cx: &Cx, list: Rect) {
-        // A day Isle can read with nothing on it says what to do next.
-        let title = if self.access == Access::Read {
-            "No events \u{00b7} add one above"
+    fn draw_empty(&self, cx: &Cx, list: Rect, today: bool) {
+        let title = if today {
+            "No events today"
         } else {
             "No events"
         };
@@ -1590,7 +1730,8 @@ impl CalendarPage {
             Access::Unavailable => {
                 Some(("Windows\u{2019} calendars are not available here", false))
             }
-            Access::Asking | Access::Read => None,
+            // Nothing in the way: what to do next.
+            Access::Asking | Access::Read => Some(("Type a title above, then Add", false)),
         };
         let note =
             note.and_then(|(words, link)| cx.line(words, style(Type::Link)).map(|t| (t, link)));
@@ -1819,57 +1960,95 @@ fn slots(events: &[Listed]) -> (bool, bool) {
     )
 }
 
-/// An event row's time and its title in a row `width` pixels wide: the title on up to TITLE_LINES lines, "…" at the
-/// end of the last, ending 12 px before the time (`_eventRow`'s wrapped title).
-fn event_texts(
-    texts: &Texts,
-    graphics: &Graphics,
-    scale: f64,
-    width: f64,
-    event: &Listed,
-    (day, twelve): (Day, bool),
-    (has_edits, has_actions): (bool, bool),
-) -> (Option<Text>, Option<Text>) {
-    let px = |v: f64| v * scale;
-    let slots = f64::from(u8::from(has_edits) + u8::from(has_actions));
-    let mut right = width - px(ROW_PADDING.1) - slots * px(REMOVE + ROW_SPACING);
-    let time = texts
-        .line(graphics, &when(event, day, twelve), style(Type::Small))
-        .ok();
-    if let Some(time) = &time {
-        right -= time.width + px(TEXTS_APART);
-    }
-    let title = texts
-        .clamped(
-            graphics,
-            event.title,
-            style(Type::Title),
-            (right - px(TITLE_X)).max(1.0),
-            crate::calendar::TITLE_LINES as u32,
-        )
-        .ok();
-    (time, title)
+/// The day's events laid out in a list: each row's height (CSS px; the line at the time it is now taking NOW_LINE
+/// more over the row it lies before, or under the last), its words, its mark, the times' column's width (pixels)
+/// and where the line lies.
+struct Laid {
+    rows: Vec<f64>,
+    texts: Vec<(Option<Text>, Option<Text>, Option<Text>)>,
+    marks: Vec<Mark>,
+    at: f64,
+    line: Option<usize>,
 }
 
-/// The rows of `events` in a list `width` pixels wide (CSS px): each as tall as its title's lines, ROW at least.
-fn row_heights(
+/// `events` in a list `width` pixels wide: when each starts, its row's end, and its title whole on as many lines
+/// as it takes between them (`_eventRow`; never ending in "…").
+fn lay_out(
     texts: &Texts,
     graphics: &Graphics,
     scale: f64,
     width: f64,
     events: &[Listed],
-    day: Day,
-    twelve: bool,
-) -> Vec<f64> {
-    let slots = slots(events);
-    events
+    (day, now, twelve): (Day, Wall, bool),
+) -> Laid {
+    let px = |v: f64| v * scale;
+    let small = |words: &str, kind: Type| {
+        (!words.is_empty())
+            .then(|| texts.line(graphics, words, style(kind)).ok())
+            .flatten()
+    };
+    // Today's against the time it is; another day's only as they are.
+    let (marks, line) = if day == Day::of(now) {
+        crate::calendar::agenda_marks(events, now)
+    } else {
+        (vec![Mark::Plain; events.len()], None)
+    };
+    // The times in one column: as wide as "All day", or the widest time of day.
+    let widest = time_text(crate::calendar::wall(day, 22, 48, 0, 0), twelve);
+    let at = ["All day", &widest]
         .iter()
-        .map(|event| {
-            let (_, title) =
-                event_texts(texts, graphics, scale, width, event, (day, twelve), slots);
-            crate::calendar::event_row(title.map_or(0.0, |title| title.height / scale))
+        .filter_map(|words| small(words, Type::Small))
+        .map(|text| text.width.ceil())
+        .fold(0.0, f64::max);
+    let (has_edits, has_actions) = slots(events);
+    let slots = f64::from(u8::from(has_edits) + u8::from(has_actions));
+    let left = px(ROW_PADDING.0) + at + px(ROW_SPACING + BAR.0 + ROW_SPACING);
+    let mut rows = Vec::with_capacity(events.len());
+    let mut all = Vec::with_capacity(events.len());
+    for (index, (event, &mark)) in events.iter().zip(&marks).enumerate() {
+        let starts = small(&crate::calendar::starts(event, day, twelve), Type::Small);
+        let kind = if mark == Mark::Now {
+            Type::SmallBold
+        } else {
+            Type::Small
+        };
+        let ends = small(
+            &crate::calendar::row_end(event, mark, day, now, twelve),
+            kind,
+        );
+        let mut right = width - px(ROW_PADDING.1) - slots * px(REMOVE + ROW_SPACING);
+        if let Some(ends) = &ends {
+            right -= ends.width + px(TEXTS_APART);
+        }
+        let title = texts
+            .wrapped(
+                graphics,
+                event.title,
+                style(Type::Title),
+                (right - left).max(1.0),
+            )
+            .ok();
+        let title_h = title.as_ref().map_or(0.0, |title| title.height / scale);
+        // Two lines and more: the row's own padding round them.
+        // A title on more lines than one: the row's own room above and below it.
+        let row = crate::calendar::event_row(if title_h > ROW {
+            title_h + 2.0 * ROW_INSET
+        } else {
+            title_h
         })
-        .collect()
+        .ceil();
+        let line_here =
+            line == Some(index) || (index + 1 == events.len() && line == Some(events.len()));
+        rows.push(row + if line_here { NOW_LINE } else { 0.0 });
+        all.push((starts, ends, title));
+    }
+    Laid {
+        rows,
+        texts: all,
+        marks,
+        at,
+        line,
+    }
 }
 
 fn line(cx: &Cx, text: &Text) -> f64 {

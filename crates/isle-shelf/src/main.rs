@@ -46,7 +46,12 @@ fn main() -> glib::ExitCode {
         .build();
 
     app.connect_startup(|app| {
-        load_css();
+        // Type takes its size from the stylesheet alone, as the island's does: GNOME's Text Size reaches the
+        // window only as the island's zoom (`SetZoom`), which may be less.
+        if let Some(settings) = gtk::Settings::default() {
+            settings.set_gtk_xft_dpi(96 * 1024);
+        }
+        load_css(1.0);
         if let Err(err) = start_service(app) {
             log::error!("could not offer the shelf window on D-Bus: {err}");
             app.quit();
@@ -77,13 +82,91 @@ fn start_service(app: &gtk::Application) -> Result<(), glib::Error> {
     Ok(())
 }
 
-/// Applies the shelf's stylesheet to the whole display, above the user's own `gtk.css`.
-fn load_css() {
-    let provider = gtk::CssProvider::new();
-    provider.load_from_string(include_str!("style.css"));
-    gtk::style_context_add_provider_for_display(
-        &gdk::Display::default().expect("GTK has no default display"),
-        &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
-    );
+thread_local! {
+    /// The shelf's stylesheet, loaded again when the island's zoom changes.
+    static CSS: gtk::CssProvider = gtk::CssProvider::new();
+}
+
+/// Applies the shelf's stylesheet at `zoom` to the whole display, above the user's own `gtk.css`.
+pub fn load_css(zoom: f64) {
+    CSS.with(|provider| {
+        provider.load_from_string(&zoomed(include_str!("style.css"), zoom));
+        // Added once only: GTK keeps one entry for a provider however often it is added.
+        gtk::style_context_add_provider_for_display(
+            &gdk::Display::default().expect("GTK has no default display"),
+            provider,
+            gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
+        );
+    });
+}
+
+/// `css` with every px length outside its comments `zoom` times as large, to the hundredth of a pixel
+/// (textSizeRules.js's `zoomedStylesheet`, for the island's own stylesheet).
+fn zoomed(css: &str, zoom: f64) -> String {
+    if zoom == 1.0 {
+        return css.to_owned();
+    }
+    let mut out = String::with_capacity(css.len() + 64);
+    let mut rest = css;
+    while let Some(start) = rest.find("/*") {
+        let end = rest[start..]
+            .find("*/")
+            .map_or(rest.len(), |end| start + end + 2);
+        zoom_lengths(&rest[..start], zoom, &mut out);
+        out.push_str(&rest[start..end]);
+        rest = &rest[end..];
+    }
+    zoom_lengths(rest, zoom, &mut out);
+    out
+}
+
+/// Appends `css` (no comments in it) to `out`, each `<number>px` in it `zoom` times as large.
+fn zoom_lengths(css: &str, zoom: f64, out: &mut String) {
+    let bytes = css.as_bytes();
+    let mut copied = 0;
+    let mut at = 0;
+    while let Some(found) = css[at..].find("px") {
+        let end = at + found;
+        at = end + 2;
+        // Not the start of a longer word.
+        if bytes
+            .get(at)
+            .is_some_and(|next| next.is_ascii_alphanumeric() || *next == b'_' || *next == b'-')
+        {
+            continue;
+        }
+        let mut start = end;
+        while start > copied && (bytes[start - 1].is_ascii_digit() || bytes[start - 1] == b'.') {
+            start -= 1;
+        }
+        if start > copied && bytes[start - 1] == b'-' {
+            start -= 1;
+        }
+        // A number that stands alone, not the end of a name or a colour (`#4px`).
+        let alone = start == 0
+            || !(bytes[start - 1].is_ascii_alphanumeric()
+                || matches!(bytes[start - 1], b'_' | b'#' | b'.' | b'-'));
+        let Some(length) = css[start..end].parse::<f64>().ok().filter(|_| alone) else {
+            continue;
+        };
+        out.push_str(&css[copied..start]);
+        out.push_str(&((length * zoom * 100.0).round() / 100.0).to_string());
+        copied = end;
+    }
+    out.push_str(&css[copied..]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::zoomed;
+
+    #[test]
+    fn px_lengths_grow_with_the_zoom() {
+        let css = "/* 16px stays */ .a { padding: 6px 0; margin: -10px; min-height: 2.5em; }\n.b { border: 1px solid #4a4; top: .5px }";
+        assert_eq!(
+            zoomed(css, 1.25),
+            "/* 16px stays */ .a { padding: 7.5px 0; margin: -12.5px; min-height: 2.5em; }\n.b { border: 1.25px solid #4a4; top: 0.63px }"
+        );
+        assert_eq!(zoomed(css, 1.0), css);
+    }
 }

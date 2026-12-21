@@ -7,6 +7,8 @@ mod apps;
 mod assistant;
 mod audio;
 mod aura;
+mod bar;
+mod bar_menu;
 mod battery;
 mod behaviour;
 mod bot;
@@ -36,6 +38,7 @@ mod pages;
 mod paint;
 mod paths;
 mod privacy;
+mod quick;
 mod reminders;
 mod report;
 mod selection;
@@ -115,6 +118,8 @@ use crate::timer::Timer;
 /// The next minute's tick, and the wait after the pointer leaves before the island closes (COLLAPSE_DELAY_MS).
 const CLOCK_TIMER: usize = 1;
 const LEAVE_TIMER: usize = 2;
+/// How long after the island opened under a pointer on a sign a click still counts as the sign's.
+const SIGN_CLICK: std::time::Duration = std::time::Duration::from_millis(700);
 const LEAVE_MS: u32 = 300;
 /// What counts the seconds while it shows: a song's times (every quarter second, PROGRESS_REFRESH_MS in media.js)
 /// and the timer's time (just after each second).
@@ -163,16 +168,28 @@ const AGAIN_MESSAGE: u32 = WM_APP + 70;
 const EFFECTS_MESSAGE: u32 = WM_APP + 71;
 /// The compositor's rendering device was replaced: everything drawn again.
 const REDRAW_MESSAGE: u32 = WM_APP + 72;
-/// The first build of Windows 11.
-const WINDOWS_11: u32 = 22000;
-/// The oldest Windows Isle runs on: Windows 10's version 2004 (the first to give a program an identity package).
-const WINDOWS_10: u32 = 19041;
 
 /// The slider held and dragged: the song's place, or the volume.
 #[derive(Clone, Copy)]
 enum Slide {
     Seek,
     Level,
+}
+
+/// A press that may turn into a drag aside: a card of the Notifications page (its id, its width in pixels), or
+/// the alert on show.
+#[derive(Clone, Copy, PartialEq)]
+enum Aside {
+    Card(u32, f64),
+    Alert,
+}
+
+/// What is dragged aside: pressed at `from`, not followed yet; then `held`, following the pointer from `from.0`.
+#[derive(Clone, Copy)]
+struct Drag {
+    what: Aside,
+    from: (i32, i32),
+    held: bool,
 }
 
 struct App {
@@ -183,8 +200,13 @@ struct App {
     logos_asked: Vec<String>,
     /// What a press on the island began on: its release acts only on the same target.
     pressed: Option<(pages::Rect, pages::Action)>,
+    /// The closed island's sign the pointer was on as resting there opened it, and when: a click meant for the
+    /// sign lands just after, and still opens its page.
+    sign_pointed: Option<(pages::Kind, std::time::Instant)>,
     /// A slider held and dragged (the song's place, the volume): it follows the pointer until let go.
     slide: Option<Slide>,
+    /// A card or the alert pressed, and dragged aside to put it away.
+    drag: Option<Drag>,
     /// A copy of the island on each other display (Settings → Display → All displays), and whether the island was
     /// brought to a copy's display (it goes back once used).
     copies: Vec<copies::Copy>,
@@ -200,6 +222,8 @@ struct App {
     session_locked: bool,
     /// The top of the island's display kept for it (Settings' "Its own space").
     space: space::Space,
+    /// What shows in it beside the island (Settings' "Show top bar").
+    bar: bar::Bar,
     /// Isle's own shortcuts let go while Settings records a new one (so pressing one of them reaches it).
     shortcuts_paused: bool,
     settings: Settings,
@@ -280,6 +304,34 @@ impl Drop for App {
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    /// Isle's own posted messages that came while the app was busy (a call like ShellExecuteW runs a loop of
+    /// messages inside a handler): posted again once it is free, not lost to the default handling. A window coming
+    /// to the front was lost so as Settings opened from the top bar's cards, and the bar kept the app before.
+    static BUSY_POSTED: RefCell<Vec<(HWND, u32, WPARAM, LPARAM)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Whether `message` is one of Isle's own posted ones (`WM_APP` and on), which a busy app keeps for later.
+fn kept_for_later(message: u32) -> bool {
+    (WM_APP..0xC000).contains(&message)
+}
+
+/// Keeps `message` for later when the app is busy with another; true if kept.
+fn keep_if_busy(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
+    if !kept_for_later(message) || !APP.with(|app| app.try_borrow().is_err()) {
+        return false;
+    }
+    BUSY_POSTED.with(|kept| kept.borrow_mut().push((hwnd, message, wparam, lparam)));
+    true
+}
+
+/// The messages kept while the app was busy, posted again in their order.
+fn post_kept() {
+    let kept = BUSY_POSTED.with(|kept| std::mem::take(&mut *kept.borrow_mut()));
+    for (hwnd, message, wparam, lparam) in kept {
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), message, wparam, lparam);
+        }
+    }
 }
 
 /// `f` with the app, unless there is none yet (still being made) or it is busy (a message sent to the window while
@@ -312,7 +364,7 @@ pub fn run() {
     }
     // Windows 10 (2004) and 11: on an older Windows, said once, plainly, and nothing started.
     let build = windows_build();
-    if build != 0 && build < WINDOWS_10 {
+    if build != 0 && build < crate::system::WINDOWS_10 {
         unsafe {
             MessageBoxW(
                 None,
@@ -395,18 +447,27 @@ fn cannot_start(error: &windows::core::Error) {
 }
 
 /// The build of Windows running, as Windows itself says (RtlGetVersion: GetVersionEx answers only what the
-/// program's manifest names); 0 if unknown.
+/// program's manifest names), read once; 0 if unknown. The oldest Isle runs on is `system::WINDOWS_10`, 2004, the
+/// first to give a program an identity package.
 fn windows_build() -> u32 {
-    windows_core::link!("ntdll.dll" "system" fn RtlGetVersion(info: *mut OSVERSIONINFOW) -> i32);
-    let mut info = OSVERSIONINFOW {
-        dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32,
-        ..Default::default()
-    };
-    if unsafe { RtlGetVersion(&mut info) } == 0 {
-        info.dwBuildNumber
-    } else {
-        0
-    }
+    static BUILD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *BUILD.get_or_init(|| {
+        windows_core::link!("ntdll.dll" "system" fn RtlGetVersion(info: *mut OSVERSIONINFOW) -> i32);
+        let mut info = OSVERSIONINFOW {
+            dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32,
+            ..Default::default()
+        };
+        if unsafe { RtlGetVersion(&mut info) } == 0 {
+            info.dwBuildNumber
+        } else {
+            0
+        }
+    })
+}
+
+/// Whether this is Windows 11 (`system::is_eleven`): asked here by every part that differs between 10 and 11.
+fn is_eleven() -> bool {
+    crate::system::is_eleven(windows_build())
 }
 
 /// Makes everything: the compositor on this thread, the window, the island, the tray icon.
@@ -533,17 +594,20 @@ unsafe fn start() -> windows::core::Result<App> {
         told_update: None,
         settings_window: None,
         shortcuts_paused: false,
-        session_locked: false,
+        session_locked: apps::session_locked(),
         keys_open: false,
         still_at: None,
         escape_held: false,
         copies: Vec::new(),
         pointed: false,
         pressed: None,
+        sign_pointed: None,
         slide: None,
+        drag: None,
         logos_found: std::sync::Arc::default(),
         logos_asked: Vec::new(),
         space: space::Space::new(),
+        bar: bar::Bar::default(),
         taskbar_created,
         tracking: false,
         over: false,
@@ -558,10 +622,10 @@ unsafe fn start() -> windows::core::Result<App> {
     app.follow_monitor();
     app.follow_top();
     app.follow_space();
+    space::restore_taskbar();
     app.follow_copies();
     app.hang();
     app.capture_settings();
-    app.island.notifications.muted = app.settings.notifications_muted;
     app.page_shortcuts();
     app.apps_settings();
     app.devices_settings();
@@ -853,6 +917,9 @@ unsafe extern "system" fn window_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if keep_if_busy(hwnd, message, wparam, lparam) {
+        return LRESULT(0);
+    }
     let handled = with_app(|app| {
         let handled = app.handle(message, wparam, lparam);
         app.settle();
@@ -863,6 +930,7 @@ unsafe extern "system" fn window_proc(
         app.recover_graphics();
         handled
     });
+    post_kept();
     match handled {
         Some((Some(result), Then::Nothing)) => result,
         Some((result, Then::Menu(at))) => {
@@ -936,6 +1004,19 @@ impl App {
         match message {
             WM_MOUSEMOVE if self.slide.is_some() => {
                 self.slide_to(point(lparam).0, false);
+                done
+            }
+            WM_MOUSEMOVE if self.drag_follows(point(lparam)) => done,
+            WM_LBUTTONUP if self.drag.is_some_and(|drag| drag.held) => {
+                self.drag_let_go(point(lparam).0);
+                done
+            }
+            WM_CAPTURECHANGED if self.drag.is_some_and(|drag| drag.held) => {
+                // Taken away mid-drag (the screen locked): back in its place.
+                self.drag = None;
+                self.island.notifications.swipe_cancel();
+                self.island.aside_reset();
+                self.redraw();
                 done
             }
             WM_CAPTURECHANGED if self.slide.is_some() => {
@@ -1050,6 +1131,15 @@ impl App {
                     && on
                     && !self.lurking
                 {
+                    let mut at = POINT::default();
+                    unsafe {
+                        let _ = GetCursorPos(&mut at);
+                        let _ = ScreenToClient(self.island.hwnd, &mut at);
+                    }
+                    self.sign_pointed = self
+                        .island
+                        .closed_page_at(&self.graphics, at.x)
+                        .map(|page| (page, std::time::Instant::now()));
                     self.open_closed();
                 }
                 done
@@ -1061,7 +1151,7 @@ impl App {
                 unsafe {
                     let _ = KillTimer(Some(self.island.hwnd), TAB_TIMER);
                 }
-                if self.slide.is_some() {
+                if self.slide.is_some() || self.drag.is_some_and(|drag| drag.held) {
                     return done;
                 }
                 island::frames::event("pointer left");
@@ -1084,6 +1174,21 @@ impl App {
                 self.shelf_press(x, y);
                 // A click is a press and its release on the same target, as Windows' own buttons have it.
                 self.pressed = self.island.target_at(x, y);
+                // A card, or an alert that only passes, may be dragged aside from here.
+                let what = match &self.pressed {
+                    Some((rect, Action::Notifications(pages::notifications::Ask::Open(id))))
+                        if self.island.state == State::Open =>
+                    {
+                        Some(Aside::Card(*id, rect.w))
+                    }
+                    Some((_, Action::OpenAlert)) if self.island.alert_drags() => Some(Aside::Alert),
+                    _ => None,
+                };
+                self.drag = what.map(|what| Drag {
+                    what,
+                    from: (x, y),
+                    held: false,
+                });
                 let held = match &self.pressed {
                     Some((_, Action::Seek(_))) => Some(Slide::Seek),
                     Some((_, Action::Music(pages::music::Ask::Level(_)))) => Some(Slide::Level),
@@ -1117,11 +1222,26 @@ impl App {
                 done
             }
             WM_LBUTTONUP => {
+                self.drag = None;
                 self.shelf_release();
                 let (x, y) = point(lparam);
                 let pressed = self.pressed.take();
                 if self.island.state == State::Closed {
+                    // A click on a sign opens that sign's page; anywhere else, as it opens.
+                    let page = self.island.closed_page_at(&self.graphics, x);
+                    self.sign_pointed = None;
                     self.open_closed();
+                    if let Some(page) = page.filter(|_| self.island.state == State::Open) {
+                        self.act(Action::Tab(page));
+                    }
+                    return done;
+                }
+                // The island opened under a pointer resting on a sign, and the click for that sign came after.
+                if let Some((page, at)) = self.sign_pointed.take()
+                    && at.elapsed() < SIGN_CLICK
+                    && self.island.state == State::Open
+                {
+                    self.act(Action::Tab(page));
                     return done;
                 }
                 if let (Some((rect, was)), Some((_, action))) =
@@ -1256,8 +1376,16 @@ impl App {
                 self.osd_message();
                 done
             }
+            bar::MESSAGE => {
+                self.bar_message();
+                done
+            }
             connectivity::MESSAGE => {
                 self.online_message();
+                done
+            }
+            quick::MESSAGE => {
+                self.bar_menu_found();
                 done
             }
             wave::MESSAGE => {
@@ -1369,8 +1497,10 @@ impl App {
                     }
                     return done;
                 }
-                // Not while the pointer rests on it: it goes once the pointer leaves.
-                if self.island.state == State::Alert && self.pointer_on_island() {
+                // Not while the pointer rests on it, or holds it aside: it goes once the pointer leaves.
+                if self.island.state == State::Alert
+                    && (self.pointer_on_island() || self.drag.is_some_and(|drag| drag.held))
+                {
                     unsafe {
                         SetTimer(Some(self.island.hwnd), ALERT_TIMER, LEAVE_MS * 3, None);
                     }
@@ -1604,6 +1734,8 @@ impl App {
                 }
                 self.follow_fullscreen();
                 self.follow_top();
+                // The shell may lay the desktop over the bar after it said so: looked at again.
+                self.bar_over_desktop();
                 done
             }
             fullscreen::APPBAR_MESSAGE | fullscreen::FOREGROUND_MESSAGE => {
@@ -1620,6 +1752,8 @@ impl App {
                     );
                 }
                 if message == fullscreen::FOREGROUND_MESSAGE {
+                    self.bar_front_is(HWND(wparam.0 as *mut _));
+                    self.bar_over_desktop();
                     self.apps_foreground();
                 }
                 done
@@ -1627,6 +1761,10 @@ impl App {
             // Power (the charger, the battery, sleep), the screen locked, the session ending: Windows' own answer
             // given too.
             WM_POWERBROADCAST | WM_WTSSESSION_CHANGE | WM_ENDSESSION => {
+                // The charger or the battery's level: the top bar's battery follows.
+                if message == WM_POWERBROADCAST {
+                    self.bar_follow();
+                }
                 // Unlocked: a reminder that came due meanwhile shows now (WTS_SESSION_UNLOCK).
                 if message == WM_WTSSESSION_CHANGE && wparam.0 == 8 {
                     self.reminders_tick();
@@ -1642,6 +1780,9 @@ impl App {
                 if message == WM_WTSSESSION_CHANGE && matches!(wparam.0, 7 | 8) {
                     self.session_locked = wparam.0 == 7;
                     self.follow_caps_lock();
+                    if !self.session_locked {
+                        self.notifications_unlocked();
+                    }
                 }
                 self.devices_system(message, wparam, lparam);
                 self.apps_system(message, wparam);
@@ -1717,6 +1858,7 @@ impl App {
                 self.tray.add();
                 self.fullscreen.again();
                 self.space.again();
+                space::restore_taskbar();
                 done
             }
             _ => (None, Then::Nothing),
@@ -1872,8 +2014,13 @@ impl App {
                     }
                     Ask::Step(length, by) => self.timer.step(length, by),
                     Ask::Auto(auto, on) => self.timer.set_auto(auto, on),
+                    Ask::Preset(index) => crate::timer::PRESETS
+                        .get(index)
+                        .is_some_and(|&pair| self.timer.set_preset(pair)),
                     Ask::More(more) => {
                         self.island.timer.more = more;
+                        // A row taller, or back.
+                        self.island.changed(&self.graphics, &self.settings);
                         self.redraw();
                         false
                     }
@@ -2018,7 +2165,7 @@ impl App {
 
     /// The song's alert showing its player's logo for want of a cover: the cover, now in, fades in over it.
     fn song_cover_late(&mut self, playing: &crate::media::Playing) {
-        if playing.song.cover.is_none() {
+        if playing.song.cover.is_none() || !self.settings.album_covers {
             return;
         }
         let Some(shown) = self.island.alerts.shown.as_mut() else {
@@ -2040,12 +2187,14 @@ impl App {
         let Some(since) = self.song_waiting else {
             return;
         };
-        let waited = if timed_out {
+        // Covers off: none to wait for.
+        let waited = if timed_out || !self.settings.album_covers {
             crate::media::COVER_WAIT
         } else {
             since.elapsed()
         };
-        let lead = match crate::media::song_lead(playing.song.cover.is_some(), waited) {
+        let has_cover = playing.song.cover.is_some() && self.settings.album_covers;
+        let lead = match crate::media::song_lead(has_cover, waited) {
             crate::media::SongLead::Wait => {
                 unsafe {
                     SetTimer(
@@ -2129,6 +2278,7 @@ impl App {
         unsafe {
             SetTimer(Some(self.island.hwnd), CLOCK_TIMER, left, None);
         }
+        self.bar_follow();
     }
 
     /// Hidden while an app or a game is full screen on the island's display (unless that is turned off).
@@ -2152,7 +2302,7 @@ impl App {
                 "full screen: hidden {hide}, waiting at the edge {lurk}"
             ));
             let lurked = self.lurking;
-            self.island.hidden = hide;
+            self.island.set_hidden(hide);
             self.lurking = lurk;
             self.island.edge = lurk;
             if lurk != lurked {
@@ -2222,6 +2372,13 @@ impl App {
 
     /// A frame for the island while it moves, and for each copy that moves.
     fn frame_all(&mut self) {
+        // An alert let go far enough aside has slid out: put away, the island back as it was (not opened by the
+        // pointer it may now be under: that pointer did not come to it).
+        if self.island.aside_arrived(std::time::Instant::now()) == Some(true) {
+            self.alert_done();
+            self.island.aside_reset();
+            self.over = self.pointer_on_island();
+        }
         if self.island.moving() || self.island.animating() {
             let _ = self.island.frame(&self.graphics);
         }
@@ -2238,6 +2395,7 @@ impl App {
         });
         self.space.set(want);
         self.space.shade(self.settings.top_bar_opacity);
+        self.bar_follow();
     }
 
     /// The pointer's place on the screen, if Windows says.
@@ -2271,6 +2429,88 @@ impl App {
         }
         if !self.island.moving() {
             let _ = self.island.draw(&self.graphics);
+        }
+    }
+
+    /// The pointer at (`x`, `y`) with something pressed that may be dragged aside: whether it is (the move is the
+    /// drag's, nothing else's). It takes hold after a little travel, mostly sideways; any other is not this drag.
+    fn drag_follows(&mut self, (x, y): (i32, i32)) -> bool {
+        let Some(mut drag) = self.drag else {
+            return false;
+        };
+        if !drag.held {
+            let (dx, dy) = (f64::from(x - drag.from.0), f64::from(y - drag.from.1));
+            let both = drag.what == Aside::Alert;
+            match crate::notifications::swipe_starts(dx, dy, self.island.scale(), both) {
+                None => return false,
+                Some(true) if drag.what != Aside::Alert || self.island.alert_drags() => {}
+                Some(_) => {
+                    // A card pulled any other way is no click on it either (GNOME's click gives up as the drag
+                    // starts); an alert that cannot be dragged keeps its click.
+                    if matches!(drag.what, Aside::Card(..)) {
+                        self.pressed = None;
+                    }
+                    self.drag = None;
+                    return false;
+                }
+            }
+            // From where it is now: the pointer does not jump it there.
+            drag.held = true;
+            drag.from.0 = x;
+            self.drag = Some(drag);
+            // Not a click any more.
+            self.pressed = None;
+            unsafe {
+                SetCapture(self.island.hwnd);
+            }
+        }
+        let aside = f64::from(x - drag.from.0);
+        match drag.what {
+            Aside::Card(id, width) => {
+                self.island.notifications.swipe_to(id, aside, width);
+                if !self.island.moving() {
+                    let _ = self.island.draw(&self.graphics);
+                }
+            }
+            Aside::Alert => self.island.aside_to(aside),
+        }
+        true
+    }
+
+    /// What is dragged aside let go at `x`: far enough it goes, short of that it comes back.
+    fn drag_let_go(&mut self, x: i32) {
+        let Some(drag) = self.drag.take() else {
+            return;
+        };
+        self.pressed = None;
+        unsafe {
+            let _ = ReleaseCapture();
+        }
+        let now = std::time::Instant::now();
+        let aside = f64::from(x - drag.from.0);
+        match drag.what {
+            Aside::Card(id, width) => {
+                let page = &self.island.notifications;
+                page.swipe_to(id, aside, width);
+                match page.swipe_end(now, self.island.animations) {
+                    Some(id) => self.notifications_remove(id),
+                    None => self.redraw(),
+                }
+            }
+            Aside::Alert => {
+                self.island.aside_to(aside);
+                self.island.aside_let_go(now);
+                // Its frames tell when it has arrived (`frame_all`).
+                self.redraw();
+            }
+        }
+        unsafe {
+            // Let go off the island: it closes after the usual wait, unless the pointer comes back.
+            if !self.pointer_on_island() {
+                self.tracking = false;
+                self.over = false;
+                SetTimer(Some(self.island.hwnd), LEAVE_TIMER, LEAVE_MS, None);
+            }
         }
     }
 
@@ -2334,9 +2574,8 @@ impl App {
         let placed = |s: &Settings| {
             (
                 (
-                    s.look,
+                    (s.look, s.glass_light),
                     s.shape,
-                    s.glass_tint,
                     s.voice_assistant,
                     s.tall_notifications,
                     s.tall_notifications_fit,
@@ -2363,7 +2602,6 @@ impl App {
         let shortcut = (&next.voice_shortcut, next.voice_assistant)
             != (&self.settings.voice_shortcut, self.settings.voice_assistant);
         let before = std::mem::replace(&mut self.settings, next);
-        self.island.notifications.muted = self.settings.notifications_muted;
         if bot {
             self.island.voice.set_look(&self.settings);
             decision::set_bot_look(&self.settings);
@@ -2383,6 +2621,7 @@ impl App {
             // The top bar's shade moves nothing: only its window's alpha changes.
             self.space.shade(self.settings.top_bar_opacity);
         }
+        self.bar_follow();
         self.calendar_settings();
         self.page_shortcuts();
         self.follow_monitor();
@@ -2510,6 +2749,7 @@ impl App {
             return;
         }
         self.island.forget_device(&self.graphics);
+        self.bar.forget();
         self.replace();
         self.draw_settings();
     }
@@ -2811,4 +3051,20 @@ fn twelve_hour(settings: &Settings) -> bool {
 /// %APPDATA%\Isle\settings.json.
 fn settings_path() -> PathBuf {
     paths::roaming().join("settings.json")
+}
+
+#[cfg(test)]
+mod busy_tests {
+    use super::*;
+
+    #[test]
+    fn only_isles_own_posted_messages_wait_for_a_busy_app() {
+        assert!(kept_for_later(WM_APP));
+        assert!(kept_for_later(fullscreen::FOREGROUND_MESSAGE));
+        assert!(kept_for_later(bar::MESSAGE));
+        assert!(!kept_for_later(WM_TIMER));
+        assert!(!kept_for_later(WM_ACTIVATE));
+        // Registered messages (the taskbar's own) are Windows' to answer.
+        assert!(!kept_for_later(0xC000));
+    }
 }

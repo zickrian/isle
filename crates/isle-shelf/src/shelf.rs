@@ -19,6 +19,8 @@ const SHELF_INTERFACE: &str = "io.github.zickrian.isle.Shelf1";
 const SHELF_ICON: &[u8] = include_bytes!("../../../gnome-extension/icons/isle-shelf.svg");
 /// isled keeps this many files; a full shelf turns drops away.
 const CAPACITY: usize = 6;
+/// Between two tiles, in logical pixels at the usual Text Size.
+const TILE_GAP: i32 = 6;
 /// Hidden this long, the helper quits, its memory freed; the extension's next Show starts it again.
 const IDLE_QUIT_SECS: u32 = 20;
 /// Files dropped this recently (µs) are new on the shelf: their tiles pop in as they land.
@@ -93,7 +95,7 @@ impl ShelfWindow {
         // From the left at their own width, as in the island: the row never stretches a tile.
         let tiles = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
-            .spacing(6)
+            .spacing(tile::px(TILE_GAP))
             .halign(gtk::Align::Start)
             .valign(gtk::Align::Center)
             .build();
@@ -518,13 +520,28 @@ impl ShelfWindow {
     /// Whether the extension saves files on Save: the tiles are made again, with or without ↓.
     pub fn set_saves(&self, saves: bool) {
         if tile::set_saves(saves) {
-            self.0
-                .tile_cache
-                .take()
-                .into_values()
-                .for_each(|old| self.0.tiles.remove(&old));
-            self.render_tiles(false);
+            self.rebuild_tiles();
         }
+    }
+
+    /// The island is drawn `zoom` times its usual size (a larger Text Size): the tiles are made again at that
+    /// size, as the island's own beneath them are (#149).
+    pub fn set_zoom(&self, zoom: f64) {
+        if tile::set_zoom(zoom) {
+            crate::load_css(zoom);
+            self.0.tiles.set_spacing(tile::px(TILE_GAP));
+            self.rebuild_tiles();
+        }
+    }
+
+    /// Makes every tile again, for what changed how they are built.
+    fn rebuild_tiles(&self) {
+        self.0
+            .tile_cache
+            .take()
+            .into_values()
+            .for_each(|old| self.0.tiles.remove(&old));
+        self.render_tiles(false);
     }
 
     /// Lays out a tile per file, newest first.

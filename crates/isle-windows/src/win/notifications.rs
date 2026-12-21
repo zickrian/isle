@@ -67,7 +67,7 @@ const URGENT_MS: u32 = 20_000;
 pub(super) const PUT_AWAY: &str = "notifications-put-away";
 /// Each notification's alert, its number as its id (alerts.js's `notification:<n>`): one coming behind another waits
 /// its turn, the same one again replaces itself.
-const KEY: &str = "notification";
+pub(super) const KEY: &str = "notification";
 const SUMMARY: &str = "notifications-summary";
 const MOST_WAITING: usize = 3;
 /// Windows' Do Not Disturb as Windows last said (its notifications' mode not unrestricted: priority only, or alarms
@@ -120,6 +120,8 @@ pub struct Service {
     read: Arc<Mutex<Option<Read>>>,
     /// The notifications the summary alert counts, while it shows or waits.
     summed: Vec<u32>,
+    /// Those that came while the screen was locked: left unread, and told of as one once it unlocks.
+    away: Vec<u32>,
     /// Windows shares none with this Isle (no identity, or no listener): its own list may be read where it is
     /// kept, if the person turned that on (`direct`, Settings' `notifications_direct`); `wake` rouses that thread.
     turned_away: bool,
@@ -140,6 +142,7 @@ impl Service {
             work: None,
             read: Arc::default(),
             summed: Vec::new(),
+            away: Vec::new(),
             turned_away: false,
             direct,
             wake: None,
@@ -374,20 +377,13 @@ impl App {
                 self.island.changed(&self.graphics, &self.settings);
                 self.notifications_withdrawn();
             }
-            // Windows' own: only Windows switches it, in its settings; the island closes as Isle hands over.
-            Ask::WindowsDoNotDisturb => {
-                open_link("ms-settings:notifications");
+            // Windows' own (Focus assist on Windows 10): only Windows switches it, in its settings; the island closes
+            // as Isle hands over.
+            Ask::DoNotDisturb => {
+                open_link(crate::system::quiet(super::is_eleven()).1);
                 self.island
                     .go(&self.graphics, State::Closed, &self.settings);
                 self.follow_ticks();
-            }
-            Ask::DoNotDisturb => {
-                let next = crate::settings::Settings {
-                    notifications_muted: !self.settings.notifications_muted,
-                    ..self.settings.clone()
-                };
-                self.adopt(next);
-                self.island.changed(&self.graphics, &self.settings);
             }
             Ask::Privacy => {
                 open_link("ms-settings:privacy-notifications");
@@ -514,7 +510,7 @@ impl App {
     }
 
     /// Puts notification `id` away: from Windows' list, the page, and its alert.
-    fn notifications_remove(&mut self, id: u32) {
+    pub(super) fn notifications_remove(&mut self, id: u32) {
         self.notifications.tell(Work::Remove(id));
         if self.island.notifications.list.get_mut().remove(id) {
             self.island.changed(&self.graphics, &self.settings);
@@ -593,8 +589,8 @@ impl App {
         else {
             return;
         };
-        // Windows' Do Not Disturb, or Isle's own (the page's bell).
-        let dnd = self.windows_holds() || self.settings.notifications_muted;
+        // Windows' Do Not Disturb.
+        let dnd = self.windows_holds();
         // A focus session with Do Not Disturb while focusing on (`focus-dnd`): as under Do Not Disturb, they wait.
         let quiet = self.quiet();
         let windows_banners = self.settings.windows_banners;
@@ -602,12 +598,13 @@ impl App {
         // brings alerts out over it (`alerts-over-fullscreen`).
         let can_show = !matches!(self.island.state, State::Open | State::Voice)
             && (!self.island.hidden || self.settings.alerts_over_fullscreen);
+        // Behind the lock screen nobody would see its alert: it waits unread, for one word of them at the unlock.
+        let locked = self.session_locked;
         let on_page = self.island.showing() == Some(Kind::Notifications);
         // As the service stands: access taken back since, Windows' list reads empty.
         let reach = self.notifications.recheck();
         let page = &mut self.island.notifications;
         page.dnd = do_not_disturb();
-        page.muted = self.settings.notifications_muted;
         page.reach = reach;
         page.set_logos(read.logos);
         let list = page.list.get_mut();
@@ -622,7 +619,9 @@ impl App {
             if on_page || ((dnd || quiet) && !item.urgent) {
                 continue;
             }
-            if windows_banners {
+            if locked {
+                self.notifications.away.push(item.id);
+            } else if windows_banners {
                 // Windows showed its own banner: seen there, as GNOME's are once its banner shows.
                 list.see(item.id);
             } else if can_show {
@@ -634,6 +633,24 @@ impl App {
         for item in fresh {
             self.notifications_alert(item);
         }
+    }
+
+    /// The screen unlocked: those that came meanwhile and are still there unread, told of as one.
+    pub(super) fn notifications_unlocked(&mut self) {
+        let list = self.island.notifications.list.get_mut();
+        let mut away = std::mem::take(&mut self.notifications.away);
+        away.retain(|id| list.get(*id).is_some());
+        if away.is_empty() || !list.unseen() || self.windows_holds() {
+            return;
+        }
+        let summed = &mut self.notifications.summed;
+        for id in away {
+            if !summed.contains(&id) {
+                summed.push(id);
+            }
+        }
+        let count = summed.len();
+        self.post(summary_alert(count));
     }
 
     /// Notification `item`'s alert: shown now, or waiting its turn; past MOST_WAITING waiting (and with the page
@@ -666,9 +683,7 @@ impl App {
             self.post(summary_alert(count));
             return;
         }
-        let page = &mut self.island.notifications;
-        page.list.get_mut().see(item.id);
-        let lead = if page.has_logo(&item.logo) {
+        let lead = if self.island.notifications.has_logo(&item.logo) {
             Lead::App(item.logo.clone())
         } else {
             Lead::Icon("isle-info-symbolic")
@@ -1034,6 +1049,12 @@ fn read_logo(display: &windows::ApplicationModel::AppDisplayInfo) -> Option<Arc<
 /// `app`'s icon as the Start menu shows it, LOGO pixels square, as PNG (how a logo is kept): for a desktop program,
 /// whose notifications give none.
 pub(super) fn start_menu_logo(app: &str) -> Option<Arc<Vec<u8>>> {
+    shell_logo(&format!("shell:AppsFolder\\{app}"))
+}
+
+/// The icon Windows shows for `name` (what Explorer would parse: a program's path, an app in its apps folder),
+/// LOGO pixels square, as PNG.
+pub(super) fn shell_logo(name: &str) -> Option<Arc<Vec<u8>>> {
     use windows::Win32::Foundation::HGLOBAL;
     use windows::Win32::Foundation::SIZE;
     use windows::Win32::Graphics::Gdi::{DeleteObject, HPALETTE};
@@ -1051,8 +1072,7 @@ pub(super) fn start_menu_logo(app: &str) -> Option<Arc<Vec<u8>>> {
     };
     unsafe {
         let factory: IShellItemImageFactory =
-            SHCreateItemFromParsingName(&HSTRING::from(format!("shell:AppsFolder\\{app}")), None)
-                .ok()?;
+            SHCreateItemFromParsingName(&HSTRING::from(name), None).ok()?;
         let side = LOGO as i32;
         let bitmap = factory
             .GetImage(SIZE { cx: side, cy: side }, SIIGBF_ICONONLY)

@@ -4,9 +4,7 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 
-/** The island's size spring: ~3.5% overshoot, peaking at ~0.37 s and at rest by ~0.57 s. */
-export const ISLAND = {stiffness: 155, damping: 18};
-/** Same speed without overshoot, for corner and shoulder radii. */
+/** The island's springs: straight to where they rest, with no overshoot. */
 export const GENTLE = {stiffness: 155, damping: 25};
 
 const MAX_STEP = 1 / 240;
@@ -19,7 +17,7 @@ const REST_SPEED = 2;
 /** One animated value pulled toward its target by a damped spring. */
 export class Spring {
     /** Starts at rest on `value`; `config` sets stiffness and damping. */
-    constructor(value, config = ISLAND) {
+    constructor(value, config = GENTLE) {
         this.value = value;
         this.target = value;
         this.velocity = 0;

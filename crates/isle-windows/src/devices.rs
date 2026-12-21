@@ -318,7 +318,7 @@ pub struct Told {
     /// Its key: one with the same replaces it.
     pub key: String,
     pub icon: &'static str,
-    /// The ring round the icon, 0 to 1, and the icon's size in it; none for the icon alone on its badge.
+    /// Its level, 0 to 1, and the icon's size (GNOME's ring; Windows shows the figure alone); none for an icon alone.
     pub ring: Option<(f64, f64)>,
     pub title: String,
     pub subtitle: &'static str,

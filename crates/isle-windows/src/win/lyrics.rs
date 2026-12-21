@@ -430,7 +430,7 @@ impl App {
                             return;
                         }
                     }
-                    if let Some(logo) = super::notifications::start_menu_logo(&app)
+                    if let Some(logo) = super::media::player_logo(&app)
                         && let Ok(mut found) = found.lock()
                     {
                         found.insert(app, logo);

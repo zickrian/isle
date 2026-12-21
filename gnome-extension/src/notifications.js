@@ -11,7 +11,8 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
  * GNOME 51 the shell's calendar server's own, with the same ids. */
 const CALENDAR_REMINDERS = ['org.gnome.Evolution-alarm-notify', 'org.gnome.Shell.CalendarServer'];
 
-/** Signals: `changed` (the list), `seen-changed` (only what is seen), `updated` (one changed in place),
+/** Signals: `changed` (the list), `seen-changed` (only what is seen), `updated` (one changed in place; with it, when
+ * its text changed while unread),
  * `banner` (notification: show it, then acknowledge it) and `dnd-changed`. */
 export class NotificationCenter extends Signals.EventEmitter {
     /** `isleSettings` says whether GNOME keeps its own banners (`gnome-banners`). */
@@ -115,6 +116,7 @@ export class NotificationCenter extends Signals.EventEmitter {
                     return;
                 }
                 this._added = notification;
+                this._follow(notification);
                 this.emit('changed');
             }),
             source.connect('notification-removed', () => this.emit('changed')),
@@ -124,8 +126,26 @@ export class NotificationCenter extends Signals.EventEmitter {
             }),
         ];
         this._sources.set(source, ids);
+        source.notifications.forEach(notification => this._follow(notification));
         this._dropReminders(source);
         this.emit('changed');
+    }
+
+    /** An app replacing a notification still unread changes its text in place, with no banner asked for (GNOME asks
+     * only for one that was read): told as `updated` once the change is complete. */
+    _follow(notification) {
+        const changed = () => {
+            if (this._changing?.has(notification))
+                return;
+            this._changing ??= new Set();
+            this._changing.add(notification);
+            Promise.resolve().then(() => {
+                this._changing?.delete(notification);
+                if (this._listed(notification))
+                    this.emit('updated', notification);
+            });
+        };
+        notification.connectObject('notify::title', changed, 'notify::body', changed, 'notify::urgency', changed, this);
     }
 
     /** Whether `notification` is a calendar reminder Isle's own event alert stands in for: clicked, they opened a
@@ -152,6 +172,7 @@ export class NotificationCenter extends Signals.EventEmitter {
         if (!ids)
             return;
         ids.forEach(id => source.disconnect(id));
+        source.notifications.forEach(notification => notification.disconnectObject(this));
         this._sources.delete(source);
         this.emit('changed');
     }

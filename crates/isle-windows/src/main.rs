@@ -13,6 +13,8 @@ mod apps;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod aura;
 #[cfg_attr(not(windows), allow(dead_code))]
+mod bar;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod battery;
 // Its gestures and forms beyond what the assistant's view and the alerts that ask use yet are kept with it, as
 // bot.js has them.
@@ -69,6 +71,8 @@ mod push;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod questions;
 #[cfg_attr(not(windows), allow(dead_code))]
+mod quick;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod reminders;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod report;
@@ -84,6 +88,8 @@ mod shelf;
 mod spring;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod swipe;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod system;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod text_glow;
 #[cfg_attr(not(windows), allow(dead_code))]

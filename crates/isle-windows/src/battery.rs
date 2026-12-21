@@ -3,16 +3,18 @@
 
 use crate::devices::LOW_BATTERY;
 
-/// Where a battery shows, and its body there (CSS px): a Devices page card (#135's design is there only).
+/// Where a battery shows, and its body there (CSS px): a Devices page card, and Home's Devices card (#135).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Place {
     Card,
+    Home,
 }
 
 impl Place {
     fn body(self) -> (f64, f64) {
         match self {
             Place::Card => (30.0, 14.0),
+            Place::Home => (26.0, 12.0),
         }
     }
 
@@ -130,7 +132,7 @@ mod tests {
 
     #[test]
     fn its_parts_keep_the_design_s_proportions_at_each_scale() {
-        for place in [Place::Card] {
+        for place in [Place::Card, Place::Home] {
             for scale in [1.0, 1.25, 1.5, 2.0] {
                 let s = shape(place, scale);
                 let (w, h) = s.body;
@@ -154,5 +156,6 @@ mod tests {
             }
         }
         assert_eq!(shape(Place::Card, 1.0).body, (30.0, 14.0));
+        assert_eq!(shape(Place::Home, 1.0).body, (26.0, 12.0));
     }
 }
