@@ -6,6 +6,14 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The open island's rounded shoulders show again under GNOME's own black top bar** (GNOME). Since 1.9.0 left the
+  bar's colour to GNOME by default (Colour the top bar off), the island no longer knew the bar was black: it hung
+  from the screen's top edge, its shoulders hidden inside the bar and a square corner where it met the bar's bottom.
+  It now grows out of any bar drawn black, Isle's or the theme's, and hangs as a notch from any other (GNOME's light
+  style, the overview's see-through bar).
+
 ## [1.9.0] - 2026-12-21
 
 GNOME gets Isle's own dock and top bar items (both off until turned on), Crystal as a fourth look, a cleaner Timer,

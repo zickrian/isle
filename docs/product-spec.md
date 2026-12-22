@@ -206,7 +206,9 @@ switch off at once and brings Isle's own look back.
 A slider takes the bar from glass to black; the island keeps its look. With Settings → Island → Colour
 the top bar off (#63), Isle writes no colour of its own into the bar and leaves its colour, transparency and
 text to the theme or another extension (it still sizes the bar round the island); the slider and Black top
-bar beside windows go grey, and the island hangs below the bar as a notch, never blending in. All
+bar beside windows go grey. The island then blends into the bar only while the theme or another extension draws
+it solid black, as GNOME's own bar is (not the overview's see-through one, nor GNOME's light style), so its shoulders
+still show below that bar's edge; by any other bar it hangs below the bar as a notch. All
 the way to black, bar and island read as one shape: the shoulders then curve
 out of the bar's lower edge instead of the screen's top. The installer sets glass (and the slim
 bar) on every install, turns off Blur my Shell's top bar blur (it darkens

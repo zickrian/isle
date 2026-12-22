@@ -9,6 +9,19 @@ export function alongTop({monitor, x, y, overviewOnly = false}) {
     return !overviewOnly && y < monitor.y + monitor.height / 2 && x >= monitor.x && x < monitor.x + monitor.width;
 }
 
+/** Whether the island grows out of the bar, its shoulders below it, rather than hanging from the screen's top edge:
+ * only a black island (`theme`) by a bar as black as it. A bar Isle colours (`colors`) is as Settings say: black at
+ * `opacity` 100%, not `light`. One it doesn't is as its theme or another extension draws it, its `background`
+ * ({red, green, blue, alpha}, 0 to 255; null before it is styled): GNOME's own is black, the overview's see-through. */
+export function blendsWithBar({theme, colors, light = false, opacity = 0, background = null}) {
+    if (theme !== 'black')
+        return false;
+    if (colors)
+        return !light && opacity >= 100;
+    return Boolean(background) && background.alpha === 255 &&
+        background.red === 0 && background.green === 0 && background.blue === 0;
+}
+
 /** The width to keep in the bar's centre box for the island, `island` px wide with its shoulders, when the box's
  * other items (another extension's) take `before` px left of that room and `after` px right of it. */
 export function centreRoom(island, before, after) {

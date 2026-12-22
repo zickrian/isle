@@ -116,7 +116,7 @@
     <key name="top-bar-color" type="b">
       <default>false</default>
       <summary>Isle colours the top bar</summary>
-      <description>On: the bar is as top-bar-opacity says, from glass to black, its text white. Off: Isle leaves its colour, transparency and text to the theme or another extension, and only sizes it round the island; the island then hangs below the bar as a notch.</description>
+      <description>On: the bar is as top-bar-opacity says, from glass to black, its text white. Off: Isle leaves its colour, transparency and text to the theme or another extension, and only sizes it round the island; the island grows out of a bar the theme draws black (GNOME's own), and hangs below any other as a notch.</description>
     </key>
     <key name="dock" type="b">
       <default>false</default>
