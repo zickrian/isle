@@ -296,8 +296,9 @@ export const Island = GObject.registerClass({
         this._backdropLook = null;
         this._popupBlurred = false;
         this._allowPopupBlur = false;
-        this._popupBlur = popupBlurTarget(this, () => this._placeBackdrop());
-        this.add_child(this._popupBlur);
+        this._popupBlur = null;
+        this._popupBlurBinding = null;
+        this._destroying = false;
         this._shape = new St.Widget({x: -SHAPE_PAD});
         this._fill = new ShapeFill();
         this._shape.add_effect(this._fill);
@@ -314,6 +315,17 @@ export const Island = GObject.registerClass({
         this._warmId = this.connect('notify::mapped', () => this.mapped && this._warmGlow());
         // Slid aside (an alert dragged away): its glass follows.
         this.connect('notify::translation-x', () => this._backdrop && this._placeBackdrop());
+        // Keep the sibling BMS target attached to the same stage parent and hidden when the island is.
+        this.connect('parent-set', () => {
+            if (this._popupBlur && this._popupBlur.get_parent() !== this.get_parent())
+                this._dropPopupBlur();
+            if (!this._destroying && this._backdrop)
+                this._placeBackdrop();
+        });
+        this.connect('notify::visible', () => {
+            if (!this._destroying && this._backdrop && (this._popupBlur || this._allowPopupBlur))
+                this._placeBackdrop();
+        });
         // Their edges are softened over a pixel of the display they are on.
         this._shape.connect('resource-scale-changed', () => this._syncShape());
         this._glow.connect('resource-scale-changed', () => this._queueGlow());
@@ -1252,19 +1264,70 @@ export const Island = GObject.registerClass({
         });
     }
 
+    /** Mounts a leaf opt-in target directly below the island in its parent container, so BMS only
+     * scans and tracks this single widget instead of the island's whole actor tree. */
+    _ensurePopupBlur() {
+        if (this._destroying)
+            return null;
+        const parent = this.get_parent();
+        if (!parent)
+            return null;
+        if (this._popupBlur && this._popupBlur.get_parent() !== parent)
+            this._dropPopupBlur();
+        if (!this._popupBlur) {
+            const target = popupBlurTarget(this, () => {
+                if (!this._destroying && this._popupBlur === target)
+                    this._placeBackdrop();
+            });
+            this._popupBlur = target;
+            this._popupBlurBinding = this.bind_property('opacity', target, 'opacity',
+                GObject.BindingFlags.SYNC_CREATE);
+            target.connectObject('destroy', () => {
+                if (this._popupBlur !== target)
+                    return;
+                this._popupBlurBinding = null;
+                this._popupBlur = null;
+            }, this);
+            // Assigned before insertion so synchronous acknowledgement during child-added cannot
+            // re-enter _ensurePopupBlur() and insert a duplicate target.
+            parent.insert_child_below(target, this);
+        }
+        return this._popupBlur;
+    }
+
+    /** Detaches and destroys the sibling BMS target, avoiding re-entrant acknowledgement callbacks. */
+    _dropPopupBlur() {
+        const target = this._popupBlur;
+        if (!target)
+            return;
+        this._popupBlur = null;
+        this._popupBlurBinding?.unbind();
+        this._popupBlurBinding = null;
+        target.disconnectObject(this);
+        target.destroy();
+    }
+
     /** The glass backdrop over the island as it is now drawn (see `_sync`): its body, corners and shoulders (see
      * `_box`), where auto-hide has drawn it (see `_setLift`). */
     _placeBackdrop() {
         const look = Theme.blur();
         const shape = this._monitor && this._backdropShape;
         const outline = look && shape ? this._box(shape.height) : null;
-        if (outline && this._allowPopupBlur && this._restGap !== null &&
-            !this._splitEnd && !this._tabbed && !this._lift)
-            placePillBlur(this._popupBlur, outline, shape.height, this._islandFraction);
-        else if (this._popupBlur.visible)
-            this._popupBlur.hide();
+        const eligible = Boolean(look && this._allowPopupBlur && this._restGap !== null);
+        if (!eligible)
+            this._dropPopupBlur();
+        const popupBlur = eligible ? this._ensurePopupBlur() : null;
+        if (popupBlur && outline && this.visible && !this._splitEnd && !this._tabbed && !this._lift) {
+            const parent = this.get_parent();
+            if (parent && popupBlur.get_next_sibling() !== this)
+                parent.set_child_below_sibling(popupBlur, this);
+            placePillBlur(popupBlur, outline, shape.height, this._islandFraction,
+                this._islandX + Math.round(this.translation_x), this._monitor.y);
+        } else if (popupBlur?.visible) {
+            popupBlur.hide();
+        }
 
-        const popupBlurred = popupBlurActive(this._popupBlur);
+        const popupBlurred = popupBlurActive(popupBlur);
         const nativeLook = popupBlurred ? null : look;
         if (nativeLook !== this._backdropLook) {
             this._backdropLook = nativeLook;
@@ -1360,6 +1423,8 @@ export const Island = GObject.registerClass({
 
     /** Stops the springs and a pending glow redraw. */
     _onDestroy() {
+        this._destroying = true;
+        this._dropPopupBlur();
         this._dropPush();
         this._unwatchRelease();
         this._pulse?.stop();
