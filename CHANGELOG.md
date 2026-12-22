@@ -6,6 +6,70 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-22
+
+A release for stability: the island no longer stutters beside Blur My Shell, shows the volume and brightness on GNOME's
+lock screen, and opens and closes as fast as you like, on both systems. Glass looks cost the graphics card less, and a
+fresh Isle starts simpler: a black notch, with GNOME's own bar and dock, or with Isle's top bar on Windows.
+
+### Added
+
+- **Open and close speed** (GNOME and Windows, Settings → Island): how long the island takes to open and close, from
+  0.25 s to 1 s; 0.55 s, as it always was, until changed. It is the same motion played faster or slower, never past
+  its size, and what fades and slides along keeps in step.
+- **Codex permission cards** (GNOME and Windows, Settings → Alerts → AI Agents, #151): turned off, what Codex asks to
+  do goes straight back to it, so its own "Approve for me" is not kept waiting; its alert when it is done stays.
+- **Volume and brightness on the lock screen** (GNOME, #150): Isle's own level shows there too, and while the screen
+  unlocks, in place of GNOME's. Nothing else of Isle's is on the lock screen.
+
+### Changed
+
+- **A fresh Isle is a black notch on a see-through top bar** (GNOME): Colour the top bar is on again as Isle comes, at
+  glass, so the wallpaper shows behind the bar. An updated Isle where it was never touched does the same; turn it off
+  for GNOME's own bar. Isle's items in the bar, its dock and the overview's background stay off, all of it GNOME's own
+  until turned on.
+- **A fresh Isle for Windows comes with its top bar** (Settings → Top Bar turns it off, its space at the top of the
+  screen with it). An Isle updated from before stays as it was set.
+
+### Performance
+
+One run each on GNOME 50 (Intel UHD 630, 1920×1080), the same files but for the glass; Windows 11 in a virtual machine
+without a graphics card.
+
+| | 1.9.0 | 1.9.1 |
+|---|---|---|
+| A window moving behind the open island, GPU time for 121 frames: Glass, Crystal | 321, 463 ms | 168, 336 ms |
+| Six openings and closings, GPU time: Glass, Crystal | 571, 937 ms | 504, 864 ms |
+| 48 openings, closings and page switches: frames lost to Isle | 0 | 0 |
+| Ten openings and closings beside Blur My Shell's Popups: CPU time, frames missed | 14.6 s, 452 | 2.8 s, 3 |
+| Memory Isle for Windows takes, closed | 20 MB | 20 MB |
+
+- **Glass, Clear Glass and Crystal cost the graphics card less on GNOME**, with the same look: what is behind the island
+  and the dock is blurred at a half or a quarter of its size. A window moving behind the open island takes about half
+  the GPU time on Glass and Clear Glass, and about a quarter less on Crystal; behind the dock, about 20 to 30% less.
+- **Glass is left alone by what it doesn't show**: windows moving elsewhere no longer make it look for what is behind it,
+  and the dock's is no longer blurred again as the top bar's clock changes.
+- **Isle's texts are lighter in GNOME Shell** (GNOME 50 and later): they no longer carry the gestures GNOME gives every
+  text for selecting in it, and the months have fewer widgets; 2.3 MB less live memory (28.4 to 26.0 MB).
+
+### Fixed
+
+- **The island no longer stutters with Blur My Shell's Popups on** (GNOME, #159): Blur My Shell looked through all of
+  the island again in every frame as it opened and closed. Thanks to Rohan Halaj (#160).
+- **The island shows the volume as GNOME's slider moves it** (GNOME), and as Sound settings, another app or a
+  headset's own buttons change it, as it already did for the brightness slider.
+- **A running app's dot stays at the dock's foot** (GNOME, Isle's dock): GNOME put it back over the icon's foot at times,
+  as an icon was pointed at or its app came to the front.
+- **The island no longer seems to move as screenshot mode is left** (GNOME, the capture button): the mode's picture of
+  the screen was taken with the island still on its way closed, a few pixels beside its place.
+- **Windows: the island comes back closed and whole after a screenshot or a full-screen app**: a close still under way
+  when it was hidden froze there and finished late.
+- **Turning off an AI's alerts on Windows, or Codex's cards, while a card waits** hands that request back at once.
+- **The open island's shoulders show under GNOME's own black top bar** (GNOME, with Colour the top bar off): they were
+  hidden in the bar, and a square corner showed where the two met. Thanks to alvaroauth (#161).
+- **The dock's corners are round on GNOME 46**, where it could come up as a black square.
+- **Isle leaves GNOME 51's top bar alone as the session ends**, where its items left warnings in the log.
+
 ## [1.9.0] - 2026-12-21
 
 GNOME gets Isle's own dock and top bar items (both off until turned on), Crystal as a fourth look, a cleaner Timer,
@@ -3125,7 +3189,8 @@ The first release.
   dark, vivid ones bright.
 - Text is at least 12 px throughout.
 
-[Unreleased]: https://github.com/zickrian/isle/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/zickrian/isle/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/zickrian/isle/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/zickrian/isle/compare/v1.8.6...v1.9.0
 [1.8.6]: https://github.com/zickrian/isle/compare/v1.8.5...v1.8.6
 [1.8.5]: https://github.com/zickrian/isle/compare/v1.8.4...v1.8.5

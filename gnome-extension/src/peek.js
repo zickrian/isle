@@ -9,6 +9,7 @@ import St from 'gi://St';
 
 import {BotIcon} from './botIcon.js';
 import {VERTICAL, iconSize, onUiScale, px} from './compat.js';
+import {paced} from './motion.js';
 import * as Palette from './palette.js';
 import * as Theme from './theme.js';
 import {Art, LevelBar, VolumeGlyph, WrapLayout, cornerClose, icon, isSymbolic, ownIcon, pillButton, playMotion,
@@ -284,7 +285,7 @@ export const PeekView = GObject.registerClass({
         const moving = alert.art === undefined && !alert.volume && !alert.bot ? this._icon : null;
         const motionKey = `${alert.key}:${alert.title}`;
         if (moving && motionKey !== this._motionKey)
-            playMotion(moving, alert.motion, {delay: MOTION_DELAY});
+            playMotion(moving, alert.motion, {delay: paced(MOTION_DELAY)});
         this._motionKey = motionKey;
 
         // The texts' widest: less where it is lit, with more room round it.
@@ -344,7 +345,7 @@ export const PeekView = GObject.registerClass({
             this._setChild(this._accessory, this._actionButton);
         } else if (alert.level !== undefined && alert.level !== null) {
             if (alert.key !== this._levelKey)
-                this._level.growTo(alert.level, {delay: LEVEL_DELAY});
+                this._level.growTo(alert.level, {delay: paced(LEVEL_DELAY)});
             else
                 this._level.level = alert.level;
             this._levelKey = alert.key;

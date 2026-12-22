@@ -41,3 +41,25 @@ export function backdropFrame({rest, now, kept = null, moving, reach = rest, slo
     const held = kept ? union(wanted, kept) : wanted;
     return hugs(held, wanted, SHRINK_STEP - 1) ? held : wanted;
 }
+
+/** How many times smaller than the screen the glass is blurred, by its blur's `radius`: what a blur that wide leaves
+ * is the same, for a fraction of the pixels. GNOME's blur halves its own only past 12 px and 256 px on both sides, which
+ * the island and the dock mostly are not. */
+export function blurShrink(radius) {
+    if (radius >= 24)
+        return 4;
+    return radius >= 12 ? 2 : 1;
+}
+
+/** `frame` out to whole steps of `shrink` stage pixels, so what is behind keeps to the same small pixels wherever the
+ * frame is, and does not shimmer as it moves. */
+export function shrunkFrame({x, y, width, height}, shrink) {
+    const left = Math.floor(x / shrink) * shrink, top = Math.floor(y / shrink) * shrink;
+    return {x: left, y: top, width: Math.ceil((x + width) / shrink) * shrink - left,
+        height: Math.ceil((y + height) / shrink) * shrink - top};
+}
+
+/** Whether `a` and `b` ({x, y, width, height}) share any pixel. */
+export function overlaps(a, b) {
+    return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}

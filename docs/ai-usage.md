@@ -1,0 +1,62 @@
+# AI usage and AI agents
+
+- [Plans' limits](#plans-limits) on the Usage page
+- [AI agents](#ai-agents): answering Claude Code and Codex from the island
+
+## Plans' limits
+
+Isle finds your plans from the apps you are signed in to, and shows each limit a plan has (a 5-hour window, the week, a
+model's week), how much is used and when it resets. It warns at 80% and 95%; both can be changed in
+**Settings → AI Usage**. A plan you are not signed in to does not show at all.
+
+| Plan | Read from | When | Needs |
+|---|---|---|---|
+| Claude | The page Claude Code's `/usage` reads | Every 10 minutes | Claude Code signed in |
+| ChatGPT | The page Codex's `/status` reads | Every 10 minutes | Codex signed in |
+| Grok | Grok's own billing | Every 10 minutes | Grok signed in |
+| Antigravity | `agy --print /usage`, which spends none of your quota | As you open the Usage page, at most every 30 minutes | agy 1.1.11 or newer, turned on in Settings |
+| OpenCode Go | The opencode 2 CLI and its Console sign-in, or the [Go usage API](https://opencode.ai/docs/console/go/#usage) with a saved Go API key | Every 5 minutes | An OpenCode Go plan |
+| Qwen Code | The [Bailian CLI](https://help.aliyun.com/en/model-studio/cli/usage-quota) (`bl`) | Every 5 minutes | An Alibaba Cloud Token Plan or Coding Plan |
+
+On Windows, Isle shows Claude, ChatGPT and Antigravity.
+
+- **Not documented.** Claude's and ChatGPT's pages are not documented APIs, so they may change.
+- **When it asks.** Opening the Usage page asks sooner, at most every two minutes (Antigravity as above). Nothing is
+  asked on its own while the screen is locked, and nothing at all with AI usage turned off. Offline, as at login before
+  the network is up, Isle tries Claude again within a minute; when its server fails it waits longer each time.
+- **Sign-ins.** Isle never signs in or refreshes a sign-in itself.
+- **ChatGPT offline.** When ChatGPT can't be asked (offline, or Codex's sign-in ran out), its numbers come from Codex's
+  own logs, as of your last use of Codex.
+- **Antigravity** has one card for each of its limits (Gemini, Claude and GPT, Argon), showing what is used, where agy
+  shows what is left.
+- **OpenCode** shows the 5-hour, weekly and monthly Go limits, also for Go Plus and Go Teams.
+- **Qwen Code:** sign in to the Bailian CLI with `bl auth login --oauth --console-site international` for an
+  international plan, or `bl auth login --oauth` for a China plan. That sign-in renews itself; one made with
+  `--console` runs out after a day.
+- **Pi** has no usage: its providers bill you directly.
+
+What is sent for each is in [SECURITY.md](../SECURITY.md#what-leaves-your-computer).
+
+## AI agents
+
+When Claude Code or Codex needs your permission, the island asks: **Allow** or **Deny**, and **Always** for Claude Code
+where it suggests a rule. It also says when an agent is done.
+
+**Connecting.** Isle connects to each as it finds it, also one installed later, and says so once. It adds its hooks to
+
+- `~/.claude/settings.json`: PermissionRequest, Notification and Stop;
+- `~/.codex/hooks.json`: PermissionRequest and Stop. Codex asks once, at its next start, whether to trust them (or trust
+  them in `/hooks`). A Codex older than 0.124 gets `notify` in its `config.toml` instead, for done alerts only.
+
+**Answering.** Each hook runs `isled --agent-hook` (Isle itself on Windows), which asks the island and waits for your
+answer. With no answer (the alert put away, the agent's window in front, Do Not Disturb, Isle not running) it says
+nothing, and the agent asks in its terminal as it would without Isle. Answering in Claude Code's terminal first takes
+the alert away. **Always** keeps the rule Claude Code itself suggests, usually in the project's
+`.claude/settings.local.json`.
+
+**Codex approving by itself.** Turn off **Settings → Alerts → AI Agents → Codex permission cards**, and what Codex asks
+goes straight back to it, so its own approval is not kept waiting. Its alert when it is done stays.
+
+**Turning it off.** Your own hooks and settings are kept as they are. Turning an agent's switch off in
+**Settings → Alerts → AI Agents**, or uninstalling Isle, takes out Isle's entries only. The hooks send nothing off the
+computer.

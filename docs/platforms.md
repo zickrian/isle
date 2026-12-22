@@ -46,7 +46,8 @@ follows that system, so Isle is at home on it and not a copy set down there:
   top toolbar keeps its place above the strip, as Windows stacks them. Settings → Top Bar → Colour shades the strip
   from see-through glass (0, the default) to black in steps of 5, as GNOME's Top bar shades its bar; at black the
   notch blends into it. Nothing is blurred behind it, and clicks still reach the windows under it.
-- **Top bar.** Settings → Top Bar → Show top bar (off by default; it keeps the strip above) draws in that strip
+- **Top bar.** Settings → Top Bar → Show top bar (on in a new Isle, off in one updated from before it; the
+  strip above comes and goes with it) draws in that strip
   what GNOME's top bar shows beside the island: the app in front at the left; at the right the microphone (orange,
   only while an app uses it), the volume (a speaker with a wave a third, slashed while muted), the network (Wi-Fi
   lit as far as its signal reaches, looked at every 20 s while on Wi-Fi; a cable; or Wi-Fi struck through), the
@@ -76,14 +77,17 @@ follows that system, so Isle is at home on it and not a copy set down there:
 - **One size, one height.** Windows has no Size and no Island height in Settings: the closed island is 30 px
   tall (a pill 28), Isle's own, at whatever scale Windows gives it.
 - **Two looks.** Windows has Black and Glass; Clear Glass is GNOME's. Glass is one look on Windows, clear glass
-  with what is behind it blurred, light along its rim and from its top: it has no clear-to-dark slider. A
-  settings file that says Clear Glass (`"look": "clear"`) opens as Glass.
+  with what is behind it blurred, light along its rim and from its top, and a slider from dark to light. A settings
+  file that says Clear Glass (`"look": "clear"`) opens as Glass.
 - **Settings.** GNOME's libadwaita window there, Windows 11's list of sections on the left and settings on the
   right there.
 
 On Windows the closed island is the compact one GNOME's users see in their top bar (a 30 px notch, 140 wide, or a
 28 px pill 3 px from the top), centred on the display to the pixel, and it moves with GNOME's springs, fades and
-slides (`motion.rs`).
+slides (`motion.rs`). Settings → Open and close speed
+  (`motion_ms`, GNOME's `island-motion-ms`) plays all of it faster or slower: the springs' stiffness goes with the
+  square of the pace and their damping with the pace, so it never overshoots, and what is timed to the island's growth
+  goes through `motion::paced`. Auto-hide, hover delays, alerts' lengths and song fades keep their own time.
 
 **Opened from the keyboard, the island has the keys.** A page's shortcut opens the island holding the keyboard, as
 GNOME's does: Esc or a click elsewhere closes it and the keys go back to the window that had them; Ctrl+Tab, Ctrl+Page

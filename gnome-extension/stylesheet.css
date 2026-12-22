@@ -8,6 +8,16 @@
   font-family: "Inter Variable";
 }
 
+/* The level on the lock screen, where there is no island (lockLevel.js): the alert's own look in a black pill. */
+.isle-lock-level {
+  color: #ffffff;
+  font-family: "Inter Variable";
+  background-color: #000000;
+  border-radius: 28px;
+  /* The black pill's own hairline, on a dark wallpaper. */
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+
 /* Tabular figures for numbers that change or line up, so they hold still; prose keeps proportional
  * ones ("11:10" and "isle-0.9.1" would space out). */
 .isle-compact-clock, .isle-compact-date, .isle-compact-countdown, .isle-header-time, .isle-recording-time,
@@ -909,7 +919,6 @@
 
 .isle-cal-today:hover { background-color: #3a3a3c; }
 
-/* Its + over the rows' dots and icons, its text where their titles start (.isle-cal-event-dot). */
 /* 30 px however its text measures, its text centred in it (as the Shelf's search field). */
 .isle-cal-add { height: 30px; min-height: 0; padding: 0 12px 0 11px; font-size: 13px; }
 /* A title on several lines: a rounded box, its corners as the one-line pill's. */

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {backdropFrame} from '../../gnome-extension/src/glassRules.js';
+import {backdropFrame, blurShrink, overlaps, shrunkFrame} from '../../gnome-extension/src/glassRules.js';
 
 const closed = {x: 563, y: 0, width: 154, height: 30};
 const open = {x: 318, y: 0, width: 644, height: 204};
@@ -92,4 +92,33 @@ test('passing where it rests on the way to its overshoot keeps the room; slowing
     const settling = backdropFrame({rest, now: {x: 317, y: 0, width: 646, height: 205}, reach: rest, kept: past, moving: true, slow: true});
     assert.deepEqual(settling, {x: 317, y: 0, width: 646, height: 205});
     assert.equal(backdropFrame({rest, now: rest, kept: settling, moving: false}), settling);
+});
+
+test('a blur is worked out smaller the wider it is, and never so small that its own pixels show', () => {
+    assert.deepEqual([0, 5, 11, 12, 14, 23, 24, 40, 80].map(blurShrink), [1, 1, 1, 2, 2, 2, 4, 4, 4]);
+    for (let radius = 12; radius <= 100; radius++)
+        assert.ok(radius / blurShrink(radius) >= 6, `radius ${radius}`);
+});
+
+test('a shrunk frame takes in all of the frame, on whole steps of the screen wherever it is', () => {
+    for (const shrink of [1, 2, 4]) {
+        for (const frame of [{x: 605, y: -14, width: 711, height: 230}, {x: -17.5, y: 1006.5, width: 358, height: 81},
+            {x: 0, y: 0, width: 8, height: 8}]) {
+            const held = shrunkFrame(frame, shrink);
+            for (const side of [held.x, held.y, held.width, held.height])
+                assert.equal(Math.abs(side % shrink), 0);
+            assert.ok(held.x <= frame.x && held.y <= frame.y && held.x + held.width >= frame.x + frame.width &&
+                held.y + held.height >= frame.y + frame.height);
+            assert.ok(held.width < frame.width + 2 * shrink && held.height < frame.height + 2 * shrink);
+        }
+    }
+    // Moved within a step, the frame stays: nothing is blurred again.
+    assert.deepEqual(shrunkFrame({x: 101, y: 3, width: 50, height: 20}, 4), shrunkFrame({x: 102, y: 2, width: 50, height: 20}, 4));
+});
+
+test('boxes that only touch do not overlap', () => {
+    const frame = {x: 100, y: 100, width: 50, height: 50};
+    assert.ok(overlaps({x: 149, y: 149, width: 10, height: 10}, frame));
+    assert.ok(!overlaps({x: 150, y: 100, width: 10, height: 10}, frame));
+    assert.ok(!overlaps({x: 100, y: 90, width: 10, height: 10}, frame));
 });

@@ -1111,6 +1111,13 @@ impl App {
                 done
             }
             WM_TIMER if wparam.0 == CAPTURE_TIMER => {
+                // Not of an island still closing: Snipping Tool's picture would show it beside its place.
+                if !self.island.near_rest()
+                    && unsafe { SetTimer(Some(self.island.hwnd), CAPTURE_TIMER, FRAME_MS, None) }
+                        != 0
+                {
+                    return done;
+                }
                 unsafe {
                     let _ = KillTimer(Some(self.island.hwnd), CAPTURE_TIMER);
                 }
@@ -1603,9 +1610,12 @@ impl App {
                 unsafe {
                     let _ = KillTimer(Some(self.island.hwnd), TRIM_TIMER);
                 }
-                if !self.island.moving() && !self.island.animating() {
+                if !self.island.moving() && !self.island.animating() && !self.copies_moving() {
                     if self.island.state == State::Closed && self.settings_window.is_none() {
                         self.island.trim_idle();
+                        for copy in &mut self.copies {
+                            copy.island.trim_idle();
+                        }
                     }
                     self.graphics.trim();
                     if self.island.state == State::Closed && self.settings_window.is_none() {
@@ -1955,7 +1965,8 @@ impl App {
             Action::Settings => self.open_settings(),
             Action::Capture => {
                 self.escape_pressed();
-                if unsafe { SetTimer(Some(self.island.hwnd), CAPTURE_TIMER, 450, None) } == 0 {
+                let wait = crate::motion::paced(crate::motion::CAPTURE_WAIT).as_millis() as u32;
+                if unsafe { SetTimer(Some(self.island.hwnd), CAPTURE_TIMER, wait, None) } == 0 {
                     self.open_capture();
                 }
             }
@@ -2310,6 +2321,10 @@ impl App {
             }
             // Caps Lock isn't looked at, nor the wave heard, while hidden.
             self.follow_ticks();
+            // Back as it is now, not as it was last drawn.
+            if !hide {
+                let _ = self.island.draw(&self.graphics);
+            }
             unsafe {
                 let _ = ShowWindow(
                     self.island.hwnd,
@@ -2693,6 +2708,8 @@ impl App {
             window.remember(&self.settings_window_path());
             unsafe {
                 let _ = DestroyWindow(window.hwnd);
+                // What its pages and pictures took is given back too, with the island at rest all along.
+                SetTimer(Some(self.island.hwnd), TRIM_TIMER, TRIM_MS, None);
             }
         }
     }

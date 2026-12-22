@@ -3,11 +3,13 @@
 
 use std::time::{Duration, Instant};
 
+use crate::motion::paced;
+
 /// How long a level or Caps Lock alert shows (OSD_DURATION), and the network's (STATUS_DURATION).
 pub const OSD_MS: u32 = 1500;
 pub const STATUS_MS: u32 = 2600;
 /// A level bar is this wide (`new LevelBar({width: 72})` in peek.js); a new one grows after this long, for this long
-/// (LEVEL_DELAY in peek.js, `_grow`), and one updating in place glides for this long (LevelBar's `level`).
+/// (LEVEL_DELAY in peek.js, `paced`; `_grow`), and one updating in place glides for this long (LevelBar's `level`).
 pub const LEVEL_WIDTH: f64 = 72.0;
 const LEVEL_DELAY: Duration = Duration::from_millis(200);
 const LEVEL_GROW: Duration = Duration::from_millis(500);
@@ -18,7 +20,9 @@ const WAVE_STAGGER: Duration = Duration::from_millis(70);
 /// A wave starts this small, growing out from the speaker's cone (`set_scale(0.6, 0.6)`).
 pub const WAVE_SMALL: f64 = 0.6;
 /// The longest any of it moves for, from when it was shown.
-pub const MOVES_FOR: Duration = Duration::from_millis(760);
+pub fn moves_for() -> Duration {
+    paced(LEVEL_DELAY) + LEVEL_GROW + Duration::from_millis(60)
+}
 
 /// A level an alert shows (`osd` in alerts.js): what it is, where, how much, and the speaker for the volume.
 #[derive(Debug, Clone, PartialEq)]
@@ -142,7 +146,7 @@ impl Fill {
     pub fn at(&self, now: Instant) -> f64 {
         let elapsed = now.saturating_duration_since(self.since);
         let t = if self.fresh {
-            ease_out_cubic(progress(elapsed, LEVEL_DELAY, LEVEL_GROW))
+            ease_out_cubic(progress(elapsed, paced(LEVEL_DELAY), LEVEL_GROW))
         } else {
             ease_out_quad(progress(elapsed, Duration::ZERO, LEVEL_GLIDE))
         };
@@ -299,6 +303,23 @@ mod tests {
         };
         assert!(glide.at(start + Duration::from_millis(80)) < 0.8);
         assert!((glide.at(start + Duration::from_millis(160)) - 0.3).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_new_level_waits_for_the_island_at_its_speed() {
+        let start = Instant::now();
+        let fresh = Fill {
+            to: 0.8,
+            from: 0.0,
+            since: start,
+            fresh: true,
+        };
+        assert_eq!(moves_for(), Duration::from_millis(760));
+        crate::motion::set_motion_time(1000);
+        assert_eq!(fresh.at(start + Duration::from_millis(360)), 0.0);
+        assert!(fresh.at(start + Duration::from_millis(400)) > 0.0);
+        assert_eq!(fresh.at(start + moves_for()), 0.8);
+        crate::motion::set_motion_time(crate::motion::MOTION_MS);
     }
 
     #[test]

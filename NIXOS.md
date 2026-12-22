@@ -131,7 +131,7 @@ build. A copied module (section 1) fetches a pinned release instead; to move it 
 ```nix
 programs.isle = {
   enable = true;
-  version = "1.8.6";  # new upstream tag
+  version = "1.9.0";  # new upstream tag
   srcHash = "sha256-…";  # see below
 };
 ```
@@ -140,7 +140,7 @@ Get the new hash:
 
 ```bash
 nix hash convert --hash-algo sha256 --to sri \
-  "$(nix-prefetch-url --unpack https://github.com/zickrian/isle/archive/refs/tags/v1.8.6.tar.gz)"
+  "$(nix-prefetch-url --unpack https://github.com/zickrian/isle/archive/refs/tags/v1.9.0.tar.gz)"
 ```
 
 Copy the `sha256-…` it prints into `srcHash`.
@@ -155,7 +155,7 @@ Copy the `sha256-…` it prints into `srcHash`.
 |--------|------|---------|-------------|
 | `enable` | bool | `false` | Enable Isle |
 | `package` | package | upstream release | The Isle package to use |
-| `version` | string | `"1.8.6"` | Upstream release tag (e.g., `1.8.6` → `v1.8.6`) |
+| `version` | string | `"1.9.0"` | Upstream release tag (e.g., `1.9.0` → `v1.9.0`) |
 | `srcHash` | string | pinned hash | SRI hash of the upstream source tarball |
 | `enableGnomeShellExtension` | bool | `true` | Enable the GNOME Shell extension |
 | `settings` | attrs | `{}` | dconf settings for `org/gnome/shell/extensions/isle` |
@@ -166,7 +166,7 @@ Copy the `sha256-…` it prints into `srcHash`.
 |--------|------|---------|-------------|
 | `enable` | bool | `false` | Enable Isle |
 | `package` | package | upstream release | The Isle package to use |
-| `version` | string | `"1.8.6"` | Upstream release tag |
+| `version` | string | `"1.9.0"` | Upstream release tag |
 | `srcHash` | string | pinned hash | SRI hash of the upstream source tarball |
 | `linkIntoLocalBin` | bool | `true` | Symlink commands to `~/.local/bin` |
 | `settings` | attrs | `{}` | dconf settings for `org/gnome/shell/extensions/isle` |

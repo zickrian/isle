@@ -39,7 +39,7 @@ use super::alert::{Alert, Lead};
 use super::pages::Cx;
 use super::text::Style;
 use crate::layout::State;
-use crate::osd::{Fill, Glyph, LEVEL_WIDTH, MOVES_FOR, OSD_MS, Reading};
+use crate::osd::{Fill, Glyph, LEVEL_WIDTH, OSD_MS, Reading, moves_for};
 
 /// What the watchers send the island's window when the volume or the brightness changed.
 pub const MESSAGE: u32 = WM_APP + 36;
@@ -709,6 +709,6 @@ impl App {
         }
         self.post(alert);
         // Its level, its speaker, drawn as they move.
-        self.island.animate_for(MOVES_FOR);
+        self.island.animate_for(moves_for());
     }
 }

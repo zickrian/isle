@@ -45,6 +45,12 @@
       <summary>How large the island is, closed and open</summary>
       <description>"standard": 600 px wide, its pages 150 px tall. "large": 720 px wide and every page 210 px tall, each laid out for the room (a larger cover, timer ring and month, more rows and cards), its type 12% larger; alerts' type too; and the closed island a step larger, in a top bar 36 px tall rather than 34.</description>
     </key>
+    <key name="island-motion-ms" type="i">
+      <range min="250" max="1000"/>
+      <default>550</default>
+      <summary>How long the island takes to open and close, in milliseconds</summary>
+      <description>The same motion played faster or slower, with what fades and slides along with it.</description>
+    </key>
     <key name="clock-date" type="b">
       <default>false</default>
       <summary>The day beside the closed island's clock</summary>
@@ -114,9 +120,9 @@
       <description>How black the top bar beside the island is, in %: 0 is glass, 100 is black and the island blends into it. Unset, top-bar-style decides.</description>
     </key>
     <key name="top-bar-color" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>Isle colours the top bar</summary>
-      <description>On: the bar is as top-bar-opacity says, from glass to black, its text white. Off: Isle leaves its colour, transparency and text to the theme or another extension, and only sizes it round the island; the island then hangs below the bar as a notch.</description>
+      <description>On: the bar is as top-bar-opacity says, from glass to black, its text white. Off: Isle leaves its colour, transparency and text to the theme or another extension, and only sizes it round the island; the island grows out of a bar the theme draws black (GNOME's own), and hangs below any other as a notch.</description>
     </key>
     <key name="dock" type="b">
       <default>false</default>
@@ -165,7 +171,7 @@
     <key name="dock-magnify" type="b">
       <default>true</default>
       <summary>Lift the dock's icons under the pointer</summary>
-      <description>The icon under the pointer rises 8 px and is drawn 1.2 times its size, those beside it half and 15% as much, following the pointer; only while the pointer is over the dock. The dock itself keeps its length and place.</description>
+      <description>The icon under the pointer rises 4 px and is drawn 1.3 times its size, those beside it half as much, following the pointer; only while the pointer is over the dock. The dock itself keeps its length and place.</description>
     </key>
     <key name="dock-hidden-docks" type="as">
       <default>[]</default>
@@ -458,6 +464,11 @@
       <default>true</default>
       <summary>Answer Codex from the island</summary>
       <description>When on, Isle adds hooks to Codex's hooks.json so it hears when Codex needs you or is done; off removes them.</description>
+    </key>
+    <key name="agent-asks-codex" type="b">
+      <default>true</default>
+      <summary>Codex's permission cards on the island</summary>
+      <description>When on, what Codex asks to do waits for Allow or Deny on the island; off, it goes back to Codex at once, which asks or approves by itself. Its alert when it is done shows either way.</description>
     </key>
     <key name="agents-announced" type="as">
       <default>[]</default>

@@ -429,6 +429,12 @@ export default class IslePreferences extends ExtensionPreferences {
                 const changed = settings.connect(`changed::${key}`, () => (row.subtitle = subtitle));
                 row.connect('destroy', () => settings.disconnect(changed));
                 agentGroup.add(row);
+                if (provider === 'codex') {
+                    const cards = switchRow(settings, 'agent-asks-codex', 'Codex permission cards',
+                        'Allow or deny from the island; off, Codex asks or approves by itself');
+                    settings.bind(key, cards, 'visible', Gio.SettingsBindFlags.GET);
+                    agentGroup.add(cards);
+                }
             }
             page.add(agentGroup);
         }
@@ -588,6 +594,7 @@ export default class IslePreferences extends ExtensionPreferences {
         delay.connect('destroy', () => settings.disconnect(openOnChanged));
         byHover();
         behaviour.add(delay);
+        behaviour.add(motionRow(settings));
         behaviour.add(switchRow(settings, 'hover-tabs', 'Switch tabs on hover',
             'Rest the pointer on a tab to turn to its page'));
         behaviour.add(choiceRow(settings, 'auto-hide', 'Auto-hide', 'Hide the closed island; alerts still show, and pointing at its place brings it back', [
@@ -1180,6 +1187,45 @@ function blurMyShellRow(settings, cancellable) {
                 row.subtitle = 'Requires Blur My Shell';
             }
         });
+    return row;
+}
+
+/** How long the island takes to open and close, from snappy to slow, in steps of 50 ms. */
+function motionRow(settings) {
+    const key = 'island-motion-ms';
+    const [, range] = settings.settings_schema.get_key(key).get_range().recursiveUnpack();
+    const usual = settings.get_default_value(key).unpack();
+    const row = new Adw.ActionRow({title: 'Open and close speed'});
+    const scale = new Gtk.Scale({
+        adjustment: new Gtk.Adjustment({lower: range[0], upper: range[1], step_increment: 50, page_increment: 150}),
+        draw_value: false, width_request: 150, valign: Gtk.Align.CENTER,
+    });
+    scale.add_mark(usual, Gtk.PositionType.BOTTOM, null);
+    const ends = new Gtk.Box({spacing: 6, valign: Gtk.Align.CENTER});
+    ends.append(new Gtk.Label({label: 'Snappy', css_classes: ['dim-label', 'caption']}));
+    ends.append(scale);
+    ends.append(new Gtk.Label({label: 'Slow', css_classes: ['dim-label', 'caption']}));
+    row.add_suffix(ends);
+    row.activatable_widget = scale;
+    const step = () => Math.round(scale.get_value() / 50) * 50;
+    let syncing = false;
+    const sync = () => {
+        const value = settings.get_int(key);
+        // The knob stays under the pointer: moved only for a change from elsewhere.
+        if (step() !== value) {
+            syncing = true;
+            scale.set_value(value);
+            syncing = false;
+        }
+        row.subtitle = `${(value / 1000).toFixed(2)} s${value === usual ? ', as Isle comes' : ''}`;
+    };
+    scale.connect('value-changed', () => {
+        if (!syncing && settings.get_int(key) !== step())
+            settings.set_int(key, step());
+    });
+    const changed = settings.connect(`changed::${key}`, sync);
+    row.connect('destroy', () => settings.disconnect(changed));
+    sync();
     return row;
 }
 

@@ -134,6 +134,8 @@ pub enum Key {
     /// before it opens, tabs turning on hover, hiding itself, its display, alerts over a full-screen app.
     SongTitle,
     HoverDelay,
+    /// How fast the island opens and closes (`motion_ms`).
+    MotionTime,
     HoverTabs,
     AutoHide,
     AutoHideDelay,
@@ -200,6 +202,8 @@ pub enum Key {
     /// Answering Claude Code, and Codex, from the island (`agent-alerts-claude`, `agent-alerts-codex`).
     AgentClaude,
     AgentCodex,
+    /// Codex's permissions asked in the island, or left to Codex (`agent-asks-codex`).
+    AgentAsksCodex,
     /// The assistant (GNOME's Assistant page).
     VoiceAssistant,
     VoiceShortcut,
@@ -843,6 +847,25 @@ fn glass_words(light: u8) -> &'static str {
     }
 }
 
+/// The open and close speed on its slider, from its fastest (0) to its slowest (100), and back.
+fn motion_level(ms: u32) -> u8 {
+    use crate::motion::{MOTION_LEAST_MS as LEAST, MOTION_MOST_MS as MOST};
+    (f64::from(ms - LEAST) * 100.0 / f64::from(MOST - LEAST)).round() as u8
+}
+
+fn motion_at(level: u8) -> u32 {
+    use crate::motion::{MOTION_LEAST_MS as LEAST, MOTION_MOST_MS as MOST};
+    crate::settings::motion(LEAST + (MOST - LEAST) * u32::from(level.min(100)) / 100)
+}
+
+fn motion_words(ms: u32) -> &'static str {
+    let time = format!("{:.2} s", f64::from(ms) / 1000.0);
+    match ms {
+        crate::motion::MOTION_MS => kept(&format!("{time}, as Isle comes")),
+        _ => kept(&time),
+    }
+}
+
 fn top_bar_words(level: u8) -> &'static str {
     match level {
         0 => "See-through glass",
@@ -1113,6 +1136,12 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
                 control: Control::Switch,
             });
             behaviour.push(Row {
+                key: Key::MotionTime,
+                title: "Open and close speed",
+                subtitle: motion_words(settings.motion_ms),
+                control: Control::Slider("Snappy", "Slow"),
+            });
+            behaviour.push(Row {
                 key: Key::ReserveTop,
                 title: "Windows and the island",
                 subtitle: "Over windows, or in its own space at the top that windows stop below",
@@ -1356,7 +1385,7 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
         Section::Alerts => {
             // Only the AIs found on this computer; none, and the group is not there at all (prefs.js's AI Agents).
             let notes = notes();
-            let agents: Vec<Row> = crate::agents::Agent::ALL
+            let mut agents: Vec<Row> = crate::agents::Agent::ALL
                 .into_iter()
                 .zip(notes.agents_found)
                 .zip(notes.agents_refused)
@@ -1375,6 +1404,20 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
                     }
                 })
                 .collect();
+            // Right below Codex's own, while it is on.
+            if settings.agent_alerts_codex
+                && let Some(at) = agents.iter().position(|row| row.key == Key::AgentCodex)
+            {
+                agents.insert(
+                    at + 1,
+                    Row {
+                        key: Key::AgentAsksCodex,
+                        title: "Codex permission cards",
+                        subtitle: "Allow or deny from the island; off, Codex asks or approves by itself",
+                        control: Control::Switch,
+                    },
+                );
+            }
             let mut calls = vec![Row {
                 key: Key::CallActivity,
                 title: "Calls in the island",
@@ -1830,6 +1873,7 @@ pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value 
         Key::SongTitle => Value::On(settings.song_title),
         Key::HoverDelay => Value::Chosen(nearest(&HOVER_DELAYS, settings.hover_delay_ms)),
         Key::HoverTabs => Value::On(settings.hover_tabs),
+        Key::MotionTime => Value::Level(motion_level(settings.motion_ms)),
         Key::AutoHide => Value::Chosen(match settings.auto_hide {
             AutoHide::Off => 0,
             AutoHide::Always => 1,
@@ -1914,6 +1958,7 @@ pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value 
         Key::ClipboardHistory => Value::On(settings.clipboard_history),
         Key::AgentClaude => Value::On(settings.agent_alerts_claude),
         Key::AgentCodex => Value::On(settings.agent_alerts_codex),
+        Key::AgentAsksCodex => Value::On(settings.agent_asks_codex),
         // Off while no AI is found, whatever is kept: on by itself once one is installed.
         Key::VoiceAssistant => Value::On(settings.voice_assistant && !installed_ids().is_empty()),
         Key::VoiceShortcut => Value::Shortcut(settings.voice_shortcut.clone()),
@@ -1972,8 +2017,8 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
         (Key::SplitPills, Value::On(on)) => next.split_pills = on,
         (Key::BarShow, Value::On(on)) => {
             next.top_bar = on;
-            // The bar is drawn in the strip kept for the island: asked for, the strip is kept.
-            next.reserve_top |= on;
+            // Its space comes and goes with it: turned off, no empty strip is left at the top.
+            next.reserve_top = on;
         }
         (Key::BarApp, Value::On(on)) => next.bar_app = on,
         (Key::BarNetwork, Value::On(on)) => next.bar_network = on,
@@ -2005,6 +2050,7 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
             next.hover_delay_ms = HOVER_DELAYS[i.min(HOVER_DELAYS.len() - 1)]
         }
         (Key::HoverTabs, Value::On(on)) => next.hover_tabs = on,
+        (Key::MotionTime, Value::Level(level)) => next.motion_ms = motion_at(level),
         (Key::AutoHide, Value::Chosen(i)) => {
             next.auto_hide = [AutoHide::Off, AutoHide::Always, AutoHide::Windows][i.min(2)]
         }
@@ -2094,6 +2140,7 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
         (Key::ClipboardHistory, Value::On(on)) => next.clipboard_history = on,
         (Key::AgentClaude, Value::On(on)) => next.agent_alerts_claude = on,
         (Key::AgentCodex, Value::On(on)) => next.agent_alerts_codex = on,
+        (Key::AgentAsksCodex, Value::On(on)) => next.agent_asks_codex = on,
         // With no AI found it stays off, and what is kept stays as it was.
         (Key::VoiceAssistant, Value::On(on)) => {
             if !installed_ids().is_empty() {
@@ -2353,6 +2400,10 @@ mod tests {
                         Control::Choice(names) | Control::Picker(names, _) => {
                             (0..names.len()).map(Value::Chosen).collect()
                         }
+                        // Its steps are not the others' (tested on its own).
+                        Control::Slider(..) if row.key == Key::MotionTime => {
+                            vec![Value::Level(0), Value::Level(100)]
+                        }
                         Control::Slider(..) => {
                             vec![Value::Level(0), Value::Level(55), Value::Level(100)]
                         }
@@ -2524,6 +2575,22 @@ mod tests {
             row(Section::About, Key::BugReport).control,
             Control::Button("Open GitHub")
         );
+        // Codex's cards have a switch right below its own, while that is on.
+        note(|notes| notes.agents_found = [false, true]);
+        let agents = |codex| {
+            let settings = Settings {
+                agent_alerts_codex: codex,
+                ..Settings::default()
+            };
+            groups(Section::Alerts, &settings)
+                .into_iter()
+                .flat_map(|group| group.rows)
+                .map(|row| row.key)
+                .filter(|key| matches!(key, Key::AgentCodex | Key::AgentAsksCodex))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(agents(true), [Key::AgentCodex, Key::AgentAsksCodex]);
+        assert_eq!(agents(false), [Key::AgentCodex]);
         // The AIs found here have their rows, whatever the settings say; why a hook couldn't go in, in its own.
         let refused =
             "Claude Code\u{2019}s settings file has a mistake. Isle connects once it is fixed.";
@@ -2538,6 +2605,22 @@ mod tests {
                 .flat_map(|group| group.rows)
                 .all(|row| row.key != Key::AgentCodex)
         );
+    }
+
+    #[test]
+    fn the_speed_s_slider_goes_from_snappy_to_slow_a_step_a_key() {
+        let at = |level| set(&Settings::default(), Key::MotionTime, Value::Level(level));
+        assert_eq!((at(0).motion_ms, at(100).motion_ms), (250, 1000));
+        assert_eq!(motion_words(550), "0.55 s, as Isle comes");
+        assert_eq!(motion_words(1000), "1.00 s");
+        let step = crate::motion::MOTION_STEP_MS;
+        for ms in (250..=1000).step_by(step as usize) {
+            let level = motion_level(ms);
+            assert_eq!(motion_at(level), ms);
+            // The arrow keys move a slider by 5 (`SLIDER_STEP`).
+            assert_eq!(motion_at((level + 5).min(100)), (ms + step).min(1000));
+            assert_eq!(motion_at(level.saturating_sub(5)), (ms - step).max(250));
+        }
     }
 
     #[test]
@@ -2743,8 +2826,11 @@ mod tests {
         };
         assert_eq!(value(Key::BarShow, &plain, false), Value::On(false));
         assert_eq!(keys(&plain), [Key::BarShow]);
-        // Off as Isle comes: the user's to turn on.
-        assert_eq!(plain, Settings::default());
+        // On as Isle comes, in its own space.
+        assert_eq!(
+            set(&plain, Key::BarShow, Value::On(true)),
+            Settings::default()
+        );
         // Turned on, the strip is kept with it, and each part has its switch.
         let on = set(&plain, Key::BarShow, Value::On(true));
         assert!(on.reserve_top && on.top_bar);
@@ -2761,9 +2847,11 @@ mod tests {
                 Key::BarClock,
             ]
         );
-        // Turned off, the strip stays (Island's own choice).
+        // Turned off, its space goes with it; kept apart from it by Island's own choice.
         let off = set(&on, Key::BarShow, Value::On(false));
-        assert!(off.reserve_top && !off.top_bar);
+        assert!(!off.reserve_top && !off.top_bar);
+        let strip = set(&off, Key::ReserveTop, Value::Chosen(1));
+        assert!(strip.reserve_top && !strip.top_bar);
         assert!(!set(&on, Key::BarClock, Value::On(false)).bar_clock);
         // The sound's two each have their switch, on as the bar comes.
         assert_eq!(value(Key::BarVolume, &on, false), Value::On(true));

@@ -61,7 +61,7 @@ Everything else works without it. To ask the island things out loud with
 Super+I:
 
 1. Install and sign in to one of Claude Code, Codex, Grok, opencode, Pi or Antigravity (the
-   [README](../README.md#voice-assistant) says how; each uses your own plan).
+   [assistant's guide](assistant.md#1-an-ai) says how; each uses your own plan).
 2. Set up speech recognition once, in a terminal. It downloads the speech
    model picked in Settings → Assistant (`small`, 265 MB, by default; or name
    one, which Settings then uses: `isle-setup-voice base`) and needs nothing
@@ -238,7 +238,7 @@ Everything goes in your home folder:
 | `~/.config/systemd/user`, `~/.local/share/dbus-1/services` | Starting `isled` with your session |
 | `~/.local/share/fonts/isle` | Inter, the island's typeface |
 | `~/.local/share/isle` | Your data, and the speech models `isle-setup-voice` downloads (`models`) |
-| `~/.local/share/doc/isle` | This README |
+| `~/.local/share/doc/isle` | The README |
 
 Once running, Isle adds its hooks to Claude Code's `~/.claude/settings.json`
 and Codex's `~/.codex/hooks.json` when it finds them, so they ask you on
@@ -247,8 +247,8 @@ them off in Settings → Alerts → AI Agents, or uninstalling, takes them
 out. Commands you run from the assistant keep their logs in
 `~/.cache/isle/runs` until they end.
 
-On a first install only, it sets Isle's look (a slim glass top bar with the
-island in it); updates leave it as you have it. It never changes other
+On a first install only, it sets Isle's look (a black notch in a see-through
+top bar); updates leave it as you have it. It never changes other
 extensions: when one would fight with the island (Blur my Shell's top bar
 blur, or an extension that takes the same place in the top bar, such as Hide
 Top Bar), it ends with a recommendation and the command to turn that off. If

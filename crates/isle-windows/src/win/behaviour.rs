@@ -25,7 +25,7 @@ pub const TUCK_TIMER: usize = 8;
 pub const UNREVEAL_TIMER: usize = 69;
 const UNREVEAL_MS: u32 = 900;
 /// A tab turns after the pointer rests on it this long, and not this soon after the island opens (HOVER_TAB_MS,
-/// HOVER_TAB_AFTER_OPEN_MS in expanded.js).
+/// HOVER_TAB_AFTER_OPEN_MS in expanded.js), the second `paced` with its opening.
 const HOVER_TAB_MS: u32 = 150;
 const HOVER_TAB_AFTER_OPEN: Duration = Duration::from_millis(400);
 
@@ -65,7 +65,7 @@ impl App {
         };
         let settled = self
             .opened_at
-            .is_some_and(|at| at.elapsed() >= HOVER_TAB_AFTER_OPEN);
+            .is_some_and(|at| at.elapsed() >= crate::motion::paced(HOVER_TAB_AFTER_OPEN));
         if self.island.state == State::Open && settled {
             self.island.show_page(kind);
             // Wider or narrower for the page now on (the lyrics, Home), as a tab's click does.
@@ -296,6 +296,7 @@ impl App {
             self.listen_for_push(false);
         }
         self.island.edge = false;
+        let _ = self.island.draw(&self.graphics);
         unsafe {
             let _ = ShowWindow(self.island.hwnd, SW_SHOWNOACTIVATE);
         }

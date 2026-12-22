@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {alongTop, centreRoom, fitCount, overflowRange} from '../../gnome-extension/src/barRules.js';
+import {alongTop, blendsWithBar, centreRoom, fitCount, overflowRange} from '../../gnome-extension/src/barRules.js';
 
 const monitor = {x: 0, y: 0, width: 1280, height: 720};
 
@@ -131,5 +131,30 @@ test('those with no room wait behind “+n”: the ones nearest the system’s s
         const {from, to, hidden} = overflowRange(widths, room, 28);
         assert.equal(to - from + hidden, widths.length);
         assert.ok(!hidden || (to - from) * 30 + 28 <= Math.max(room, 28));
+    }
+});
+
+const black = {red: 0, green: 0, blue: 0, alpha: 255};
+
+test('a black island grows out of a bar Isle colours black, not a lighter one', () => {
+    assert.equal(blendsWithBar({theme: 'black', colors: true, opacity: 100}), true);
+    assert.equal(blendsWithBar({theme: 'black', colors: true, opacity: 80}), false);
+    assert.equal(blendsWithBar({theme: 'black', colors: true, opacity: 100, light: true}), false);
+});
+
+test('a bar Isle leaves to the theme blends in while the theme draws it black, as GNOME\'s own', () => {
+    // 1.9.0 left the bar's colour to GNOME by default: its black bar hid the open island's shoulders.
+    assert.equal(blendsWithBar({theme: 'black', colors: false, background: black}), true);
+    // The overview's see-through bar, GNOME's light style, a dark grey theme, and a bar not styled yet.
+    assert.equal(blendsWithBar({theme: 'black', colors: false, background: {...black, alpha: 0}}), false);
+    assert.equal(blendsWithBar({theme: 'black', colors: false, background: {red: 250, green: 250, blue: 251, alpha: 255}}), false);
+    assert.equal(blendsWithBar({theme: 'black', colors: false, background: {red: 48, green: 48, blue: 48, alpha: 255}}), false);
+    assert.equal(blendsWithBar({theme: 'black', colors: false, background: null}), false);
+});
+
+test('a glass island never blends in, however black the bar', () => {
+    for (const theme of ['glass', 'clear', 'crystal', 'followed']) {
+        assert.equal(blendsWithBar({theme, colors: true, opacity: 100}), false);
+        assert.equal(blendsWithBar({theme, colors: false, background: black}), false);
     }
 });

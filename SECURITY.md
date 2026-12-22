@@ -7,8 +7,8 @@ reporting.
 
 | Version | Supported |
 |---|---|
-| 1.8.x | Yes |
-| 1.7.x and older | No |
+| 1.9.x | Yes |
+| 1.8.x and older | No |
 
 ## Reporting a vulnerability
 
@@ -45,7 +45,7 @@ connects to the network only for these:
 | What | Where to | What is sent |
 |---|---|---|
 | Synced lyrics | [LRCLIB](https://lrclib.net) (`lrclib.net/api`) | The playing song's title, artist, album and length, once per song (then cached) |
-| Synced lyrics, only with Settings → Alerts → Lyrics from NetEase too (off by default) | NetEase Cloud Music (`music.163.com/api`, its public web API) | The playing song's title and artist, and then the id NetEase gives the song, once per song LRCLIB has no lyrics for (then cached) |
+| Synced lyrics, only with Settings → Pages → Music → Lyrics from NetEase too (off by default) | NetEase Cloud Music (`music.163.com/api`, its public web API) | The playing song's title and artist, and then the id NetEase gives the song, once per song LRCLIB has no lyrics for (then cached) |
 | Cover art | The address the music player gives for the song's cover | A plain download of that picture, once per song (then cached) |
 | Claude plan usage | `api.anthropic.com/api/oauth/usage` | Claude Code's own sign-in token, read from Claude Code's credentials; Isle never signs in or refreshes it. Off when AI usage, or Claude in it, is turned off |
 | ChatGPT plan usage | `chatgpt.com/backend-api/wham/usage` | Codex's own sign-in token and account id, read from Codex's `auth.json`; Isle never signs in or refreshes it. Off when AI usage, or ChatGPT in it, is turned off |

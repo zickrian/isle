@@ -41,7 +41,7 @@ in
 
     version = lib.mkOption {
       type = lib.types.str;
-      default = "1.8.6";
+      default = "1.9.0";
       description = ''
         Version string for the Isle package. This is used to construct the
         upstream GitHub release tag (e.g., v1.8.5).
@@ -50,7 +50,7 @@ in
 
     srcHash = lib.mkOption {
       type = lib.types.str;
-      default = "sha256-HcnNKuDFO5BzzXFOgRjJC2tktirDT40iVxUTZFisGMI=";
+      default = "sha256-4naLgM4La4X7MGExfEn0/wkmydDH0v9zXXEVQoBLq0g=";
       description = ''
         SRI hash of the upstream source tarball. You must update this when
         bumping `version`: see NIXOS.md, or copy the correct hash from the

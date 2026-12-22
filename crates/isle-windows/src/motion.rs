@@ -1,10 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
+/// How long the island takes to grow to a new size as Isle comes (ms, to within 1% of it), and the range and step
+/// Settings offers (`motion_ms`).
+pub const MOTION_MS: u32 = 550;
+pub const MOTION_LEAST_MS: u32 = 250;
+pub const MOTION_MOST_MS: u32 = 1000;
+pub const MOTION_STEP_MS: u32 = 50;
+
+thread_local! {
+    /// How many times faster than MOTION_MS the island moves (everything of it moves on its own thread).
+    static PACE: Cell<f64> = const { Cell::new(1.0) };
+}
+
+/// Has the island take `ms` to grow or shrink: the same motion, played faster or slower.
+pub fn set_motion_time(ms: u32) {
+    PACE.set(f64::from(MOTION_MS) / f64::from(ms));
+}
+
+/// The pace set (1 as Isle comes, 2 twice as fast).
+pub fn pace() -> f64 {
+    PACE.get()
+}
+
+/// `length` of something timed to the island's growth (a view's fade, an icon that waits for its room), at that pace.
+pub fn paced(length: Duration) -> Duration {
+    length.div_f64(pace())
+}
+
+/// The capture button's screenshot waits this long for the island to have closed and its view to have faded.
+pub const CAPTURE_WAIT: Duration = Duration::from_millis(450);
+
 /// The old view fades out over FADE_OUT as it slides VIEW_SHIFT CSS px the way the shape moves (down as the island
-/// grows, up as it shrinks); the new one fades in over FADE_IN, FADE_IN_DELAY later.
+/// grows, up as it shrinks); the new one fades in over FADE_IN, FADE_IN_DELAY later. All of them `paced`.
 pub const VIEW_SHIFT: f64 = 8.0;
 const FADE_OUT: Duration = Duration::from_millis(160);
 const FADE_IN: Duration = Duration::from_millis(320);
@@ -154,7 +185,7 @@ impl Motion {
                 to: 0.0,
                 since: now,
                 delay: Duration::ZERO,
-                length: FADE_OUT,
+                length: paced(FADE_OUT),
                 curve: Curve::OutQuad,
             },
             y: Ease {
@@ -162,7 +193,7 @@ impl Motion {
                 to: if growing { VIEW_SHIFT } else { -VIEW_SHIFT },
                 since: now,
                 delay: Duration::ZERO,
-                length: FADE_OUT,
+                length: paced(FADE_OUT),
                 curve: Curve::OutCubic,
             },
         }
@@ -175,7 +206,7 @@ impl Motion {
             Some(at) => (at, Duration::ZERO),
             None => (
                 (0.0, if growing { -VIEW_SHIFT } else { VIEW_SHIFT }),
-                FADE_IN_DELAY,
+                paced(FADE_IN_DELAY),
             ),
         };
         Self {
@@ -184,7 +215,7 @@ impl Motion {
                 to: 1.0,
                 since: now,
                 delay,
-                length: FADE_IN,
+                length: paced(FADE_IN),
                 curve: Curve::OutQuad,
             },
             y: Ease {
@@ -192,7 +223,7 @@ impl Motion {
                 to: 0.0,
                 since: now,
                 delay,
-                length: SLIDE_IN,
+                length: paced(SLIDE_IN),
                 curve: Curve::OutCubic,
             },
         }
@@ -314,7 +345,7 @@ const REST: Pose = Pose {
 type Step = ([Option<f64>; 4], u64, Curve);
 
 /// The icon's motion starts once the island made room (peek.js's RING_DELAY); a rise as the alert fades in
-/// (RISE_DELAY), from 5 px below and unseen.
+/// (RISE_DELAY), from 5 px below and unseen. Both `paced`.
 const MOTION_DELAY: Duration = Duration::from_millis(350);
 const RISE_DELAY: Duration = Duration::from_millis(120);
 
@@ -348,10 +379,10 @@ impl IconMotion {
     }
 
     fn delay(self) -> Duration {
-        match self {
+        paced(match self {
             IconMotion::Rise => RISE_DELAY,
             _ => MOTION_DELAY,
-        }
+        })
     }
 
     /// How long it lasts from the alert showing, its delay too.
@@ -574,6 +605,62 @@ mod tests {
         views.show("closed", false, start);
         assert_eq!(views.leaving[0].1.at(start + ms(160)).1, -VIEW_SHIFT);
         assert_eq!(views.motion.at(start).1, VIEW_SHIFT);
+    }
+
+    #[test]
+    fn as_isle_comes_everything_lasts_as_it_did() {
+        set_motion_time(MOTION_MS);
+        for length in [
+            FADE_OUT,
+            FADE_IN,
+            FADE_IN_DELAY,
+            SLIDE_IN,
+            MOTION_DELAY,
+            CAPTURE_WAIT,
+        ] {
+            assert_eq!(paced(length), length);
+        }
+    }
+
+    #[test]
+    fn views_and_icons_keep_step_with_the_island_s_speed() {
+        for (time, times) in [(275, 0.5), (1000, 1000.0 / 550.0)] {
+            set_motion_time(time);
+            let start = Instant::now();
+            let mut views = Views::new("closed", start);
+            views.show("open", true, start);
+            let after = |n: f64| start + Duration::from_secs_f64(n * times / 1000.0);
+            assert!(views.leaving[0].1.at(after(159.0)).0 > 0.0);
+            assert_eq!(views.leaving[0].1.at(after(160.1)).0, 0.0);
+            assert_eq!(views.motion.at(after(119.0)).0, 0.0);
+            assert!(views.motion.at(after(439.0)).0 < 1.0);
+            assert_eq!(views.motion.at(after(440.1)).0, 1.0);
+            assert_eq!(views.motion.at(after(520.1)).1, 0.0);
+            // An icon waits for its room, then moves as long as it always does; auto-hide keeps its own time.
+            let wait = IconMotion::Bounce.length() - ms(400);
+            assert!((wait.as_secs_f64() - 0.35 * times).abs() < 1e-6);
+            assert_eq!(
+                Lift::down(start).towards(true, start).end(),
+                start + ms(260)
+            );
+        }
+        set_motion_time(MOTION_MS);
+    }
+
+    #[test]
+    fn a_capture_waits_for_the_view_to_have_faded_at_any_speed() {
+        for time in (MOTION_LEAST_MS..=MOTION_MOST_MS).step_by(MOTION_STEP_MS as usize) {
+            set_motion_time(time);
+            let start = Instant::now();
+            let mut views = Views::new("open", start);
+            views.show("closed", false, start);
+            let faded = views.motion.alpha.end().max(views.leaving[0].1.end());
+            assert!(
+                start + ms(paced(CAPTURE_WAIT).as_millis() as u64) >= faded,
+                "{time}"
+            );
+        }
+        set_motion_time(MOTION_MS);
     }
 
     #[test]

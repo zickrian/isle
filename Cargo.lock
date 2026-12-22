@@ -1033,7 +1033,7 @@ dependencies = [
 
 [[package]]
 name = "isle-assistant"
-version = "1.9.0"
+version = "1.9.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1041,7 +1041,7 @@ dependencies = [
 
 [[package]]
 name = "isle-core"
-version = "1.9.0"
+version = "1.9.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1049,7 +1049,7 @@ dependencies = [
 
 [[package]]
 name = "isle-daemon"
-version = "1.9.0"
+version = "1.9.1"
 dependencies = [
  "anyhow",
  "dirs",
@@ -1076,7 +1076,7 @@ dependencies = [
 
 [[package]]
 name = "isle-shelf"
-version = "1.9.0"
+version = "1.9.1"
 dependencies = [
  "env_logger",
  "gdk4-x11",
@@ -1089,7 +1089,7 @@ dependencies = [
 
 [[package]]
 name = "isle-whisper"
-version = "1.9.0"
+version = "1.9.1"
 dependencies = [
  "isle-core",
  "libc",
@@ -1099,7 +1099,7 @@ dependencies = [
 
 [[package]]
 name = "isle-windows"
-version = "1.9.0"
+version = "1.9.1"
 dependencies = [
  "httparse",
  "isle-assistant",

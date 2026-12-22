@@ -340,7 +340,7 @@ export const CalendarPage = GObject.registerClass({
         // always is one), and the arrows end where one in the last column ends: moved by what the column's width
         // leaves either side of the date, less their own padding (4). Moved, not laid out again.
         column.connect('notify::allocation', () => {
-            const date = this._grid?.get_last_child()?.get_first_child()?.get_first_child()?.child?.get_first_child();
+            const date = this._grid?.get_last_child()?.get_first_child()?.get_first_child()?._number;
             if (!date)
                 return;
             const inset = Math.max(0, (this._grid.width / 7 - date.get_preferred_width(-1)[1]) / 2);

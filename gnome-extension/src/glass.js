@@ -11,6 +11,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {uiScale} from './compat.js';
+import {blurShrink, overlaps, shrunkFrame} from './glassRules.js';
 import {effectPoint, shaderEffect} from './shader.js';
 
 // The texture is `width` × `height`; the shape in it reaches down to `bottom`.
@@ -161,116 +162,120 @@ if (shoulder > 0.0 && p.y < shoulder) {
     else if (p.x > right && p.x < right + shoulder)
         flare = clamp(length(p - vec2(right + shoulder, shoulder)) - shoulder + 0.5, 0.0, 1.0);
 }
-// Where what is behind is read from: its own place, moved by Crystal's flow and bent in at the edge; red and blue
-// read a little apart (fringe, and the bend's spread). Read anew, so times the paint's own colour as Clutter's
-// was (its opacity: the island fading as it hides).
-vec2 size = vec2(width, height) + 3.0;
-vec2 uv = cogl_tex_coord_in[0].xy, shift = vec2(0.0), fringe = vec2(0.0);
-// Glass has nothing behind it past its own edge: Crystal holds to what is there.
-vec2 low = vec2(-1.0), high = vec2(2.0);
-bool moved = false;
-if (frost > 0.0 && p.x > left && p.x < right && p.y > 0.0 && p.y < bottom) {
-    low = 2.5 / size;
-    high = 1.0 - low;
-    uv = (isleFlow(p) + vec2(2.0, 2.0 + drop)) / size;
-    fringe = 0.3 * unit * (p - vec2((left + right) * 0.5, bottom * 0.5)) / (vec2(right - left, bottom) * 0.5) / size;
-    moved = true;
-}
-// How far in, and which way in is: near an edge only (the body's middle has neither).
-float edgeIn = -1.0, apart = spread;
-vec2 inward = vec2(0.0);
-// Crystal's edge is as deep as its corner is round, band at most.
-float deepest = frost > 0.0 ? min(band, max(radius, 1.0)) : band;
-if (lens > 0.0) {
-    // The outline's own pixels (half covered) are lit and bent as the first ones inside: its line is not stepped.
-    edgeIn = isleInner(p);
-    if (edgeIn > -1.0)
-        edgeIn = max(edgeIn, 0.0);
-    if (edgeIn >= 0.0 && edgeIn < deepest) {
-        inward = isleNormal(p);
-        if (frost > 0.0) {
-            // A round bezel lens px thick: at the rim it shows what lies as far in as the edge is deep, and its
-            // colours part there alone.
-            float t = min(edgeIn / lens, 1.0);
-            float bend = pow(max(1.0 - sqrt(t * (2.0 - t)), 0.0), 0.7);
-            // Never past the middle of a shape thinner than its bezel (the closed island): beyond is not glass.
-            shift = inward * min(bend * 1.4 * (deepest - edgeIn), 0.5 * min(right - left, bottom) - edgeIn) / size;
-            apart = spread * bend;
-        } else {
-            // Inwards across the edge, most at the rim: there it shows what lies a little further in, as thick glass.
-            shift = inward * lens * pow(1.0 - edgeIn / band, 2.0) / size;
-        }
+// Nothing to draw past the shape: a frame is larger than the island while it moves.
+if (max(body, flare) <= 0.0) {
+    cogl_color_out = vec4(0.0);
+} else {
+    // Where what is behind is read from: its own place, moved by Crystal's flow and bent in at the edge; red and blue
+    // read a little apart (fringe, and the bend's spread). Read anew, so times the paint's own colour as Clutter's
+    // was (its opacity: the island fading as it hides).
+    vec2 size = vec2(width, height) + 3.0;
+    vec2 uv = cogl_tex_coord_in[0].xy, shift = vec2(0.0), fringe = vec2(0.0);
+    // Glass has nothing behind it past its own edge: Crystal holds to what is there.
+    vec2 low = vec2(-1.0), high = vec2(2.0);
+    bool moved = false;
+    if (frost > 0.0 && p.x > left && p.x < right && p.y > 0.0 && p.y < bottom) {
+        low = 2.5 / size;
+        high = 1.0 - low;
+        uv = (isleFlow(p) + vec2(2.0, 2.0 + drop)) / size;
+        fringe = 0.3 * unit * (p - vec2((left + right) * 0.5, bottom * 0.5)) / (vec2(right - left, bottom) * 0.5) / size;
         moved = true;
     }
-}
-if (moved) {
-    vec4 bent = texture2D(cogl_sampler0, clamp(uv + shift, low, high));
-    cogl_color_out = vec4(texture2D(cogl_sampler0, clamp(uv + shift * (1.0 + apart) - fringe, low, high)).r, bent.g,
-        texture2D(cogl_sampler0, clamp(uv + shift * (1.0 - apart) + fringe, low, high)).b, bent.a) * cogl_color_in;
-}
-float alpha = max(cogl_color_out.a, 0.0001);
-vec3 rgb = cogl_color_out.rgb / alpha;
-float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
-rgb = lo + span * pow(max(luma, 0.0), gamma) * (1.0 - deep * smoothstep(knee, 1.0, luma)) + (rgb - luma) * span * saturation;
-rgb += sheen * (1.0 - clamp(p.y / max(bottom, 1.0), 0.0, 1.0));
-float inner = isleSides(p);
-if (inner >= 0.0)
-    rgb += glow * exp(-inner / reach) * (0.3 + 0.7 * p.y / max(bottom, 1.0));
-if (rim > 0.0) {
-    // Thick glass's edge catching the light: brightest where it faces up and left, again (less) down and right.
-    float e = isleInner(p);
-    if (e > -1.0)
-        e = max(e, 0.0);
-    if (e >= 0.0 && e < rimWidth * 8.0) {
-        vec2 facing = -isleNormal(p);
-        vec2 light = normalize(vec2(-1.0, -1.25));
-        float lit = pow(max(dot(facing, light), 0.0), 1.6) + 0.6 * pow(max(dot(facing, -light), 0.0), 1.6);
-        rgb += rim * (0.22 + lit) * (exp(-e / rimWidth) + 0.3 * exp(-e / (rimWidth * 3.5)));
-    }
-}
-if (frost > 0.0) {
-    // Crystal's colours run deeper, their lightest part kept: as Blur my Shell's Vapor Glass shows them.
-    rgb = max(vec3(max(rgb.r, max(rgb.g, rgb.b))) - (vec3(max(rgb.r, max(rgb.g, rgb.b))) - rgb) * 1.3, 0.0);
-    // Its edge, lit as Blur my Shell's refraction lights a pill (its refraction.glsl, GPL-3.0, after Liquid
-    // Glass by winaviation): the colour behind gathers at the rim, a line of light runs along the top and the bottom
-    // and thins out round the corners, a fine dark line down the straight sides; the glass a shade deeper lower down.
-    if (edgeIn >= 0.0 && edgeIn < deepest) {
-        float within = max(1.5 * unit, deepest * 0.6);
-        if (edgeIn < within) {
-            vec3 gathered = vec3(0.0);
-            for (int i = 1; i <= 3; i++)
-                gathered += texture2D(cogl_sampler0, clamp(cogl_tex_coord_in[0].xy + inward * deepest * float(i) * 0.6 / size, low, high)).rgb;
-            gathered /= 3.0 * alpha;
-            float most = max(gathered.r, max(gathered.g, gathered.b)), least = min(gathered.r, min(gathered.g, gathered.b));
-            float chroma = most - least;
-            if (chroma > 0.001) {
-                float near = 1.0 - smoothstep(0.0, within, edgeIn);
-                rgb = mix(rgb, clamp((gathered - least) / chroma * most * 1.15, 0.0, 1.0),
-                    near * near * smoothstep(0.06, 0.4, chroma) * 0.425);
+    // How far in, and which way in is: near an edge only (the body's middle has neither).
+    float edgeIn = -1.0, apart = spread;
+    vec2 inward = vec2(0.0);
+    // The way in is worked out once for the bend and the rim, and only where either reaches.
+    float nearest = lens > 0.0 || rim > 0.0 ? isleInner(p) : 0.0;
+    // The outline's own pixels (half covered) are lit and bent as the first ones inside: its line is not stepped.
+    if (nearest > -1.0)
+        nearest = max(nearest, 0.0);
+    // Crystal's edge is as deep as its corner is round, band at most.
+    float deepest = frost > 0.0 ? min(band, max(radius, 1.0)) : band;
+    bool bends = lens > 0.0 && nearest >= 0.0 && nearest < deepest;
+    bool shines = rim > 0.0 && nearest >= 0.0 && nearest < rimWidth * 8.0;
+    if (bends || shines)
+        inward = isleNormal(p);
+    if (lens > 0.0) {
+        edgeIn = nearest;
+        if (bends) {
+            if (frost > 0.0) {
+                // A round bezel lens px thick: at the rim it shows what lies as far in as the edge is deep, and its
+                // colours part there alone.
+                float t = min(edgeIn / lens, 1.0);
+                float bend = pow(max(1.0 - sqrt(t * (2.0 - t)), 0.0), 0.7);
+                // Never past the middle of a shape thinner than its bezel (the closed island): beyond is not glass.
+                shift = inward * min(bend * 1.4 * (deepest - edgeIn), 0.5 * min(right - left, bottom) - edgeIn) / size;
+                apart = spread * bend;
+            } else {
+                // Inwards across the edge, most at the rim: there it shows what lies a little further in, as thick glass.
+                shift = inward * lens * pow(1.0 - edgeIn / band, 2.0) / size;
             }
+            moved = true;
         }
-        float lit = abs(inward.y);
-        float line = clamp(deepest * 0.12, unit, 3.75 * unit) * lit;
-        float ring = line > 0.001
-            ? clamp(edgeIn + 0.5, 0.0, 1.0) * clamp(line - edgeIn + 0.5, 0.0, 1.0) * (1.0 - clamp(edgeIn / line, 0.0, 1.0)) * sqrt(lit) : 0.0;
-        // Down a straight side, from where the corners' light has thinned out.
-        float along = min(p.y - max(crown, shoulder), bottom - radius - p.y);
-        float side = step(0.5, abs(inward.x)) * smoothstep(-37.0 * unit, 16.0 * unit, along - radius);
-        rgb *= 1.0 - 0.7 * side * (1.0 - smoothstep(side * unit - 0.5, side * unit + 0.5, edgeIn))
-            * mix(0.5, 1.0, dot(rgb, vec3(0.2126, 0.7152, 0.0722)));
-        float light = ring / (1.0 + (1.0 - ring) * 1.35);
-        rgb = 1.0 - (1.0 - rgb) * (1.0 - min(light * mix(0.32, 1.0, dot(rgb, vec3(0.2126, 0.7152, 0.0722))), 0.35));
-        // The light itself, mirrored: white whatever is behind, fuller on the edge that faces it.
-        float glare = (ring + exp(-edgeIn / max(1.5 * unit, deepest * 0.25)) * 0.35 * lit * lit) * (inward.y > 0.0 ? 1.0 : 0.6) * 0.1;
-        rgb = 1.0 - (1.0 - clamp(rgb, 0.0, 1.0)) * (1.0 - min(glare, 0.85));
     }
-    rgb *= 1.0 - 0.06 * smoothstep(0.25, 1.0, p.y / max(bottom, 1.0));
+    if (moved) {
+        vec4 bent = texture2D(cogl_sampler0, clamp(uv + shift, low, high));
+        cogl_color_out = vec4(texture2D(cogl_sampler0, clamp(uv + shift * (1.0 + apart) - fringe, low, high)).r, bent.g,
+            texture2D(cogl_sampler0, clamp(uv + shift * (1.0 - apart) + fringe, low, high)).b, bent.a) * cogl_color_in;
+    }
+    float alpha = max(cogl_color_out.a, 0.0001);
+    vec3 rgb = cogl_color_out.rgb / alpha;
+    float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+    rgb = lo + span * pow(max(luma, 0.0), gamma) * (1.0 - deep * smoothstep(knee, 1.0, luma)) + (rgb - luma) * span * saturation;
+    rgb += sheen * (1.0 - clamp(p.y / max(bottom, 1.0), 0.0, 1.0));
+    float inner = isleSides(p);
+    if (inner >= 0.0)
+        rgb += glow * exp(-inner / reach) * (0.3 + 0.7 * p.y / max(bottom, 1.0));
+    if (shines) {
+        // Thick glass's edge catching the light: brightest where it faces up and left, again (less) down and right.
+        vec2 light = normalize(vec2(-1.0, -1.25));
+        float lit = pow(max(dot(-inward, light), 0.0), 1.6) + 0.6 * pow(max(dot(inward, light), 0.0), 1.6);
+        rgb += rim * (0.22 + lit) * (exp(-nearest / rimWidth) + 0.3 * exp(-nearest / (rimWidth * 3.5)));
+    }
+    if (frost > 0.0) {
+        // Crystal's colours run deeper, their lightest part kept: as Blur my Shell's Vapor Glass shows them.
+        rgb = max(vec3(max(rgb.r, max(rgb.g, rgb.b))) - (vec3(max(rgb.r, max(rgb.g, rgb.b))) - rgb) * 1.3, 0.0);
+        // Its edge, lit as Blur my Shell's refraction lights a pill (its refraction.glsl, GPL-3.0, after Liquid
+        // Glass by winaviation): the colour behind gathers at the rim, a line of light runs along the top and the bottom
+        // and thins out round the corners, a fine dark line down the straight sides; the glass a shade deeper lower down.
+        if (edgeIn >= 0.0 && edgeIn < deepest) {
+            float within = max(1.5 * unit, deepest * 0.6);
+            if (edgeIn < within) {
+                vec3 gathered = vec3(0.0);
+                for (int i = 1; i <= 3; i++)
+                    gathered += texture2D(cogl_sampler0, clamp(cogl_tex_coord_in[0].xy + inward * deepest * float(i) * 0.6 / size, low, high)).rgb;
+                gathered /= 3.0 * alpha;
+                float most = max(gathered.r, max(gathered.g, gathered.b)), least = min(gathered.r, min(gathered.g, gathered.b));
+                float chroma = most - least;
+                if (chroma > 0.001) {
+                    float near = 1.0 - smoothstep(0.0, within, edgeIn);
+                    rgb = mix(rgb, clamp((gathered - least) / chroma * most * 1.15, 0.0, 1.0),
+                        near * near * smoothstep(0.06, 0.4, chroma) * 0.425);
+                }
+            }
+            float lit = abs(inward.y);
+            float line = clamp(deepest * 0.12, unit, 3.75 * unit) * lit;
+            float ring = line > 0.001
+                ? clamp(edgeIn + 0.5, 0.0, 1.0) * clamp(line - edgeIn + 0.5, 0.0, 1.0) * (1.0 - clamp(edgeIn / line, 0.0, 1.0)) * sqrt(lit) : 0.0;
+            // Down a straight side, from where the corners' light has thinned out.
+            float along = min(p.y - max(crown, shoulder), bottom - radius - p.y);
+            float side = step(0.5, abs(inward.x)) * smoothstep(-37.0 * unit, 16.0 * unit, along - radius);
+            rgb *= 1.0 - 0.7 * side * (1.0 - smoothstep(side * unit - 0.5, side * unit + 0.5, edgeIn))
+                * mix(0.5, 1.0, dot(rgb, vec3(0.2126, 0.7152, 0.0722)));
+            float light = ring / (1.0 + (1.0 - ring) * 1.35);
+            rgb = 1.0 - (1.0 - rgb) * (1.0 - min(light * mix(0.32, 1.0, dot(rgb, vec3(0.2126, 0.7152, 0.0722))), 0.35));
+            // The light itself, mirrored: white whatever is behind, fuller on the edge that faces it.
+            float glare = (ring + exp(-edgeIn / max(1.5 * unit, deepest * 0.25)) * 0.35 * lit * lit) * (inward.y > 0.0 ? 1.0 : 0.6) * 0.1;
+            rgb = 1.0 - (1.0 - clamp(rgb, 0.0, 1.0)) * (1.0 - min(glare, 0.85));
+        }
+        rgb *= 1.0 - 0.06 * smoothstep(0.25, 1.0, p.y / max(bottom, 1.0));
+    }
+    // A grain that holds still, one value a pixel: each a little towards a mid grey, as Blur my Shell's noise.
+    if (grain > 0.0)
+        rgb = mix(rgb, vec3(0.4), grain * fract(sin(dot(floor(p), vec2(12.9898, 78.233))) * 43758.5453));
+    cogl_color_out.rgb = clamp(rgb, 0.0, 1.0) * cogl_color_out.a;
+    cogl_color_out *= max(body, flare);
 }
-// A grain that holds still, one value a pixel: each a little towards a mid grey, as Blur my Shell's noise.
-if (grain > 0.0)
-    rgb = mix(rgb, vec3(0.4), grain * fract(sin(dot(floor(p), vec2(12.9898, 78.233))) * 43758.5453));
-cogl_color_out.rgb = clamp(rgb, 0.0, 1.0) * cogl_color_out.a;
-cogl_color_out *= max(body, flare);
 `;
 
 /** Cuts what it is on to the island's shape, and tones it. */
@@ -325,11 +330,6 @@ function surfaceOf(actor) {
 const UNCOVERING = ['x', 'y', 'width', 'height', ...MIRRORED.filter(name => name !== 'pivot-point')]
     .map(name => `notify::${name}`);
 
-/** Whether `a` and `b` ({x, y, width, height}) share any pixel. */
-function overlaps(a, b) {
-    return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
-}
-
 /** The surfaces in `actor` for which GNOME keeps `is-obscured`: whether each lies wholly under windows that are opaque
  * there, worked out before every frame and whatever copies it. None where GNOME has no such property. */
 function surfacesIn(actor) {
@@ -380,12 +380,15 @@ class AreaClone extends Clutter.Clone {
 });
 
 /** The blurred backdrop of a see-through theme, for the island or any rounded shape beside it. The blur is on a frame a
- * radius larger all round (its edges blur what is there); the cut on this actor, so its shader's pixels are the shape's. */
+ * radius larger all round (its edges blur what is there), drawn small and blurred there (`blurShrink`); the cut on this
+ * actor, so its shader's pixels are the shape's. */
 export const GlassBackdrop = GObject.registerClass(
 class GlassBackdrop extends St.Widget {
     _init() {
         super._init({visible: false, clip_to_allocation: true});
         this._pad = 0;
+        /** How many times smaller than the screen the blur is worked out (see `blurShrink`). */
+        this._shrink = 1;
         this._on = false;
         this._rect = null;
         this._frame = new St.Widget({clip_to_allocation: true});
@@ -431,16 +434,20 @@ class GlassBackdrop extends St.Widget {
      * see theme.js), or takes it down for null. */
     set look(blur) {
         if (blur) {
-            this._blur.radius = blur.radius;
+            const shrink = blurShrink(blur.radius);
+            this._blur.radius = Math.round(blur.radius / shrink);
             this._blur.brightness = blur.brightness;
             this._tone = blur;
             const padded = blur.radius !== this._pad;
             this._pad = blur.radius;
+            this._shrink = shrink;
             this._start();
             // The frame reaches out by the blur's radius: a new radius (the tint, Glass to Clear) moves where the
             // copies must sit in it, though the island stays where it is (`place` re-places them only as it moves).
-            if (padded)
+            if (padded) {
+                this._placeFrame();
                 this._placeCopies();
+            }
         } else {
             this._stop();
         }
@@ -543,7 +550,7 @@ class GlassBackdrop extends St.Widget {
                 continue;
             this._watched.add(actor);
             actor.connectObject(
-                'notify::allocation', () => this._queueSync(),
+                'notify::allocation', () => this._reaches(actor) ? this._queueSync() : this._places = null,
                 'notify::visible', () => this._queueSync(),
                 // Its surfaces can be replaced (an X11 window going full screen): copied anew.
                 'child-added', () => this._queueSync(),
@@ -555,13 +562,21 @@ class GlassBackdrop extends St.Widget {
                 }, this);
             // At once, not before the next frame: the frame it moves in may already show what it uncovers.
             for (const signal of UNCOVERING)
-                actor.connectObject(signal, () => this._unprune(), this);
+                actor.connectObject(signal, () => this._reaches(actor) && this._unprune(), this);
         }
         const place = actor => ({actor, x: actor.x, y: actor.y, width: actor.width, height: actor.height});
         const shown = actors.filter(actor => actor.visible);
         this._places = shown.filter(actor => !actor.meta_window?.is_override_redirect()).map(place);
         this._overrides = shown.filter(actor => actor.meta_window?.is_override_redirect()).map(place);
         return this._places;
+    }
+
+    /** Whether `actor` (a window) is copied here or would be where it now is: one that moves elsewhere changes nothing. */
+    _reaches(actor) {
+        if (this._overview)
+            return false;
+        const rect = this._frameRect();
+        return this._windows.has(actor) || actor.meta_window?.is_override_redirect() || !rect || overlaps(actor, rect);
     }
 
     /** Hides the copies of windows wholly under others, as GNOME found them at the last frame (`is-obscured`), so
@@ -670,7 +685,20 @@ class GlassBackdrop extends St.Widget {
         if (!this._rect)
             return null;
         const {stageX, stageY, width, height} = this._rect, pad = this._pad;
-        return {x: stageX - pad, y: stageY - pad, width: width + 2 * pad, height: height + 2 * pad};
+        return shrunkFrame({x: stageX - pad, y: stageY - pad, width: width + 2 * pad, height: height + 2 * pad}, this._shrink);
+    }
+
+    /** The frame round the shape, laid out small and drawn at its full size. */
+    _placeFrame() {
+        const rect = this._frameRect();
+        if (!rect)
+            return;
+        const shrink = this._shrink;
+        this._frame.set_position(rect.x - this._rect.stageX, rect.y - this._rect.stageY);
+        this._frame.set_size(rect.width / shrink, rect.height / shrink);
+        this._frame.set_scale(shrink, shrink);
+        this._layers.set_scale(1 / shrink, 1 / shrink);
+        this._layers.set_position(-rect.x / shrink, -rect.y / shrink);
     }
 
     /** Each copy at its source's place, drawing only over the frame. */
@@ -678,7 +706,6 @@ class GlassBackdrop extends St.Widget {
         const rect = this._frameRect();
         if (!rect)
             return;
-        this._layers.set_position(-rect.x, -rect.y);
         const place = (clone, x, y) => {
             clone.set_position(x, y);
             clone.paintArea = {x: rect.x - x, y: rect.y - y, width: rect.width, height: rect.height};
@@ -693,11 +720,13 @@ class GlassBackdrop extends St.Widget {
         // Where the bar is really drawn, through every holder: another extension may take it out of GNOME's box into
         // its own (a taskbar at the screen's bottom), and read from the box alone its copy lands under the island.
         const bar = Main.layoutManager.panelBox;
-        // Hide the top bar keeps it mapped, at no opacity (see `hidePanel`).
-        this._bar.visible = Main.panel.mapped && bar.opacity > 0;
         let {x, y} = Main.panel.apply_relative_transform_to_point(Main.layoutManager.uiGroup, new Graphene.Point3D());
         if (!Number.isFinite(x) || !Number.isFinite(y))
             ({x, y} = {x: bar.x + bar.translation_x + Main.panel.x, y: bar.y + bar.translation_y + Main.panel.y});
+        // Hide the top bar keeps it mapped, at no opacity (see `hidePanel`). Away from the frame its copy is hidden, as
+        // whatever changes in the bar (its clock, a graph) would blur the frame again.
+        this._bar.visible = Main.panel.mapped && bar.opacity > 0 &&
+            overlaps({x, y, width: Main.panel.width, height: Main.panel.height}, rect);
         place(this._bar, x, y);
         // A window scales its surfaces up itself on a display scaled without scaled views (GNOME 46 at 200%).
         this._windows.forEach((clone, actor) => {
@@ -720,10 +749,8 @@ class GlassBackdrop extends St.Widget {
             return;
         const old = this._rect;
         this._rect = {stageX, stageY, width, height};
-        const pad = this._pad;
         this.set_size(width, height);
-        this._frame.set_position(-pad, -pad);
-        this._frame.set_size(width + 2 * pad, height + 2 * pad);
+        this._placeFrame();
         this._mask.setUniforms(zip(SHAPE, [width, height, bottom, left, right, Math.min(radius, (right - left) / 2, bottom),
             shoulder, Math.min(crown, (right - left) / 2, bottom), reach, drop, split, separation, goo]));
         const tone = this._tone;

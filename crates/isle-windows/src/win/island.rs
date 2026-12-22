@@ -53,10 +53,10 @@ use crate::clock::{self, Hours, Moment};
 use crate::header;
 use crate::layout::{self, HEADER, PAGE_INSET, PILL_GAP, PILL_HEADER_TOP, State, Target};
 use crate::look::{self, PILL_EDGE, Paint};
-use crate::motion::{Curve, Ease, Lift, Views};
+use crate::motion::{Curve, Ease, Lift, Views, paced};
 use crate::privacy::{self, Dots};
 use crate::settings::{Look, Settings, Shape};
-use crate::spring::{GENTLE, Spring};
+use crate::spring::{GENTLE, Spring, gentle};
 
 /// The gear's icon (GEAR_ICON in widgets.js) and the nav's (expanded.js); how wide each of the header's parts is
 /// is `crate::header`'s, which fits them.
@@ -144,7 +144,7 @@ const BAR_SPACING: f64 = 2.0;
 const BAR_REST: [f32; 4] = [0.45, 1.0, 0.7, 0.35];
 /// How many bounces a bar's dance runs before it loops (about ten seconds of them).
 const BOUNCES: usize = 36;
-/// Pages slide this far as the tabs switch, for this long (SLIDE_DISTANCE, SLIDE_DURATION).
+/// Pages slide this far as the tabs switch, for this long, `paced` (SLIDE_DISTANCE, SLIDE_DURATION).
 const SLIDE_DISTANCE: f64 = 48.0;
 const SLIDE: Duration = Duration::from_millis(260);
 /// Turning pages with the wheel over the header: one page a notch, at most one in this long (WHEEL_REPEAT_MS).
@@ -316,11 +316,20 @@ struct Echo {
     quiet: bool,
 }
 
-/// Tabs switching: the page left, which way, since when.
+/// Tabs switching: the page left, which way, since when and for how long.
 struct Switch {
     from: Kind,
     forward: bool,
     started: Instant,
+    length: Duration,
+}
+
+impl Switch {
+    /// How far through it is at `now` (0 to 1).
+    fn share(&self, now: Instant) -> f64 {
+        (now.saturating_duration_since(self.started).as_secs_f64() / self.length.as_secs_f64())
+            .min(1.0)
+    }
 }
 
 pub struct Island {
@@ -945,6 +954,7 @@ impl Island {
     pub fn trim_idle(&mut self) {
         self.texts.trim();
         self.shelf.trim_idle();
+        self.music.trim_idle();
         self.apps.forget_device();
         self.notifications.forget_device();
         self.call.forget_device();
@@ -1077,9 +1087,17 @@ impl Island {
         }
         self.state = state;
         self.last_settings = settings.clone();
-        // Its size on the corners' spring: straight there and never past, so it never grows and shrinks back.
-        self.width.config = GENTLE;
-        self.height.config = GENTLE;
+        // At Settings' speed, what moves now too.
+        crate::motion::set_motion_time(settings.motion_ms);
+        for spring in [
+            &mut self.width,
+            &mut self.height,
+            &mut self.radius,
+            &mut self.shoulder,
+            &mut self.gap,
+        ] {
+            spring.set_pace(gentle(crate::motion::pace()));
+        }
         self.music.no_covers = !settings.album_covers;
         // Opened again, the Music page starts on its player, not "Volume and output" (`onDeactivate`).
         if state != State::Open {
@@ -1109,7 +1127,9 @@ impl Island {
         }
         // Auto-hide, or waiting over a full-screen app: up into the screen's edge while closed, else down.
         let up = ((self.tucked && !settings.small_tab) || self.edge) && state == State::Closed;
-        if !self.animations {
+        // Hidden, there at once too: nothing moves unseen.
+        let moves = self.animations && !self.hidden;
+        if !moves {
             self.views.put(state, now);
             self.lift = Lift::put(up, now);
             self.alert_left = None;
@@ -1121,7 +1141,7 @@ impl Island {
             }
             self.animate_until(self.views.end().max(self.lift.end()));
         }
-        self.riding = self.animations
+        self.riding = moves
             && state == State::Open
             && was_open
             && (self.riding || (target.width - self.width.target).abs() >= 0.5);
@@ -1264,7 +1284,8 @@ impl Island {
         if !self.animations {
             return;
         }
-        self.width.velocity += NUDGE_VELOCITY;
+        // As far at any speed: a faster spring pulls it back sooner.
+        self.width.velocity += NUDGE_VELOCITY * crate::motion::pace();
     }
 
     /// Whether what shows counts the seconds (a song's times, the timer's time): drawn again each second, or
@@ -1356,11 +1377,7 @@ impl Island {
         ] {
             spring.step(dt);
         }
-        if self
-            .switch
-            .as_ref()
-            .is_some_and(|s| now.duration_since(s.started) >= SLIDE)
-        {
+        if self.switch.as_ref().is_some_and(|s| s.share(now) >= 1.0) {
             self.switch = None;
         }
         if self.state == State::Voice {
@@ -1483,10 +1500,40 @@ impl Island {
         self.draw(graphics)
     }
 
-    /// Hidden while something is full screen, or shown again. The bars stop dancing unseen; shown again they dance
+    /// Whether what is left of its motion can't be told from rest: a pixel or so (island.js's `nearRest`).
+    pub fn near_rest(&self) -> bool {
+        [
+            &self.width,
+            &self.height,
+            &self.radius,
+            &self.shoulder,
+            &self.gap,
+        ]
+        .iter()
+        .all(|spring| (spring.value - spring.target).abs() <= 1.5)
+    }
+
+    /// Hidden while something is full screen, or shown again. Hidden, no frame is drawn: what still moves is put where
+    /// it goes, or it would stop half-way and show so when the island is back (closing as a screenshot's own full
+    /// screen comes over it). The bars stop dancing unseen; shown again they dance
     /// if a song plays, as they would have had nothing hidden them (a song that started or changed while hidden
     /// left them at rest, flat, for as long as it played).
     pub fn set_hidden(&mut self, hidden: bool) {
+        if hidden && !self.hidden {
+            let now = Instant::now();
+            for spring in [
+                &mut self.width,
+                &mut self.height,
+                &mut self.radius,
+                &mut self.shoulder,
+                &mut self.gap,
+            ] {
+                spring.reset(spring.target);
+            }
+            self.views.put(self.views.shown, now);
+            self.lift = Lift::put(self.lift.up, now);
+            self.alert_left = None;
+        }
         self.hidden = hidden;
         self.dance();
     }
@@ -1728,6 +1775,7 @@ impl Island {
                 from: self.page,
                 forward: order(kind) > order(self.page),
                 started: Instant::now(),
+                length: paced(SLIDE),
             });
         }
         self.page = kind;
@@ -2409,10 +2457,7 @@ impl Island {
                             self.draw_header(&cx(alpha, live, shift), &header);
                             match &self.switch {
                                 Some(switch) => {
-                                    let t = ease_out(
-                                        now.duration_since(switch.started).as_secs_f64()
-                                            / SLIDE.as_secs_f64(),
-                                    );
+                                    let t = ease_out(switch.share(now));
                                     let way = if switch.forward { 1.0 } else { -1.0 };
                                     let distance = SLIDE_DISTANCE * scale;
                                     translated(context, -way * distance * t, 0.0, || {
@@ -4225,12 +4270,10 @@ impl Island {
         let fit = self.header_fit(cx.graphics);
         // How far the open name has opened: the page left closes its name as the new one opens its own, its room
         // eased out cubically and its words quadratically (expanded.js's `_syncTabs`).
-        let t = self.switch.as_ref().map(|s| {
-            (
-                s.from,
-                (s.started.elapsed().as_secs_f64() / SLIDE.as_secs_f64()).clamp(0.0, 1.0),
-            )
-        });
+        let t = self
+            .switch
+            .as_ref()
+            .map(|s| (s.from, s.share(Instant::now())));
         let mut x = left;
         let tabs = self.available();
         for kind in tabs {

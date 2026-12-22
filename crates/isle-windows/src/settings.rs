@@ -108,7 +108,8 @@ pub struct Settings {
     /// The day before the time on the closed island ("Thu 26").
     pub show_date: bool,
     /// The top of the island's display kept for it (Windows' own way, as the taskbar keeps its edge): windows,
-    /// maximised or snapped, start below the closed island rather than under it. Off at first.
+    /// maximised or snapped, start below the closed island rather than under it. On in a new Isle, off in one from
+    /// before it (`parse`).
     pub reserve_top: bool,
     /// That strip from see-through glass (0, as it always was) to black (100) for a black notch to blend into, in
     /// steps of 5 (GNOME's `top-bar-opacity`).
@@ -126,6 +127,8 @@ pub struct Settings {
     /// Opening when the pointer rests on it, after `hover_delay_ms`.
     pub open_on_hover: bool,
     pub hover_delay_ms: u32,
+    /// How long the island takes to open, close or change size (`motion_ms`: 250 to 1000, in steps of 50).
+    pub motion_ms: u32,
     /// Hidden while an app or a game is full screen; its alerts wait until it is not.
     pub hide_in_fullscreen: bool,
     /// The song's title in the closed island, instead of the clock.
@@ -230,6 +233,9 @@ pub struct Settings {
     /// (`agent-alerts-claude`, `agent-alerts-codex`).
     pub agent_alerts_claude: bool,
     pub agent_alerts_codex: bool,
+    /// Codex's permissions asked in the island (`agent-asks-codex`); off, each goes straight back to Codex, which asks
+    /// or approves by itself, and its "is done" stays.
+    pub agent_asks_codex: bool,
     /// The AIs already told they are connected, so it is said once (`agents-announced`).
     pub agents_announced: Vec<String>,
     /// The assistant (GNOME's `voice-*` and `bot-*` keys): on, its shortcut, the AI it asks and the model each answers
@@ -253,6 +259,13 @@ pub struct Settings {
     pub newer: serde_json::Map<String, serde_json::Value>,
 }
 
+/// `ms` as the open and close speed's slider keeps it: within its range, in its steps.
+pub fn motion(ms: u32) -> u32 {
+    use crate::motion::{MOTION_LEAST_MS, MOTION_MOST_MS, MOTION_STEP_MS};
+    (ms.clamp(MOTION_LEAST_MS, MOTION_MOST_MS) + MOTION_STEP_MS / 2) / MOTION_STEP_MS
+        * MOTION_STEP_MS
+}
+
 /// The assistant's shortcut at first: GNOME's Super+I, with Alt, as Windows keeps Win+I for its own Settings.
 pub const VOICE_SHORTCUT: &str = "Win+Alt+I";
 
@@ -271,9 +284,9 @@ impl Default for Settings {
             clock_seconds: crate::clock::Seconds::System,
             show_am_pm: true,
             island_clock: true,
-            reserve_top: false,
+            reserve_top: true,
             top_bar_opacity: 0,
-            top_bar: false,
+            top_bar: true,
             bar_app: true,
             bar_network: true,
             bar_battery: true,
@@ -283,6 +296,7 @@ impl Default for Settings {
             show_date: false,
             open_on_hover: true,
             hover_delay_ms: 120,
+            motion_ms: crate::motion::MOTION_MS,
             hide_in_fullscreen: true,
             song_title: false,
             new_song_alert: true,
@@ -341,6 +355,7 @@ impl Default for Settings {
             clipboard_ignored_apps: crate::clips::default_ignored_apps(),
             agent_alerts_claude: true,
             agent_alerts_codex: true,
+            agent_asks_codex: true,
             agents_announced: Vec::new(),
             voice_assistant: true,
             voice_shortcut: VOICE_SHORTCUT.into(),
@@ -374,10 +389,17 @@ impl Settings {
     /// From `text`: what it has, the rest at its defaults; anything that isn't settings, all at their defaults.
     pub fn parse(text: &str) -> Self {
         let mut settings = Self::read(without_bom(text));
+        // The top bar comes on with a new Isle; one kept from before it was asked about has windows go on starting at
+        // the screen's top.
+        if let Ok(serde_json::Value::Object(file)) = serde_json::from_str(without_bom(text)) {
+            settings.reserve_top &= file.contains_key("reserve_top");
+            settings.top_bar &= file.contains_key("top_bar");
+        }
         settings.top_bar_opacity = top_bar(settings.top_bar_opacity);
         settings.glass_light = top_bar(settings.glass_light);
         // The schema's ranges.
         settings.hover_delay_ms = settings.hover_delay_ms.clamp(60, 1000);
+        settings.motion_ms = motion(settings.motion_ms);
         settings.auto_hide_delay_s = settings.auto_hide_delay_s.clamp(1, 60);
         settings.event_alert_minutes = settings.event_alert_minutes.clamp(0, 60);
         // 50 to 99 and 50 to 100, the second never before the first (the schema's ranges, prefs.js).
@@ -641,13 +663,21 @@ mod tests {
         assert_eq!(Settings::parse(&text), settings);
         assert_eq!(Settings::parse("not json"), Settings::default());
         assert_eq!(Settings::parse("[1, 2]"), Settings::default());
-        // The top bar is the user's to turn on: off as Isle comes and over an older Isle's file, the island's clock
-        // on; turned on, it stays on.
+        // The top bar comes on with a new Isle, in its own space, the island's clock on too; one kept from before it
+        // stays as it was, and what was chosen is kept.
         let older = Settings::parse(r#"{"reserve_top": false, "shape": "pill"}"#);
         assert!(!older.reserve_top && !older.top_bar && older.island_clock);
         let new = Settings::default();
-        assert!(!new.top_bar && new.island_clock);
+        assert!(new.reserve_top && new.top_bar && new.island_clock);
+        let kept = Settings::parse(&serde_json::to_string(&new).unwrap());
+        assert_eq!(kept, new);
+        for before in ["{}", r#"{"shape": "pill"}"#] {
+            let old = Settings::parse(before);
+            assert!(!old.reserve_top && !old.top_bar, "{before}");
+        }
         assert!(Settings::parse(r#"{"top_bar": true}"#).top_bar);
+        let off = Settings::parse(r#"{"reserve_top": true, "top_bar": false}"#);
+        assert!(off.reserve_top && !off.top_bar);
         let marks = Settings::parse(r#"{"usage_warn": 120, "usage_critical": 60}"#);
         assert_eq!((marks.usage_warn, marks.usage_critical), (99, 99));
         // From before the agents' switches: on, as GNOME's are by default.
@@ -704,6 +734,32 @@ mod tests {
             (99, 60, 8)
         );
         assert_eq!(settings.shape, Shape::Pill);
+    }
+
+    #[test]
+    fn the_speed_keeps_to_its_range_and_steps_and_is_as_it_was_without_one() {
+        let speed = |text: &str| Settings::parse(text).motion_ms;
+        assert_eq!(speed(r#"{"shape": "pill"}"#), 550);
+        for (written, kept) in [
+            ("0", 250),
+            ("-40", 250),
+            ("250", 250),
+            ("574", 550),
+            ("575", 600),
+            ("1000", 1000),
+            ("99999999999", 1000),
+            ("true", 550),
+        ] {
+            assert_eq!(speed(&format!(r#"{{"motion_ms": {written}}}"#)), kept);
+        }
+    }
+
+    #[test]
+    fn codex_asks_in_the_island_until_said_otherwise() {
+        assert!(Settings::parse(r#"{"agent_alerts_codex": true}"#).agent_asks_codex);
+        let off = Settings::parse(r#"{"agent_asks_codex": false}"#);
+        assert!(!off.agent_asks_codex && off.agent_alerts_codex);
+        assert_eq!(Settings::parse(&serde_json::to_string(&off).unwrap()), off);
     }
 
     #[test]

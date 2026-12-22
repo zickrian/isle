@@ -188,7 +188,9 @@ Settings → Island → Look → Blur pill with Blur My Shell lets Blur My Shell
 blur a single rounded Glass or Clear Glass pill. It is off by default. Isle uses its
 own blur until Popups takes over and whenever the surface cannot be delegated, including
 notches, split pills and the auto-hide tab. The island keeps its own edge and alert tint.
-Crystal is Isle's own glass and is never handed over. Preferences shows the switch off, dimmed, with
+Crystal is Isle's own glass and is never handed over. The actor handed over is made only while the setting is on and
+the surface can be delegated, and it lies beside the island in the stage, right under it, never inside: Blur My Shell
+looks through all of an actor that holds one each time its size changes (#159). Preferences shows the switch off, dimmed, with
 “Requires Blur My Shell” if GNOME Shell reports that Blur My Shell is absent, and Isle then blurs
 itself. The saved choice is kept.
 
@@ -206,7 +208,9 @@ switch off at once and brings Isle's own look back.
 A slider takes the bar from glass to black; the island keeps its look. With Settings → Island → Colour
 the top bar off (#63), Isle writes no colour of its own into the bar and leaves its colour, transparency and
 text to the theme or another extension (it still sizes the bar round the island); the slider and Black top
-bar beside windows go grey, and the island hangs below the bar as a notch, never blending in. All
+bar beside windows go grey. The island then blends into the bar only while the theme or another extension draws
+it solid black, as GNOME's own bar is (not the overview's see-through one, nor GNOME's light style), so its shoulders
+still show below that bar's edge; by any other bar it hangs below the bar as a notch. All
 the way to black, bar and island read as one shape: the shoulders then curve
 out of the bar's lower edge instead of the screen's top. The installer sets glass (and the slim
 bar) on every install, turns off Blur my Shell's top bar blur (it darkens
@@ -239,6 +243,11 @@ place, dimmed, so the layout never jumps.
 
 - Size uses one spring for growing and shrinking: stiffness 155, damping 25, the
   corners' spring: straight to its size, never past it and back.
+- Settings → Island → Open and close speed (`island-motion-ms`, 250 to 1000 in steps of 50, 550 as Isle comes: the time
+  to within 1% of the size) plays that motion faster or slower: stiffness goes with the square of the pace, damping with
+  the pace, so no speed overshoots. What is timed to the island's growth goes with it (motion.js's `paced`): the
+  cross-fades and page slides below, an alert's icon and level bar, the capture button's wait for the island to have
+  closed. Auto-hide, hover delays, how long alerts stay and song fades keep their own time.
 - Corner radius and shoulders use the same speed without overshoot, and are
   clamped every frame so corners never exceed the visible body: the outline
   stays clean at every size in between.
@@ -1116,7 +1125,7 @@ banner does. Right-clicking an alert puts it away without opening it.
 | Low battery (20, 10, 5%) | red battery | Low Battery / Plug in your charger soon | 10% | 8 s |
 | Fully charged | green bolt | Fully Charged | 100% | 2.6 s |
 | Earbuds connected | ring + device icon | AirBuds Pro / Connected | 70% | 2.6 s |
-| A Bluetooth device's battery low (20, 10, 5%; off by default) | red device icon | AirBuds Pro / Low battery | 10% | 8 s |
+| A Bluetooth device's battery low (20, 10, 5%) | red device icon | AirBuds Pro / Low battery | 10% | 8 s |
 | Connection lost | Wi-Fi offline icon | Offline / The network connection was lost | – | 2.6 s; taken back once online again |
 | Volume, brightness (instant) | icon | Volume / device | level bar + %, gliding to each new level; pressing on at 0% or 100% stretches the island like a rubber band | 1.5 s |
 | Caps Lock (instant) | ⇪ | Caps Lock on / off | – | 1.5 s |
@@ -1164,9 +1173,11 @@ and wait out Do Not Disturb, except a low battery, the laptop's or a
 device's. The volume and the island's own display's brightness show in the
 island wherever the pointer is; GNOME's own pop-up shows on the other displays
 only, never on the island's (#51, #66); with the island on every display, its
-own shows on each. With Settings → Alerts → Volume in the island only (#87; off by
+own shows on each. GNOME says nothing as its own volume slider, Sound settings, another app or a headset's buttons
+change the volume; the island shows the level then too, as for the brightness, but not as another output is taken
+into use. With Settings → Alerts → Volume in the island only (#87; off by
 default), the volume shows in the island and on no other display. With
-Settings → Alerts → Album covers off (#140; on by default), a music note
+Settings → Pages → Music → Album covers off (#140; on by default), a music note
 stands wherever a song's cover would be.
 
 **Low batteries.** The laptop's battery warns at 20, 10 and 5%, once per
@@ -1201,7 +1212,9 @@ Claude Code's `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`, as
 isled's service sees it); `PermissionRequest` and `Stop` in Codex's
 `~/.codex/hooks.json` (an older Codex: `notify` in its `config.toml`). The
 user's own hooks, keys, comments and order are kept; turning the switch
-off, or uninstalling, takes out Isle's entries only. When the hooks can't
+off, or uninstalling, takes out Isle's entries only. Codex permission cards, under Codex's switch (on by default,
+#151): off, what Codex asks goes straight back to it, one waiting too, and it asks or approves by itself; its alert
+when it is done stays. When the hooks can't
 be added (the agent's settings file has a mistake, or can't be written),
 the switch stays as it was set: its row in Settings and one alert say why,
 and Isle connects by itself once the file changes.
@@ -1320,7 +1333,8 @@ pointer leaves; a click keeps it open, Esc putting it back.
 The island replaces GNOME's banners and its calendar drop-down while the
 extension runs, so nothing shows twice (hovering opens Notifications; Super+V
 opens the island's Calendar page instead of the drop-down). It stays on through the lock screen, showing nothing
-there, so notifications that came while it was locked wait for the island and arrive in its list, not as GNOME's
+there but the volume's and the brightness's level (#150: the island's own alert in a black pill, 6 px from the top
+of the main display, whatever the theme, as glass would show the windows behind the lock), so notifications that came while it was locked wait for the island and arrive in its list, not as GNOME's
 own banners at unlocking (#106). Rules
 match GNOME's: low-urgency and already-seen notifications never pop up, and
 apps whose banners are turned off in Settings stay quiet. Do Not Disturb is

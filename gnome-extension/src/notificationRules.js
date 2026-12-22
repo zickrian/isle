@@ -65,14 +65,3 @@ export function shownText(text) {
     const last = text.charCodeAt(SHOWN_TEXT - 1);
     return text.slice(0, last >= 0xd800 && last <= 0xdbff ? SHOWN_TEXT - 1 : SHOWN_TEXT);
 }
-
-/** From the cards `built` to those `wanted` (each a list of keys, newest first): the keys whose cards go, and
- * those whose cards are to be made. */
-export function listChanges(built, wanted) {
-    const keep = new Set(wanted);
-    const have = new Set(built);
-    return {
-        remove: built.filter(key => !keep.has(key)),
-        add: wanted.filter(key => !have.has(key)),
-    };
-}

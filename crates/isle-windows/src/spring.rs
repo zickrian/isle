@@ -21,6 +21,15 @@ pub const GENTLE: Config = Config {
     damping: 25.0,
 };
 
+/// GENTLE `pace` times as fast: the same curve played faster or slower (stiffness by the pace's square, damping by
+/// the pace), so it never overshoots at any pace.
+pub fn gentle(pace: f64) -> Config {
+    Config {
+        stiffness: GENTLE.stiffness * pace * pace,
+        damping: GENTLE.damping * pace,
+    }
+}
+
 const MAX_STEP: f64 = 1.0 / 240.0;
 const MAX_FRAME: f64 = 0.25;
 /// At rest within a quarter pixel and slower than 2 px/s: closer is invisible.
@@ -60,6 +69,15 @@ impl Spring {
     pub fn set_target(&mut self, target: f64) {
         if target.is_finite() {
             self.target = target;
+        }
+    }
+
+    /// At `config`'s pace from here on: one on its way goes on along the same curve, so its velocity is that much
+    /// faster or slower too (a fast one's kept by a slow spring would carry it past its target).
+    pub fn set_pace(&mut self, config: Config) {
+        if config != self.config {
+            self.velocity *= config.damping / self.config.damping;
+            self.config = config;
         }
     }
 
@@ -155,6 +173,49 @@ mod tests {
         for _ in 0..120 {
             spring.step(1.0 / 60.0);
             assert!(spring.value <= 10.0 + 1e-9);
+        }
+    }
+
+    /// How long a spring at `config` takes to within 1% of its way (s), checked on every frame to only ever come
+    /// closer.
+    fn time_to_99(config: Config) -> f64 {
+        let mut spring = Spring::new(0.0, config);
+        spring.set_target(500.0);
+        let (mut t, mut last, mut reached) = (0.0, 0.0, None);
+        while !spring.step(1.0 / 240.0) {
+            t += 1.0 / 240.0;
+            assert!(spring.value >= last && spring.value <= 500.0, "at {t} s");
+            last = spring.value;
+            reached = reached.or((last >= 495.0).then_some(t));
+        }
+        reached.unwrap()
+    }
+
+    #[test]
+    fn at_any_speed_the_island_goes_straight_there_in_the_time_said() {
+        assert_eq!(gentle(1.0), GENTLE);
+        let usual = time_to_99(GENTLE);
+        assert!((0.52..=0.56).contains(&usual), "{usual} s");
+        for ms in [250.0, 550.0, 1000.0] {
+            let time = time_to_99(gentle(550.0 / ms));
+            assert!((time / usual - ms / 550.0).abs() < 0.03, "{ms}: {time} s");
+        }
+    }
+
+    #[test]
+    fn a_new_speed_on_the_way_never_carries_it_past() {
+        for (before, after) in [(2.2, 0.55), (0.55, 2.2)] {
+            let mut spring = Spring::new(0.0, gentle(before));
+            spring.set_target(500.0);
+            for _ in 0..8 {
+                spring.step(1.0 / 60.0);
+            }
+            spring.set_pace(gentle(after));
+            let mut last = spring.value;
+            while !spring.step(1.0 / 60.0) {
+                assert!(spring.value >= last && spring.value <= 500.0);
+                last = spring.value;
+            }
         }
     }
 

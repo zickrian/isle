@@ -276,6 +276,11 @@ impl Music {
         self.cover.replace(None);
     }
 
+    /// The players' icons let go while closed and idle: decoded again as they are next drawn.
+    pub fn trim_idle(&self) {
+        self.decoded_logos.borrow_mut().clear();
+    }
+
     /// Its times move while a song plays.
     pub fn ticks(&self) -> bool {
         self.playing.as_ref().is_some_and(|p| p.playing)

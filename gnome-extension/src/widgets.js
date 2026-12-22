@@ -15,6 +15,7 @@ import St from 'gi://St';
 import {cssLength, displayScale, iconSize, onUiScale, px, uiScale} from './compat.js';
 import {BATTERY_COLORS, BATTERY_OUTLINE, batteryGeometry, batteryName, batteryState, boltPath, boltWidth, shownPercent}
     from './batteryRules.js';
+import {paced} from './motion.js';
 import {backgroundScale} from './pictureRules.js';
 import * as Theme from './theme.js';
 import {barLevels, loudestOf, waveLevel} from './cavaCore.js';
@@ -115,9 +116,13 @@ export function icon(name) {
     return icons.get(name);
 }
 
-/** A label centred vertically in its row. */
+/** A label centred vertically in its row, only read: not for text that is to be selectable. */
 export function label(text, styleClass, props = {}) {
-    return new St.Label({text, style_class: styleClass, y_align: Clutter.ActorAlign.CENTER, ...props});
+    const made = new St.Label({text, style_class: styleClass, y_align: Clutter.ActorAlign.CENTER, ...props});
+    // GNOME 50 and later give every text gestures for selecting in it, several KB with the room they keep for events.
+    // Cleared at once: read from here, each would stay until the next garbage collection.
+    made.clutter_text.clear_actions();
+    return made;
 }
 
 /** Its wrapping, ellipsizing label (aligned FILL) no taller than `lines` lines: given that height, Pango ends the last
@@ -460,7 +465,7 @@ export const Ring = GObject.registerClass({
             GObject.ParamFlags.READWRITE, 0, 1, 0),
     },
 }, class Ring extends St.Widget {
-    /** `size` in CSS pixels; `child` (a badge) sits in the middle and pops in with a sweep; with `hand`, a hand from
+    /** `size` in CSS pixels; `child` sits in the middle; with `hand`, a hand from
      * the middle points at the end of what is drawn, as a timer's dial, and the rest of the ring keeps its colour. */
     _init({size, lineWidth = 2.5, color = [1, 1, 1], trackOpacity = 0.18, child = null, hand = false}) {
         super._init({
@@ -473,21 +478,14 @@ export const Ring = GObject.registerClass({
         this._color = color;
         this._trackOpacity = trackOpacity;
         this._hand = hand;
-        /** A sweep to run once on screen ({progress, delay}): off screen, ease() skips to the end. */
-        this._pendingFill = null;
-        this._sweeping = null;
 
         this._area = new St.DrawingArea({x_expand: true, y_expand: true});
         this._area.connect('repaint', area => this._repaint(area));
         this.add_child(this._area);
-        this._child = child;
         if (child) {
             child.x_align = child.y_align = Clutter.ActorAlign.CENTER;
-            child.set_pivot_point(0.5, 0.5);
             this.add_child(child);
         }
-        // The innermost part that animates is mapped last: ease() skips actors not yet mapped.
-        (child ?? this._area).connect('notify::mapped', () => this._onMapped());
         onUiScale(this, scale => this.set_size(this._size * scale, this._size * scale));
     }
 
@@ -510,80 +508,6 @@ export const Ring = GObject.registerClass({
         this._progress = clamped;
         this.notify('progress');
         this._area.queue_repaint();
-    }
-
-    /** Sweeps from empty to `progress`, like the charging ring, as the badge inside pops in. */
-    fillTo(progress, {delay = 0} = {}) {
-        this._pendingFill = {progress, delay};
-        this._restart();
-    }
-
-    /** Moves to `progress` at once, or there at the end of a sweep under way. */
-    jumpTo(progress) {
-        const sweeping = this._sweeping;
-        this._pendingFill ??= sweeping;
-        if (this._pendingFill) {
-            this._pendingFill.progress = progress;
-            // Still waiting out its delay, it only needs a new end; else it carries on from where it is.
-            const transition = sweeping && this._progress === 0 && this.get_transition('progress');
-            if (transition)
-                transition.set_to(progress);
-            else if (sweeping)
-                this._restart(this._progress);
-            return;
-        }
-        this.progress = progress;
-    }
-
-    // Hidden mid-sweep (an alert put away and back), it starts over when shown again.
-    _onMapped() {
-        const mapped = (this._child ?? this._area).mapped;
-        if (!mapped && this._sweeping) {
-            this._pendingFill = this._sweeping;
-            this._restart();
-        } else if (mapped && this._pendingFill) {
-            this._sweep();
-        }
-    }
-
-    /** Drops the sweep under way and starts again from `from`, the badge shrunk when starting empty. */
-    _restart(from = 0) {
-        this.remove_transition('progress');
-        this._sweeping = null;
-        this.progress = from;
-        if (from === 0) {
-            this._child?.remove_all_transitions();
-            this._child?.set_scale(0.6, 0.6);
-        }
-        if ((this._child ?? this._area).mapped)
-            this._sweep();
-    }
-
-    /** Runs the waiting sweep, and pops the badge in if it is still small. */
-    _sweep() {
-        const fill = this._pendingFill ?? this._sweeping;
-        if (!fill)
-            return;
-        this._pendingFill = null;
-        this._sweeping = fill;
-        this.ease_property('progress', fill.progress, {
-            delay: this._progress > 0 ? 0 : fill.delay,
-            duration: this._progress > 0 ? 300 : 1000,
-            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-            onStopped: () => {
-                if (this._sweeping === fill)
-                    this._sweeping = null;
-            },
-        });
-        if (this._child?.scale_x < 1 && !this._child.get_transition('scale-x')) {
-            this._child.ease({
-                scale_x: 1,
-                scale_y: 1,
-                delay: this._progress > 0 ? 0 : fill.delay,
-                duration: 450,
-                mode: Clutter.AnimationMode.EASE_OUT_BACK,
-            });
-        }
     }
 
     /** [r, g, b], each 0..1. */
@@ -1508,7 +1432,7 @@ export function playMotion(actor, motion, {delay = 0} = {}) {
     actor.set_pivot_point(0.5, 0.5);
     if (motion === 'rise') {
         actor.set({translation_y: px(5), opacity: 0});
-        delay = Math.min(delay, RISE_DELAY);
+        delay = Math.min(delay, paced(RISE_DELAY));
     }
     const run = () => {
         const scale = uiScale();

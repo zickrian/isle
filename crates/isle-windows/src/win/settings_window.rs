@@ -315,7 +315,7 @@ fn row_icon(key: Key) -> (&'static str, bool) {
     match key {
         Key::UsagePlan(p) | Key::UsageOrder(p) => (plan(p), true),
         Key::AgentClaude => ("isle-claude", true),
-        Key::AgentCodex => ("isle-openai", true),
+        Key::AgentCodex | Key::AgentAsksCodex => ("isle-openai", true),
         Key::Look => symbolic("isle-image"),
         Key::TopBar => symbolic("isle-sun-symbolic"),
         Key::Shape | Key::IslandMonitor | Key::ReserveTop | Key::SplitPills | Key::BarShow => {
@@ -334,6 +334,7 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         | Key::ShowAmPm
         | Key::IslandClock
         | Key::HoverDelay
+        | Key::MotionTime
         | Key::AutoHideDelay
         | Key::EventAlertMinutes => symbolic("isle-timer-symbolic"),
         Key::KeepChat => symbolic("isle-timer-symbolic"),

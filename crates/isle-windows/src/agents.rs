@@ -268,6 +268,14 @@ pub fn waits(event: &Event) -> bool {
     matches!(event.kind.as_str(), "permission" | "waiting")
 }
 
+/// Whether the island asks `provider`'s permissions; else each goes back at once, and the AI asks or decides itself.
+pub fn asks_here(settings: &crate::settings::Settings, provider: &str) -> bool {
+    match provider {
+        "codex" => settings.agent_alerts_codex && settings.agent_asks_codex,
+        _ => settings.agent_alerts_claude,
+    }
+}
+
 /// One alert per AI session: a newer word from the same one replaces it.
 pub fn event_key(event: &Event) -> String {
     let session = if event.session.is_empty() {
@@ -608,6 +616,25 @@ mod tests {
         std::fs::write(&file, "{\"model\": \"opus\"}").unwrap();
         assert_ne!(stamp(&file), refused);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn codex_s_cards_have_a_switch_of_their_own() {
+        use crate::settings::Settings;
+        let asks = |settings: &Settings| ["claude", "codex"].map(|ai| asks_here(settings, ai));
+        let on = Settings::default();
+        assert_eq!(asks(&on), [true, true]);
+        let off = Settings {
+            agent_asks_codex: false,
+            ..on.clone()
+        };
+        assert_eq!(asks(&off), [true, false]);
+        // With Codex's alerts off, its cards are too, whatever theirs says.
+        let quiet = Settings {
+            agent_alerts_codex: false,
+            ..on
+        };
+        assert_eq!(asks(&quiet), [true, false]);
     }
 
     #[test]
