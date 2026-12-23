@@ -11,6 +11,7 @@ import {VERTICAL, iconSize, px} from '../compat.js';
 import * as Format from '../format.js';
 import {PROVIDER_ORDER, pageOrder} from '../pageOrder.js';
 import * as Palette from '../palette.js';
+import {usageCentered} from '../usageRules.js';
 import {icon, label, slideBy} from '../widgets.js';
 import {Page} from './page.js';
 
@@ -216,6 +217,30 @@ class UsagePage extends Page {
             this._update();
     }
 
+    /** Large is taller: the block follows the new height. */
+    onPageHeight() {
+        this._key = null;
+        this._update();
+        this._syncBlock();
+    }
+
+    /** Default keeps the block under the header. Large sits it in the vertical centre. */
+    _blockAlign() {
+        const center = usageCentered(this.pageHeight);
+        return {
+            x_expand: true,
+            y_expand: !center,
+            y_align: center ? Clutter.ActorAlign.CENTER : Clutter.ActorAlign.START,
+        };
+    }
+
+    /** After a height change, the card already on screen takes the new alignment. */
+    _syncBlock() {
+        const block = this._card.get_first_child();
+        if (block)
+            block.set(this._blockAlign());
+    }
+
     /** Rebuilds the card if its content changed, else just its times. */
     _update() {
         const available = this.available;
@@ -354,10 +379,8 @@ class UsagePage extends Page {
     /** One provider's card: logo, name, plan and freshness, then up to three limits. */
     _content(provider) {
         const accent = ACCENTS[own(provider.id)] ?? FALLBACK;
-        // At the top under the header, as every page's content, however little there is (a bin aligns only a child
-        // that expands).
-        const content = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-content', x_expand: true, y_expand: true,
-            y_align: Clutter.ActorAlign.START});
+        // Default: at the top under the header, as every page's content. Large: in the middle of the taller page.
+        const content = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-content', ...this._blockAlign()});
 
         // The provider, its plan, and how fresh the numbers are (or what is wrong).
         const head = new St.BoxLayout({style_class: 'isle-usage-head'});
@@ -409,8 +432,8 @@ class UsagePage extends Page {
     /** Every provider a line: its logo and name, then its limits side by side, sharing the line's width. */
     _rows(providers) {
         const roomy = this._roomy(providers.length);
-        const rows = new St.BoxLayout({...VERTICAL, style_class: `isle-usage-rows${roomy ? ' roomy' : ''}`, x_expand: true,
-            y_expand: true, y_align: Clutter.ActorAlign.START});
+        const rows = new St.BoxLayout({...VERTICAL, style_class: `isle-usage-rows${roomy ? ' roomy' : ''}`,
+            ...this._blockAlign()});
         for (const provider of providers) {
             const row = new St.BoxLayout({style_class: 'isle-usage-row', x_expand: true});
             const who = new St.BoxLayout({style_class: 'isle-usage-who', width: px(NAME_WIDTH), y_align: Clutter.ActorAlign.CENTER});
@@ -434,8 +457,7 @@ class UsagePage extends Page {
     /** Every provider a column, as wide as the others: its logo, name and plan, its limits below. */
     _columns(providers) {
         const roomy = this._roomy(providers.length);
-        const columns = new St.BoxLayout({style_class: 'isle-usage-columns', x_expand: true, y_expand: true,
-            y_align: Clutter.ActorAlign.START});
+        const columns = new St.BoxLayout({style_class: 'isle-usage-columns', ...this._blockAlign()});
         columns.layout_manager.homogeneous = true;
         for (const provider of providers) {
             const column = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-column', x_expand: true});
