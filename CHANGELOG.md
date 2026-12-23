@@ -6,6 +6,12 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Glass looks no longer blur again for windows beside the island** (GNOME): a window's invisible shadow margin reached
+  under the island, so every frame it drew (a video, a spinner) had the glass blurred again. The glass now goes by the
+  part of a window that is seen.
+
 ## [1.9.1] - 2026-12-22
 
 A release for stability: the island no longer stutters beside Blur My Shell, shows the volume and brightness on GNOME's
