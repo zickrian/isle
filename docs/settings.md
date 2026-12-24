@@ -190,12 +190,13 @@ your reminders. So can the projects of [Super Productivity](https://super-produc
 | Setting | What it does | Default |
 |---|---|---|
 | Tasks from your accounts | Shows the lists that can be changed; until it is on, Isle opens none | Off |
-| Super Productivity | Its projects and tasks, and the task it is timing on the closed island | Off |
+| Super Productivity | Its projects and tasks, with its timer | Off |
 | Access token | Kept in your keyring; × removes it, to put in another. In Super Productivity, open Settings → General, scroll down to Misc Settings, turn on the local REST API and copy its access token | None |
 | Task lists | A switch for each list. Calendars that may hold tasks too are behind Show, and Hide puts them away | The lists Isle found |
 | New reminders go to | This computer, one of the lists that are on, or Super Productivity's Inbox; a list you are looking into goes first. Automatic, or while that list is out of reach: this computer while it has reminders, else the first list that takes one | Automatic |
 | Layout | Automatic is one list for one account, and lists beside the tasks for more, or for several projects of Super Productivity; or One list, Lists and tasks, Cards | Automatic |
 | Tasks to show | Today (with what is overdue, and reminders without a day) or All; on the page, Home and the count | Today |
+| Timer when closed | The task Super Productivity is timing, its title and time beside the closed island's clock | On |
 | Count when closed | How many are left, on both sides of the closed island's clock, while nothing else shows there | Off |
 
 ### Timer

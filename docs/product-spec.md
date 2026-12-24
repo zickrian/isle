@@ -1036,7 +1036,7 @@ access token pasted in Settings, which is kept in the keyring.
   time on show ("12:36 / 1:00:00" with an estimate), whatever day it is due, and its row or card is filled with its
   project's colour, at 32%. One timed on another of its devices is
   left alone: Isle says to stop it there first.
-- *On the closed island* it is an activity as the others, after a recording and a call and before the music and the timer.
+- *On the closed island* (`tasks-timer`, on) it is an activity as the others, after a recording and a call and before the music and the timer.
   Leading, it has on the left a dot in the project's colour, or with an estimate a ring filling toward it and full past
   it, and the title after it (96 px at most, or as much as the right side needs; cut short past that); the clock in the
   middle; and on the right the task's time, then the next two activities' signs. After a recording or a call, its dot or

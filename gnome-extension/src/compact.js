@@ -330,7 +330,7 @@ export const CompactView = GObject.registerClass({
                 (key === 'taskLists' && this._settings.get_boolean('super-productivity')))
                 this._refresh();
         });
-        for (const key of ['tasks-count', 'tasks-show', 'online-tasks', 'super-productivity'])
+        for (const key of ['tasks-timer', 'tasks-count', 'tasks-show', 'online-tasks', 'super-productivity'])
             settings.connectObject(`changed::${key}`, () => this._refresh(), this);
         settings.connectObject('changed::standalone-island', () => this._refresh(), this);
         this._settingsChanged = settings.connect('changed::privacy-indicators', () => this._refresh());
@@ -798,7 +798,7 @@ export const CompactView = GObject.registerClass({
         // The first activity that applies takes the left: recording, a call, the task being timed, the music, the timer.
         // The next two, if any, show their signs on the right (or each in a capsule, with Split pills). Without isled
         // nobody knows whether the task still is timed.
-        this._tracked = this._isServiceDown ? null : this._tasks.tracked;
+        this._tracked = !this._isServiceDown && this._settings.get_boolean('tasks-timer') ? this._tasks.tracked : null;
         const activities = [recording && 'recording', onCall && 'call', this._tracked && 'task', hasTrack && 'music',
             timerActive && 'timer'].filter(Boolean);
         const [primary, second, third] = activities;

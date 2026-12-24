@@ -1751,7 +1751,7 @@ function remindersGroups(settings, window) {
     main.add(switchRow(settings, 'online-tasks', 'Tasks from your accounts',
         'Google, Nextcloud and others in GNOME’s Online Accounts, beside your reminders'));
     main.add(switchRow(settings, 'super-productivity', 'Super Productivity',
-        'Its projects beside your reminders, and the task it is timing on the closed island'));
+        'Its projects beside your reminders, with its timer'));
     const lists = new Adw.PreferencesGroup({title: 'Task lists', visible: false});
     let rows = [];
     let sources = [];
@@ -1862,6 +1862,9 @@ function remindersGroups(settings, window) {
         [['auto', 'Automatic'], ['list', 'One list'], ['split', 'Lists and tasks'], ['cards', 'Cards']]));
     look.add(choiceRow(settings, 'tasks-show', 'Tasks to show', 'Today includes what is overdue, and reminders without a day',
         [['today', 'Today'], ['all', 'All']]));
+    const timer = switchRow(settings, 'tasks-timer', 'Timer when closed', 'The task Super Productivity is timing, on the closed island');
+    settings.bind('super-productivity', timer, 'visible', Gio.SettingsBindFlags.GET);
+    look.add(timer);
     look.add(switchRow(settings, 'tasks-count', 'Count when closed', 'How many are left, beside the closed island’s clock'));
     return [main, superProductivityGroup(settings, window), lists, look];
 }
