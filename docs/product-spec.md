@@ -404,7 +404,8 @@ with the wheel or touchpad and never show a scrollbar.
 - *The tasks left* (GNOME; `tasks-count`, off by default), beside the clock only while nothing else has a side: with one list
   its dot on the left and how many on the right; with two, a dot and a figure each side, mirrored; with more, up to
   three dots on the left and the total on the right. "99+" past 99, nothing with none left. Both sides hold something or neither
-  does, each as wide as the wider, so the clock stays in the middle.
+  does, each as wide as the wider, so the clock stays in the middle. With music alone, the total takes the place of the song's
+  bars, in a tile of the cover's size and corners, so both sides look alike; a click there opens Reminders.
 - Centre: the clock (24- or 12-hour as Settings → Island → Time format says, by default as GNOME's clock; with 12 hours a smaller, dimmer AM or PM beside it, unless Settings → Island → Show AM/PM is off), exactly centred; with Settings → Island → Show the date, the day before it ("Fri 6", as large, 70% white, 6 px from it), day and time centred together and the island only as much wider as they need, beside the unseen dot and beside an activity too (music, a call, the timer), the island widening for it; not while a song's title stands in for the time; while the screen records,
   how long it has been recording in its place. A call keeps the clock (its length is on the open
   island). With Settings → Island → Clock in the island off (#62), the closed island (and its copies) keeps
@@ -492,7 +493,7 @@ with the wheel or touchpad and never show a scrollbar.
   4. the second and the third activity's signs, 6 px apart: the timer's ring (running down with the phase),
      the song's cover, a call's green phone, or the timed task's mark and time; the song's music bars before the timer's ring when the
      music leads and the timer is the only other;
-  5. with no other activity, what goes with the first: the song's music bars; the timer's time left
+  5. with no other activity, what goes with the first: the song's music bars (or the tasks left, with their count on); the timer's time left
      ("17:32", to the second, in the timer's colour, 13.5 px bold, 14 on Large); a call's length.
 
   Tidy to the pixel: the cover, the timer's ring and the music bars are one width (18 px; 20 on Large), the ring's line 2.5 px, the bars 4 px shorter, the phone 16 px and the bell 14, all on the time's centre line, each as odd or even as

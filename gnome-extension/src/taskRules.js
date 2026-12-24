@@ -225,12 +225,21 @@ export function dueLabel(due, today, clock = time => time) {
     return {text, late: away < 0};
 }
 
+/** `count` as the closed island writes it. */
+function figure(count) {
+    return count > MOST ? `${MOST}+` : String(count);
+}
+
+/** How many tasks are left in all, as one figure; or null with nothing left to do. */
+export function countLeft(groups, view) {
+    const total = withPending(groups, view).reduce((sum, {count}) => sum + count, 0);
+    return total ? figure(total) : null;
+}
+
 /** What the closed island shows beside the clock: dots and a figure each side, or null with nothing left to do. Both
  * sides always hold something, so the time stays in the middle of what is seen. */
 export function closedCount(groups, {show, today}) {
     const pending = withPending(groups, {show, today});
-    const figure = count => (count > MOST ? `${MOST}+` : String(count));
-    const total = figure(pending.reduce((sum, {count}) => sum + count, 0));
     if (!pending.length)
         return null;
     if (pending.length === 2) {
@@ -239,6 +248,6 @@ export function closedCount(groups, {show, today}) {
     }
     return {
         left: {dots: pending.slice(0, DOTS).map(({group}) => group.color), text: ''},
-        right: {dots: [], text: total},
+        right: {dots: [], text: countLeft(groups, {show, today})},
     };
 }

@@ -197,7 +197,7 @@ your reminders. So can the projects of [Super Productivity](https://super-produc
 | Layout | Automatic is one list for one account, and lists beside the tasks for more, or for several projects of Super Productivity; or One list, Lists and tasks, Cards | Automatic |
 | Tasks to show | Today (with what is overdue, and reminders without a day) or All; on the page, Home and the count | Today |
 | Timer when closed | The task Super Productivity is timing, beside the closed island's clock: Time only, the title just for a moment as it starts; Title and time; or Off | Time only |
-| Count when closed | How many are left, on both sides of the closed island's clock, while nothing else shows there | Off |
+| Count when closed | How many are left, on both sides of the closed island's clock, while nothing else shows there; or beside a song's cover, in place of its bars | Off |
 
 ### Timer
 

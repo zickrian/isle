@@ -15,7 +15,7 @@ All notable changes to Isle are listed here. The format follows
   rename and delete tasks and to start and stop its timer. The task being timed shows beside the closed island's clock, with its
   project's colour, or a ring filling toward its estimate: time only, title and time, or not at all. Through its local REST API, on this computer only.
 - **Count when closed** (GNOME, the same place, off by default): how many tasks are left, beside the closed
-  island's clock.
+  island's clock, or beside the cover of the song playing.
 
 ### Changed
 

@@ -18,7 +18,7 @@ import * as Cava from './cava.js';
 import {listener} from './cavaCore.js';
 import * as Playback from './playback.js';
 import * as Theme from './theme.js';
-import {closedCount, spentNow, timedParts, titleRoom} from './taskRules.js';
+import {closedCount, countLeft, spentNow, timedParts, titleRoom} from './taskRules.js';
 import {TaskStore, today} from './taskStore.js';
 import {watchClock} from './wallClock.js';
 import {leftOf} from './timerRules.js';
@@ -65,6 +65,8 @@ const TITLE_LEAST = 64;
 const INTRODUCTION_MS = 4000;
 /** Its dot's size, as in the stylesheet. */
 const TRACK_DOT = 10;
+/** Room each side of the figure in the tile of the tasks left, at least, in CSS pixels. */
+const TILE_SIDE = 2;
 /** A new song: the cover and title fade out, the island takes its new width, and they fade back in (ms). */
 const SONG_OUT_MS = 160;
 const SONG_IN_DELAY_MS = 200;
@@ -273,6 +275,11 @@ export const CompactView = GObject.registerClass({
         this._countRight = new St.BoxLayout({style_class: 'isle-compact-counts', y_align: Clutter.ActorAlign.CENTER,
             x_align: Clutter.ActorAlign.END});
         this._counted = null;
+        // While a song leads and nothing else shows, in place of its bars: how many in all, in a tile as the cover's.
+        this._countTile = new St.Bin({style_class: 'isle-art', y_align: Clutter.ActorAlign.CENTER});
+        this._countTotal = new St.Label({style_class: 'isle-compact-count', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+        this._countTotal.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+        this._countTile.child = this._countTotal;
         // The task being timed: its mark (its list's colour, a ring filling toward its estimate if it has one), its title
         // and its time. `_trackStart` holds what is left of the clock, `_trackFinish` what is right of it: see `timedParts`.
         this._tracked = null;
@@ -314,7 +321,7 @@ export const CompactView = GObject.registerClass({
         // The sides are told not to expand, or their children's x_expand (which the alignment needs) would widen them.
         for (const actor of [this._ring, this._art, this._dot, this._recordingDot, this._callSign, this._bars, this._micOff,
             this._serviceDown, this._assistant, this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt,
-            this._minutes, this._trackStart, this._trackFinish, this._trackEnd, this._trackRing, this._trackDot])
+            this._minutes, this._countTile, this._trackStart, this._trackFinish, this._trackEnd, this._trackRing, this._trackDot])
             actor.set({x_align: Clutter.ActorAlign.CENTER, x_expand: true});
 
         row.add_child(this._left);
@@ -412,7 +419,7 @@ export const CompactView = GObject.registerClass({
      * call, the bell or the unseen dot. Null over the clock or between signs: the island then opens as it sees fit. */
     pageUnder(x, y) {
         const signs = [
-            ['reminders', [this._trackTitle, this._trackEnd, this._trackMarks]],
+            ['reminders', [this._trackTitle, this._trackEnd, this._trackMarks, this._countTile]],
             ['focus', [this._ring, this._secondRing, this._thirdRing, this._countdown, this._minutes]],
             ['music', [this._art, this._secondArt, this._thirdArt, this._bars]],
             ['call', [this._phone, this._secondPhone, this._callSign, this._callTime, this._micOff]],
@@ -480,6 +487,8 @@ export const CompactView = GObject.registerClass({
         const words = this._countdown.get_stage() ? Math.ceil(this._countdown.get_preferred_width(-1)[1]) : 0;
         const atEnd = width => square + 2 * Math.max(0, Math.ceil((width - square) / 2));
         setWidth(this._minutes, atEnd(words));
+        const figure = this._countTile.get_stage() ? Math.ceil(this._countTotal.get_preferred_width(-1)[1]) : 0;
+        setWidth(this._countTile, atEnd(figure + 2 * Math.round(px(TILE_SIDE))));
         // Each part measured itself, never a box round one just resized: Clutter may still hand back the box's
         // size from before.
         const dots = this._privacyDots.visible ? widthOf(this._privacyDots) : 0;
@@ -776,6 +785,8 @@ export const CompactView = GObject.registerClass({
         this._secondArt.resize(size.art, size.artRadius);
         this._thirdArt.resize(size.art, size.artRadius);
         this._assistant.resize(size.art, size.bot);
+        this._countTile.height = Math.round(px(size.art));
+        this._countTile.style = `border-radius: ${cssLength(size.artRadius)};`;
         this._ring.resize(size.ring);
         this._trackRing.resize(size.ring);
         this._secondRing.resize(size.ring);
@@ -842,7 +853,8 @@ export const CompactView = GObject.registerClass({
             music: inside.includes(this._secondArt),
         }) : {left: [], right: []};
         const others = timed.left.includes('cover') ? inside.filter(sign => sign !== this._secondArt) : inside;
-        const own = {task: this._trackFinish, music: this._bars, timer: this._minutes}[primary] ?? null;
+        const songSign = (primary === 'music' && !others.length ? this._countBesideSong() : null) ?? this._bars;
+        const own = {task: this._trackFinish, music: songSign, timer: this._minutes}[primary] ?? null;
         let right = primary === 'task' ? [own, ...others] : others.length ? (primary === 'music' && others.length === 1 ? [own, ...others] : others) : own ? [own] : [];
         if (onCall && this._call.muted)
             right = [this._micOff, ...right.filter(sign => sign !== own)];
@@ -1174,6 +1186,19 @@ export const CompactView = GObject.registerClass({
         this._later('recording', 1000 - (elapsedMs % 1000) + 10, () => this._tickRecording());
     }
 
+    /** The tile with how many tasks are left, to go in place of the song's bars; null with the count off
+     * or nothing left to do. */
+    _countBesideSong() {
+        const left = this._settings.get_boolean('tasks-count') ? countLeft(this._tasks.groups(), this._tasks.view) : null;
+        if (left === null)
+            return null;
+        if (this._countTotal.text !== left) {
+            this._countTotal.text = left;
+            this._countTile.accessible_name = `Tasks left: ${left}`;
+        }
+        return this._countTile;
+    }
+
     /** Fills the count's two sides, `_counted` null with nothing left to do. */
     _countTasks() {
         const counted = closedCount(this._tasks.groups(), this._tasks.view);
@@ -1257,7 +1282,7 @@ export const CompactView = GObject.registerClass({
         // Slots may hold actors that are not currently children. (The call's length before its sign, which may hold it;
         // so the timed task's parts before its two sides.)
         for (const actor of [this._ring, this._art, this._dot, this._recordingDot, this._bars, this._callTime, this._callSign, this._micOff, this._assistant, this._serviceDown,
-            this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt, this._minutes, this._countLeft, this._countRight,
+            this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt, this._minutes, this._countLeft, this._countRight, this._countTile,
             this._trackEnd, this._trackMarks, this._trackTitle, this._trackStart, this._trackFinish]) {
             if (!actor.get_parent())
                 actor.destroy();

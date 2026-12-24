@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {closedCount, drawn, dueLabel, groupsOf, isSuperProductivity, layoutOf, listsOn, mayChange, outOfReach, readable, shownTasks, spentNow, stateWord,
+import {closedCount, countLeft, drawn, dueLabel, groupsOf, isSuperProductivity, layoutOf, listsOn, mayChange, outOfReach, readable, shownTasks, spentNow, stateWord,
     target, trackedOf, withPending, timedParts, titleRoom,
 } from '../../gnome-extension/src/taskRules.js';
 
@@ -240,4 +240,13 @@ test('a timed task\'s title takes as much as the other side, and never too littl
     assert.equal(titleRoom(45, 64), 64);
     assert.equal(titleRoom(80, 64), 80);
     assert.equal(titleRoom(117, 64), 117);
+});
+
+test('beside a song the closed island has one figure for every list, and none with nothing left', () => {
+    const left = counts => countLeft(groupsOf([], counts.map((count, at) =>
+        list(`eds:${at}`, Array.from({length: count}, (_, each) => task(`${each}`, TODAY))))), {show: 'today', today: TODAY});
+    assert.equal(left([3]), '3');
+    assert.equal(left([3, 0, 9]), '12');
+    assert.equal(left([60, 40]), '99+');
+    assert.equal(left([0, 0]), null);
 });
