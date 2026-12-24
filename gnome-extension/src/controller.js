@@ -2882,7 +2882,8 @@ export class Controller {
 
     /** A face check in GNOME's own dialog moved on, or ended with nothing to say (null: cancelled, a password typed). */
     _onFace(state) {
-        if (state)
+        // Switched off or muted midway, the face it showed goes rather than stay on an old state.
+        if (state && this._settings.get_boolean('alert-face') && !this._notifications.dnd)
             this._postSystemAlert(Alerts.face(state, this._settings.get_string('face-style')), 'face');
         else
             this._withdrawAlert('face');

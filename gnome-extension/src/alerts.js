@@ -125,8 +125,8 @@ export function face({phase, reason}, style) {
         transient: true,
         face: phase,
         faceSwept: style === 'light',
-        // The face alone: the dialog says the rest.
-        iconOnly: style === 'icon',
+        // The face alone: the dialog says the rest. Waiting to be confirmed it looks as while looking, so it says so.
+        iconOnly: style === 'icon' && phase !== 'confirm',
         title,
         subtitle,
         tone,

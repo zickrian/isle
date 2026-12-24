@@ -101,7 +101,7 @@ Codex's own logs on this computer, with no network at all.
   GNOME Shell to how the check in GNOME's "Authentication Required" dialog
   goes (looking, recognized, not recognized) and draws that; what is being
   authorized is neither read nor shown, and nothing is stored or logged. It
-  says recognized only once GNOME has authorized the request.
+  says Authenticated, with a green tick, only once GNOME has authorized the request.
 - AI agents: for each of Claude Code and Codex it finds (unless turned off
   in Settings), Isle adds its hooks to `~/.claude/settings.json` or
   `~/.codex/hooks.json`, keeping a copy of the file as it was

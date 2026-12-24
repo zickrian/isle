@@ -1234,7 +1234,7 @@ stands wherever a song's cover would be.
 **Face check (GNOME).** When GNOME's own "Authentication Required" dialog checks the user's face with
 [Gaze](https://gaze.gundulabs.com), the island shows how it goes. Settings → Alerts → Face recognition style: *Penguin*
 (default), a penguin that looks round and blinks beside its words, closing into a tick once recognized; *Light line*, the
-penguin still while a blue line of light passes over it; *Icon only*, the penguin that looks round alone in a small island,
+penguin still while a blue line of light passes over it; *Icon only*, the penguin that looks round alone in a small island (with its words while it waits to be confirmed),
 its words left to the dialog. Not recognized, it turns red, its smile turns over and it shakes its head
 once. With the system's animations off each state shows at once, still. It says recognized only once the face matched
 *and* GNOME authorized the request; a password sent, a cancelled dialog or a refusal takes it away without a word.
