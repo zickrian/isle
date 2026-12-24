@@ -62,6 +62,18 @@ const CHECKS = {
         return passed;
     },
 
+    async 'the lock screen gets the bar back with nothing of the session on it'() {
+        const {activities, dateMenu} = Main.panel.statusArea;
+        Main.sessionMode.pushMode('unlock-dialog');
+        await wait(1500);
+        const back = Main.panel.get_parent() === Main.layoutManager.panelBox;
+        const hidden = !activities.container.visible && !dateMenu.container.visible;
+        Main.sessionMode.popMode('unlock-dialog');
+        await hosted();
+        await wait(1500);
+        return back && hidden;
+    },
+
     // The last: the bar leaves the island for good.
     async 'a bar another extension takes is left to it'(controller) {
         const other = new St.BoxLayout({name: 'other-panel'});
@@ -86,6 +98,6 @@ export default class Probe {
         const controller = await hosted();
         await wait(1500);
         for (const [name, run] of Object.entries(CHECKS))
-            check(name, await run(controller));
+            check(name, await run(isle()._controller ?? controller));
     }
 }

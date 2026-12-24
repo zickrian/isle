@@ -455,3 +455,5 @@ Settings → Bar and Dock → Top Bar in the Island.
 | `bar-icons-white` | White app icons | `false` |
 | `bar-icons-at-rest` | Icons pinned to the closed island | `false` |
 | `pinned-icons, pinned-sides, bar-icons` | Which icons are pinned and where | empty |
+
+With the keyboard, Ctrl+Alt+Tab reaches the bar and its icons. In the open island, a click on the clock shows the bar.

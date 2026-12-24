@@ -675,7 +675,7 @@ export default class IslePreferences extends ExtensionPreferences {
         });
         wholeSync();
         bar.add(switchRow(settings, 'standalone-island', 'Hide the top bar',
-            'Let windows fill the screen and open Quick Settings from the island. Panel indicators will be hidden.'));
+            'Let windows fill the screen and open Quick Settings from the island. Panel indicators will be hidden. With the top bar in the island, it adds the Quick Settings button to the open island.'));
         bar.add(whole);
         colour.add(switchRow(settings, 'top-bar-color', 'Colour the top bar',
             'Turn off to let your theme or another extension style the bar'));
@@ -779,7 +779,7 @@ export default class IslePreferences extends ExtensionPreferences {
         overview.add(switchRow(settings, 'overview-blur', 'Blur the overview’s background',
             'Behind Activities, your wallpaper blurred in place of the plain grey. Blurred once, not every frame; left to Blur My Shell while that is on'));
         // GNOME's bar in the island takes the place of all that goes on the top bar, "Hide the top bar" included.
-        page.add(barInIslandGroup(settings, window, colour));
+        page.add(barInIslandGroup(settings, window));
         for (const group of [bar, hidden, items, clock, colour, dock, overview])
             page.add(group);
         return page;
@@ -1628,7 +1628,7 @@ const PIN_NOTES = {
 
 /** GNOME's bar inside the island: how it shows there, and which of its icons stay on the closed island. `bar`, the
  * settings of a bar along the top, has nothing to style meanwhile. */
-function barInIslandGroup(settings, window, bar) {
+function barInIslandGroup(settings, window) {
     const group = new Adw.PreferencesGroup({
         title: 'Top Bar in the Island',
         description: 'Puts GNOME’s own top bar, with every icon and menu in it, inside the island and frees the top of the ' +
@@ -1637,8 +1637,8 @@ function barInIslandGroup(settings, window, bar) {
     });
     group.add(choiceRow(settings, 'bar-in-island', 'Show it', 'Off leaves the top bar where it is', [
         ['off', 'Off'],
-        ['full', 'The island first, on hover'],
-        ['strip', 'The bar first, on hover'],
+        ['full', 'Island first'],
+        ['strip', 'Bar first'],
     ]));
     const hold = spinRow(settings, 'bar-hold', 'Hold at the top edge', 'Milliseconds before the bar shows over the tabs', 200, 2000);
     group.add(hold);
@@ -1704,8 +1704,7 @@ function barInIslandGroup(settings, window, bar) {
     };
     const sync = () => {
         const on = settings.get_string('bar-in-island') !== 'off';
-        bar.visible = !on;
-        hold.visible = back.visible = workspaces.visible = space.visible = notes.visible = signs.visible = white.visible = icons.visible = on;
+        hold.sensitive = back.sensitive = workspaces.sensitive = space.sensitive = notes.sensitive = signs.sensitive = white.sensitive = icons.sensitive = on;
     };
     const changed = [settings.connect('changed::bar-in-island', sync),
         settings.connect('changed::bar-icons', fill)];

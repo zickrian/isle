@@ -467,6 +467,10 @@ export class Controller {
         if (!host)
             return;
         host.connect('pages-requested', () => this._presentation === 'expanded' ? this._hideBarOver() : this.expand());
+        this._expanded._clock.connect('button-release-event', () => {
+            this.showBar();
+            return Clutter.EVENT_STOP;
+        });
         this._barView.connect('pages-requested', () => this.expand());
         // Down from the bar alone to its handle: the pages, as hovering opens the island.
         this._barView.connect('handle-hovered', (_view, hovered) => {
@@ -2187,11 +2191,12 @@ export class Controller {
         if (this._host) {
             const over = presentation === 'expanded' && this._barOver;
             const shown = over || presentation === 'bar';
+            const left = this._host.shown && !shown;
             this._host.shown = shown;
             this._host.overHeader = over;
             this._expanded.headerAway = over;
             // Its menus and the keyboard in it go with it.
-            if (!shown)
+            if (left && !this._quickSettings?.held)
                 this._host.letGo();
             this._island.placeStrip(shown, {width: over ? size.width - 2 * stripPadding : stripWidth,
                 height: stripHeight, top: stripTop});

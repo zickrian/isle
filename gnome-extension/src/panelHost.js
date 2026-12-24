@@ -47,6 +47,13 @@ const LABEL_MAX = 64;
 
 let hosted = false;
 
+/** Whether GNOME puts `role` in the bar now. It has already hidden what the lock screen leaves out by the time the bar
+ * is given back there: what Isle put away must not come back over that. */
+function inSessionPanel(role) {
+    const {left, center, right} = Main.sessionMode.panel;
+    return [...left, ...center, ...right].includes(role);
+}
+
 /** Whether the bar is in the island now: the glass then never copies it as something behind the island (it would be
  * copying itself). */
 export function barHosted() {
@@ -245,8 +252,13 @@ export class PanelHost extends Signals.EventEmitter {
                 place.height = this.strip.height;
         });
         this._undo.push(() => {
-            if (!this._stripGone)
+            if (!this._stripGone) {
+                for (const child of this.strip.get_children().filter(actor => actor !== panel)) {
+                    this.strip.remove_child(child);
+                    panelBox.add_child(child);
+                }
                 this.strip.destroy();
+            }
             panel._leftBox.translation_x = panel._rightBox.translation_x = 0;
         });
         // What another extension keeps in the box behind the bar (a blur) has nothing to be behind.
@@ -292,7 +304,7 @@ export class PanelHost extends Signals.EventEmitter {
         const id = this._settings.connect('changed::bar-workspaces', sync);
         this._undo.push(() => {
             this._settings.disconnect(id);
-            container.visible = true;
+            container.visible = inSessionPanel('activities');
         });
         sync();
     }
@@ -303,7 +315,7 @@ export class PanelHost extends Signals.EventEmitter {
         const {container} = panel.statusArea.dateMenu;
         if (container.get_parent() === panel._centerBox && container.visible) {
             container.visible = false;
-            this._undo.push(() => (container.visible = true));
+            this._undo.push(() => (container.visible = inSessionPanel('dateMenu')));
         }
         const button = new PanelMenu.Button(0.5, 'Open the island', true);
         button.add_style_class_name('isle-strip-clock');
@@ -334,6 +346,7 @@ export class PanelHost extends Signals.EventEmitter {
             const text = `${now.format('%a %-d')}  ${time}${meridiem ? ` ${meridiem}` : ''}`;
             if (text !== this._clockLabel.text)
                 this._clockLabel.text = text;
+            button.accessible_name = `${text}. Open the island`;
         };
         const stop = watchClock(tick);
         this._undo.push(stop);
