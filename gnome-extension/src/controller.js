@@ -4417,9 +4417,13 @@ export class Controller {
     /** Change placement in place so a running activity keeps its view and the daemon stays connected. */
     _syncStandalone() {
         // GNOME's bar in the island comes first (see `_buildIsland`).
-        this._standalone = !this._host && this._settings.get_boolean('standalone-island');
+        const hide = this._settings.get_boolean('standalone-island');
+        this._standalone = !this._host && hide;
         if (!this._standalone) {
             this._leaveStandalone();
+            // With the bar in the island, "Hide the top bar" keeps its button: Quick Settings in one press.
+            if (this._host && hide)
+                this._quickSettings = new QuickSettingsLink(this);
             return;
         }
         if (this._restorePanel)

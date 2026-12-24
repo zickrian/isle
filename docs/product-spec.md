@@ -530,7 +530,8 @@ with the wheel or touchpad and never show a scrollbar.
 ### The top bar in the island
 
 There is one bar: while it is in the island (Settings → Bar and Dock → Top Bar in the Island) it takes the place of
-*Hide the top bar* and of Isle's items, clock and colour in the bar, whose settings are kept and greyed out. Isle's dock
+Isle's items, clock and colour in the bar, whose settings are kept and greyed out. With *Hide the top bar* on as well,
+the open island keeps that option's Quick Settings button, which opens GNOME's Quick Settings under it. Isle's dock
 stays.
 
 Settings → Bar and Dock → Top Bar in the Island → Show it (`bar-in-island`, Off by default) moves GNOME's own bar, the same

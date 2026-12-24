@@ -610,7 +610,8 @@ export class PanelHost extends Signals.EventEmitter {
             this.emit('menu-closed', atPin);
             return;
         }
-        if (this._shown || atPin)
+        // Borrowed by the island's Quick Settings button (quickSettings.js), it hangs from that.
+        if (this._shown || atPin || menu.sourceActor !== indicator)
             return;
         // Opened by a shortcut or its app with the strip away, where it would hang from nothing: once the strip is
         // there. Before the next frame, as GNOME tells of the opening before it shows the menu.

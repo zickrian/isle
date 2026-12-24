@@ -761,8 +761,7 @@ export default class IslePreferences extends ExtensionPreferences {
             const standalone = settings.get_boolean('standalone-island');
             const hosted = settings.get_string('bar-in-island') !== 'off';
             hidden.visible = standalone && !hosted;
-            bar.sensitive = !hosted;
-            whole.sensitive = !standalone;
+            whole.sensitive = !standalone && !hosted;
             for (const group of [colour, items, clock])
                 group.sensitive = !standalone && !hosted;
             both.sensitive = settings.get_string('top-bar-clock') !== 'off' && settings.get_boolean('island-clock');

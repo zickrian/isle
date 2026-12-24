@@ -15,8 +15,8 @@ All notable changes to Isle are listed here. The format follows
   and shows it. System and tray icons can be pinned to the closed island, on either side of the clock; the camera,
   microphone and screen sharing show there while in use, and the apps with notifications can too, in colour or white. The
   workspace dots can be left out, and the bar's space can be kept clear of windows. Turning it off, locking the screen or
-  disabling Isle puts the bar back. While it is on it takes the place of Hide the top bar and of
-  Isle's items, clock and colour in the bar; their settings are kept.
+  disabling Isle puts the bar back. While it is on it takes the place of Isle's items, clock and colour in
+  the bar, whose settings are kept; with Hide the top bar on too, the open island keeps its Quick Settings button.
 
 ## [1.9.2] - 2026-12-25
 
