@@ -481,7 +481,7 @@ with the wheel or touchpad and never show a scrollbar.
   of its own, and hides it again once it is back in the centre. A clock moved anywhere else (an extension
   that remakes the whole bar) stays hidden, as before.
 - One island, the activities on each side of the clock, as wide as they need and no wider. Left: the first activity that applies, in the order
-  screen recording → a call → music (a song playing or paused, until its player closes; a browser's
+  screen recording → a call → on GNOME, the task Super Productivity is timing → music (a song playing or paused, until its player closes; a browser's
   video or voice note until it is over, at its end or paused a minute; none with the Music page left out) → the timer (a session or break under way); with none, a white dot while
   notifications are unseen, else the tasks left (below); a call's green phone is followed by its length ("4:12", green, the timer's type)
   when the right holds something else. Right, a warning or the bot alone, else all that apply, in this order:
@@ -490,7 +490,7 @@ with the wheel or touchpad and never show a scrollbar.
      on a request or a command runs with the island closed; a click shows it);
   3. a red crossed-out microphone while a call is muted;
   4. the second and the third activity's signs, 6 px apart: the timer's ring (running down with the phase),
-     the song's cover, or a call's green phone; the song's music bars before the timer's ring when the
+     the song's cover, a call's green phone, or the timed task's mark and time; the song's music bars before the timer's ring when the
      music leads and the timer is the only other;
   5. with no other activity, what goes with the first: the song's music bars; the timer's time left
      ("17:32", to the second, in the timer's colour, 13.5 px bold, 14 on Large); a call's length.
@@ -626,7 +626,7 @@ the alert hides its preview and action. Ctrl+V in the assistant also attaches a 
 
 Settings → Island → Split pills (off by default; Pill only) keeps the first activity, its companion and the clock
 together (the cover, clock and bars). A second and a third activity (a call, the music, the timer, in that order
-after a recording) each get a round capsule of their own, as wide as the pill is tall, 4 px apart, their sign in the
+after a recording; not a timed task, whose time stays in the island) each get a round capsule of their own, as wide as the pill is tall, 4 px apart, their sign in the
 middle (a cover there is the ring's size); music alone stays one pill. The capsules part once the island rests, joined
 at first as a drop pinching in two (320 ms); while it moves, and for the open island, the small tab and alerts, it
 keeps a single outline. Windows does the same.
@@ -1036,10 +1036,11 @@ access token pasted in Settings, which is kept in the keyring.
   time on show ("12:36 / 1:00:00" with an estimate), whatever day it is due, and its row or card is filled with its
   project's colour, at 32%. One timed on another of its devices is
   left alone: Isle says to stop it there first.
-- *On the closed island*, while nothing else shows a sign there (a recording, a call, music, the timer, the unread dot):
-  a dot in the project's colour, or with an estimate a ring filling toward it and full past it, and the title
-  after it (96 px at most, cut short past that); the clock in the middle; and the task's time on the right. Both sides
-  are as wide, so the clock stays in the middle. It takes the place of the tasks left.
+- *On the closed island* it is an activity as the others, after a recording and a call and before the music and the timer.
+  Leading, it has on the left a dot in the project's colour, or with an estimate a ring filling toward it and full past
+  it, and the title after it (96 px at most, or as much as the right side needs; cut short past that); the clock in the
+  middle; and on the right the task's time, then the next two activities' signs. After a recording or a call, its dot or
+  ring and its time are on the right. Both sides are as wide, so the clock stays in the middle. Without isled it goes.
 - A task with subtasks is not deleted from Isle, as they would go with it.
 - *When it is asked*, as it tells of nothing by itself: every 5 s while the Reminders page is open; every 15 s, only for
   what is being timed, while something is; as Home opens; as its app opens, closes or its window is left or come back to;
