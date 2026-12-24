@@ -123,7 +123,7 @@ again to update, or click **Update** in Settings → About; your settings stay. 
 
 ### Windows
 
-Download the setup from [the website](https://zickrian.me/isle-site/), or `isle-<version>-windows-x64-setup.exe` from
+Download the setup from [the website](https://getisle.tech/), or `isle-<version>-windows-x64-setup.exe` from
 the newest [release](../../releases) that has it, and open it. It installs for you alone, with no administrator, and
 starts Isle. From then on Isle looks for a new version once a day and updates itself in a click, checking each download
 against its published SHA-256.
