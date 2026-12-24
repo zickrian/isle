@@ -77,6 +77,15 @@ struct OtherDevice {
     device_label: Option<String>,
 }
 
+impl Item {
+    /// The moment it is due, in milliseconds since the Unix epoch, for one due at a time.
+    pub fn moment(&self) -> Option<i64> {
+        self.due_with_time
+            .filter(|at| at.is_finite() && *at > 0.0)
+            .map(|at| at as i64)
+    }
+}
+
 impl Status {
     /// The other device a task is being timed on, by its name.
     pub fn elsewhere(&self) -> Option<String> {
@@ -192,6 +201,7 @@ fn list(id: String, name: &str, color: String, add: bool, tasks: Vec<Task>) -> T
             complete: true,
             rename: true,
             remove: true,
+            due: true,
             track: true,
         },
         state: State::Ready,
@@ -204,7 +214,7 @@ fn tasks(open: &[&Item], here: impl Fn(&Item) -> bool) -> Vec<Task> {
     open.iter()
         .filter(|item| here(item))
         .map(|item| {
-            let moment = item.due_with_time.filter(|at| at.is_finite() && *at > 0.0);
+            let moment = item.moment();
             Task {
                 id: item.id.clone(),
                 title: shown(&item.title),
@@ -214,7 +224,7 @@ fn tasks(open: &[&Item], here: impl Fn(&Item) -> bool) -> Vec<Task> {
                     .clone()
                     .filter(|day| moment.is_none() && is_day(day))
                     .map(|day| Due { day, time: None }),
-                at: moment.map(|at| (at / 1000.0) as i64),
+                at: moment.map(|at| at / 1000),
                 // Each time it repeats it is a task of its own there: any can be ticked off.
                 recurring: false,
             }

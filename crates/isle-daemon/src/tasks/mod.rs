@@ -230,6 +230,15 @@ fn typed(text: &str) -> fdo::Result<String> {
     })
 }
 
+/// A due day as asked for, none for "", or why it is refused.
+fn due_day(text: &str) -> fdo::Result<Option<&str>> {
+    let day = (!text.is_empty()).then_some(text);
+    if day.is_some_and(|day| !is_day(day)) {
+        return Err(fdo::Error::InvalidArgs("a due day is YYYY-MM-DD".into()));
+    }
+    Ok(day)
+}
+
 /// Refuses ids no list or task could have.
 fn check_ids(ids: &[&str]) -> fdo::Result<()> {
     if ids.iter().any(|id| id.is_empty() || id.len() > MAX_ID) {
@@ -332,10 +341,7 @@ impl TasksService {
         shell_only(connection, &header).await?;
         check_ids(&[list])?;
         let title = typed(title)?;
-        let due = (!due.is_empty()).then_some(due);
-        if due.is_some_and(|due| !is_day(due)) {
-            return Err(fdo::Error::InvalidArgs("a due day is YYYY-MM-DD".into()));
-        }
+        let due = due_day(due)?;
         match self.hub.may(list, |can| can.add)? {
             (Provider::Eds, uid) => {
                 let (bus, uid) = (self.hub.bus.clone(), uid.to_owned());
@@ -396,6 +402,35 @@ impl TasksService {
             (Provider::SuperProductivity, _) => {
                 let (sp, task) = (self.hub.sp.clone(), task.to_owned());
                 seen_through(async move { sp.rename(&task, &title).await }).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Has a task due on `due` ("YYYY-MM-DD") at the time it has, or, with "", never.
+    async fn set_due(
+        &self,
+        list: &str,
+        task: &str,
+        due: &str,
+        #[zbus(connection)] connection: &Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<()> {
+        shell_only(connection, &header).await?;
+        check_ids(&[list, task])?;
+        let due = due_day(due)?.map(str::to_owned);
+        let zone = crate::clock::zone();
+        match self.hub.may(list, |can| can.due)? {
+            (Provider::Eds, uid) => {
+                let (bus, uid, task) = (self.hub.bus.clone(), uid.to_owned(), task.to_owned());
+                seen_through(async move {
+                    eds::set_due(&bus, &uid, &task, due.as_deref(), &zone).await
+                })
+                .await?;
+            }
+            (Provider::SuperProductivity, _) => {
+                let (sp, task) = (self.hub.sp.clone(), task.to_owned());
+                seen_through(async move { sp.set_due(&task, due.as_deref(), &zone).await }).await?;
             }
         }
         Ok(())
@@ -635,6 +670,7 @@ mod tests {
         denied(desk.call(from, "Add", &("eds:home", "x", "")).await);
         denied(desk.call(from, "SetDone", &("eds:home", "a", true)).await);
         denied(desk.call(from, "Rename", &("eds:home", "a", "x")).await);
+        denied(desk.call(from, "SetDue", &("eds:home", "a", "")).await);
         denied(desk.call(from, "Remove", &("eds:home", "a")).await);
         assert!(server.lock().unwrap().calls.is_empty());
     }
@@ -697,6 +733,10 @@ mod tests {
         .unwrap();
         assert!(calls(&server, "Create")[0].contains("SUMMARY:Buy milk\r\n"));
         assert_eq!(calls(&server, "Modify").len(), 1);
+        desk.call(&desk.shell, "SetDue", &("eds:home", "a", "2026-12-31"))
+            .await
+            .unwrap();
+        assert!(calls(&server, "Modify")[1].contains("DUE;VALUE=DATE:20261231"));
 
         desk.call(&desk.shell, "SetLists", &(Vec::<&str>::new(),))
             .await
@@ -740,6 +780,11 @@ mod tests {
                 .await,
         );
         invalid(desk.call(shell, "Rename", &("eds:home", "a", "\n")).await);
+        invalid(
+            desk.call(shell, "SetDue", &("eds:home", "a", "2026-02-30"))
+                .await,
+        );
+        invalid(desk.call(shell, "SetDue", &("eds:home", "", "")).await);
         invalid(desk.call(shell, "SetDone", &("eds:home", "", true)).await);
         // A list there is, but not one the user turned on.
         let (_, words) = desk

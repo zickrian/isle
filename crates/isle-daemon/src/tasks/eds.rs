@@ -16,7 +16,7 @@ use zbus::message::Type;
 use zbus::{Connection, MatchRule, Message, MessageStream};
 use zbus::{OwnedObjectPath, OwnedVariant};
 
-use super::hub::{MAX_HELD, due_in};
+use super::hub::{MAX_HELD, due_in, moved_to};
 use super::provider::{Event, TaskError};
 use crate::eds::{
     Account, CALENDAR, CalError, Created, Kind, OFFLINE, READ_ONLY, TIMED_OUT, Target, UNSURE,
@@ -256,6 +256,7 @@ fn can(writable: bool) -> Can {
         complete: writable,
         rename: writable,
         remove: writable,
+        due: writable,
         track: false,
     }
 }
@@ -390,6 +391,32 @@ fn local_due(when: &When, zone: &TimeZone) -> (Due, Option<i64>) {
     (due, at)
 }
 
+/// `due` on another `day`, as the user in `zone` sees it: its time there, and the zone it is written in, stay.
+fn on_day(due: Option<When>, day: &str, zone: &TimeZone) -> When {
+    let written = When {
+        day: day.to_owned(),
+        time: due.as_ref().and_then(|due| due.time),
+        zone: due.as_ref().map_or(Zone::Floating, |due| due.zone.clone()),
+    };
+    let moved = || {
+        let due = due.as_ref()?;
+        let from = match &due.zone {
+            Zone::Floating => return None,
+            Zone::Utc => TimeZone::UTC,
+            Zone::Named(name) => known_zone(name)?,
+        };
+        let there = moved_to(local_due(due, zone).1?.checked_mul(1000)?, day, zone)?
+            .to_zoned_datetime(from)
+            .datetime();
+        Some(When {
+            day: there.date().to_string(),
+            time: Some((there.hour() as u8, there.minute() as u8, due.time?.2)),
+            zone: due.zone.clone(),
+        })
+    };
+    moved().unwrap_or(written)
+}
+
 /// The time zone called `name`, or by its end: some write "/their.site/Europe/Madrid".
 fn known_zone(name: &str) -> Option<TimeZone> {
     // A server's word: no real one is longer.
@@ -490,6 +517,24 @@ pub async fn rename(bus: &Connection, uid: &str, id: &str, title: &str) -> Resul
     .await
 }
 
+/// Has a task due on another day of the user's, in `zone`, at the time it has; or never.
+pub async fn set_due(
+    bus: &Connection,
+    uid: &str,
+    id: &str,
+    day: Option<&str>,
+    zone: &TimeZone,
+) -> Result<(), TaskError> {
+    change_object(bus, Kind::Tasks, uid, id, |object| {
+        let due = match day {
+            Some(day) => Some(on_day(vtodo::read(object)?.due, day, zone)),
+            None => None,
+        };
+        Ok(Some(vtodo::reschedule(object, due.as_ref(), &stamp())?))
+    })
+    .await
+}
+
 /// Deletes a task from its account.
 pub async fn remove(bus: &Connection, uid: &str, id: &str) -> Result<(), TaskError> {
     change_object(bus, Kind::Tasks, uid, id, |object| {
@@ -584,6 +629,31 @@ mod tests {
             ),
             at("2026-12-24", "03:05")
         );
+    }
+
+    #[test]
+    fn another_day_keeps_the_time_the_user_sees() {
+        let zone = TimeZone::get(GUAYAQUIL).unwrap();
+        let moved = |line: &str, day: &str| {
+            let object = format!("BEGIN:VTODO\r\nUID:a\r\nSUMMARY:x\r\n{line}\r\nEND:VTODO\r\n");
+            let when = on_day(vtodo::read(&object).unwrap().due, day, &zone);
+            (local_due(&when, &zone).0, when)
+        };
+        for (line, time) in [
+            // 21:00 the evening before there: the day picked is the one seen, not the one written.
+            ("DUE:20261225T020000Z", "21:00"),
+            ("DUE;TZID=Europe/Madrid:20261224T090500", "03:05"),
+            ("DUE;TZID=My Office:20261224T090500", "09:05"),
+            ("DUE:20261224T090500", "09:05"),
+            ("DUE;VALUE=DATE:20261224", ""),
+            ("PRIORITY:1", ""),
+        ] {
+            let (due, _) = moved(line, "2027-07-01");
+            // Madrid's clocks have changed by July, Guayaquil's have not: what is seen holds.
+            assert_eq!(Some(due), at("2027-07-01", time), "{line}");
+        }
+        let (_, when) = moved("DUE:20261225T020000Z", "2026-12-30");
+        assert_eq!((when.day.as_str(), when.zone), ("2026-12-31", Zone::Utc));
     }
 
     #[test]

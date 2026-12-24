@@ -195,8 +195,12 @@ fn when(line: &str) -> Option<When> {
     if hour > 23 || minute > 59 || second > 60 {
         return None;
     }
+    let mut quoted = false;
     let named = parameters
-        .split(';')
+        .split(|c| {
+            quoted ^= c == '"';
+            c == ';' && !quoted
+        })
         .filter_map(|parameter| parameter.split_once('='))
         .find(|(key, _)| key.eq_ignore_ascii_case("TZID"))
         .map(|(_, zone)| zone.trim_matches('"').to_owned());
@@ -255,6 +259,42 @@ pub fn set_done(object: &str, done: bool, stamp: &str) -> Result<String, VtodoEr
 pub fn rename(object: &str, title: &str, stamp: &str) -> Result<String, VtodoError> {
     let summary = vec![format!("SUMMARY:{}", escape(title))];
     edit(object, &["SUMMARY"], summary, stamp)
+}
+
+/// `object`'s task due at `due`, or never; everything else it holds stays, but for a start its new due day leaves
+/// without sense (later, or told as a time beside a day), which servers refuse.
+pub fn reschedule(object: &str, due: Option<&When>, stamp: &str) -> Result<String, VtodoError> {
+    let start = lines(object)?
+        .iter()
+        .filter(|line| line.own && line.name() == "DTSTART")
+        .find_map(|line| when(&line.text));
+    // A length of time stands in for a due day: never both.
+    let mut replaced = vec!["DUE", "DURATION"];
+    if let (Some(start), Some(due)) = (&start, due)
+        && (start.day > due.day || start.time.is_some() != due.time.is_some())
+    {
+        replaced.push("DTSTART");
+    }
+    edit(
+        object,
+        &replaced,
+        due.map(due_line).into_iter().collect(),
+        stamp,
+    )
+}
+
+fn due_line(due: &When) -> String {
+    let day = due.day.replace('-', "");
+    let Some((hour, minute, second)) = due.time else {
+        return format!("DUE;VALUE=DATE:{day}");
+    };
+    let at = format!("{day}T{hour:02}{minute:02}{second:02}");
+    match &due.zone {
+        Zone::Utc => format!("DUE:{at}Z"),
+        Zone::Floating => format!("DUE:{at}"),
+        Zone::Named(name) if name.contains([':', ';', ',']) => format!("DUE;TZID=\"{name}\":{at}"),
+        Zone::Named(name) => format!("DUE;TZID={name}:{at}"),
+    }
 }
 
 /// `object`'s task with its own `replaced` properties taken out and `new` put in, and marked as changed at `stamp`.
@@ -530,6 +570,68 @@ mod tests {
     }
 
     #[test]
+    fn a_new_day_changes_only_when_it_is_due() {
+        let day = |day: &str| When {
+            day: day.into(),
+            time: None,
+            zone: Zone::Floating,
+        };
+        let moved = reschedule(PLAIN, Some(&day("2026-12-31")), STAMP).unwrap();
+        assert!(moved.contains("DUE;VALUE=DATE:20261231\r\n") && moved.matches("DUE").count() == 1);
+        let rest = |object: &str| -> Vec<String> {
+            let kept = others(object).into_iter();
+            kept.filter(|line| !line.starts_with("DUE"))
+                .map(str::to_owned)
+                .collect()
+        };
+        assert_eq!(rest(&moved), rest(PLAIN));
+        let never = reschedule(PLAIN, None, STAMP).unwrap();
+        assert_eq!(
+            (read(&never).unwrap().due, never.contains("DUE")),
+            (None, false)
+        );
+        // The alarm's own lines stay in the alarm.
+        let rich = reschedule(RICH, Some(&day("2026-12-31")), STAMP).unwrap();
+        assert_eq!(rest(&rich), rest(RICH));
+        assert!(rich.contains("TRIGGER:-PT15M\r\n") && rich.contains("SEQUENCE:4\r\n"));
+    }
+
+    #[test]
+    fn every_way_of_telling_a_due_time_is_written_back() {
+        for line in [
+            "DUE:20261224T090500Z",
+            "DUE:20261224T090500",
+            "DUE;TZID=America/Guayaquil:20261224T163000",
+            "DUE;TZID=\"Quito; UTC-5: here\":20261224T163000",
+            "DUE;VALUE=DATE:20261224",
+        ] {
+            let object = PLAIN.replace("DUE;VALUE=DATE:20261224", line);
+            let due = read(&object).unwrap().due.unwrap();
+            let same = reschedule(&object, Some(&due), STAMP).unwrap();
+            assert!(same.contains(&format!("{line}\r\n")), "{same}");
+        }
+    }
+
+    #[test]
+    fn a_start_that_no_longer_fits_the_due_day_goes() {
+        let day = When {
+            day: "2026-12-20".into(),
+            time: None,
+            zone: Zone::Floating,
+        };
+        let after = |line: &str| {
+            let object = PLAIN.replace("STATUS", &format!("{line}\r\nSTATUS"));
+            reschedule(&object, Some(&day), STAMP).unwrap()
+        };
+        assert!(after("DTSTART;VALUE=DATE:20261210").contains("DTSTART"));
+        // Later than it is due, or told as a time where the due is a day: no server has to take that.
+        assert!(!after("DTSTART;VALUE=DATE:20261222").contains("DTSTART"));
+        assert!(!after("DTSTART:20261210T090000Z").contains("DTSTART"));
+        // A length of time stands in for a due day: never both.
+        assert!(!after("DURATION:P1D").contains("DURATION"));
+    }
+
+    #[test]
     fn a_repeating_task_is_shown_but_never_edited() {
         for line in [
             "RRULE:FREQ=DAILY",
@@ -541,6 +643,10 @@ mod tests {
             assert!(read(&repeating).unwrap().recurring, "{line}");
             assert_eq!(set_done(&repeating, true, STAMP), Err(VtodoError::Repeats));
             assert_eq!(rename(&repeating, "x", STAMP), Err(VtodoError::Repeats));
+            assert_eq!(
+                reschedule(&repeating, None, STAMP),
+                Err(VtodoError::Repeats)
+            );
         }
     }
 

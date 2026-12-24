@@ -26,7 +26,7 @@ use ureq::http::Method;
 use zbus::Connection;
 
 use self::client::{PORT, Trouble};
-use super::hub::settle;
+use super::hub::{moved_to, settle};
 use super::provider::{Provider, TaskError};
 use crate::assistant::keyring::{self, Changes};
 
@@ -363,6 +363,26 @@ impl SuperProductivity {
             .await
     }
 
+    /// Has a task due on another day of the user's, in `zone`, at the time it has there now; or never.
+    pub async fn set_due(
+        &self,
+        task: &str,
+        day: Option<&str>,
+        zone: &TimeZone,
+    ) -> Result<(), TaskError> {
+        let path = path(task, "")?;
+        let item: Item = self.ask(Method::GET, &path, None).await?;
+        let due = match (item.moment(), day) {
+            (None, day) => json!({"dueDay": day}),
+            (Some(_), None) => json!({"dueDay": null, "dueWithTime": null}),
+            (Some(at), Some(day)) => {
+                let at = moved_to(at, day, zone).ok_or(TaskError::Failed)?;
+                json!({"dueWithTime": at.as_millisecond()})
+            }
+        };
+        self.change(Method::PATCH, &path, Some(due)).await
+    }
+
     /// Deletes a task, but for one with subtasks, which would go with it unseen.
     pub async fn remove(&self, task: &str) -> Result<(), TaskError> {
         let path = path(task, "")?;
@@ -573,6 +593,48 @@ mod tests {
                 "DELETE /tasks/a ",
                 "POST /tasks/a/start ",
                 "POST /task-control/stop ",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn another_day_keeps_the_time_a_task_has_there() {
+        let bus = private_bus!();
+        // 16:30 in Guayaquil on the 24th.
+        let app = App::with(|request| {
+            let task = if request.contains("/tasks/timed") {
+                json!({"id": "timed", "dueWithTime": 1_798_147_800_000_i64})
+            } else {
+                json!({"id": "plain", "dueDay": "2026-12-24"})
+            };
+            let body = json!({"ok": true, "data": task}).to_string();
+            (200, String::new(), body)
+        });
+        let sp = SuperProductivity::at(app.port, bus.connect().await, Arc::default());
+        *lock(&sp.0.token) = Some(Secret::text("good"));
+        let zone = TimeZone::get("America/Guayaquil").unwrap();
+        for (task, day) in [
+            ("plain", Some("2026-12-31")),
+            ("plain", None),
+            ("timed", Some("2026-12-25")),
+            ("timed", None),
+        ] {
+            sp.set_due(task, day, &zone).await.unwrap();
+        }
+        assert_eq!(sp.set_due("../x", None, &zone).await, Err(TaskError::Gone));
+        let sent: Vec<_> = app
+            .asked()
+            .into_iter()
+            .filter(|request| request.starts_with("PATCH"))
+            .map(|request| request.split("\r\n\r\n").nth(1).unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                r#"{"dueDay":"2026-12-31"}"#,
+                r#"{"dueDay":null}"#,
+                r#"{"dueWithTime":1798234200000}"#,
+                r#"{"dueDay":null,"dueWithTime":null}"#,
             ]
         );
     }

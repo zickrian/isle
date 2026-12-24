@@ -41,6 +41,8 @@ pub struct Can {
     pub complete: bool,
     pub rename: bool,
     pub remove: bool,
+    /// Its tasks can be given another due day.
+    pub due: bool,
     /// Its tasks can be timed.
     pub track: bool,
 }

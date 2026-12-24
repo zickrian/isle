@@ -186,6 +186,20 @@ pub fn due_in(at: i64, zone: &TimeZone) -> Option<Due> {
     })
 }
 
+/// The moment `at` (milliseconds since the Unix epoch) put on another `day` ("YYYY-MM-DD"), at the same time by the
+/// clock of `zone`.
+pub fn moved_to(at: i64, day: &str, zone: &TimeZone) -> Option<Timestamp> {
+    let time = Timestamp::from_millisecond(at)
+        .ok()?
+        .to_zoned_datetime(zone.clone())
+        .datetime()
+        .time();
+    let day: jiff::civil::Date = day.parse().ok()?;
+    zone.to_ambiguous_timestamp(day.to_datetime(time))
+        .compatible()
+        .ok()
+}
+
 impl Entry {
     /// Adds or replaces `tasks`, keeping the soonest due of more than a list keeps; returns whether any was news.
     fn put(&mut self, tasks: Vec<Task>) -> bool {
@@ -237,6 +251,7 @@ mod tests {
     }
 
     const ALL: Can = Can {
+        due: true,
         add: true,
         complete: true,
         rename: true,
