@@ -39,6 +39,8 @@ pub struct Vtodo {
     pub done: bool,
     pub due: Option<When>,
     pub recurring: bool,
+    /// One day of a repeating task, changed apart from the rest; it shares the task's uid.
+    pub instance: bool,
 }
 
 /// Why a task is not read or changed.
@@ -131,6 +133,7 @@ pub fn read(object: &str) -> Result<Vtodo, VtodoError> {
         done: false,
         due: None,
         recurring: false,
+        instance: false,
     };
     for line in lines(object)?.iter().filter(|line| line.own) {
         let value = line.value();
@@ -145,7 +148,10 @@ pub fn read(object: &str) -> Result<Vtodo, VtodoError> {
             }
             "COMPLETED" => task.done = true,
             "DUE" => task.due = when(&line.text),
-            name if REPEATS.contains(&name) => task.recurring = true,
+            name if REPEATS.contains(&name) => {
+                task.recurring = true;
+                task.instance |= name == "RECURRENCE-ID";
+            }
             _ => {}
         }
     }
@@ -517,6 +523,17 @@ mod tests {
             assert_eq!(set_done(&repeating, true, STAMP), Err(VtodoError::Repeats));
             assert_eq!(rename(&repeating, "x", STAMP), Err(VtodoError::Repeats));
         }
+    }
+
+    #[test]
+    fn one_day_of_a_repeating_task_is_told_from_the_task() {
+        let one = PLAIN.replace("STATUS:NEEDS-ACTION", "RECURRENCE-ID:20261224");
+        assert!(read(&one).unwrap().instance);
+        assert!(
+            !read(&PLAIN.replace("STATUS:NEEDS-ACTION", "RRULE:FREQ=DAILY"))
+                .unwrap()
+                .instance
+        );
     }
 
     #[test]

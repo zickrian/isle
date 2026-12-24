@@ -166,7 +166,9 @@ impl CalendarService {
                         now.sending = false;
                     }
                     let sending = || progress().sending = true;
-                    let created = eds::create_event(connection, &target, ical, sending).await;
+                    let created =
+                        eds::create_object(connection, eds::Kind::Events, &target, ical, sending)
+                            .await;
                     let mut now = progress();
                     if !matches!(created, eds::Created::Yes | eds::Created::Unsure) {
                         now.trying = None;
@@ -304,14 +306,14 @@ impl CalendarService {
             )
         };
         let _change = self.desktop_change.lock().await;
-        eds::change_event(connection, source, uid, |object| {
+        eds::change_object(connection, eds::Kind::Events, source, uid, |object| {
             edit_ical(object, &parsed.title, schedule.as_deref(), Timestamp::now()).map(Some)
         })
         .await
         .map_err(|err| {
             fdo::Error::Failed(match err {
                 // The calendar's service waited on its account (a sign-in it needs again, say).
-                zbus::Error::Failure(words) if words == "timed out" => {
+                zbus::Error::Failure(words) if words == eds::TIMED_OUT => {
                     "the calendar didn't answer · check Online Accounts".into()
                 }
                 // isled's own words: a repeating event, a calendar that only reads.
@@ -333,7 +335,7 @@ impl CalendarService {
     ) -> fdo::Result<()> {
         validate_desktop_ids(source, uid)?;
         let _change = self.desktop_change.lock().await;
-        eds::change_event(connection, source, uid, |object| {
+        eds::change_object(connection, eds::Kind::Events, source, uid, |object| {
             validate_removal(object)?;
             Ok(None)
         })
@@ -341,7 +343,7 @@ impl CalendarService {
         .map_err(|err| {
             fdo::Error::Failed(match err {
                 // The calendar's service waited on its account (a sign-in it needs again, say).
-                zbus::Error::Failure(words) if words == "timed out" => {
+                zbus::Error::Failure(words) if words == eds::TIMED_OUT => {
                     "the calendar didn't answer · check Online Accounts".into()
                 }
                 zbus::Error::Failure(words) => words,
@@ -490,7 +492,7 @@ pub async fn send_waiting(own: InterfaceRef<CalendarService>, bus: zbus::Connect
         };
         let send = |target: &eds::Target, ical: String| {
             let (bus, target) = (bus.clone(), target.clone());
-            async move { eds::create_event(&bus, &target, &ical, || ()).await }
+            async move { eds::create_object(&bus, eds::Kind::Events, &target, &ical, || ()).await }
         };
         for (id, sent) in send_round(&waiting, &targets, alert, &mut refusals, send).await {
             let emitter = own.signal_emitter().clone();
