@@ -199,6 +199,9 @@ your reminders. So can the projects of [Super Productivity](https://super-produc
 | Timer when closed | The task Super Productivity is timing, beside the closed island's clock: Time only, the title just for a moment as it starts; Title and time; or Off | Time only |
 | Count when closed | How many are left, on both sides of the closed island's clock, while nothing else shows there; or beside a song's cover, in place of its bars | Off |
 
+On the Reminders page itself: hold a list and move it to put the lists in another order, and click the two chips beside
+"New reminder" to pick where the next ones go and for which day.
+
 ### Timer
 
 | Setting | What it does | Default |

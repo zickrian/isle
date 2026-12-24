@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {closedCount, countTotal, drawn, dueLabel, groupsOf, isSuperProductivity, layoutOf, listsOn, mayChange, outOfReach, readable, shownTasks, spentNow, stateWord,
+import {closedCount, countTotal, drawn, dueChoices, dueLabel, holds, groupsOf, isSuperProductivity, layoutOf, listsOn, mayChange, outOfReach, readable, shownTasks, spentNow, stateWord,
     target, trackedOf, withPending, timedParts, titleRoom,
 } from '../../gnome-extension/src/taskRules.js';
 
@@ -250,4 +250,35 @@ test('beside a song the closed island has one figure for every list, with the co
     assert.deepEqual(total([3, 0, 9]), {dots: ['#ff5252', '#f5b62e'], text: '12'});
     assert.deepEqual(total([60, 40, 1, 1]), {dots: colors.slice(0, 3), text: '99+'});
     assert.equal(total([0, 0]), null);
+});
+
+test('the days most picked are a press away: today, tomorrow, the start of next week, never', () => {
+    const days = (today, weekStart) => dueChoices(today, weekStart).map(({day}) => day);
+    // A Thursday, in a week from Monday and in one from Sunday.
+    assert.deepEqual(days(TODAY, 1), ['2026-12-24', '2026-12-25', '2026-12-28', '']);
+    assert.deepEqual(days(TODAY, 0), ['2026-12-24', '2026-12-25', '2026-12-27', '']);
+    // On the week's first day, the next is a week away; on its last, tomorrow is that day, and is said once.
+    assert.deepEqual(days('2026-12-28', 1), ['2026-12-28', '2026-12-29', '2027-01-04', '']);
+    assert.deepEqual(days('2026-12-27', 1), ['2026-12-27', '2026-12-28', '2027-01-04', '']);
+    assert.deepEqual(dueChoices(TODAY, 1).map(({name}) => name), ['Today', 'Tomorrow', 'Next week', 'No date']);
+});
+
+test('one added elsewhere than on show is told apart, to say where it went', () => {
+    const [work, here] = groupsOf(local('Water'), [list('eds:a', [])]);
+    const today = {show: 'today', today: TODAY, picked: null};
+    assert.equal(holds(today, work, TODAY), true);
+    assert.equal(holds(today, work, '2026-12-25'), false);
+    assert.equal(holds(today, work, ''), false);
+    assert.equal(holds(today, here, ''), true);
+    assert.equal(holds({...today, show: 'all'}, work, ''), true);
+    assert.equal(holds({...today, picked: 'eds:a'}, work, ''), true);
+    assert.equal(holds({...today, picked: 'local'}, work, TODAY), false);
+});
+
+test('a new reminder goes where it was sent on the page, before anywhere else, while that takes one', () => {
+    const groups = groupsOf(local('Water'), [list('eds:a', []), list('eds:down', [], {state: 'offline'})]);
+    assert.equal(target(groups, 'local', '', 'eds:a').id, 'eds:a');
+    assert.equal(target(groups, null, 'eds:a', 'local').id, 'local');
+    assert.equal(target(groups, 'eds:a', '', 'eds:down').id, 'eds:a');
+    assert.equal(target(groups, 'eds:a', '', 'eds:gone').id, 'eds:a');
 });

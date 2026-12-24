@@ -7,13 +7,15 @@ import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {VERTICAL} from '../compat.js';
+import {VERTICAL, iconSize} from '../compat.js';
 import * as Format from '../format.js';
-import {allows, drawn, dueLabel, isTracked, layoutOf, LOCAL, mayChange, outOfReach,
+import {allows, drawn, dueLabel, holds, isTracked, layoutOf, LOCAL, mayChange, outOfReach,
     shownTasks, spentNow, stateWord, withPending} from '../taskRules.js';
+import {Reorder} from '../reorder.js';
 import {TaskStore} from '../taskStore.js';
-import {Lines, icon, iconButton, label, listDot, pillButton, scrollSideways, setEnabled, underGear, wrapLines} from '../widgets.js';
+import {Lines, icon, iconButton, label, listDot, pillButton, scrollSideways, setEnabled, underGear, walkByKeys, wrapLines} from '../widgets.js';
 import {Page} from './page.js';
+import {DayPicker, ListPicker, dayWords, pickerChip} from './taskPickers.js';
 
 /** How long the dot takes to pop into the ring. */
 const TICK_MS = 200;
@@ -29,6 +31,11 @@ const ARRIVE_MS = 220;
 const MAX_TITLE = {local: 200, online: 500};
 /** Why a change was refused, or what a second press would do, stays this long. */
 const REFUSED_MS = 6000;
+
+/** A picker comes over the page in this long. */
+const PICKER_MS = 120;
+/** How much of a button that can't be used now shows (0 to 255). */
+const FAINT = 90;
 
 /** A second press of ▶ or ■ sooner than this is a double click's. */
 const DOUBLE_CLICK_MS = 500;
@@ -131,6 +138,12 @@ class TasksPage extends Page {
         this._gone = new Set();
         /** Each shown reminder's row by its key, kept while the reminder is unchanged. */
         this._rows = new Map();
+        /** The list a new reminder was sent to on this page, by id, and the day it is due; null until picked. */
+        this._sent = null;
+        this._newDay = null;
+        /** What is picked over the page (a list, a day), if anything, and the task whose day it is. */
+        this._picker = null;
+        this._pickedFor = null;
         /** The time so far of the task being timed, in its row and its card. */
         this._times = new Set();
 
@@ -171,10 +184,18 @@ class TasksPage extends Page {
         this._sideScroll = new St.ScrollView({style_class: 'isle-task-lists-scroll', hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.EXTERNAL, x_expand: false, visible: false});
         this._sideScroll.set_child(this._side);
+        const onMove = (id, to) => this._moveList(this._groups, id, to);
+        const onEnd = () => this._update();
+        this._reorders = [
+            new Reorder(this._side, this._sideScroll, {vertical: true, onMove, onEnd}),
+            new Reorder(this._chips, this._chipScroll, {vertical: false, onMove, onEnd}),
+        ];
         const row = new St.BoxLayout({style_class: 'isle-task-columns', x_expand: true, y_expand: true});
         row.add_child(this._sideScroll);
         row.add_child(column);
         this.add_child(row);
+        this._content = row;
+        walkByKeys(row);
 
         settings.connectObject(
             'changed::online-tasks', () => this._resettle(),
@@ -184,6 +205,7 @@ class TasksPage extends Page {
             },
             'changed::tasks-layout', () => this._resettle(),
             'changed::tasks-show', () => this._update(),
+            'changed::task-list-order', () => this._update(),
             'changed::task-list-default', () => this._update(), this);
         this.watch(['tasks', 'taskLists'], () => this._update());
         this._update();
@@ -279,6 +301,11 @@ class TasksPage extends Page {
         this._entry = new St.Entry({style_class: 'isle-reminder-field', hint_text: 'New reminder', can_focus: true, x_expand: true});
         const content = new St.BoxLayout({style_class: 'isle-reminder-content', y_expand: true});
         content.add_child(this._entry);
+        // Where it goes and when it is due, once there is more than this computer to choose.
+        this._listChip = pickerChip(() => this._pickList());
+        this._dayChip = pickerChip(() => this._pickNewDay());
+        content.add_child(this._listChip);
+        content.add_child(this._dayChip);
         column.add_child(content);
         // Over the limit, the field says so under it, and Enter keeps what was typed.
         this._limit = label('', 'isle-reminder-limit', {visible: false});
@@ -289,6 +316,8 @@ class TasksPage extends Page {
         text.connect('text-changed', () => this._syncLimit());
         // Enter adds it and leaves the field ready for the next.
         text.connect('activate', () => this._add());
+        // Typed in the last row: whole, not half under the list's fade.
+        text.connect('key-focus-in', () => this._revealNew());
         // A click takes the keyboard (see the controller's `_onFieldPress`); Esc or a click outside gives it back.
         text.connect('key-press-event', (_text, event) => {
             if (event.get_key_symbol() !== Clutter.KEY_Escape)
@@ -322,17 +351,21 @@ class TasksPage extends Page {
     /** Sends the typed title to isled. */
     async _add() {
         const text = this._entry.text.trim();
-        const group = this._store.target(this._groups, this._picked);
+        const group = this._target;
         if (!text || !group || this._syncLimit())
             return;
         this._entry.text = '';
-        const {show, today} = this._store.view;
-        // Among those due today it is due today too: without a day it would vanish as it was added.
-        const refusal = await this._store.add(group, text, show === 'today' && this._picked === null ? today : '');
+        const view = {...this._store.view, picked: this._picked};
+        const day = group.id === LOCAL ? '' : this._dayOfNew;
+        const refusal = await this._store.add(group, text, day);
         if (this._destroyed)
             return;
         if (!refusal) {
-            this._revealNew();
+            // Not among those on show: said, or it would seem lost.
+            if (holds(view, group, day))
+                this._revealNew();
+            else
+                this._say(`Added to ${group.name}${day ? ` · ${dayWords(day, view.today)}` : ''}`);
             return;
         }
         // Refused (the list full, say): the title back in the field, and why under it. Not one that may be added yet, or
@@ -345,7 +378,7 @@ class TasksPage extends Page {
 
     /** Whether the typed title is past `MAX_TITLE`; says so under the field while it is. */
     _syncLimit() {
-        const most = this._store.target(this._groups, this._picked)?.id === LOCAL ? MAX_TITLE.local : MAX_TITLE.online;
+        const most = this._target?.id === LOCAL ? MAX_TITLE.local : MAX_TITLE.online;
         const over = [...this._entry.text.trim()].length - most;
         this._limit.visible = over > 0;
         if (over > 0)
@@ -360,11 +393,111 @@ class TasksPage extends Page {
             this.emit('request-keyboard', false);
     }
 
+    // Picking
+
+    /** The list a new reminder goes to. */
+    get _target() {
+        return this._store.target(this._groups, this._picked, this._sent);
+    }
+
+    /** The day a new reminder is due, "" for never. Among those due today it is due today too: without a day it would
+     * vanish as it was added. */
+    get _dayOfNew() {
+        const {show, today} = this._store.view;
+        return this._newDay ?? (show === 'today' && this._picked === null ? today : '');
+    }
+
+    _moveList(groups, id, to) {
+        this._store.move(groups.map(({id: each}) => each), id, to);
+    }
+
+    /** Has the list new reminders go to picked over the page; the lists can be dragged there into another order too. */
+    _pickList() {
+        const picker = new ListPicker({
+            onPick: id => {
+                this._sent = id;
+                this._closePicker();
+                this._focusNew();
+            },
+            onMove: (id, to) => this._moveList(this._store.places(), id, to),
+            onEnd: () => this._update(),
+            back: () => this._closePicker(),
+        });
+        picker.fill(this._store.places(), this._target?.id);
+        this._openPicker(picker);
+    }
+
+    _pickNewDay() {
+        this._pickDay(this._entry.text.trim() || 'New reminder', this._dayOfNew, day => {
+            this._newDay = day;
+            this._focusNew();
+        });
+    }
+
+    /** Has the day `task` is due picked over the page. */
+    _pickDayOf(task) {
+        const due = task.due?.day ?? '';
+        this._pickDay(task.title, due, day => {
+            if (day !== due)
+                this._report(this._store.setDue(task, day));
+        }, task);
+    }
+
+    _pickDay(title, day, onPick, task = null) {
+        this._openPicker(new DayPicker(title, {
+            day,
+            today: this._store.view.today,
+            height: this.pageHeight,
+            onPick: picked => {
+                this._closePicker();
+                onPick(picked);
+                this._update();
+            },
+            back: () => this._closePicker(),
+        }), task);
+    }
+
+    /** Whether the island holds the keyboard for this page: a click on a button leaves it with the island itself. */
+    get _hasKeyboard() {
+        const focus = global.stage.get_key_focus();
+        return Boolean(focus) && (this.contains(focus) || focus.contains(this));
+    }
+
+    /** Puts `picker` over the page, for a new reminder or the day of `task`. */
+    _openPicker(picker, task = null) {
+        this._closePicker();
+        this._picker = picker;
+        this._pickedFor = task;
+        this.add_child(picker);
+        // The keyboard goes along, before what has it is hidden.
+        if (this._hasKeyboard)
+            picker.focusChosen();
+        this._content.hide();
+        picker.opacity = 0;
+        picker.ease({opacity: 255, duration: PICKER_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+    }
+
+    /** Takes what is over the page away; the keyboard, if it is here, goes back to where it was opened from. */
+    _closePicker() {
+        const picker = this._picker;
+        if (!picker)
+            return;
+        const task = this._pickedFor;
+        this._picker = this._pickedFor = null;
+        this._content.show();
+        if (this._hasKeyboard && this.active)
+            (task ? this._addButton : this._entry).grab_key_focus();
+        // After this event: it may be a click on one of its own buttons.
+        picker.hide();
+        this.later('picker-gone', 0, () => picker.destroy(), {keep: true});
+        this._update();
+    }
+
     // Showing
 
     /** Brings the rows in line with isled's list, unless a rename or a tick is under way. */
     _update() {
-        if (this._renaming !== null || this._leaving.size > 0)
+        if (this._renaming !== null || this._leaving.size > 0 || this._reorders.some(({busy}) => busy))
             return;
         const groups = this._groups = this._store.groups();
         const online = groups.some(({id}) => id !== LOCAL);
@@ -384,6 +517,10 @@ class TasksPage extends Page {
         const all = open.filter(task => !this._gone.has(task.key));
         const {tasks: shown, left: more} = drawn(all);
         this._count.text = String(all.length);
+        // Its task done or gone meanwhile: there is no day left to pick.
+        if (this._pickedFor && !left.has(this._pickedFor.key))
+            this._closePicker();
+        this._picker?.fill?.(this._store.places(), this._target?.id);
         this._syncAround(groups, online, view, more);
         if (this._layout === 'cards')
             this._syncCards(shown, view.today);
@@ -449,6 +586,8 @@ class TasksPage extends Page {
         if (id === this._picked)
             return;
         this._picked = id;
+        // Looked into, it is where new ones go again.
+        this._sent = this._newDay = null;
         // Another list whole, not its rows opening one by one.
         this._known = null;
         this._scroll.vadjustment.value = 0;
@@ -483,11 +622,16 @@ class TasksPage extends Page {
             this._fillLists(box, entries);
         }
 
-        const to = this._store.target(groups, picked);
+        const to = this._target;
         this._newRow.visible = Boolean(to);
         setEnabled(this._addButton, Boolean(to));
-        // Where it goes, once there is more than one place.
-        this._entry.hint_text = online && to ? `New reminder in ${to.name}` : 'New reminder';
+        this._listChip.visible = online && Boolean(to);
+        this._dayChip.visible = this._listChip.visible && to.id !== LOCAL;
+        if (to) {
+            const day = dayWords(this._dayOfNew, view.today);
+            this._listChip.say(to.name, `Goes to ${to.name}: choose another list`, to.color);
+            this._dayChip.say(day, `Due: ${day}. Choose another day`);
+        }
 
         const why = outOfReach(groups);
         this._noteText.text = this._refusal || why || (more ? `+${more} more` : '');
@@ -515,6 +659,9 @@ class TasksPage extends Page {
             button._list = id;
             button.connect('clicked', () => {
                 button.checked = true;
+                // From here Ctrl and an arrow move it.
+                if (this._hasKeyboard)
+                    button.grab_key_focus();
                 this._pick(id);
             });
             box.add_child(button);
@@ -544,12 +691,18 @@ class TasksPage extends Page {
             wrapLines(title, Pango.EllipsizeMode.END);
             card.add_child(new Lines(title, 2, {x_expand: true, y_expand: true, y_align: Clutter.ActorAlign.START}));
             const foot = new St.BoxLayout();
-            const {text, late} = dueText(task.due, today);
-            const timer = task.group.can.track ? this._timerButton(task, true) : null;
+            const timer = task.group.can.track ? this._timerButton(task) : null;
             // Its time in the day's place: a card is narrow.
             if (timer?.time)
                 timer.time.x_expand = true;
-            foot.add_child(timer?.time ?? label(text, `isle-task-due${late ? ' late' : ''}`, {x_expand: true}));
+            if (timer?.time) {
+                foot.add_child(timer.time);
+            } else {
+                const day = this._due(task, dueText(task.due, today), {x_expand: true, x_align: Clutter.ActorAlign.START});
+                foot.add_child(day.actor);
+                card.reactive = true;
+                onHover(card, day.hover);
+            }
             if (timer)
                 foot.add_child(timer.button);
             const done = pillButton(task.recurring ? 'Repeats' : 'Done', 'isle-task-pill', () => this._finish(task));
@@ -694,8 +847,9 @@ class TasksPage extends Page {
                 content.add_child(label(task.group.name, 'isle-task-from'));
         }
         // Empty too beside a list's dot, so the dots line up.
-        if (due.text || aside)
-            content.add_child(label(due.text, `isle-task-due${due.late ? ' late' : ''}`));
+        const day = due.text || aside || mayChange(task, 'due') ? this._due(task, due) : null;
+        if (day)
+            content.add_child(day.actor);
 
         if (timer)
             content.add_child(timer.button);
@@ -728,7 +882,7 @@ class TasksPage extends Page {
         remove.opacity = 0;
         onHover(row, hovered => {
             remove.ease({opacity: hovered && removable ? 255 : 0, duration: 120});
-            timer?.hover(hovered);
+            day?.hover(hovered);
         });
         remove.connect('notify::has-key-focus', () => (remove.opacity = remove.has_key_focus() ? 255 : 0));
         content.add_child(remove);
@@ -740,9 +894,27 @@ class TasksPage extends Page {
         return row;
     }
 
-    /** The button that starts timing `task`, seen while the pointer is on its row (`hover`), or `always`; or, while it is
-     * timed, the one that stops it, always seen, and its `time` so far. */
-    _timerButton(task, always = false) {
+    /** When `task` is due, a press on which picks another day; without one, a calendar seen while the pointer is on its row
+     * (`hover`). Only words where it can't be changed. */
+    _due(task, {text, late}, props = {}) {
+        const style = `isle-task-due${late ? ' late' : ''}`;
+        if (!mayChange(task, 'due'))
+            return {actor: label(text, style, props), hover: () => {}};
+        const face = text ? label(text, '', {x_expand: true, x_align: Clutter.ActorAlign.END})
+            : new St.Icon({gicon: icon('isle-calendar'), icon_size: iconSize(12), x_expand: true, x_align: Clutter.ActorAlign.END});
+        const actor = new St.Button({style_class: `${style} isle-task-due-button`, child: face, can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER, accessible_name: text ? `Due ${text}: choose another day` : 'Choose a day', ...props});
+        actor.connect('clicked', () => this._pickDayOf(task));
+        const show = shown => face.ease({opacity: shown ? 255 : 0, duration: 120});
+        if (!text) {
+            face.opacity = 0;
+            actor.connect('notify::has-key-focus', () => show(actor.has_key_focus()));
+        }
+        return {actor, hover: hovered => text || show(hovered)};
+    }
+
+    /** The button that starts timing `task` or, while it is timed, the one that stops it, and its `time` so far. */
+    _timerButton(task) {
         const timed = isTracked(task);
         const button = iconButton(timed ? 'isle-stop-symbolic' : 'isle-play-symbolic', 'isle-button-flat isle-reminder-remove', () => {
             // Once: the second press of a double click comes on the other button, there by then, and would undo it.
@@ -752,18 +924,16 @@ class TasksPage extends Page {
             this._timerPressed = now;
             this._refusal = '';
             this._report(timed ? this._store.stopTracking(task) : this._store.track(task));
-        }, {size: 11, accessibleName: timed ? 'Stop timing' : 'Start timing'});
+        }, {size: 13, accessibleName: timed ? 'Stop timing' : 'Start timing'});
         const usable = allows(task.group, 'track');
         button.reactive = button.can_focus = usable;
-        const rest = timed || always ? 255 : 0;
-        button.opacity = rest;
-        button.connect('notify::has-key-focus', () => (button.opacity = button.has_key_focus() ? 255 : rest));
+        button.opacity = usable ? 255 : FAINT;
         const time = timed ? label('', 'isle-task-due isle-task-time') : null;
         if (time) {
             this._times.add(time);
             time.connect('destroy', () => this._times.delete(time));
         }
-        return {button, time, hover: hovered => button.ease({opacity: hovered && usable ? 255 : rest, duration: 120})};
+        return {button, time};
     }
 
     /** The time of the task being timed, each second while its row is on screen: "12:40", of its estimate if any. */
@@ -925,7 +1095,7 @@ class TasksPage extends Page {
 
     /** Laid out for the lists there are now, and their servers asked for news. */
     onActivate() {
-        this._picked = null;
+        this._picked = this._sent = this._newDay = null;
         this._settled = false;
         this._update();
         this.watchProjects(true);
@@ -941,6 +1111,8 @@ class TasksPage extends Page {
     onDeactivate() {
         this.watchProjects(false);
         this.cancel('tracked');
+        this._reorders.forEach(reorder => reorder.reset());
+        this._closePicker();
         this._disarm();
         this._stopAdding();
         // Nothing in the middle of anything: the list stays as it is, with no rebuild as the page goes.

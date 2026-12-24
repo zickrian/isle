@@ -16,7 +16,9 @@ function store({online = true, answer = {result: [], error: null}} = {}) {
         state: {tasks: [{id: 7, title: 'Water', done: false}], taskLists: [LIST]},
         attemptQuietly: async (...call) => (calls.push(call), answer),
     };
-    const settings = {get_boolean: key => key === 'online-tasks' && online, get_string: () => 'today'};
+    const order = [];
+    const settings = {get_boolean: key => key === 'online-tasks' && online, get_string: () => 'today',
+        get_strv: () => order, set_strv: (_key, value) => order.splice(0, order.length, ...value)};
     return {calls, tasks: new TaskStore(daemon, settings)};
 }
 
@@ -26,6 +28,8 @@ test('each task is changed where it is kept', async () => {
     await tasks.setDone(work.tasks[0], true);
     await tasks.setDone(here.tasks[0], true);
     await tasks.rename(work.tasks[0], 'Pay rent');
+    await tasks.setDue(work.tasks[0], '2026-12-31');
+    await tasks.setDue(work.tasks[0], '');
     await tasks.remove(here.tasks[0]);
     await tasks.add(work, 'New');
     await tasks.add(here, 'Here');
@@ -33,6 +37,8 @@ test('each task is changed where it is kept', async () => {
         ['onlineTasks', 'SetDone', 'eds:a', 'u1', true],
         ['todo', 'SetDone', 7, true],
         ['onlineTasks', 'Rename', 'eds:a', 'u1', 'Pay rent'],
+        ['onlineTasks', 'SetDue', 'eds:a', 'u1', '2026-12-31'],
+        ['onlineTasks', 'SetDue', 'eds:a', 'u1', ''],
         ['todo', 'Remove', 7],
         ['onlineTasks', 'Add', 'eds:a', 'New', ''],
         ['todo', 'Add', 'Here'],
@@ -43,6 +49,23 @@ test('one added while looking at today is due today, or it would vanish as it is
     const {tasks, calls} = store();
     await tasks.add(tasks.groups()[0], 'New', '2026-12-24');
     assert.deepEqual(calls[0], ['onlineTasks', 'Add', 'eds:a', 'New', '2026-12-24']);
+});
+
+test('a list put in another place stays there', () => {
+    const {tasks} = store();
+    const ids = () => tasks.groups().map(({id}) => id);
+    assert.deepEqual(ids(), ['eds:a', 'local']);
+    tasks.move(ids(), 'local', 0);
+    assert.deepEqual(ids(), ['local', 'eds:a']);
+});
+
+test('a new one can be sent to this computer though it holds none', () => {
+    const {tasks} = store();
+    tasks._daemon.state.tasks = [];
+    assert.deepEqual(tasks.groups().map(({id}) => id), ['eds:a']);
+    assert.deepEqual(tasks.places().map(({id}) => id), ['eds:a', 'local']);
+    assert.equal(tasks.target(tasks.groups(), null, 'local').id, 'local');
+    assert.equal(tasks.target(tasks.groups(), null).id, 'eds:a');
 });
 
 test('turned off, no online list shows even if isled still has some', () => {

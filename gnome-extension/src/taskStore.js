@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
+import {inOrder, moved} from './reorderRules.js';
 import {LOCAL, groupsOf, listsOn, target, trackedOf} from './taskRules.js';
 
 /** Today in local time, "YYYY-MM-DD". */
@@ -17,14 +18,33 @@ export class TaskStore {
         this._settings = settings;
     }
 
-    /** Every list with its open tasks (see `groupsOf`). */
+    /** Every list with its open tasks (see `groupsOf`), in the order they were put in. */
     groups() {
-        return groupsOf(this._daemon.state.tasks ?? [], this._lists, this._into);
+        return this._groups(this._into);
     }
 
-    /** The one of `groups` a new reminder goes to with `picked` looked into, as `target` has it. */
-    target(groups, picked) {
-        return target(groups, picked, this._into);
+    /** Every list a new reminder can be sent to: this computer's too, though it holds none. */
+    places() {
+        return this._groups(LOCAL);
+    }
+
+    _groups(into) {
+        return inOrder(groupsOf(this._daemon.state.tasks ?? [], this._lists, into), this._order);
+    }
+
+    /** The one of `groups` a new reminder goes to with `picked` looked into, or `sent` to a list on the page, as `target`
+     * has it. */
+    target(groups, picked, sent = null) {
+        return target(sent === LOCAL ? this.places() : groups, picked, this._into, sent);
+    }
+
+    get _order() {
+        return this._settings.get_strv('task-list-order');
+    }
+
+    /** Puts list `id` in place `to` of those `shown`, by their ids. */
+    move(shown, id, to) {
+        this._settings.set_strv('task-list-order', moved(this._order, shown, id, to));
     }
 
     get _into() {
@@ -76,6 +96,11 @@ export class TaskStore {
 
     rename(task, title) {
         return this._change(task.group, 'Rename', task.id, title);
+    }
+
+    /** Has `task` due on `day` ("YYYY-MM-DD"), or never with "". */
+    setDue(task, day) {
+        return this._change(task.group, 'SetDue', task.id, day);
     }
 
     remove(task) {

@@ -181,7 +181,7 @@ export function outOfReach(groups) {
     return out.length > 1 ? `${out.length} lists are out of reach` : `${first.name} is out of reach`;
 }
 
-/** Whether `group`'s tasks can be changed now, as far as `can` (add, complete, rename, remove, track) goes. */
+/** Whether `group`'s tasks can be changed now, as far as `can` (add, complete, rename, remove, due, track) goes. */
 export function allows(group, can) {
     return group.state === 'ready' && group.can[can];
 }
@@ -191,14 +191,42 @@ export function mayChange(task, can) {
     return allows(task.group, can) && !task.recurring;
 }
 
-/** The list a new reminder goes to: the `picked` one, else the one chosen in Settings (`into`) while it takes one, else
- * this computer's, else the first that takes one; null when none does. */
-export function target(groups, picked, into = '') {
+/** The list a new reminder goes to: the one it is `sent` to on the page while it takes one, else the `picked` one, else
+ * the one chosen in Settings (`into`) while it takes one, else this computer's, else the first that takes one; null when
+ * none does. */
+export function target(groups, picked, into = '', sent = null) {
+    const chosen = groups.find(({id}) => id === sent);
+    if (chosen && allows(chosen, 'add'))
+        return chosen;
     const group = groups.find(({id}) => id === picked);
     if (group)
         return allows(group, 'add') ? group : null;
     return groups.find(each => each.id === into && allows(each, 'add')) ?? groups.find(({id}) => id === LOCAL) ??
         groups.find(each => allows(each, 'add')) ?? null;
+}
+
+/** Whether one added to `group`, due on `day` ("" for never), is among what is on show. */
+export function holds({show, today, picked}, group, day) {
+    if (picked !== null)
+        return group.id === picked;
+    return show === 'all' || isForToday({due: day ? {day} : null, group}, today);
+}
+
+/** The day `days` after `day`. Counted at noon in UTC, which no change of clocks moves. */
+function dayAfter(day, days) {
+    return new Date(Date.parse(`${day}T12:00Z`) + days * 86400000).toISOString().slice(0, 10);
+}
+
+/** The days most often picked, "" for none. Next week is its first day (`weekStart`, 0 for Sunday), or the one after
+ * where that is tomorrow. */
+export function dueChoices(today, weekStart) {
+    const ahead = (weekStart - new Date(`${today}T12:00Z`).getUTCDay() + 7) % 7;
+    return [
+        {name: 'Today', day: today},
+        {name: 'Tomorrow', day: dayAfter(today, 1)},
+        {name: 'Next week', day: dayAfter(today, ahead < 2 ? ahead + 7 : ahead)},
+        {name: 'No date', day: ''},
+    ];
 }
 
 /** Days from `today` to `day`. Counted at noon in UTC, which no change of clocks moves. */

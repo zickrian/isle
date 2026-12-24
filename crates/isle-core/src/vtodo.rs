@@ -261,8 +261,8 @@ pub fn rename(object: &str, title: &str, stamp: &str) -> Result<String, VtodoErr
     edit(object, &["SUMMARY"], summary, stamp)
 }
 
-/// `object`'s task due at `due`, or never; everything else it holds stays, but for a start its new due day leaves
-/// without sense (later, or told as a time beside a day), which servers refuse.
+/// `object`'s task due at `due`, or never; everything else it holds stays, but for what its new due day leaves without
+/// sense, which servers refuse: a start that is not before it, and alarms told from a time that is gone.
 pub fn reschedule(object: &str, due: Option<&When>, stamp: &str) -> Result<String, VtodoError> {
     let start = lines(object)?
         .iter()
@@ -270,17 +270,85 @@ pub fn reschedule(object: &str, due: Option<&When>, stamp: &str) -> Result<Strin
         .find_map(|line| when(&line.text));
     // A length of time stands in for a due day: never both.
     let mut replaced = vec!["DUE", "DURATION"];
-    if let (Some(start), Some(due)) = (&start, due)
-        && (start.day > due.day || start.time.is_some() != due.time.is_some())
-    {
+    let starts_late = matches!((&start, due), (Some(start), Some(due)) if !may_start(start, due));
+    if starts_late {
         replaced.push("DTSTART");
     }
-    edit(
+    let edited = edit(
         object,
         &replaced,
         due.map(due_line).into_iter().collect(),
         stamp,
-    )
+    )?;
+    without_alarms(&edited, starts_late, due.is_none())
+}
+
+/// Whether a task that starts at `start` can be due at `due`.
+fn may_start(start: &When, due: &When) -> bool {
+    match (start.time, due.time) {
+        (None, None) => start.day <= due.day,
+        (Some(from), Some(to)) if start.zone == due.zone => (&start.day, from) < (&due.day, to),
+        // Days as written in two zones are up to one apart at the same moment: surely before only from two on.
+        (Some(_), Some(_)) => day_after(&start.day).is_some_and(|next| next < due.day),
+        _ => false,
+    }
+}
+
+/// The day after `day`, both "YYYY-MM-DD".
+fn day_after(day: &str) -> Option<String> {
+    let part = |range: std::ops::Range<usize>| day.get(range)?.parse::<u32>().ok();
+    let (year, month, date) = (part(0..4)?, part(5..7)?, part(8..10)?);
+    [
+        (year, month, date + 1),
+        (year, month + 1, 1),
+        (year + 1, 1, 1),
+    ]
+    .into_iter()
+    .map(|(year, month, date)| format!("{year:04}-{month:02}-{date:02}"))
+    .find(|next| is_day(next))
+}
+
+/// `object`'s task without the alarms that count from its start (`starts`) or from when it is due (`ends`).
+fn without_alarms(object: &str, starts: bool, ends: bool) -> Result<String, VtodoError> {
+    let mut kept = String::with_capacity(object.len());
+    // An alarm is held until its end tells whether it stays.
+    let mut alarm: Option<(String, bool)> = None;
+    for line in lines(object)? {
+        let raw: String = line.raw.iter().flat_map(|raw| [*raw, "\r\n"]).collect();
+        let part = line.value().trim().to_ascii_uppercase();
+        let name = line.name();
+        if name == "BEGIN" && part == "VALARM" && alarm.is_none() {
+            alarm = Some((String::new(), true));
+        }
+        let Some((held, stays)) = alarm.as_mut() else {
+            kept.push_str(&raw);
+            continue;
+        };
+        held.push_str(&raw);
+        if name == "TRIGGER"
+            && counts_from(&line).is_some_and(|end| if end { ends } else { starts })
+        {
+            *stays = false;
+        }
+        if name == "END" && part == "VALARM" {
+            if *stays {
+                kept.push_str(held);
+            }
+            alarm = None;
+        }
+    }
+    Ok(kept)
+}
+
+/// Whether an alarm's TRIGGER counts from the task's end, or else its start; none for a moment of its own.
+fn counts_from(trigger: &Line) -> Option<bool> {
+    // A length of time, "-PT15M", where a moment is all digits, "20261224T080000Z".
+    if !trigger.value().contains(['P', 'p']) {
+        return None;
+    }
+    let parameters =
+        trigger.text[..trigger.text.len() - trigger.value().len()].to_ascii_uppercase();
+    Some(parameters.contains("RELATED=END"))
 }
 
 fn due_line(due: &When) -> String {
@@ -569,13 +637,16 @@ mod tests {
         assert!(!renamed.contains("dentist"));
     }
 
-    #[test]
-    fn a_new_day_changes_only_when_it_is_due() {
-        let day = |day: &str| When {
+    fn day(day: &str) -> When {
+        When {
             day: day.into(),
             time: None,
             zone: Zone::Floating,
-        };
+        }
+    }
+
+    #[test]
+    fn a_new_day_changes_only_when_it_is_due() {
         let moved = reschedule(PLAIN, Some(&day("2026-12-31")), STAMP).unwrap();
         assert!(moved.contains("DUE;VALUE=DATE:20261231\r\n") && moved.matches("DUE").count() == 1);
         let rest = |object: &str| -> Vec<String> {
@@ -629,6 +700,53 @@ mod tests {
         assert!(!after("DTSTART:20261210T090000Z").contains("DTSTART"));
         // A length of time stands in for a due day: never both.
         assert!(!after("DURATION:P1D").contains("DURATION"));
+    }
+
+    #[test]
+    fn a_start_not_before_the_new_due_time_goes() {
+        let starts = |start: &str, due: &When| {
+            let object =
+                format!("BEGIN:VTODO\r\nUID:a\r\n{start}\r\nDUE:20270101T090000\r\nEND:VTODO\r\n");
+            reschedule(&object, Some(due), STAMP)
+                .unwrap()
+                .contains("DTSTART")
+        };
+        let due = |zone| When {
+            day: "2026-12-10".into(),
+            time: Some((9, 0, 0)),
+            zone,
+        };
+        assert!(!starts("DTSTART:20261210T180000", &due(Zone::Floating)));
+        assert!(!starts("DTSTART:20261210T090000", &due(Zone::Floating)));
+        assert!(starts("DTSTART:20261210T080000", &due(Zone::Floating)));
+        // Of another zone, it may be the later one though a day before as written.
+        assert!(!starts("DTSTART:20261210T080000", &due(Zone::Utc)));
+        assert!(!starts("DTSTART:20261209T230000", &due(Zone::Utc)));
+        assert!(starts("DTSTART:20261130T230000", &due(Zone::Utc)));
+    }
+
+    #[test]
+    fn an_alarm_goes_with_the_time_it_counts_from() {
+        let alarm = |trigger: &str| {
+            format!("BEGIN:VALARM\r\nACTION:DISPLAY\r\n{trigger}\r\nEND:VALARM\r\n")
+        };
+        let object = format!(
+            "BEGIN:VTODO\r\nUID:a\r\nDTSTART;VALUE=DATE:20261220\r\nDUE;VALUE=DATE:20261224\r\n{}{}{}END:VTODO\r\n",
+            alarm("TRIGGER;RELATED=END:-PT15M"),
+            alarm("TRIGGER:-PT30M"),
+            alarm("TRIGGER;VALUE=DATE-TIME:20261224T080000Z"),
+        );
+        let kept = |due: Option<&When>| {
+            let moved = reschedule(&object, due, STAMP).unwrap();
+            ["-PT15M", "-PT30M", "T080000Z"].map(|trigger| moved.contains(trigger))
+        };
+        assert_eq!(kept(Some(&day("2026-12-31"))), [true, true, true]);
+        assert_eq!(kept(None), [false, true, true]);
+        // Before its start, which goes then.
+        assert_eq!(kept(Some(&day("2026-12-10"))), [true, false, true]);
+        let never = reschedule(&object, None, STAMP).unwrap();
+        assert_eq!(never.matches("BEGIN:VALARM").count(), 2);
+        assert_eq!(never.matches("END:VALARM").count(), 2);
     }
 
     #[test]

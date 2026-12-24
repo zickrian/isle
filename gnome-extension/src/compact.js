@@ -372,7 +372,7 @@ export const CompactView = GObject.registerClass({
                 (key === 'taskLists' && this._settings.get_boolean('super-productivity')))
                 this._refresh();
         });
-        for (const key of ['tasks-timer', 'tasks-count', 'tasks-show', 'online-tasks', 'super-productivity'])
+        for (const key of ['tasks-timer', 'tasks-count', 'tasks-show', 'task-list-order', 'online-tasks', 'super-productivity'])
             settings.connectObject(`changed::${key}`, () => this._refresh(), this);
         settings.connectObject('changed::standalone-island', () => this._refresh(), this);
         this._settingsChanged = settings.connect('changed::privacy-indicators', () => this._refresh());

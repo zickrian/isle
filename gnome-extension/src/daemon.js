@@ -66,6 +66,7 @@ const INTERFACES = {
             <method name="Add"><arg name="list" type="s" direction="in"/><arg name="title" type="s" direction="in"/><arg name="due" type="s" direction="in"/></method>
             <method name="SetDone"><arg name="list" type="s" direction="in"/><arg name="task" type="s" direction="in"/><arg name="done" type="b" direction="in"/></method>
             <method name="Rename"><arg name="list" type="s" direction="in"/><arg name="task" type="s" direction="in"/><arg name="title" type="s" direction="in"/></method>
+            <method name="SetDue"><arg name="list" type="s" direction="in"/><arg name="task" type="s" direction="in"/><arg name="due" type="s" direction="in"/></method>
             <method name="Remove"><arg name="list" type="s" direction="in"/><arg name="task" type="s" direction="in"/></method>
             <method name="Refresh"/>
             <method name="SetSuperProductivity"><arg name="on" type="b" direction="in"/></method>

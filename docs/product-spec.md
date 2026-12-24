@@ -1017,11 +1017,20 @@ the lists that can be changed show, but for calendars and lists on this computer
   a week, else the date). A colour too dark for black is lightened, and is never the only sign of a list.
 - A task that repeats shows with a faint ring: only its own app completes one, as it makes the next. A list that is
   read only, offline or signed out keeps its tasks on show, their rings faint.
+- *Another order*: the lists are put in another by holding one and moving it, in the column, among the cards' chips or in
+  the list picker; the others make way, and near an edge it scrolls on. Ctrl with an arrow does it from the keyboard.
+  The order (`task-list-order`) is Isle's own, the same on the page, in the picker and for the closed island's dots:
+  Super Productivity has no way to be told one. A list not placed yet comes after those that are.
+- *Another day*: clicking when a task is due (without a day, a calendar shown on hover) opens the day picker over the
+  page: Today, Tomorrow, Next week, No date, and a month beside them. A time it had is kept. Not for a task that
+  repeats, a list that can't be changed, nor this computer's reminders, which have no day.
 - At most 100 are drawn, the soonest, then "+N more"; the figures count them all.
 - Delete takes a second press of × within 6 s, as the task goes from the account too.
 - A new one goes to the list looked into, else to the one chosen in Settings (`task-list-default`: this computer, a list
   that is on, or Super Productivity's Inbox), else, or while that one is out of reach, to this computer's while it has
-  any, else to the first list that takes it; the field says which. Added among today's it is due today. A title holds 500 characters there.
+  any, else to the first list that takes it; a chip at the end of the field says which, with a second one for its day, Today among today's.
+  Clicking them picks another list or project, or another day, for the new ones until the page closes; Settings stays as it is. One that
+  doesn't show where it was added is told of under the list ("Added to Thesis · Tomorrow"). A title holds 500 characters there.
 - Nothing is queued: a change the server can't take now is undone and says why under the list for 6 s, a new one's
   words back in the field. One without an answer in 20 s "may still go through", and is not offered again. A list out of
   reach or signed out is named there, with Retry, and is tried again by itself as its account changes; one whose
@@ -1033,7 +1042,7 @@ own: each of its projects is a list in the project's colour, and tasks in none a
 ones. With more than one project they stand beside the tasks. Isle asks its local REST API on this computer, with the
 access token pasted in Settings, which is kept in the keyring.
 
-- *Its timer*: ▶ on a row, on hover, or on a card, starts timing the task, in place of any other; the one being timed keeps ■ and its
+- *Its timer*: ▶, always on a row or a card, starts timing the task, which makes it Super Productivity's current one, in place of any other; the one being timed keeps ■ and its
   time on show ("12:36 / 1:00:00" with an estimate), whatever day it is due, and its row or card is filled with its
   project's colour, at 32%. One timed on another of its devices is
   left alone: Isle says to stop it there first.

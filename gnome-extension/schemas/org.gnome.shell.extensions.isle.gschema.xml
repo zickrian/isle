@@ -887,6 +887,11 @@
       <summary>The list new reminders go to</summary>
       <description>"local" for this computer, or a list's id as in task-lists, or "sp:INBOX_PROJECT" for Super Productivity's inbox. Empty, or while that list takes none: this computer while it has reminders, else the first list that takes one. A list looked into on the Reminders page goes first.</description>
     </key>
+    <key name="task-list-order" type="as">
+      <default>[]</default>
+      <summary>The order the task lists stand in, by id</summary>
+      <description>Set by dragging them on the Reminders page. Lists it does not name follow those it does.</description>
+    </key>
     <key name="tasks-layout" type="s">
       <choices>
         <choice value="auto"/>

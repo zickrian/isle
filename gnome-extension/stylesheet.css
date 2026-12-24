@@ -863,6 +863,26 @@
 .isle-task-due.late { color: #ff6961; }
 .isle-reminder-remove.sure { color: #ffffff; background-color: #ff453a; }
 
+.isle-task-due-button { padding: 1px 0; border-radius: 6px; transition-duration: 120ms; }
+.isle-task-due-button:hover, .isle-task-due-button:focus { color: #ffffff; }
+.isle-task-due-button.late:hover, .isle-task-due-button.late:focus { color: #ff968d; }
+
+/* A new reminder's list and day, in its row. */
+.isle-task-chip { height: 18px; padding: 0 7px; border-radius: 99px; background-color: rgba(255, 255, 255, 0.1); transition-duration: 120ms; }
+.isle-task-chip:hover, .isle-task-chip:focus { background-color: rgba(255, 255, 255, 0.2); }
+.isle-task-chip-content { spacing: 5px; }
+.isle-task-chip-text { font-size: 11px; font-weight: 600; max-width: 96px; color: rgba(255, 255, 255, 0.85); }
+
+/* Dragged into another place: lifted off the others. */
+.isle-task-list.held, .isle-task-list.held:hover { background-color: rgba(255, 255, 255, 0.24); }
+
+/* What is picked over the page. */
+.isle-task-picker { spacing: 4px; }
+.isle-task-picker-head { height: 24px; spacing: 6px; }
+.isle-task-picker-title { font-size: 14px; font-weight: 600; letter-spacing: -0.1px; color: #ffffff; }
+.isle-task-picker-account { max-width: 190px; }
+.isle-task-picker .isle-cal-day.current-day { color: #ff6961; }
+
 .isle-task-chips { spacing: 6px; }
 .isle-task-chips .isle-task-list { height: 24px; border-radius: 99px; background-color: rgba(255, 255, 255, 0.1); }
 .isle-task-chips .isle-task-list:checked { background-color: #ffffff; }
@@ -1640,6 +1660,8 @@
 .isle-page.isle-large .isle-task-filter { font-size: 13.5px; }
 .isle-page.isle-large .isle-task-from { font-size: 13px; }
 .isle-page.isle-large .isle-task-due { font-size: 13px; }
+.isle-page.isle-large .isle-task-chip-text { font-size: 12.5px; }
+.isle-page.isle-large .isle-task-picker-title { font-size: 15.5px; }
 .isle-page.isle-large .isle-task-card-title { font-size: 14.5px; }
 .isle-page.isle-large .isle-task-note-text { font-size: 13px; }
 .isle-page.isle-large .isle-task-offer-title { font-size: 14px; }
@@ -1804,6 +1826,8 @@
 #isleIsland.isle-translucent .isle-home-row-title.done { color: rgba(255, 255, 255, 0.58); }
 #isleIsland.isle-translucent .isle-task-list-count, #isleIsland.isle-translucent .isle-task-from,
 #isleIsland.isle-translucent .isle-task-due, #isleIsland.isle-translucent .isle-task-note-text { color: rgba(255, 255, 255, 0.82); }
+#isleIsland.isle-translucent .isle-task-chip { background-color: rgba(255, 255, 255, 0.16); }
+#isleIsland.isle-translucent .isle-task-chip:hover, #isleIsland.isle-translucent .isle-task-chip:focus { background-color: rgba(255, 255, 255, 0.26); }
 #isleIsland.isle-translucent .isle-task-due.late { color: #ffb4ae; }
 #isleIsland.isle-translucent .isle-task-chips .isle-task-list:checked .isle-task-list-count { color: #000000; }
 #isleIsland.isle-translucent .isle-reminder-remove { color: rgba(255, 255, 255, 0.67); }
