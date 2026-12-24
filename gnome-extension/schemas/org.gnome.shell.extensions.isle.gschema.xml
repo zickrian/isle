@@ -900,13 +900,13 @@
     </key>
     <key name="tasks-timer" type="s">
       <choices>
-        <choice value="title"/>
         <choice value="time"/>
+        <choice value="title"/>
         <choice value="off"/>
       </choices>
-      <default>"title"</default>
+      <default>"time"</default>
       <summary>What the closed island shows of the task being timed</summary>
-      <description>With Super Productivity on: its title and time beside the clock; its time alone, the title only for a moment as it starts; or nothing, and it is on the Reminders page alone.</description>
+      <description>With Super Productivity on: its time beside the clock, the title only for a moment as it starts; its title and time; or nothing, and it is on the Reminders page alone.</description>
     </key>
     <key name="tasks-count" type="b">
       <default>false</default>

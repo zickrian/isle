@@ -1863,7 +1863,7 @@ function remindersGroups(settings, window) {
     look.add(choiceRow(settings, 'tasks-show', 'Tasks to show', 'Today includes what is overdue, and reminders without a day',
         [['today', 'Today'], ['all', 'All']]));
     const timer = choiceRow(settings, 'tasks-timer', 'Timer when closed', 'The task Super Productivity is timing, on the closed island',
-        [['title', 'Title and time'], ['time', 'Time only'], ['off', 'Off']]);
+        [['time', 'Time only'], ['title', 'Title and time'], ['off', 'Off']]);
     settings.bind('super-productivity', timer, 'visible', Gio.SettingsBindFlags.GET);
     look.add(timer);
     look.add(switchRow(settings, 'tasks-count', 'Count when closed', 'How many are left, beside the closed island’s clock'));

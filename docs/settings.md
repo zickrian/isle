@@ -196,7 +196,7 @@ your reminders. So can the projects of [Super Productivity](https://super-produc
 | New reminders go to | This computer, one of the lists that are on, or Super Productivity's Inbox; a list you are looking into goes first. Automatic, or while that list is out of reach: this computer while it has reminders, else the first list that takes one | Automatic |
 | Layout | Automatic is one list for one account, and lists beside the tasks for more, or for several projects of Super Productivity; or One list, Lists and tasks, Cards | Automatic |
 | Tasks to show | Today (with what is overdue, and reminders without a day) or All; on the page, Home and the count | Today |
-| Timer when closed | The task Super Productivity is timing, beside the closed island's clock: Title and time; Time only, the title just for a moment as it starts; or Off | Title and time |
+| Timer when closed | The task Super Productivity is timing, beside the closed island's clock: Time only, the title just for a moment as it starts; Title and time; or Off | Time only |
 | Count when closed | How many are left, on both sides of the closed island's clock, while nothing else shows there | Off |
 
 ### Timer

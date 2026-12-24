@@ -1039,10 +1039,10 @@ access token pasted in Settings, which is kept in the keyring.
 - *On the closed island* (`tasks-timer`) it is an activity as the others, after a recording and a call and before the
   music and the timer. Its mark is a dot in the project's colour, or with an estimate a ring filling toward it and full
   past it. The clock is in the middle, both sides as wide, and what is on them as near to that as it can be:
-  - *Title and time* (`title`, the default): the title on the left; on the right the mark and the time, then the next two
+  - *Title and time* (`title`): the title on the left; on the right the mark and the time, then the next two
     activities' signs. The title is cut short to the width of the right side, so it has more room the more is there, but
     never to less than 64 px.
-  - *Time only* (`time`): the mark on the left, after the song's cover if there is one (not with Split pills, where the
+  - *Time only* (`time`, the default): the mark on the left, after the song's cover if there is one (not with Split pills, where the
     cover has its capsule); on the right the time, then the timer's ring. As a task starts being timed, or another takes
     its place, it shows as Title and time for 4 s, counted from when the closed island is seen.
   - *Off* (`off`): not there.
