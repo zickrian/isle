@@ -27,6 +27,8 @@ static AGENT: LazyLock<Agent> = LazyLock::new(|| {
     Agent::config_builder()
         .proxy(None)
         .max_redirects(0)
+        // A kept connection the app has just closed would make a change that never went out look unsure.
+        .max_idle_connections(0)
         .http_status_as_error(false)
         .build()
         .into()
@@ -40,6 +42,8 @@ pub enum Trouble {
     Starting,
     /// It takes no such token, or there is none.
     Token,
+    /// The keyring with the token is locked, or isn't there.
+    Locked,
     /// No such task or project.
     Gone,
     /// A change was sent, and no word came back.

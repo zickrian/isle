@@ -18,7 +18,7 @@ import * as Cava from './cava.js';
 import {listener} from './cavaCore.js';
 import * as Playback from './playback.js';
 import * as Theme from './theme.js';
-import {closedCount} from './taskRules.js';
+import {closedCount, spentNow} from './taskRules.js';
 import {TaskStore, today} from './taskStore.js';
 import {watchClock} from './wallClock.js';
 import {leftOf} from './timerRules.js';
@@ -266,6 +266,11 @@ export const CompactView = GObject.registerClass({
         this._countRight = new St.BoxLayout({style_class: 'isle-compact-counts', y_align: Clutter.ActorAlign.CENTER,
             x_align: Clutter.ActorAlign.END});
         this._counted = null;
+        // The task being timed: its list's colour on the left, a ring filling toward its estimate if it has one, its title
+        // in the clock's place, and its time on the right.
+        this._tracked = null;
+        this._trackRing = new Ring({size: 20, lineWidth: 2.5});
+        this._trackDot = new St.Widget({style_class: 'isle-list-dot isle-compact-track-dot', y_align: Clutter.ActorAlign.CENTER});
         this._countdown = new St.Label({style_class: 'isle-compact-countdown', y_align: Clutter.ActorAlign.CENTER});
         this._countdown.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
         // At the island's end, its ink as far in as the ring's opposite (see `InkEndLayout`).
@@ -288,7 +293,7 @@ export const CompactView = GObject.registerClass({
         // The sides are told not to expand, or their children's x_expand (which the alignment needs) would widen them.
         for (const actor of [this._ring, this._art, this._dot, this._recordingDot, this._callSign, this._bars, this._micOff,
             this._serviceDown, this._assistant, this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt,
-            this._minutes])
+            this._minutes, this._trackRing, this._trackDot])
             actor.set({x_align: Clutter.ActorAlign.CENTER, x_expand: true});
 
         row.add_child(this._left);
@@ -302,10 +307,11 @@ export const CompactView = GObject.registerClass({
 
         this._daemonChanged = daemon.connect('changed', (_daemon, key) => {
             if (['nowPlaying', 'pomodoro', 'share'].includes(key) ||
-                (['tasks', 'taskLists'].includes(key) && this._settings.get_boolean('tasks-count')))
+                (['tasks', 'taskLists'].includes(key) && this._settings.get_boolean('tasks-count')) ||
+                (key === 'taskLists' && this._settings.get_boolean('super-productivity')))
                 this._refresh();
         });
-        for (const key of ['tasks-count', 'tasks-show', 'online-tasks'])
+        for (const key of ['tasks-count', 'tasks-show', 'online-tasks', 'super-productivity'])
             settings.connectObject(`changed::${key}`, () => this._refresh(), this);
         settings.connectObject('changed::standalone-island', () => this._refresh(), this);
         this._settingsChanged = settings.connect('changed::privacy-indicators', () => this._refresh());
@@ -333,6 +339,7 @@ export const CompactView = GObject.registerClass({
             this._tickRecording();
             this._tickCall();
             this._refreshRing();
+            this._tickTracked();
             // Measure what could not be off the stage: the sides and the centre.
             if (this.mapped)
                 this._refit();
@@ -383,7 +390,8 @@ export const CompactView = GObject.registerClass({
      * call, the bell or the unseen dot. Null over the clock or between signs: the island then opens as it sees fit. */
     pageUnder(x, y) {
         const signs = [
-            ['focus', [this._ring, this._secondRing, this._thirdRing, this._countdown, this._minutes]],
+            ['reminders', [this._trackRing, this._trackDot]],
+            [this._tracked ? 'reminders' : 'focus', [this._ring, this._secondRing, this._thirdRing, this._countdown, this._minutes]],
             ['music', [this._art, this._secondArt, this._thirdArt, this._bars]],
             ['call', [this._phone, this._secondPhone, this._callSign, this._callTime, this._micOff]],
             ['notifications', [this._moon, this._dot]],
@@ -718,6 +726,7 @@ export const CompactView = GObject.registerClass({
         this._thirdArt.resize(size.art, size.artRadius);
         this._assistant.resize(size.art, size.bot);
         this._ring.resize(size.ring);
+        this._trackRing.resize(size.ring);
         this._secondRing.resize(size.ring);
         this._thirdRing.resize(size.ring);
         this._bars.maxHeight = size.bars;
@@ -782,8 +791,14 @@ export const CompactView = GObject.registerClass({
         this._assistant.alive = right[0] === this._assistant;
         if (this._isServiceDown)
             right = [this._serviceDown];
-        // The tasks left, beside the clock alone: whatever else shows a sign comes before them.
-        if (!left && !right.length && !activities.length && !Object.values(dots).some(Boolean) && this._settings.get_boolean('tasks-count'))
+        // The task being timed, else the tasks left beside the clock, alone: whatever else shows a sign comes before them.
+        const alone = !left && !right.length && !activities.length && !Object.values(dots).some(Boolean);
+        this._tracked = alone ? this._tasks.tracked : null;
+        if (this._tracked) {
+            left = this._tracked.estimate_ms ? this._trackRing : this._trackDot;
+            right = [this._minutes];
+        }
+        if (alone && !this._tracked && this._settings.get_boolean('tasks-count'))
             this._countTasks();
         else
             this._counted = null;
@@ -820,7 +835,7 @@ export const CompactView = GObject.registerClass({
         // 200 ms eases to nothing.
         for (const [actor, on, paused] of [[this._bars, playing, PAUSED_OPACITY], [this._ring, pomodoro?.running, PAUSED_OPACITY],
             [this._secondRing, pomodoro?.running, PAUSED_OPACITY], [this._thirdRing, pomodoro?.running, PAUSED_OPACITY],
-            [this._minutes, pomodoro?.running, PAUSED_OPACITY]]) {
+            [this._minutes, pomodoro?.running || this._tracked, PAUSED_OPACITY]]) {
             const opacity = on ? 255 : paused;
             if (!restsAt(actor, 'opacity', opacity))
                 actor.ease({opacity, duration: 200});
@@ -841,7 +856,10 @@ export const CompactView = GObject.registerClass({
         const art = primary === 'music' ? this._art : third === 'music' ? this._thirdArt : this._secondArt;
         const track = hasTrack ? `${nowPlaying.title}\n${nowPlaying.artist ?? ''}` : '';
         // The title in the clock's place: only while the song plays and leads, so a pause gives the time back.
-        this._showsSong = playing && primary === 'music' && !recording && this._settings.get_boolean('compact-song-title');
+        // The task being timed has its title there the same way.
+        this._showsSong = Boolean(this._tracked) ||
+            (playing && primary === 'music' && !recording && this._settings.get_boolean('compact-song-title'));
+        this._syncTracked();
         // Another song while one shows: the old cover and title fade out first, and what follows waits for that.
         if (track && this._track && track !== this._track && this.mapped && St.Settings.get().enable_animations) {
             if (this._nextTrack === null) {
@@ -973,6 +991,47 @@ export const CompactView = GObject.registerClass({
             this._later('ring', shown ? remaining % 1000 + 20 : RING_REFRESH_S * 1000, () => this._refreshRing());
     }
 
+    /** The task being timed, if it shows: its list's colour, its title and its time. */
+    _syncTracked() {
+        if (!this._tracked) {
+            this._cancel('tracked');
+            return;
+        }
+        const {title, color} = this._tracked;
+        this._trackRing.color = [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16) / 255);
+        const style = `background-color: ${color};`;
+        if (this._trackDot.style !== style)
+            this._trackDot.style = style;
+        // The timer's colour, from when it was here.
+        if (this._countdown.style)
+            this._countdown.style = null;
+        const markup = GLib.markup_escape_text(title, -1);
+        if (this._songMarkup !== markup) {
+            this._songMarkup = markup;
+            this._song.clutter_text.set_markup(markup);
+        }
+        this._tickTracked();
+    }
+
+    /** Its time, each second while it is on screen. */
+    _tickTracked() {
+        if (!this._tracked || !this.mapped) {
+            this._cancel('tracked');
+            return;
+        }
+        const {ms, share} = spentNow(this._tracked, Format.nowMs());
+        this._trackRing.progress = share ?? 0;
+        const estimate = this._tracked.estimate_ms;
+        this._trackRing.accessible_name = this._trackDot.accessible_name =
+            `Timing ${this._tracked.title}${estimate ? `, ${Math.round(share * 100)}% of ${Format.duration(estimate)}` : ''}`;
+        const length = this._countdown.text.length;
+        this._countdown.text = Format.duration(Math.floor(ms / 1000) * 1000);
+        // Longer (9:59 to 10:00): its side is measured again.
+        if (this._countdown.text.length !== length)
+            this._refit();
+        this._later('tracked', 1000 - ms % 1000 + 10, () => this._tickTracked());
+    }
+
     /** Bars dance only when on screen, the user is here and the song plays. */
     _syncBars() {
         const playing = this.mapped && !this._idle && Playback.isPlaying(this._daemon.state.nowPlaying);
@@ -1100,7 +1159,8 @@ export const CompactView = GObject.registerClass({
         this._call.disconnect(this._callChanged);
         // Slots may hold actors that are not currently children. (The call's length before its sign, which may hold it.)
         for (const actor of [this._ring, this._art, this._dot, this._recordingDot, this._bars, this._callTime, this._callSign, this._micOff, this._assistant, this._serviceDown,
-            this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt, this._minutes, this._countLeft, this._countRight]) {
+            this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt, this._minutes, this._countLeft, this._countRight,
+            this._trackRing, this._trackDot]) {
             if (!actor.get_parent())
                 actor.destroy();
         }

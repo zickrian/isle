@@ -9,7 +9,8 @@ import St from 'gi://St';
 
 import {VERTICAL} from '../compat.js';
 import * as Format from '../format.js';
-import {LOCAL, drawn, dueLabel, layoutOf, mayChange, shownTasks, target, withPending} from '../taskRules.js';
+import {allows, drawn, dueLabel, isTracked, layoutOf, LOCAL, mayChange, outOfReach,
+    shownTasks, spentNow, stateWord, target, withPending} from '../taskRules.js';
 import {TaskStore} from '../taskStore.js';
 import {Lines, icon, iconButton, label, listDot, pillButton, scrollSideways, setEnabled, underGear, wrapLines} from '../widgets.js';
 import {Page} from './page.js';
@@ -28,6 +29,9 @@ const ARRIVE_MS = 220;
 const MAX_TITLE = {local: 200, online: 500};
 /** Why a change was refused, or what a second press would do, stays this long. */
 const REFUSED_MS = 6000;
+
+/** A second press of ▶ or ■ sooner than this is a double click's. */
+const DOUBLE_CLICK_MS = 500;
 
 /** Calls `callback(hovered)` as the pointer comes onto `actor` or leaves it, as St's `hover` would, but
  * without the :hover restyle of all inside it (for rows with no :hover style). */
@@ -118,6 +122,8 @@ class TasksPage extends Page {
         this._gone = new Set();
         /** Each shown reminder's row by its key, kept while the reminder is unchanged. */
         this._rows = new Map();
+        /** The time so far of the task being timed, in its row and its card. */
+        this._times = new Set();
 
         const column = new St.BoxLayout({...VERTICAL, x_expand: true, y_expand: true});
         this._header = this._buildHeader();
@@ -163,6 +169,10 @@ class TasksPage extends Page {
 
         settings.connectObject(
             'changed::online-tasks', () => this._resettle(),
+            'changed::super-productivity', () => {
+                this.watchProjects();
+                this._resettle();
+            },
             'changed::tasks-layout', () => this._resettle(),
             'changed::tasks-show', () => this._update(), this);
         this.watch(['tasks', 'taskLists'], () => this._update());
@@ -354,7 +364,7 @@ class TasksPage extends Page {
             this._layout = layoutOf(this._settings.get_string('tasks-layout'), groups);
             // Held from here, so nothing moves under the pointer, but not before the lists say what they hold.
             this._settled = this.active && groups.every(({state}) => state !== 'loading') &&
-                (online || !this._settings.get_boolean('online-tasks'));
+                (online || !this._store.online);
         }
         const view = this._store.view;
         const open = shownTasks(groups, {...view, picked: this._picked});
@@ -375,7 +385,7 @@ class TasksPage extends Page {
         // The rows of unchanged reminders stay; those of changed or gone ones go.
         const aside = this._picked === null && groups.length > 1;
         const keys = new Map(shown.map(task => [task.key, JSON.stringify([task.title, dueText(task.due, view.today),
-            task.recurring, task.group.can, task.group.state, aside && [task.group.color, task.group.name, this._layout]])]));
+            task.recurring, task.group.can, task.group.state, isTracked(task), aside && [task.group.color, task.group.name, this._layout]])]));
         const going = [...this._rows].filter(([id, row]) => keys.get(id) !== row._key);
         // A row's field losing its focus as it is destroyed upsets the input method: let go of it first.
         const focus = global.stage.get_key_focus();
@@ -409,11 +419,15 @@ class TasksPage extends Page {
             previous = row;
         }
         this._known = new Set(shown.map(task => task.key));
+        this._tickTracked();
         this._empty.visible = shown.length === 0;
         if (!online)
             this._empty.text = (this.daemon.state.tasks ?? []).length > shown.length ? 'All done' : 'No reminders · add one with +';
         else if (groups.some(({state}) => state === 'loading'))
             this._empty.text = 'Loading…';
+        // The note under them says why.
+        else if (groups.every(({state}) => state !== 'ready'))
+            this._empty.text = '';
         else
             this._empty.text = this._picked === null && view.show === 'today' ? 'Nothing left for today' : 'All done';
     }
@@ -451,7 +465,7 @@ class TasksPage extends Page {
         const total = [...pending.values()].reduce((sum, count) => sum + count, 0);
         const entries = [{id: null, name: every, count: total}, ...groups.map(({id, name, color, state, tasks}) =>
             ({id, name, color, count: ['ready', 'loading'].includes(state) ? (id === picked ? tasks.length : pending.get(id) ?? 0)
-                : state === 'signed-out' ? 'Sign in' : 'Offline'}))];
+                : stateWord({id, state})}))];
         const box = layout === 'split' ? this._side : cards ? this._chips : null;
         const key = JSON.stringify([layout, picked, entries]);
         if (box && key !== this._entriesKey) {
@@ -465,14 +479,11 @@ class TasksPage extends Page {
         // Where it goes, once there is more than one place.
         this._entry.hint_text = online && to ? `New reminder in ${to.name}` : 'New reminder';
 
-        const failing = groups.filter(({state}) => !['ready', 'loading'].includes(state));
-        const [first] = failing;
-        const why = !first ? '' : first.gone ? 'A list’s account was removed · turn it off in Settings' : first.state === 'signed-out' ? `Sign in to ${first.account} again in Online Accounts`
-            : failing.length > 1 ? `${failing.length} lists are out of reach` : `${first.name} is out of reach`;
+        const why = outOfReach(groups);
         this._noteText.text = this._refusal || why || (more ? `+${more} more` : '');
         this._note.visible = Boolean(this._noteText.text);
         this._retry.visible = !this._refusal && Boolean(why);
-        this._offer.visible = this._offering && !this._note.visible && !this._settings.get_boolean('online-tasks');
+        this._offer.visible = this._offering && !this._note.visible && !this._store.online;
     }
 
     /** Fills `box` with a button for each of the lists: beside the tasks, or as chips. */
@@ -504,8 +515,10 @@ class TasksPage extends Page {
 
     /** The tasks as cards, with their list, when they are due and Done. */
     _syncCards(shown, today) {
-        const key = JSON.stringify(shown.map(({key: id, title, due, group, recurring}) =>
-            [id, title, dueText(due, today), group.name, group.color, group.state, group.can, recurring]));
+        const key = JSON.stringify(shown.map(task => {
+            const {key: id, title, due, group, recurring} = task;
+            return [id, title, dueText(due, today), group.name, group.color, group.state, group.can, recurring, isTracked(task)];
+        }));
         if (key === this._cardsKey)
             return;
         this._cardsKey = key;
@@ -521,7 +534,13 @@ class TasksPage extends Page {
             card.add_child(new Lines(title, 2, {x_expand: true, y_expand: true, y_align: Clutter.ActorAlign.START}));
             const foot = new St.BoxLayout();
             const {text, late} = dueText(task.due, today);
-            foot.add_child(label(text, `isle-task-due${late ? ' late' : ''}`, {x_expand: true}));
+            const timer = task.group.can.track ? this._timerButton(task, true) : null;
+            // Its time in the day's place: a card is narrow.
+            if (timer?.time)
+                timer.time.x_expand = true;
+            foot.add_child(timer?.time ?? label(text, `isle-task-due${late ? ' late' : ''}`, {x_expand: true}));
+            if (timer)
+                foot.add_child(timer.button);
             const done = pillButton(task.recurring ? 'Repeats' : 'Done', 'isle-task-pill', () => this._finish(task));
             done.accessible_name = task.recurring ? `“${task.title}” repeats: complete it in its own app` : `Mark “${task.title}” as done`;
             setEnabled(done, mayChange(task, 'complete'));
@@ -652,6 +671,10 @@ class TasksPage extends Page {
         titleBox.add_child(title);
         titleBox.add_child(strike);
         content.add_child(titleBox);
+        const timer = task.group.can.track ? this._timerButton(task) : null;
+        // Before the dot and the day, which stay in line with the other rows'.
+        if (timer?.time)
+            content.add_child(timer.time);
         if (aside) {
             content.add_child(listDot(task.group.color));
             // Beside the lists their colour says enough; alone, the name too.
@@ -661,6 +684,9 @@ class TasksPage extends Page {
         // Empty too beside a list's dot, so the dots line up.
         if (due.text || aside)
             content.add_child(label(due.text, `isle-task-due${due.late ? ' late' : ''}`));
+
+        if (timer)
+            content.add_child(timer.button);
 
         // × appears while the pointer is on the row.
         const remove = iconButton('isle-close-symbolic', 'isle-button-flat isle-reminder-remove', () => {
@@ -688,7 +714,10 @@ class TasksPage extends Page {
         const removable = mayChange(task, 'remove');
         remove.reactive = remove.can_focus = removable;
         remove.opacity = 0;
-        onHover(row, hovered => remove.ease({opacity: hovered && removable ? 255 : 0, duration: 120}));
+        onHover(row, hovered => {
+            remove.ease({opacity: hovered && removable ? 255 : 0, duration: 120});
+            timer?.hover(hovered);
+        });
         remove.connect('notify::has-key-focus', () => (remove.opacity = remove.has_key_focus() ? 255 : 0));
         content.add_child(remove);
         column.add_child(content);
@@ -697,6 +726,52 @@ class TasksPage extends Page {
 
         check.connect('clicked', () => this._tick(task, {row, check, dot, title, strike}));
         return row;
+    }
+
+    /** The button that starts timing `task`, seen while the pointer is on its row (`hover`), or `always`; or, while it is
+     * timed, the one that stops it, always seen, and its `time` so far. */
+    _timerButton(task, always = false) {
+        const timed = isTracked(task);
+        const button = iconButton(timed ? 'isle-stop-symbolic' : 'isle-play-symbolic', 'isle-button-flat isle-reminder-remove', () => {
+            // Once: the second press of a double click comes on the other button, there by then, and would undo it.
+            const now = GLib.get_monotonic_time() / 1000;
+            if (now - (this._timerPressed ?? -Infinity) < DOUBLE_CLICK_MS)
+                return;
+            this._timerPressed = now;
+            this._refusal = '';
+            this._report(timed ? this._store.stopTracking(task) : this._store.track(task));
+        }, {size: 11, accessibleName: timed ? 'Stop timing' : 'Start timing'});
+        const usable = allows(task.group, 'track');
+        button.reactive = button.can_focus = usable;
+        const rest = timed || always ? 255 : 0;
+        button.opacity = rest;
+        button.connect('notify::has-key-focus', () => (button.opacity = button.has_key_focus() ? 255 : rest));
+        const time = timed ? label('', 'isle-task-due isle-task-time') : null;
+        if (time) {
+            this._times.add(time);
+            time.connect('destroy', () => this._times.delete(time));
+        }
+        return {button, time, hover: hovered => button.ease({opacity: hovered && usable ? 255 : rest, duration: 120})};
+    }
+
+    /** The time of the task being timed, each second while its row is on screen: "12:40", of its estimate if any. */
+    _tickTracked() {
+        this.cancel('tracked');
+        const tracked = this._times.size && this.active ? this._store.tracked : null;
+        if (!tracked)
+            return;
+        const {ms} = spentNow(tracked, Format.nowMs());
+        const words = Format.duration(Math.floor(ms / 1000) * 1000) +
+            (tracked.estimate_ms ? ` / ${Format.duration(tracked.estimate_ms)}` : '');
+        for (const time of this._times)
+            time.text = words;
+        this.later('tracked', 1000 - ms % 1000 + 10, () => this._tickTracked());
+    }
+
+    /** Super Productivity tells of nothing by itself: isled asks it every few seconds while the page is open. */
+    watchProjects(watching = this.active) {
+        if (this._settings.get_boolean('super-productivity'))
+            this.daemon.attemptQuietly('onlineTasks', 'SetWatching', watching);
     }
 
     // Ticks a reminder: the ring turns orange with a dot in it, the title is struck through, it lingers
@@ -841,6 +916,7 @@ class TasksPage extends Page {
         this._picked = null;
         this._settled = false;
         this._update();
+        this.watchProjects(true);
         if (this._settings.get_boolean('online-tasks')) {
             this.daemon.attemptQuietly('onlineTasks', 'Refresh');
             this._store.suggest();
@@ -851,6 +927,8 @@ class TasksPage extends Page {
 
     /** Ends whatever was under way, so the list is settled next time. */
     onDeactivate() {
+        this.watchProjects(false);
+        this.cancel('tracked');
         this._disarm();
         this._stopAdding();
         // Nothing in the middle of anything: the list stays as it is, with no rebuild as the page goes.

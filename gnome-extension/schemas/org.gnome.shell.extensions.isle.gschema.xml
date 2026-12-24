@@ -864,6 +864,11 @@
       <summary>The online task lists that show, by id, in order</summary>
       <description>Filled in with the lists that can be changed as online-tasks is turned on.</description>
     </key>
+    <key name="super-productivity" type="b">
+      <default>false</default>
+      <summary>Show Super Productivity's projects among the task lists, and the task it times on the closed island</summary>
+      <description>Through its local REST API, on this computer. Until it is on, Isle never asks it.</description>
+    </key>
     <key name="tasks-offered" type="b">
       <default>false</default>
       <summary>The Reminders page has offered the accounts' tasks, once</summary>

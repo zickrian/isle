@@ -477,18 +477,19 @@ impl TasksService {
         Ok(())
     }
 
-    /// Stops timing the task being timed in `list`.
+    /// Stops timing a task, if it is still the one being timed.
     async fn stop_tracking(
         &self,
         list: &str,
+        task: &str,
         #[zbus(connection)] connection: &Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
         shell_only(connection, &header).await?;
-        check_ids(&[list])?;
+        check_ids(&[list, task])?;
         self.hub.may(list, |can| can.track)?;
-        let sp = self.hub.sp.clone();
-        seen_through(async move { sp.stop().await }).await?;
+        let (sp, task) = (self.hub.sp.clone(), task.to_owned());
+        seen_through(async move { sp.stop(&task).await }).await?;
         Ok(())
     }
 
@@ -499,6 +500,7 @@ impl TasksService {
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
         shell_only(connection, &header).await?;
+        self.hub.sp.look();
         let now = Instant::now();
         let mut looked = lock(&self.looked);
         let all = looked.is_none_or(|at| now.duration_since(at) >= LOOK_AGAIN);

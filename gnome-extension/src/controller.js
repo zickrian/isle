@@ -51,6 +51,7 @@ import {MediaPage} from './pages/media.js';
 import {NotificationsPage} from './pages/notifications.js';
 import {ShelfPage} from './pages/shelf.js';
 import {TasksPage} from './pages/tasks.js';
+import {SuperProductivity} from './superProductivity.js';
 import {TaskStore} from './taskStore.js';
 import {TimerPage} from './pages/timer.js';
 import {UsagePage} from './pages/usage.js';
@@ -759,6 +760,7 @@ export class Controller {
             'usage-qwen', 'usage-warn', 'usage-critical', 'usage-order', 'usage-layout'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncUsage()));
         this._taskStore = new TaskStore(this._daemon, this._settings);
+        this._superProductivity = new SuperProductivity(this._daemon, this._settings);
         this._settingsChanged.push(this._settings.connect('changed::online-tasks', () => this._onOnlineTasks()));
         this._settingsChanged.push(this._settings.connect('changed::task-lists', () => this._syncTaskLists()));
         for (const key of ['event-alerts', 'event-alert-minutes'])
@@ -871,6 +873,9 @@ export class Controller {
                 this._syncEventAlerts();
             else if (name === 'onlineTasks') {
                 this._syncTaskLists();
+                this._superProductivity.sync();
+                // isled may be new, or this GNOME Shell be, with what the last one said left in isled.
+                this._expanded.pageNamed('reminders').watchProjects();
                 this._taskStore.suggest();
             }
             else if (name === 'appUsage')
@@ -4082,6 +4087,7 @@ export class Controller {
         this._osd.destroy();
         this._keyboard.destroy();
         this._shelfHelper.destroy();
+        this._superProductivity.destroy();
         this._reminders.destroy();
         // Ending focus mode can turn Do Not Disturb off, which the views
         // still show.

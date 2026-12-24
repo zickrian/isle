@@ -123,6 +123,7 @@ impl Board {
             State::Ready => Err(TaskError::ReadOnly),
             State::Offline => Err(TaskError::Offline),
             State::SignedOut => Err(TaskError::SignedOut),
+            State::Locked => Err(TaskError::Locked),
             State::Loading | State::Unavailable => Err(TaskError::TimedOut),
         }
     }

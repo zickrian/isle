@@ -1750,6 +1750,8 @@ function remindersGroups(settings, window) {
     const main = new Adw.PreferencesGroup({title: 'Reminders'});
     main.add(switchRow(settings, 'online-tasks', 'Tasks from your accounts',
         'Google, Nextcloud and others in GNOME’s Online Accounts, beside your reminders'));
+    main.add(switchRow(settings, 'super-productivity', 'Super Productivity',
+        'Its projects beside your reminders, and the task it is timing on the closed island'));
     const lists = new Adw.PreferencesGroup({title: 'Task lists', visible: false});
     let rows = [];
     let sources = [];
@@ -1831,12 +1833,97 @@ function remindersGroups(settings, window) {
     });
     sync();
     const look = new Adw.PreferencesGroup();
-    look.add(choiceRow(settings, 'tasks-layout', 'Layout', 'Automatic: one list, or lists beside the tasks with several accounts',
+    look.add(choiceRow(settings, 'tasks-layout', 'Layout', 'Automatic: one list, or lists beside the tasks with several accounts or projects',
         [['auto', 'Automatic'], ['list', 'One list'], ['split', 'Lists and tasks'], ['cards', 'Cards']]));
     look.add(choiceRow(settings, 'tasks-show', 'Tasks to show', 'Today includes what is overdue, and reminders without a day',
         [['today', 'Today'], ['all', 'All']]));
     look.add(switchRow(settings, 'tasks-count', 'Count when closed', 'How many are left, beside the closed island’s clock'));
-    return [main, lists, look];
+    return [main, superProductivityGroup(settings, window), lists, look];
+}
+
+/** Super Productivity's access token, kept in the keyring, where isled reads it (its `tasks/sp/token.rs`): never in Isle's
+ * settings, which any app can read. */
+function superProductivityGroup(settings, window) {
+    const group = new Adw.PreferencesGroup({
+        title: 'Super Productivity',
+        description: 'In its Settings, under Misc, turn on the local REST API and copy the access token',
+    });
+    settings.bind('super-productivity', group, 'visible', Gio.SettingsBindFlags.GET);
+    let gone = false;
+    window.connect('close-request', () => {
+        gone = true;
+        return false;
+    });
+    // Asked for by itself: without libsecret's bindings the rest of Settings opens all the same.
+    import('gi://Secret').then(({default: Secret}) => {
+        if (gone)
+            return;
+        const item = {service: 'super-productivity'};
+        const schema = Secret.Schema.new('io.github.zickrian.isle.Token', Secret.SchemaFlags.NONE,
+            {service: Secret.SchemaAttributeType.STRING});
+        const row = new Adw.PasswordEntryRow({title: 'Access token', show_apply_button: true});
+        const say = title => window.add_toast(new Adw.Toast({title}));
+        const saved = new Adw.ActionRow({title: 'Access token saved', subtitle: 'In your keyring', visible: false});
+        const sync = there => {
+            saved.visible = there;
+            row.title = there ? 'Another access token' : 'Access token';
+        };
+        row.connect('apply', () => {
+            const token = row.text.trim();
+            // As isled takes it (its `is_token`).
+            if (!/^[!-~]{1,200}$/.test(token)) {
+                say('That is not an access token');
+                return;
+            }
+            Secret.password_store(schema, item, Secret.COLLECTION_DEFAULT, 'Isle: Super Productivity', token, null, (_source, result) => {
+                try {
+                    Secret.password_store_finish(result);
+                } catch (e) {
+                    console.warn(`Isle: could not save the access token: ${e.message}`);
+                    if (!gone)
+                        say('Your keyring did not save it');
+                    return;
+                }
+                if (gone)
+                    return;
+                row.text = '';
+                sync(true);
+            });
+        });
+        // Whether there is one, not what it is: nothing is unlocked for it.
+        const look = then => Secret.password_search(schema, item, Secret.SearchFlags.NONE, null, (_source, result) => {
+            try {
+                const there = Secret.password_search_finish(result).length > 0;
+                if (!gone) {
+                    sync(there);
+                    then?.(there);
+                }
+            } catch (e) {
+                console.warn(`Isle: could not ask the keyring for the access token: ${e.message}`);
+            }
+        });
+        saved.add_suffix(removeButton(() => Secret.password_clear(schema, item, null, (_source, result) => {
+            try {
+                Secret.password_clear_finish(result);
+            } catch (e) {
+                console.warn(`Isle: could not remove the access token: ${e.message}`);
+                if (!gone)
+                    say('Your keyring did not remove it');
+                return;
+            }
+            // One in a locked keyring stays, with no error.
+            if (!gone)
+                look(there => there && say('Unlock your keyring to remove it'));
+        }), 'Remove the access token'));
+        group.add(saved);
+        group.add(row);
+        look();
+    }).catch(e => {
+        console.warn(`Isle: no libsecret: ${e.message}`);
+        if (!gone)
+            group.add(new Adw.ActionRow({title: 'The access token can’t be saved', subtitle: 'Install libsecret’s GObject bindings, then open Settings again'}));
+    });
+    return group;
 }
 
 /** GNOME's World Clocks: the cities, each with its time and a remove button, and a search to add one. */

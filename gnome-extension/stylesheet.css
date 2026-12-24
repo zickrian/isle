@@ -211,6 +211,8 @@
 .isle-compact-counts { spacing: 4px; }
 .isle-compact-count { font-size: 13px; font-weight: 600; font-feature-settings: "tnum"; color: rgba(255, 255, 255, 0.85); }
 .isle-compact-large .isle-compact-count { font-size: 14.5px; }
+/* The task being timed, without an estimate to fill a ring toward. */
+.isle-compact-track-dot { width: 10px; height: 10px; }
 
 .isle-unseen-dot {
   width: 6px;
@@ -851,6 +853,7 @@
 .isle-task-from { font-size: 11.5px; color: rgba(255, 255, 255, 0.6); }
 .isle-task-due { font-size: 11.5px; font-weight: 500; font-feature-settings: "tnum"; color: rgba(255, 255, 255, 0.6); }
 .isle-reminder .isle-task-due { min-width: 60px; text-align: right; }
+.isle-reminder .isle-task-time { min-width: 0; color: #ffffff; }
 .isle-task-due.late { color: #ff6961; }
 .isle-reminder-remove.sure { color: #ffffff; background-color: #ff453a; }
 

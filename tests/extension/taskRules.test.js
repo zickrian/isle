@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {closedCount, drawn, dueLabel, groupsOf, layoutOf, mayChange, readable, shownTasks, target, withPending} from '../../gnome-extension/src/taskRules.js';
+import {closedCount, drawn, dueLabel, groupsOf, isSuperProductivity, layoutOf, listsOn, mayChange, outOfReach, readable, shownTasks, spentNow, stateWord,
+    target, trackedOf, withPending} from '../../gnome-extension/src/taskRules.js';
 
 const TODAY = '2026-12-24';
 const CAN = {add: true, complete: true, rename: true, remove: true};
@@ -143,4 +144,63 @@ test('a list\'s colour can be seen on black, and one that is none is grey', () =
     for (const bad of ['', 'red; background: url(x)', '#12345', null, undefined])
         assert.equal(readable(bad), '#c8c8cc');
     assert.equal(readable('#4285F4FF'), '#4285f4');
+});
+
+const SP = {account: 'Super Productivity', can: {...CAN, track: true}};
+const timing = (id, more = {}) => ({task: id, title: id, color: '#4285f4', spent_ms: 1000, estimate_ms: 0, at_ms: 5000, ...more});
+
+test('each source shows only while its own switch is on', () => {
+    const lists = [list('eds:a', []), list('sp:p', [], SP)];
+    const ids = on => listsOn(lists, on).map(({id}) => id);
+    assert.deepEqual(ids({accounts: true, superProductivity: true}), ['eds:a', 'sp:p']);
+    assert.deepEqual(ids({accounts: false, superProductivity: true}), ['sp:p']);
+    assert.deepEqual(ids({accounts: true, superProductivity: false}), ['eds:a']);
+    assert.deepEqual(listsOn(null, {accounts: true, superProductivity: true}), []);
+});
+
+test('Super Productivity\'s projects stand beside their tasks, once there are two', () => {
+    const projects = groupsOf([], [list('sp:a', [], SP), list('sp:b', [], SP)]);
+    assert.equal(layoutOf('auto', projects), 'split');
+    assert.equal(layoutOf('auto', projects.slice(1)), 'list');
+    assert.equal(layoutOf('list', projects), 'list');
+});
+
+test('the task being timed shows whatever its day', () => {
+    const groups = groupsOf([], [list('sp:a', [task('later', '2027-01-09'), task('timed')], {...SP, tracked: timing('timed')})]);
+    assert.deepEqual(titles(shownTasks(groups, {show: 'today', today: TODAY})), ['timed']);
+});
+
+test('the task being timed is told with its list\'s colour, and its time goes on', () => {
+    assert.equal(trackedOf([list('sp:a', [])]), null);
+    const tracked = trackedOf([list('eds:a', []), list('sp:a', [], {...SP, tracked: timing('t', {estimate_ms: 4000})})]);
+    assert.deepEqual([tracked.title, tracked.color], ['t', '#4285f4']);
+    assert.deepEqual(spentNow(tracked, 6000), {ms: 2000, share: 0.5});
+    // Past what was estimated the ring stays full; a clock put back takes no time off.
+    assert.deepEqual(spentNow(tracked, 60000), {ms: 56000, share: 1});
+    assert.deepEqual(spentNow(tracked, 1000), {ms: 1000, share: 0.25});
+    assert.equal(spentNow({...tracked, estimate_ms: 0}, 6000).share, null);
+});
+
+test('lists out of reach say why, Super Productivity\'s all as one', () => {
+    const why = (...lists) => outOfReach(groupsOf([], lists));
+    const down = (id, state, more = {}) => list(id, [], {state, ...more});
+    assert.equal(why(list('eds:a', []), down('eds:b', 'loading')), '');
+    assert.equal(why(down('eds:a', 'offline')), 'eds:a is out of reach');
+    assert.equal(why(down('eds:a', 'offline'), down('eds:b', 'offline')), '2 lists are out of reach');
+    assert.equal(why(down('eds:a', 'signed-out')), 'Sign in to eds:a@example.org again in Online Accounts');
+    assert.equal(why(down('eds:a', 'unavailable', {name: ''})), 'A list’s account was removed · turn it off in Settings');
+    assert.equal(why(down('sp:a', 'offline', SP), down('sp:b', 'offline', SP)), 'Super Productivity isn’t open, or its local REST API is off');
+    assert.equal(why(down('sp:a', 'signed-out', SP)), 'Paste Super Productivity’s access token in Isle’s Settings');
+    assert.equal(why(down('sp:a', 'locked', SP)), 'Unlock your keyring, which holds Super Productivity’s access token');
+    assert.equal(why(down('sp:a', 'unavailable', SP)), 'Super Productivity isn’t answering');
+    assert.equal(why(down('sp:a', 'offline', SP), down('eds:b', 'offline')), '2 lists are out of reach');
+    const [closed, signedOut, away] = groupsOf([], [down('sp:a', 'offline', SP), down('sp:b', 'signed-out', SP), down('eds:a', 'offline')]);
+    assert.deepEqual([closed, signedOut, away].map(stateWord), ['Closed', 'No token', 'Offline']);
+});
+
+test('Super Productivity is known by its app\'s id, however it was installed', () => {
+    for (const id of ['com.super_productivity.SuperProductivity.desktop', 'superproductivity.desktop', 'super-productivity_super-productivity.desktop', 'Super Productivity'])
+        assert.ok(isSuperProductivity(id), id);
+    for (const id of ['org.gnome.Nautilus.desktop', '', null, undefined])
+        assert.ok(!isSuperProductivity(id));
 });

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-import {LOCAL, groupsOf} from './taskRules.js';
+import {LOCAL, groupsOf, listsOn, trackedOf} from './taskRules.js';
 
 /** Today in local time, "YYYY-MM-DD". */
 export function today() {
@@ -19,8 +19,24 @@ export class TaskStore {
 
     /** Every list with its open tasks (see `groupsOf`). */
     groups() {
-        const {tasks, taskLists} = this._daemon.state;
-        return groupsOf(tasks ?? [], (this._settings.get_boolean('online-tasks') && taskLists) || []);
+        return groupsOf(this._daemon.state.tasks ?? [], this._lists);
+    }
+
+    /** Whether any list but this computer's is turned on. */
+    get online() {
+        return this._settings.get_boolean('online-tasks') || this._settings.get_boolean('super-productivity');
+    }
+
+    /** The task being timed, as `trackedOf` has it. */
+    get tracked() {
+        return trackedOf(this._lists);
+    }
+
+    get _lists() {
+        return listsOn(this._daemon.state.taskLists, {
+            accounts: this._settings.get_boolean('online-tasks'),
+            superProductivity: this._settings.get_boolean('super-productivity'),
+        });
     }
 
     /** What to show, as `shownTasks` takes it. */
@@ -55,6 +71,16 @@ export class TaskStore {
 
     remove(task) {
         return this._change(task.group, 'Remove', task.id);
+    }
+
+    /** Starts timing `task`, in place of any other. */
+    track(task) {
+        return this._change(task.group, 'StartTracking', task.id);
+    }
+
+    /** Stops timing `task`, if it still is being timed. */
+    stopTracking(task) {
+        return this._change(task.group, 'StopTracking', task.id);
     }
 
     /** Adds to list `group`, due on `day` where it takes one. */

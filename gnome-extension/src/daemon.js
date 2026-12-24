@@ -68,6 +68,11 @@ const INTERFACES = {
             <method name="Rename"><arg name="list" type="s" direction="in"/><arg name="task" type="s" direction="in"/><arg name="title" type="s" direction="in"/></method>
             <method name="Remove"><arg name="list" type="s" direction="in"/><arg name="task" type="s" direction="in"/></method>
             <method name="Refresh"/>
+            <method name="SetSuperProductivity"><arg name="on" type="b" direction="in"/></method>
+            <method name="SetWatching"><arg name="watching" type="b" direction="in"/></method>
+            <method name="Look"/>
+            <method name="StartTracking"><arg name="list" type="s" direction="in"/><arg name="task" type="s" direction="in"/></method>
+            <method name="StopTracking"><arg name="list" type="s" direction="in"/><arg name="task" type="s" direction="in"/></method>
             <signal name="Changed"/>`),
         // No property, which any program could read: `taskLists` is asked for as isled says it changed.
         properties: {},

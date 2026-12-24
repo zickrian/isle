@@ -94,3 +94,14 @@ test('turned off while the accounts answered, no list is chosen', async () => {
     await asking;
     assert.deepEqual(held['task-lists'], []);
 });
+
+test('a task is timed where it is kept', async () => {
+    const {tasks, calls} = store();
+    const [work] = tasks.groups();
+    await tasks.track(work.tasks[0]);
+    await tasks.stopTracking(work.tasks[0]);
+    assert.deepEqual(calls, [
+        ['onlineTasks', 'StartTracking', 'eds:a', 'u1'],
+        ['onlineTasks', 'StopTracking', 'eds:a', 'u1'],
+    ]);
+});

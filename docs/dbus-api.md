@@ -92,16 +92,22 @@ each is written.
 The open tasks of the online lists turned on in Settings (Google Tasks, Nextcloud, Microsoft To Do, GNOME's own),
 through Evolution Data Server: GNOME Online Accounts signs in, and isled never sees a password or token. Every method but
 `Sources` is GNOME Shell's alone (`AccessDenied` otherwise), and the tasks are no property, which any program on the bus could read.
-isled keeps no copy on disk. A list's id is its provider and that provider's own id, `eds:<source uid>`.
+isled keeps no copy on disk. A list's id is its provider and that provider's own id, `eds:<source uid>`. Super
+Productivity's projects are lists too, `sp:<project id>`, after the others, through its local REST API; its access token is
+read from the keyring and never comes this way.
 
 | Member | Signature | |
 |---|---|---|
 | `Sources() → s` | | The lists there are, `[{id, name, account, color, calendar, local}]`; `calendar` is one that is a calendar as well, `local` GNOME's own on this computer. Their names only: none is opened. The one method any program may call, as EDS itself tells any as much. Fails (Failed) while EDS can't be asked. |
 | `Suggest() → as` | | The lists worth turning on: not read only, nor a calendar or a list on this computer that holds no task. Opens each. Fails (Failed) when there is none and some could not be opened: ask again later. |
 | `SetLists(as lists)` | | Follows exactly these (50 at most), in this order; the extension sends it as it finds isled. Followed lists are live views, not polled. |
-| `Get() → s` | | `[{id, name, account, color, can: {add, complete, rename, remove}, state, tasks: [{id, title, due: {day, time}, recurring}]}]`, soonest due first. `state` is `loading`, `ready`, `offline`, `signed-out` or `unavailable`; `day` is `YYYY-MM-DD` and `time` `HH:MM` or null, in local time. At most 1,000 tasks a list; titles are cut to 500 characters, without control or direction marks. |
+| `Get() → s` | | `[{id, name, account, color, can: {add, complete, rename, remove, track}, state, tasks: [{id, title, due: {day, time}, recurring}], tracked: {task, title, color, spent_ms, estimate_ms, at_ms}}]`, soonest due first. `state` is `loading`, `ready`, `offline`, `signed-out`, `locked` (Super Productivity's token is in a locked keyring) or `unavailable`; `day` is `YYYY-MM-DD` and `time` `HH:MM` or null, in local time. At most 1,000 tasks a list; titles are cut to 500 characters, without control or direction marks. |
 | `Add(s list, s title, s due)` | | `due` is `YYYY-MM-DD` or `""`. Any change that takes longer than 20 seconds is answered with `org.freedesktop.DBus.Error.Timeout`, and may still go through: it is not to be sent again. |
 | `SetDone(s list, s task, b done)`, `Rename(s list, s task, s title)`, `Remove(s list, s task)` | | Changed in the account; everything Isle doesn't know in the task stays. Refused (Failed, in words to show) offline, on a read-only list, on a repeating task, and when it was changed elsewhere meanwhile. |
+| `SetSuperProductivity(b on)` | | Follows Super Productivity, or stops and forgets it; the extension sends it as it finds isled. Before any of its projects were read there is one list, `sp:not read`, telling its `state`: `offline` when it isn't open, `signed-out` without a token it takes. |
+| `SetWatching(b watching)` | | Whether the Reminders page is open: Super Productivity is asked every 5 seconds meanwhile. |
+| `Look()` | | Super Productivity was just opened, closed or used: it is asked once what is new. |
+| `StartTracking(s list, s task)`, `StopTracking(s list, s task)` | | Times a task, where `can.track`, or stops if it is still the one being timed; `tracked` then says which, its time so far as of `at_ms` (Unix time) and going up since, and its estimate (0: none). Starting is refused while another device times one. |
 | `Refresh()` | | Has the servers asked for news, at most once a minute; those of lists that fail, each time. |
 | `Changed()` | signal | `Get` has something new. Goes to every program, so it carries nothing. |
 

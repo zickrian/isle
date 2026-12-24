@@ -2,7 +2,11 @@
 // Copyright (C) 2026 zickrian
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
 
 /// agy's item: as agy 1.5 stores it.
 const AGY: [(&str, &str); 2] = [("service", "gemini"), ("username", "antigravity")];
@@ -49,35 +53,68 @@ pub async fn refresh() {
 /// Keeps what `agy` says true: asked now, and again whenever one of the keyring's items is added, changed or removed
 /// (agy signing in or out).
 pub async fn watch(bus: zbus::Connection) {
-    use futures_util::StreamExt;
-    let mut changes = Box::pin(changes(&bus).await);
-    ask(&bus).await;
-    while changes.next().await.is_some() {
+    let changes = Changes::of(&bus, &[ITEMS]).await;
+    loop {
         ask(&bus).await;
+        changes.next().await;
     }
 }
 
-/// Comes with each of the keyring's items added, changed or removed; nothing ever where that can't be heard.
-pub async fn changes(bus: &zbus::Connection) -> impl futures_util::Stream<Item = ()> + use<> {
-    use futures_util::StreamExt;
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface("org.freedesktop.Secret.Collection")
-        .build();
-    let changes = match rule {
-        Ok(rule) => zbus::MessageStream::for_match_rule(rule, bus, None)
-            .await
-            .ok(),
-        Err(_) => None,
-    };
-    futures_util::stream::iter(changes).flatten().map(drop)
+/// Tells of the keyring's items added, changed or removed.
+pub const ITEMS: &str = "org.freedesktop.Secret.Collection";
+/// Tells of a whole keyring made, unlocked, locked or removed.
+pub const KEYRINGS: &str = "org.freedesktop.Secret.Service";
+
+/// The keyring's signals, many at once as one. They are taken in as they come, whatever else goes on: left waiting,
+/// they would hold up all else on isled's bus, the answers to its own questions too.
+pub struct Changes {
+    came: Arc<Notify>,
+    listening: JoinHandle<()>,
+}
+
+impl Changes {
+    /// Listens to `interfaces` (`ITEMS`, `KEYRINGS`) from here on; never tells of one that can't be heard.
+    pub async fn of(bus: &zbus::Connection, interfaces: &[&'static str]) -> Self {
+        use futures_util::StreamExt;
+        let mut heard = Vec::new();
+        for interface in interfaces {
+            let rule = zbus::MatchRule::builder()
+                .msg_type(zbus::message::Type::Signal)
+                .interface(*interface)
+                .build();
+            if let Ok(rule) = rule
+                && let Ok(stream) = zbus::MessageStream::for_match_rule(rule, bus, None).await
+            {
+                heard.push(stream);
+            }
+        }
+        let came = Arc::<Notify>::default();
+        let tell = came.clone();
+        let listening = tokio::spawn(async move {
+            let mut heard = futures_util::stream::select_all(heard);
+            while heard.next().await.is_some() {
+                tell.notify_one();
+            }
+        });
+        Self { came, listening }
+    }
+
+    /// Waits for news since the last time.
+    pub async fn next(&self) {
+        self.came.notified().await;
+    }
+}
+
+impl Drop for Changes {
+    fn drop(&mut self) {
+        self.listening.abort();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::process::Stdio;
-    use std::sync::Arc;
 
     /// A keyring on a bus of the test's own: the items it holds (their attributes), and its collection's ItemCreated
     /// signal.

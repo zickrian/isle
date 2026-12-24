@@ -185,13 +185,15 @@ what it moves is on screen. It listens on this computer and sends nothing.
 ### Reminders
 
 On GNOME, the tasks of the accounts in GNOME's Settings → Online Accounts (Google, Nextcloud and others) can show beside
-your reminders.
+your reminders. So can the projects of [Super Productivity](https://super-productivity.com), with its timer.
 
 | Setting | What it does | Default |
 |---|---|---|
 | Tasks from your accounts | Shows the lists that can be changed; until it is on, Isle opens none | Off |
+| Super Productivity | Its projects and tasks, and the task it is timing on the closed island | Off |
+| Access token | Kept in your keyring; × removes it. In Super Productivity, under Settings → Misc, turn on the local REST API and copy its access token | None |
 | Task lists | A switch for each list. Calendars that may hold tasks too are behind Show | The lists Isle found |
-| Layout | Automatic is one list for one account, and lists beside the tasks for more; or One list, Lists and tasks, Cards | Automatic |
+| Layout | Automatic is one list for one account, and lists beside the tasks for more, or for several projects of Super Productivity; or One list, Lists and tasks, Cards | Automatic |
 | Tasks to show | Today (with what is overdue, and reminders without a day) or All; on the page, Home and the count | Today |
 | Count when closed | How many are left, on both sides of the closed island's clock, while nothing else shows there | Off |
 

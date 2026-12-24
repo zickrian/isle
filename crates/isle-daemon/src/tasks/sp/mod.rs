@@ -28,13 +28,16 @@ use zbus::Connection;
 use self::client::{PORT, Trouble};
 use super::hub::settle;
 use super::provider::{Provider, TaskError};
+use crate::assistant::keyring::{self, Changes};
 
 /// Asked this often with the page open.
 const OPEN: Duration = Duration::from_secs(5);
 /// And with a task being timed, for it to end or be another.
 const TIMING: Duration = Duration::from_secs(15);
-/// While it starts, asked after 2 s, 4 s, 8 s...: this many times.
+/// While it starts, or the keyring does, asked after 2 s, 4 s, 8 s...: this many times.
 const TRIES: u32 = 5;
+/// So many answers missed in a row change nothing on show: it was only slow.
+const PATIENCE: u32 = 2;
 /// The one list there is before any of its own were read. No project's id has a space.
 const ITSELF: &str = "not read";
 
@@ -113,6 +116,9 @@ impl SuperProductivity {
             let (stop, stopped) = oneshot::channel();
             known.stop = Some(stop);
             tokio::spawn(self.clone().follow(stopped));
+        } else {
+            // The page says so again once it is on.
+            self.0.watching.store(false, Ordering::Relaxed);
         }
         drop(known);
         self.0.changed.notify_one();
@@ -161,9 +167,10 @@ impl SuperProductivity {
         }
         if let Some((own, tracked)) = tracked {
             let id = Provider::SuperProductivity.list_id(&own);
-            // One in a project put away since is told all the same.
-            let at = lists.iter().position(|list| list.id == id).unwrap_or(0);
-            lists[at].tracked = Some(tracked);
+            let at = lists.iter().position(|list| list.id == id);
+            // One in a project put away since is told all the same, in no colour.
+            let color = at.map_or(String::new(), |at| lists[at].color.clone());
+            lists[at.unwrap_or(0)].tracked = Some(Tracked { color, ..tracked });
         }
         lists
     }
@@ -176,6 +183,7 @@ impl SuperProductivity {
             State::Ready => {}
             State::Offline => return Err(TaskError::NotOpen),
             State::SignedOut => return Err(TaskError::Token),
+            State::Locked => return Err(TaskError::Locked),
             State::Loading | State::Unavailable => return Err(TaskError::Failed),
         }
         let id = Provider::SuperProductivity.list_id(own);
@@ -187,31 +195,35 @@ impl SuperProductivity {
     }
 
     async fn follow(self, mut stop: oneshot::Receiver<()>) {
-        let mut keyring = Box::pin(crate::assistant::keyring::changes(&self.0.bus).await);
+        let keyring = Changes::of(&self.0.bus, &[keyring::ITEMS, keyring::KEYRINGS]).await;
         let mut whole = true;
         let mut tries = 0;
         loop {
+            // Stopped before all: another may follow already, and what comes is for it.
             let read = tokio::select! {
-                read = self.read(whole) => read,
+                biased;
                 _ = &mut stop => return,
+                read = self.read(whole) => read,
             };
             let pause = self.take(read, &mut tries);
             whole = tokio::select! {
+                biased;
+                _ = &mut stop => return,
                 () = self.0.look.notified() => {
                     tries = 0;
                     true
                 }
                 () = tokio::time::sleep(pause.unwrap_or_default()), if pause.is_some() => {
-                    // Timed with the page closed, only that is asked for.
-                    self.0.watching.load(Ordering::Relaxed)
+                    // Timed with the page closed, only that is asked for; all of it if the last answer was missed.
+                    tries > 0
+                        || self.0.watching.load(Ordering::Relaxed)
                         || lock(&self.0.known).now.state != State::Ready
                 }
-                // The token put there, replaced or taken away.
-                Some(()) = futures_util::StreamExt::next(&mut keyring) => {
+                // The token put there, replaced or taken away; or its keyring unlocked.
+                () = keyring.next() => {
                     *lock(&self.0.token) = None;
                     true
                 }
-                _ = &mut stop => return,
             };
         }
     }
@@ -225,13 +237,23 @@ impl SuperProductivity {
         let mut starts = false;
         match read {
             Ok(read) => {
+                let told = now.tracked.take();
                 now = read;
+                // Read again each few seconds: told again only if its time is another than the extension counts.
+                if let (Some((list, old)), Some((own, new))) = (told, &now.tracked)
+                    && list == *own
+                    && old.foretells(new)
+                {
+                    now.tracked = Some((list, old));
+                }
                 *tries = 0;
             }
+            Err(Trouble::Failed) if now.state == State::Ready && *tries < PATIENCE => starts = true,
             Err(trouble) => {
                 now.tracked = None;
                 now.state = match trouble {
                     Trouble::Token => State::SignedOut,
+                    Trouble::Locked => State::Locked,
                     Trouble::Closed => State::Offline,
                     Trouble::Starting => State::Loading,
                     Trouble::Gone | Trouble::Unsure | Trouble::Failed => State::Unavailable,
@@ -288,7 +310,7 @@ impl SuperProductivity {
         let token = match kept {
             Some(token) => token,
             None => {
-                let token = token::read(&self.0.bus).await.ok_or(Trouble::Token)?;
+                let token = token::read(&self.0.bus).await?;
                 *lock(&self.0.token) = Some(token.clone());
                 token
             }
@@ -361,7 +383,16 @@ impl SuperProductivity {
         self.change(Method::POST, &path, None).await
     }
 
-    pub async fn stop(&self) -> Result<(), TaskError> {
+    /// Stops timing `task`; one it has gone on to since is let be.
+    pub async fn stop(&self, task: &str) -> Result<(), TaskError> {
+        let status: Status = self.ask(Method::GET, "/status", None).await?;
+        if status
+            .tracked(0)
+            .is_none_or(|(_, tracked)| tracked.task != task)
+        {
+            self.look();
+            return Ok(());
+        }
         self.change(Method::POST, "/task-control/stop", None).await
     }
 }
@@ -380,6 +411,7 @@ impl From<Trouble> for TaskError {
         match trouble {
             Trouble::Closed | Trouble::Starting => Self::NotOpen,
             Trouble::Token => Self::Token,
+            Trouble::Locked => Self::Locked,
             Trouble::Gone => Self::Gone,
             Trouble::Unsure => Self::Unsure,
             Trouble::Failed => Self::Failed,
@@ -402,7 +434,9 @@ mod tests {
                 ["GET", "/status"] => {
                     json!({"currentTask": if timing { task } else { Value::Null }, "trackingOnOtherDevice": null})
                 }
-                ["GET", "/projects"] => json!([{"id": "p", "title": "Isle"}]),
+                ["GET", "/projects"] => {
+                    json!([{"id": "p", "title": "Isle", "theme": {"primary": "#112233"}}])
+                }
                 ["GET", "/tasks"] => json!([task, parent]),
                 ["GET", "/tasks/b"] => parent,
                 ["GET", "/tasks/a"] => task,
@@ -442,7 +476,11 @@ mod tests {
         let sp = on(&bus, app.port, Some("good")).await;
         let lists = once(&sp, |lists| lists[0].state == State::Ready).await;
         assert_eq!((lists[0].id.as_str(), lists[0].tasks.len()), ("sp:p", 2));
-        assert_eq!(lists[0].tracked.as_ref().unwrap().title, "Write");
+        let tracked = lists[0].tracked.as_ref().unwrap();
+        assert_eq!(
+            (tracked.title.as_str(), tracked.color.as_str()),
+            ("Write", "#112233")
+        );
         assert!(sp.may("p", |can| can.track).is_ok());
         assert_eq!(sp.may("other", |_| true), Err(TaskError::Gone));
         sp.turn(false);
@@ -471,14 +509,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn turned_off_and_on_again_it_is_not_still_watched() {
+        let bus = private_bus!();
+        let app = app(false);
+        let sp = on(&bus, app.port, Some("good")).await;
+        sp.watch(true);
+        sp.turn(false);
+        // The page closed meanwhile, with nothing to say of it.
+        sp.turn(true);
+        assert!(!sp.0.watching.load(Ordering::Relaxed));
+    }
+
+    #[tokio::test]
     async fn without_a_token_or_the_app_it_says_so() {
         let bus = private_bus!();
         let app = app(false);
         let sp = on(&bus, app.port, None).await;
-        let lists = once(&sp, |lists| lists[0].state == State::SignedOut).await;
+        // No keyring on this bus.
+        let lists = once(&sp, |lists| lists[0].state == State::Locked).await;
         assert_eq!(lists[0].name, "Super Productivity");
-        assert_eq!(sp.may(ITSELF, |_| true), Err(TaskError::Token));
+        assert_eq!(sp.may(ITSELF, |_| true), Err(TaskError::Locked));
         assert!(app.asked().is_empty());
+        let refuses = App::answering(401, r#"{"ok":false,"error":{"code":"UNAUTHORIZED"}}"#);
+        let sp = on(&bus, refuses.port, Some("old")).await;
+        once(&sp, |lists| lists[0].state == State::SignedOut).await;
+        assert_eq!(sp.may(ITSELF, |_| true), Err(TaskError::Token));
         // Nothing of ours listens on port 1.
         let sp = on(&bus, 1, Some("good")).await;
         once(&sp, |lists| lists[0].state == State::Offline).await;
@@ -488,7 +543,7 @@ mod tests {
     #[tokio::test]
     async fn changes_go_out_as_the_app_takes_them() {
         let bus = private_bus!();
-        let app = app(false);
+        let app = app(true);
         let sp = on(&bus, app.port, Some("good")).await;
         sp.add("p", "Call #mum +home", Some("2026-12-24"))
             .await
@@ -497,7 +552,7 @@ mod tests {
         sp.rename("a", "New").await.unwrap();
         sp.remove("a").await.unwrap();
         sp.start("a").await.unwrap();
-        sp.stop().await.unwrap();
+        sp.stop("a").await.unwrap();
         assert_eq!(sp.remove("b").await, Err(TaskError::Parent));
         assert_eq!(sp.start("../status").await, Err(TaskError::Gone));
         let changes: Vec<_> = app
@@ -533,5 +588,111 @@ mod tests {
         *lock(&sp.0.token) = Some(Secret::text("good"));
         assert_eq!(sp.start("a").await, Err(TaskError::Elsewhere));
         assert!(app.asked().iter().all(|request| request.starts_with("GET")));
+    }
+
+    #[tokio::test]
+    async fn one_answer_missed_takes_nothing_off_the_island() {
+        let bus = private_bus!();
+        let sp = SuperProductivity::at(1, bus.connect().await, Arc::default());
+        lock(&sp.0.known).stop = Some(oneshot::channel().0);
+        let tracked = Tracked {
+            task: "a".into(),
+            title: "Write".into(),
+            color: String::new(),
+            spent_ms: 0,
+            estimate_ms: 0,
+            at_ms: 0,
+        };
+        let now = Now {
+            state: State::Ready,
+            lists: Vec::new(),
+            tracked: Some(("p".into(), tracked)),
+        };
+        let mut tries = 0;
+        sp.take(Ok(now), &mut tries);
+        for (state, timed) in [
+            (State::Ready, true),
+            (State::Ready, true),
+            (State::Unavailable, false),
+        ] {
+            assert!(sp.take(Err(Trouble::Failed), &mut tries).is_some());
+            let known = lock(&sp.0.known).now.clone();
+            assert_eq!((known.state, known.tracked.is_some()), (state, timed));
+        }
+    }
+
+    #[tokio::test]
+    async fn only_the_task_it_was_asked_of_is_stopped() {
+        let bus = private_bus!();
+        let app = app(true);
+        let sp = on(&bus, app.port, Some("good")).await;
+        // Another is timed there by now.
+        sp.stop("b").await.unwrap();
+        assert!(
+            !app.asked()
+                .iter()
+                .any(|request| request.starts_with("POST"))
+        );
+        sp.stop("a").await.unwrap();
+        assert!(
+            app.asked()
+                .iter()
+                .any(|request| request.starts_with("POST /task-control/stop"))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_keyring_telling_much_at_once_does_not_hold_the_bus_up() {
+        let bus = private_bus!();
+        let sp = on(&bus, 1, None).await;
+        once(&sp, |lists| lists[0].state != State::Loading).await;
+        let other = bus.connect().await;
+        for _ in 0..300 {
+            other
+                .emit_signal(None::<&str>, "/x", keyring::ITEMS, "ItemChanged", &())
+                .await
+                .unwrap();
+        }
+        let asked = sp.0.bus.call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus"),
+            "GetId",
+            &(),
+        );
+        let answer = tokio::time::timeout(Duration::from_secs(3), asked).await;
+        assert!(answer.expect("no answer").is_ok());
+    }
+
+    #[tokio::test]
+    async fn lists_missed_once_are_read_again() {
+        let bus = private_bus!();
+        let reads = std::sync::atomic::AtomicUsize::new(0);
+        let app = App::with(move |request| {
+            let lists = request.starts_with("GET /tasks");
+            if lists && reads.fetch_add(1, Ordering::Relaxed) == 1 {
+                return (500, String::new(), String::new());
+            }
+            let data = if request.starts_with("GET /status") {
+                json!({})
+            } else {
+                json!([])
+            };
+            (
+                200,
+                String::new(),
+                json!({"ok": true, "data": data}).to_string(),
+            )
+        });
+        let sp = on(&bus, app.port, Some("good")).await;
+        once(&sp, |lists| lists[0].state == State::Ready).await;
+        sp.look();
+        tokio::time::sleep(Duration::from_millis(3000)).await;
+        let lists = app
+            .asked()
+            .iter()
+            .filter(|asked| asked.starts_with("GET /tasks"))
+            .count();
+        assert_eq!(lists, 3);
     }
 }

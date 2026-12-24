@@ -1026,6 +1026,26 @@ the lists that can be changed show, but for calendars and lists on this computer
   account was removed can be taken out in Settings. Home says why a tick there was refused, in the "+N more" line.
 - Two lists of one name ("My Tasks" of two Google accounts) show whose each is: "My Tasks · ana".
 
+*Super Productivity* (GNOME; `super-productivity`, off until turned on) joins them the same way, with a switch of its
+own: each of its projects is a list in the project's colour, and tasks in none are in "No project", which takes no new
+ones. With more than one project they stand beside the tasks. Isle asks its local REST API on this computer, with the
+access token pasted in Settings, which is kept in the keyring.
+
+- *Its timer*: ▶ on a row, on hover, or on a card, starts timing the task, in place of any other; the one being timed keeps ■ and its
+  time on show ("12:36 / 1:00:00" with an estimate), whatever day it is due. One timed on another of its devices is
+  left alone: Isle says to stop it there first.
+- *On the closed island*, while nothing else shows a sign there (a recording, a call, music, the timer, the unread dot):
+  a dot in the project's colour, or with an estimate a ring filling toward it and full past it; the title in the
+  clock's place; and the time on the right. Both sides are as wide, so the title stays in the middle. It takes the place
+  of the tasks left.
+- A task with subtasks is not deleted from Isle, as they would go with it.
+- *When it is asked*, as it tells of nothing by itself: every 5 s while the Reminders page is open; every 15 s, only for
+  what is being timed, while something is; as Home opens; as its app opens, closes or its window is left or come back to;
+  as something in the keyring changes; and after a change made here. At rest, never. While it starts, five more times in the first minute.
+- Closed, or its API off, its lists stay as they were, their rings faint, and the page says so. Without a token, or with
+  one it no longer takes, the page says to paste it in Settings; with the keyring locked, to unlock it. Isle never has the
+  system ask for that, or for a new keyring. One or two answers missed in a row change nothing on show.
+
 **Calendar** (title "Calendar"), as a calendar widget. Left: the
 month in red capitals with the year (click: back to today) and ‹ › to move
 between months; the week's day letters (from the locale's first weekday,

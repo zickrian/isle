@@ -55,6 +55,8 @@ pub enum State {
     Offline,
     /// Its account wants signing in to again.
     SignedOut,
+    /// What opens it is in a keyring that is locked, or isn't there.
+    Locked,
     Unavailable,
 }
 
@@ -79,10 +81,25 @@ pub struct TaskList {
 pub struct Tracked {
     pub task: String,
     pub title: String,
+    /// Its list's, as `TaskList::color`.
+    pub color: String,
     pub spent_ms: u64,
     /// 0 without one.
     pub estimate_ms: u64,
     pub at_ms: u64,
+}
+
+/// Two readings of one clock may be this far apart: the app counts by its own ticks.
+const DRIFT_MS: u64 = 2000;
+
+impl Tracked {
+    /// Whether `later` says nothing new: the same task, its time gone on as it was to.
+    pub fn foretells(&self, later: &Self) -> bool {
+        let by_now = self.spent_ms + later.at_ms.saturating_sub(self.at_ms);
+        (&self.task, &self.title, self.estimate_ms)
+            == (&later.task, &later.title, later.estimate_ms)
+            && by_now.abs_diff(later.spent_ms) <= DRIFT_MS
+    }
 }
 
 /// Why a typed title is refused.
@@ -297,5 +314,32 @@ mod tests {
             json["tasks"][0],
             serde_json::json!({"id": "a", "title": "Milk", "due": null, "recurring": false})
         );
+    }
+
+    #[test]
+    fn time_gone_on_as_foretold_is_no_news() {
+        let was = Tracked {
+            task: "a".into(),
+            title: "Write".into(),
+            color: String::new(),
+            spent_ms: 1000,
+            estimate_ms: 0,
+            at_ms: 50_000,
+        };
+        let now = |spent_ms, at_ms| Tracked {
+            spent_ms,
+            at_ms,
+            ..was.clone()
+        };
+        assert!(was.foretells(&now(16_000, 65_000)));
+        assert!(was.foretells(&now(14_500, 65_000)));
+        // Idle time taken off, or time added by hand.
+        assert!(!was.foretells(&now(2_000, 65_000)));
+        assert!(!was.foretells(&now(60_000, 65_000)));
+        let renamed = Tracked {
+            title: "Read".into(),
+            ..now(16_000, 65_000)
+        };
+        assert!(!was.foretells(&renamed));
     }
 }

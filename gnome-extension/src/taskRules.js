@@ -5,6 +5,8 @@
 
 /** This computer's own reminders, as a list among the online ones. */
 export const LOCAL = 'local';
+/** What the ids of Super Productivity's lists, its projects, start with. */
+const PROJECTS = 'sp:';
 export const LAYOUTS = ['list', 'split', 'cards'];
 /** The most the closed island counts to, and the most lists it shows a dot for. */
 const MOST = 99;
@@ -30,6 +32,34 @@ export function readable(color) {
     // Toward white by just what it lacks.
     const share = light < LIGHT ? (LIGHT - light) / (255 - light) : 0;
     return `#${rgb.map(part => Math.ceil(part + (255 - part) * share).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Those of isled's `lists` to show: the `accounts`', `superProductivity`'s, each by its own switch. */
+export function listsOn(lists, {accounts, superProductivity}) {
+    return (lists ?? []).filter(({id}) => (id.startsWith(PROJECTS) ? superProductivity : accounts));
+}
+
+/** Whether `id` is Super Productivity's as an app, from Flathub, a package or a snap; or its window's class, all an
+ * AppImage without an entry of its own has. */
+export function isSuperProductivity(id) {
+    return /super[-_ ]?productivity/i.test(id ?? '');
+}
+
+/** The task being timed in one of isled's `lists`, with its list's colour; or null. */
+export function trackedOf(lists) {
+    const list = lists.find(({tracked}) => tracked);
+    return list ? {...list.tracked, color: readable(list.tracked.color)} : null;
+}
+
+/** How long `tracked` was timed by `now`, and what `share` (0 to 1) of its estimate that is, null without one. */
+export function spentNow({spent_ms: spent, estimate_ms: estimate, at_ms: at}, now) {
+    const ms = spent + Math.max(0, now - at);
+    return {ms, share: estimate > 0 ? Math.min(1, ms / estimate) : null};
+}
+
+/** Whether `task` is the one being timed. */
+export function isTracked(task) {
+    return task.group.tracked?.task === task.id;
 }
 
 /** Every list with its open tasks: `lists` as isled has them, then this computer's `reminders` when there are any, or
@@ -75,7 +105,7 @@ export function shownTasks(groups, {show, today, picked = null}) {
     const group = groups.find(({id}) => id === picked);
     if (group)
         return [...group.tasks];
-    return groups.flatMap(({tasks}) => tasks).filter(task => show === 'all' || isForToday(task, today)).sort(byDue);
+    return groups.flatMap(({tasks}) => tasks).filter(task => show === 'all' || isForToday(task, today) || isTracked(task)).sort(byDue);
 }
 
 /** Those of `tasks` to draw, and how many are `left` out. */
@@ -89,16 +119,52 @@ export function withPending(groups, {show, today}) {
     return groups.map(group => ({group, count: shownTasks([group], {show, today}).length})).filter(({count}) => count);
 }
 
-/** How the page is laid out: as chosen in Settings, else one list for one account, or lists beside the tasks. */
+/** How the page is laid out: as chosen in Settings, else one list for one account, or lists beside the tasks for more
+ * accounts, or Super Productivity's projects. */
 export function layoutOf(chosen, groups) {
     if (groups.every(({id}) => id === LOCAL))
         return 'list';
     if (LAYOUTS.includes(chosen))
         return chosen;
+    if (groups.filter(({id}) => id.startsWith(PROJECTS)).length > 1)
+        return 'split';
     return new Set(groups.map(({id, account}) => (id === LOCAL ? LOCAL : `at ${account}`))).size > 1 ? 'split' : 'list';
 }
 
-/** Whether `group`'s tasks can be changed now, as far as `can` (add, complete, rename, remove) goes. */
+/** Whether `group` failed: not merely still loading. */
+function isOut({state}) {
+    return state !== 'ready' && state !== 'loading';
+}
+
+/** Why a list that is out shows no count, in a word or two. */
+export function stateWord({id, state}) {
+    if (id.startsWith(PROJECTS))
+        return {'signed-out': 'No token', locked: 'Locked', offline: 'Closed'}[state] ?? 'Offline';
+    return state === 'signed-out' ? 'Sign in' : 'Offline';
+}
+
+/** What to say of the lists that are out of reach; empty with none. */
+export function outOfReach(groups) {
+    const out = groups.filter(isOut);
+    const [first] = out;
+    if (!first)
+        return '';
+    // They fail together: one thing to say, not one a project.
+    if (out.every(({id}) => id.startsWith(PROJECTS))) {
+        return {
+            'signed-out': 'Paste Super Productivity’s access token in Isle’s Settings',
+            locked: 'Unlock your keyring, which holds Super Productivity’s access token',
+            offline: 'Super Productivity isn’t open, or its local REST API is off',
+        }[first.state] ?? 'Super Productivity isn’t answering';
+    }
+    if (first.gone)
+        return 'A list’s account was removed · turn it off in Settings';
+    if (first.state === 'signed-out' && !first.id.startsWith(PROJECTS))
+        return `Sign in to ${first.account} again in Online Accounts`;
+    return out.length > 1 ? `${out.length} lists are out of reach` : `${first.name} is out of reach`;
+}
+
+/** Whether `group`'s tasks can be changed now, as far as `can` (add, complete, rename, remove, track) goes. */
 export function allows(group, can) {
     return group.state === 'ready' && group.can[can];
 }

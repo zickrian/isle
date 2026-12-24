@@ -277,6 +277,9 @@ export const HomePage = GObject.registerClass({
     }
 
     onActivate() {
+        // It tells of nothing by itself.
+        if (this._settings.get_boolean('super-productivity') && this._shown.includes('reminders'))
+            this.daemon.attemptQuietly('onlineTasks', 'Look');
         const watched = {
             pomodoro: 'focus', tasks: 'reminders', taskLists: 'reminders', events: 'calendar',
             usage: 'usage', system: 'devices',

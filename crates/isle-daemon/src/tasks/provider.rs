@@ -70,6 +70,8 @@ pub enum TaskError {
     NotOpen,
     /// Super Productivity's access token is missing, or another by now.
     Token,
+    /// The keyring that holds that token is locked, or isn't there.
+    Locked,
     /// Another device is timing a task.
     Elsewhere,
     /// It has subtasks, which would be deleted with it.
@@ -91,6 +93,7 @@ impl TaskError {
             Self::TimedOut => "the list didn't answer · check Online Accounts",
             Self::NotOpen => "open Super Productivity, with its local REST API on",
             Self::Token => "paste Super Productivity's access token in Isle's Settings",
+            Self::Locked => "unlock your keyring, which holds Super Productivity's access token",
             Self::Elsewhere => "another device is timing a task · stop it there first",
             Self::Parent => "it has subtasks · delete it in Super Productivity",
             Self::Failed => "couldn't save · check the list's access",

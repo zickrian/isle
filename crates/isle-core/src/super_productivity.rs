@@ -99,6 +99,7 @@ impl Status {
         let tracked = Tracked {
             task: task.id.clone(),
             title: shown(&task.title),
+            color: String::new(),
             spent_ms: millis(task.time_spent),
             estimate_ms: millis(task.time_estimate),
             at_ms: now,
@@ -144,12 +145,16 @@ pub fn lists(projects: &[Project], items: &[Item], id: impl Fn(&str) -> String) 
         .iter()
         .filter(|item| !item.is_done && is_id(&item.id))
         .collect();
-    let mut lists: Vec<TaskList> = projects
+    let kept: Vec<&Project> = projects
         .iter()
         .filter(|project| !project.is_archived && is_id(&project.id))
         .filter(|project| {
             !project.is_hidden_from_menu || open.iter().any(|item| list_of(item) == project.id)
         })
+        .take(MAX_LISTS)
+        .collect();
+    let mut lists: Vec<TaskList> = kept
+        .iter()
         .map(|project| {
             let name = clean(&project.title, MAX_NAME);
             list(
@@ -160,13 +165,8 @@ pub fn lists(projects: &[Project], items: &[Item], id: impl Fn(&str) -> String) 
                 tasks(&open, |item| list_of(item) == project.id),
             )
         })
-        .take(MAX_LISTS)
         .collect();
-    let known = |item: &Item| {
-        projects
-            .iter()
-            .any(|project| !project.is_archived && project.id == list_of(item))
-    };
+    let known = |item: &Item| kept.iter().any(|project| project.id == list_of(item));
     let loose = tasks(&open, |item| !known(item));
     if !loose.is_empty() {
         // A task made there would go to whichever project Super Productivity has open.
@@ -419,5 +419,17 @@ mod tests {
         ] {
             assert_eq!(hex(bad), "", "{bad}");
         }
+    }
+
+    #[test]
+    fn past_the_most_lists_tasks_are_loose_not_lost() {
+        let projects: Vec<Project> = (0..MAX_LISTS + 2)
+            .map(|n| serde_json::from_value(json!({"id": format!("p{n}"), "title": "P"})).unwrap())
+            .collect();
+        let last = json!({"id": "a", "title": "Far", "projectId": format!("p{}", MAX_LISTS + 1)});
+        let made = lists(&projects, &readable(vec![last]), str::to_owned);
+        let loose = made.last().unwrap();
+        assert_eq!((loose.id.as_str(), loose.tasks.len()), (NO_PROJECT, 1));
+        assert_eq!(made.len(), MAX_LISTS + 1);
     }
 }
