@@ -19,6 +19,7 @@ mod share;
 mod shelf;
 mod store;
 mod system;
+mod tasks;
 mod todo;
 mod updates;
 mod uri;
@@ -42,6 +43,7 @@ use crate::reminders::RemindersService;
 use crate::share::ShareService;
 use crate::shelf::ShelfService;
 use crate::system::SystemService;
+use crate::tasks::TasksService;
 use crate::todo::TodoService;
 use crate::updates::UpdatesService;
 use crate::usage::UsageService;
@@ -151,6 +153,9 @@ async fn run() -> anyhow::Result<()> {
     server.at(OBJECT_PATH, media).await?;
     server.at(OBJECT_PATH, PomodoroService::load()).await?;
     server.at(OBJECT_PATH, TodoService::load()).await?;
+    server
+        .at(OBJECT_PATH, TasksService::new(session.clone()))
+        .await?;
     server.at(OBJECT_PATH, ShelfService::load()).await?;
     server.at(OBJECT_PATH, ShareService::default()).await?;
     server.at(OBJECT_PATH, ClipboardService::load()).await?;
@@ -196,6 +201,9 @@ async fn run() -> anyhow::Result<()> {
         }
     });
     tokio::spawn(todo::run(todo));
+    tokio::spawn(tasks::run(
+        server.interface::<_, TasksService>(OBJECT_PATH).await?,
+    ));
     tokio::spawn(app_usage::run(app_usage));
     tokio::spawn(assistant::run(assistant, own_data, assistant_commands));
     tokio::spawn(assistant::watch_keyring(session.clone()));

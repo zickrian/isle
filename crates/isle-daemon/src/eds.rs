@@ -36,7 +36,7 @@ pub const TIMED_OUT: &str = "timed out";
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// Adding an event waits this long for its server: given up on sooner, it may still arrive, and the
 /// event kept in Isle too would show twice.
-const CREATE_TIMEOUT: Duration = Duration::from_secs(30);
+pub const CREATE_TIMEOUT: Duration = Duration::from_secs(30);
 /// A calendar's server that doesn't take a connection within this counts as out of reach.
 const REACH_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -202,12 +202,13 @@ async fn proxied() -> bool {
 }
 
 /// Adds `ical` (one VEVENT or VTODO, as `kind` says) to `target`, unless its server is out of reach; `sending` is
-/// called as the server is handed it.
+/// called as the server is handed it, and `within` is how long to wait for its word then (`CREATE_TIMEOUT`).
 pub async fn create_object(
     bus: &Connection,
     kind: Kind,
     target: &Target,
     ical: &str,
+    within: Duration,
     sending: impl FnOnce(),
 ) -> Created {
     if !reachable(target).await {
@@ -235,7 +236,7 @@ pub async fn create_object(
             let objects = (vec![ical], 0u32);
             let create =
                 bus.call_method(Some(name), path, Some(CALENDAR), "CreateObjects", &objects);
-            match tokio::time::timeout(CREATE_TIMEOUT, create).await {
+            match tokio::time::timeout(within, create).await {
                 Ok(Ok(_)) => Created::Yes,
                 // Sent before, with no word back: it got there.
                 Ok(Err(err)) if is_cal_error(&err, CalError::AlreadyExists) => Created::Yes,
@@ -464,8 +465,34 @@ async fn writable(bus: &Connection, target: &Target) -> bool {
     answer.unwrap_or(true)
 }
 
+/// Whether `uid`'s account wants signing in to again, as EDS last found.
+pub async fn signed_out(bus: &Connection, uid: &str) -> bool {
+    timed(source_properties(bus)).await.is_ok_and(|sources| {
+        sources.iter().any(|source| {
+            text(source, "UID").as_deref() == Some(uid)
+                && text(source, "ConnectionStatus").as_deref() == Some("awaiting-credentials")
+        })
+    })
+}
+
 /// Every EDS source: its uid and its key file.
 async fn sources(bus: &Connection) -> zbus::Result<HashMap<String, String>> {
+    let sources = source_properties(bus).await?;
+    Ok(sources
+        .iter()
+        .filter_map(|source| Some((text(source, "UID")?, text(source, "Data")?)))
+        .collect())
+}
+
+/// A text property among `properties`.
+fn text(properties: &HashMap<String, OwnedValue>, name: &str) -> Option<String> {
+    <&str>::try_from(&**properties.get(name)?)
+        .ok()
+        .map(str::to_owned)
+}
+
+/// What EDS says of each of its sources.
+async fn source_properties(bus: &Connection) -> zbus::Result<Vec<HashMap<String, OwnedValue>>> {
     type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
     let objects: Objects = bus
         .call_method(
@@ -478,15 +505,9 @@ async fn sources(bus: &Connection) -> zbus::Result<HashMap<String, String>> {
         .await?
         .body()
         .deserialize()?;
-    let text = |value: Option<&OwnedValue>| {
-        value.and_then(|value| <&str>::try_from(&**value).ok().map(str::to_owned))
-    };
     Ok(objects
         .into_values()
-        .filter_map(|interfaces| {
-            let source = interfaces.get(SOURCE)?;
-            Some((text(source.get("UID"))?, text(source.get("Data"))?))
-        })
+        .filter_map(|mut interfaces| interfaces.remove(SOURCE))
         .collect())
 }
 

@@ -166,9 +166,15 @@ impl CalendarService {
                         now.sending = false;
                     }
                     let sending = || progress().sending = true;
-                    let created =
-                        eds::create_object(connection, eds::Kind::Events, &target, ical, sending)
-                            .await;
+                    let created = eds::create_object(
+                        connection,
+                        eds::Kind::Events,
+                        &target,
+                        ical,
+                        eds::CREATE_TIMEOUT,
+                        sending,
+                    )
+                    .await;
                     let mut now = progress();
                     if !matches!(created, eds::Created::Yes | eds::Created::Unsure) {
                         now.trying = None;
@@ -492,7 +498,17 @@ pub async fn send_waiting(own: InterfaceRef<CalendarService>, bus: zbus::Connect
         };
         let send = |target: &eds::Target, ical: String| {
             let (bus, target) = (bus.clone(), target.clone());
-            async move { eds::create_object(&bus, eds::Kind::Events, &target, &ical, || ()).await }
+            async move {
+                eds::create_object(
+                    &bus,
+                    eds::Kind::Events,
+                    &target,
+                    &ical,
+                    eds::CREATE_TIMEOUT,
+                    || (),
+                )
+                .await
+            }
         };
         for (id, sent) in send_round(&waiting, &targets, alert, &mut refusals, send).await {
             let emitter = own.signal_emitter().clone();
@@ -588,8 +604,8 @@ where
     settled
 }
 
-/// A new event's iCalendar uid.
-fn new_uid(now: Timestamp) -> String {
+/// A new event's or task's iCalendar uid.
+pub fn new_uid(now: Timestamp) -> String {
     format!("isle-{}-{}", now.as_nanosecond(), std::process::id())
 }
 

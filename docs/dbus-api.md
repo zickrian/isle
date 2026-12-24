@@ -87,6 +87,24 @@ each is written.
 | `SetDone(t id, b done)`, `Rename(t id, s title)`, `Remove(t id)`, `ClearDone()` | | Finished tasks are cleared at midnight. `Rename` refuses a title over 200 characters as `Add` does. |
 | `Items` | `s` | `[{id, title, done, done_at_ms}]`; `done_at_ms` is when the task was ticked off, or null. A longer title an older isled kept is shown cut to 200 characters, and kept whole. |
 
+## io.github.zickrian.isle.Tasks1
+
+The open tasks of the online lists turned on in Settings (Google Tasks, Nextcloud, Microsoft To Do, GNOME's own),
+through Evolution Data Server: GNOME Online Accounts signs in, and isled never sees a password or token. Every method is
+GNOME Shell's alone (`AccessDenied` otherwise), and the tasks are no property, which any program on the bus could read.
+isled keeps no copy on disk. A list's id is its provider and that provider's own id, `eds:<source uid>`.
+
+| Member | Signature | |
+|---|---|---|
+| `Sources() → s` | | The lists there are, `[{id, name, account, color, calendar}]`; `calendar` is one that is a calendar as well. Their names only: none is opened. Fails (Failed) while EDS can't be asked. |
+| `Suggest() → as` | | The lists worth turning on: not read only, nor a calendar that holds no task. Opens each. |
+| `SetLists(as lists)` | | Follows exactly these (50 at most), in this order; the extension sends it as it finds isled. Followed lists are live views, not polled. |
+| `Get() → s` | | `[{id, name, account, color, can: {add, complete, rename, remove}, state, tasks: [{id, title, due: {day, time}, recurring}]}]`, soonest due first. `state` is `loading`, `ready`, `offline`, `signed-out` or `unavailable`; `day` is `YYYY-MM-DD` and `time` `HH:MM` or null, in local time. At most 1,000 tasks a list; titles are cut to 500 characters, without control or direction marks. |
+| `Add(s list, s title, s due)` | | `due` is `YYYY-MM-DD` or `""`. With no answer in 30 seconds it fails saying the task may still have been added, and is not sent again. |
+| `SetDone(s list, s task, b done)`, `Rename(s list, s task, s title)`, `Remove(s list, s task)` | | Changed in the account; everything Isle doesn't know in the task stays. Refused (Failed, in words to show) offline, on a read-only list, on a repeating task, and when it was changed elsewhere meanwhile. |
+| `Refresh()` | | Has the servers asked for news, at most once a minute. |
+| `Changed()` | signal | `Get` has something new. Goes to every program, so it carries nothing. |
+
 ## io.github.zickrian.isle.Calendar1
 
 Isle's own calendar events, kept in `~/.local/share/isle/calendar.json`.
