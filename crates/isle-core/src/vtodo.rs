@@ -95,6 +95,7 @@ fn lines(object: &str) -> Result<Vec<Line<'_>>, VtodoError> {
     // The components open round the line, and how many there are round the task.
     let mut open: Vec<String> = Vec::new();
     let mut task_at = None;
+    let mut ended = false;
     let mut found = 0;
     let mut task = Vec::new();
     for mut line in joined {
@@ -107,13 +108,15 @@ fn lines(object: &str) -> Result<Vec<Line<'_>>, VtodoError> {
             }
             open.push(component);
         }
-        let inside = task_at.is_some_and(|at| open.len() > at);
-        line.own = task_at.is_some_and(|at| open.len() == at + 1);
+        // What comes after it in its calendar (a time zone, say) is none of its own.
+        let inside = !ended && task_at.is_some_and(|at| open.len() > at);
+        line.own = inside && task_at.is_some_and(|at| open.len() == at + 1);
         if name == "END" && open.pop() != Some(line.value().trim().to_ascii_uppercase()) {
             return Err(VtodoError::NotOne);
         }
         if inside {
             task.push(line);
+            ended = task_at.is_some_and(|at| open.len() == at);
         }
     }
     let has_uid = task
@@ -138,7 +141,7 @@ pub fn read(object: &str) -> Result<Vtodo, VtodoError> {
     for line in lines(object)?.iter().filter(|line| line.own) {
         let value = line.value();
         match line.name().as_str() {
-            "UID" => value.trim().clone_into(&mut task.uid),
+            "UID" => task.uid = unescape(value.trim()),
             "SUMMARY" => task.title = unescape(value),
             "STATUS" => {
                 let status = value.trim();
@@ -323,6 +326,22 @@ fn push(object: &mut String, line: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_follows_the_task_is_none_of_its_own() {
+        let object = "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:mine\r\nSUMMARY:Mine\r\nEND:VTODO\r\n\
+                      BEGIN:VEVENT\r\nUID:other\r\nSUMMARY:Other\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT\r\n\
+                      END:VCALENDAR\r\n";
+        let task = read(object).unwrap();
+        assert_eq!((task.uid.as_str(), task.title.as_str()), ("mine", "Mine"));
+        assert!(!task.recurring);
+    }
+
+    #[test]
+    fn a_uid_reads_as_it_was_before_it_was_written() {
+        let made = create("list,42;a\\b", "x", None, "20261224T000000Z");
+        assert_eq!(read(&made).unwrap().uid, "list,42;a\\b");
+    }
 
     const STAMP: &str = "20261224T150000Z";
     const PLAIN: &str = "BEGIN:VTODO\r\nUID:abc\r\nSUMMARY:Buy milk\\, eggs\r\nDUE;VALUE=DATE:20261224\r\nSTATUS:NEEDS-ACTION\r\nEND:VTODO\r\n";

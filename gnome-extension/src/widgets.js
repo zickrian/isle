@@ -125,6 +125,12 @@ export function label(text, styleClass, props = {}) {
     return made;
 }
 
+/** A small dot in a list's `color` (from `readable`, so fit for a style). */
+export function listDot(color, size = 8) {
+    return new St.Widget({style_class: 'isle-list-dot', y_align: Clutter.ActorAlign.CENTER,
+        style: `width: ${size}px; height: ${size}px; background-color: ${color};`});
+}
+
 /** Its wrapping, ellipsizing label (aligned FILL) no taller than `lines` lines: given that height, Pango ends the last
  * in "…". */
 export const Lines = GObject.registerClass(

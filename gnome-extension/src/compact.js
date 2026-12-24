@@ -18,9 +18,11 @@ import * as Cava from './cava.js';
 import {listener} from './cavaCore.js';
 import * as Playback from './playback.js';
 import * as Theme from './theme.js';
+import {closedCount} from './taskRules.js';
+import {TaskStore, today} from './taskStore.js';
 import {watchClock} from './wallClock.js';
 import {leftOf} from './timerRules.js';
-import {Art, Bars, PrivacyDots, RecordingDot, Ring, icon, restsAt} from './widgets.js';
+import {Art, Bars, PrivacyDots, RecordingDot, Ring, icon, listDot, restsAt} from './widgets.js';
 
 /** Sizes hanging below the top bar, and inside it with smaller text, in CSS pixels. `clock` is the island with
  * nothing beside the clock. Every sign is the height of the line of the time beside it (17 px type), on its centre
@@ -258,6 +260,12 @@ export const CompactView = GObject.registerClass({
         this._trail.add_child(this._privacyDots);
         this._bars = new Bars({height: 14});
         // The timer alone: the time left on the right ("17:32"), in its colour, as the ring on the left runs down.
+        /** The tasks left, a side each (see `closedCount`). */
+        this._tasks = new TaskStore(daemon, settings);
+        this._countLeft = new St.BoxLayout({style_class: 'isle-compact-counts', y_align: Clutter.ActorAlign.CENTER});
+        this._countRight = new St.BoxLayout({style_class: 'isle-compact-counts', y_align: Clutter.ActorAlign.CENTER,
+            x_align: Clutter.ActorAlign.END});
+        this._counted = null;
         this._countdown = new St.Label({style_class: 'isle-compact-countdown', y_align: Clutter.ActorAlign.CENTER});
         this._countdown.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
         // At the island's end, its ink as far in as the ring's opposite (see `InkEndLayout`).
@@ -293,9 +301,12 @@ export const CompactView = GObject.registerClass({
         row.add_child(this._tertiary);
 
         this._daemonChanged = daemon.connect('changed', (_daemon, key) => {
-            if (['nowPlaying', 'pomodoro', 'share'].includes(key))
+            if (['nowPlaying', 'pomodoro', 'share'].includes(key) ||
+                (['tasks', 'taskLists'].includes(key) && this._settings.get_boolean('tasks-count')))
                 this._refresh();
         });
+        for (const key of ['tasks-count', 'tasks-show', 'online-tasks'])
+            settings.connectObject(`changed::${key}`, () => this._refresh(), this);
         settings.connectObject('changed::standalone-island', () => this._refresh(), this);
         this._settingsChanged = settings.connect('changed::privacy-indicators', () => this._refresh());
         this._songChanged = settings.connect('changed::compact-song-title', () => this._refresh());
@@ -752,9 +763,6 @@ export const CompactView = GObject.registerClass({
         let left = {recording: this._recordingDot, call: this._callSign, music: this._art, timer: this._ring}[primary] ?? null;
         if (!left && this._unseen)
             left = this._dot;
-        if (this._lead.child !== left)
-            this._swap(this._lead, left);
-        this._lead.visible = Boolean(left);
         // Right: isled down, or the assistant at work, alone; else a call's muted microphone, then the next two
         // activities' signs (the song's bars before the timer's, beside its cover), or with none what goes with the
         // first (the song's bars, the timer's minutes left).
@@ -774,6 +782,18 @@ export const CompactView = GObject.registerClass({
         this._assistant.alive = right[0] === this._assistant;
         if (this._isServiceDown)
             right = [this._serviceDown];
+        // The tasks left, beside the clock alone: whatever else shows a sign comes before them.
+        if (!left && !right.length && !activities.length && !Object.values(dots).some(Boolean) && this._settings.get_boolean('tasks-count'))
+            this._countTasks();
+        else
+            this._counted = null;
+        if (this._counted) {
+            left = this._countLeft;
+            right = [this._countRight];
+        }
+        if (this._lead.child !== left)
+            this._swap(this._lead, left);
+        this._lead.visible = Boolean(left);
         this._privacyDots.update(dots);
         this._putIn(this._secondary, secondary);
         this._putIn(this._tertiary, tertiary);
@@ -998,10 +1018,34 @@ export const CompactView = GObject.registerClass({
         this._later('recording', 1000 - (elapsedMs % 1000) + 10, () => this._tickRecording());
     }
 
+    /** Fills the count's two sides, `_counted` null with nothing left to do. */
+    _countTasks() {
+        const counted = closedCount(this._tasks.groups(), this._tasks.view);
+        const key = JSON.stringify(counted);
+        if (counted && key !== this._countShown) {
+            this._countShown = key;
+            for (const [box, {dots, text}, end] of [[this._countLeft, counted.left, false], [this._countRight, counted.right, true]]) {
+                box.destroy_all_children();
+                const parts = dots.map(color => listDot(color, dots.length > 1 ? 6 : 8));
+                if (text)
+                    parts.push(new St.Label({text, style_class: 'isle-compact-count', y_align: Clutter.ActorAlign.CENTER}));
+                // Mirrored on the right: its dot at the island's end, as the left one is at its start.
+                for (const part of end ? parts.reverse() : parts)
+                    box.add_child(part);
+            }
+        }
+        this._counted = counted;
+    }
+
     /** Sets the clock's text; `watchClock` calls it again as the minute changes. */
     _tickClock() {
         const before = `${this._clockTime.text}${this._meridiem.text}`;
         const dateBefore = this._clockDate.text;
+        // Past midnight other tasks are due today.
+        const day = today();
+        if (this._day && day !== this._day && this._settings.get_boolean('tasks-count'))
+            this._refresh();
+        this._day = day;
         const {time, meridiem} = Format.clockParts();
         this._clockTime.text = time;
         this._meridiem.text = meridiem;
@@ -1056,7 +1100,7 @@ export const CompactView = GObject.registerClass({
         this._call.disconnect(this._callChanged);
         // Slots may hold actors that are not currently children. (The call's length before its sign, which may hold it.)
         for (const actor of [this._ring, this._art, this._dot, this._recordingDot, this._bars, this._callTime, this._callSign, this._micOff, this._assistant, this._serviceDown,
-            this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt, this._minutes]) {
+            this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt, this._minutes, this._countLeft, this._countRight]) {
             if (!actor.get_parent())
                 actor.destroy();
         }

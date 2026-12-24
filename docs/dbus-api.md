@@ -90,19 +90,19 @@ each is written.
 ## io.github.zickrian.isle.Tasks1
 
 The open tasks of the online lists turned on in Settings (Google Tasks, Nextcloud, Microsoft To Do, GNOME's own),
-through Evolution Data Server: GNOME Online Accounts signs in, and isled never sees a password or token. Every method is
-GNOME Shell's alone (`AccessDenied` otherwise), and the tasks are no property, which any program on the bus could read.
+through Evolution Data Server: GNOME Online Accounts signs in, and isled never sees a password or token. Every method but
+`Sources` is GNOME Shell's alone (`AccessDenied` otherwise), and the tasks are no property, which any program on the bus could read.
 isled keeps no copy on disk. A list's id is its provider and that provider's own id, `eds:<source uid>`.
 
 | Member | Signature | |
 |---|---|---|
-| `Sources() → s` | | The lists there are, `[{id, name, account, color, calendar}]`; `calendar` is one that is a calendar as well. Their names only: none is opened. Fails (Failed) while EDS can't be asked. |
-| `Suggest() → as` | | The lists worth turning on: not read only, nor a calendar that holds no task. Opens each. |
+| `Sources() → s` | | The lists there are, `[{id, name, account, color, calendar, local}]`; `calendar` is one that is a calendar as well, `local` GNOME's own on this computer. Their names only: none is opened. The one method any program may call, as EDS itself tells any as much. Fails (Failed) while EDS can't be asked. |
+| `Suggest() → as` | | The lists worth turning on: not read only, nor a calendar or a list on this computer that holds no task. Opens each. |
 | `SetLists(as lists)` | | Follows exactly these (50 at most), in this order; the extension sends it as it finds isled. Followed lists are live views, not polled. |
 | `Get() → s` | | `[{id, name, account, color, can: {add, complete, rename, remove}, state, tasks: [{id, title, due: {day, time}, recurring}]}]`, soonest due first. `state` is `loading`, `ready`, `offline`, `signed-out` or `unavailable`; `day` is `YYYY-MM-DD` and `time` `HH:MM` or null, in local time. At most 1,000 tasks a list; titles are cut to 500 characters, without control or direction marks. |
-| `Add(s list, s title, s due)` | | `due` is `YYYY-MM-DD` or `""`. With no answer in 30 seconds it fails saying the task may still have been added, and is not sent again. |
+| `Add(s list, s title, s due)` | | `due` is `YYYY-MM-DD` or `""`. Any change that takes longer than 20 seconds is answered with `org.freedesktop.DBus.Error.Timeout`, and may still go through: it is not to be sent again. |
 | `SetDone(s list, s task, b done)`, `Rename(s list, s task, s title)`, `Remove(s list, s task)` | | Changed in the account; everything Isle doesn't know in the task stays. Refused (Failed, in words to show) offline, on a read-only list, on a repeating task, and when it was changed elsewhere meanwhile. |
-| `Refresh()` | | Has the servers asked for news, at most once a minute. |
+| `Refresh()` | | Has the servers asked for news, at most once a minute; those of lists that fail, each time. |
 | `Changed()` | signal | `Get` has something new. Goes to every program, so it carries nothing. |
 
 ## io.github.zickrian.isle.Calendar1

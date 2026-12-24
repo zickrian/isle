@@ -934,6 +934,7 @@ mod tests {
             account: "me".into(),
             color: String::new(),
             server: None,
+            local: false,
         }
     }
 

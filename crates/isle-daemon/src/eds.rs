@@ -30,8 +30,14 @@ const OPERATION_CONFLICT_FAIL: u32 = 1;
 const OPERATION_NO_INVITATIONS: u32 = 1 << 4;
 /// Why a calendar that only reads refuses a change, as the island shows it.
 pub const READ_ONLY: &str = "this calendar is read only";
+/// The account's server is out of reach: EDS would keep the change and send it some time later.
+pub const OFFLINE: &str = "offline";
 /// Why a step that ran out of time failed.
 pub const TIMED_OUT: &str = "timed out";
+/// A change was sent, and no word came back.
+pub const UNSURE: &str = "no answer yet · it may still go through";
+/// A change waits this long for its server's word.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Each step (opening a calendar can reach its server) gives up after this.
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// Adding an event waits this long for its server: given up on sooner, it may still arrive, and the
@@ -111,6 +117,9 @@ pub struct Target {
     /// Its server's host and port, to tell whether it can be reached; none for one on this computer.
     #[serde(skip)]
     pub server: Option<(String, u16)>,
+    /// GNOME's own, in no account.
+    #[serde(skip)]
+    pub local: bool,
 }
 
 /// `step`, or an error once it has taken `TIMEOUT`.
@@ -118,6 +127,13 @@ pub async fn timed<T>(step: impl Future<Output = zbus::Result<T>>) -> zbus::Resu
     tokio::time::timeout(TIMEOUT, step)
         .await
         .unwrap_or_else(|_| Err(zbus::Error::Failure(TIMED_OUT.into())))
+}
+
+/// A change's own call: out of time, it may still be made, which is not to have failed.
+async fn sent<T>(change: impl Future<Output = zbus::Result<T>>) -> zbus::Result<T> {
+    tokio::time::timeout(WRITE_TIMEOUT, change)
+        .await
+        .unwrap_or_else(|_| Err(zbus::Error::Failure(UNSURE.into())))
 }
 
 /// Opens the calendar `source` for isled: its object path and bus name.
@@ -287,6 +303,9 @@ pub async fn change_object<E: From<zbus::Error>>(
         if !flag(bus, name, path, "Writable").await? {
             return Err(zbus::Error::Failure(READ_ONLY.into()).into());
         }
+        if kind == Kind::Tasks && !flag(bus, name, path, "Online").await? {
+            return Err(zbus::Error::Failure(OFFLINE.into()).into());
+        }
         let object: String =
             timed(bus.call_method(Some(name), path, calendar, "GetObject", &(uid, "")))
                 .await?
@@ -296,10 +315,10 @@ pub async fn change_object<E: From<zbus::Error>>(
         let flags = OPERATION_CONFLICT_FAIL | OPERATION_NO_INVITATIONS;
         if let Some(updated) = change(&object)? {
             let args = (vec![component(&updated, kind)], "this", flags);
-            timed(bus.call_method(Some(name), path, calendar, "ModifyObjects", &args)).await?;
+            sent(bus.call_method(Some(name), path, calendar, "ModifyObjects", &args)).await?;
         } else {
             let args = (vec![(uid, "")], "this", flags);
-            timed(bus.call_method(Some(name), path, calendar, "RemoveObjects", &args)).await?;
+            sent(bus.call_method(Some(name), path, calendar, "RemoveObjects", &args)).await?;
         }
         Ok(())
     }
@@ -434,27 +453,7 @@ async fn writable(bus: &Connection, target: &Target) -> bool {
     let Ok((path, name)) = timed(open_calendar(bus, uid)).await else {
         return true;
     };
-    let mut answer = flag(bus, &name, &path, "Writable").await.ok();
-    // Not open yet, a calendar reads as read only until it is.
-    if answer == Some(false) {
-        let open = bus.call_method(
-            Some(name.as_str()),
-            path.as_str(),
-            Some(CALENDAR),
-            "Open",
-            &(),
-        );
-        answer = None;
-        if reachable(target).await && timed(open).await.is_ok() {
-            for _ in 0..SETTLE_TRIES {
-                answer = flag(bus, &name, &path, "Writable").await.ok();
-                if answer != Some(false) {
-                    break;
-                }
-                tokio::time::sleep(SETTLE_STEP).await;
-            }
-        }
-    }
+    let answer = settled_writable(bus, target, &name, &path).await;
     close_calendar(bus, &path, &name, uid).await;
     if let Some(answer) = answer {
         WRITABLE
@@ -465,14 +464,74 @@ async fn writable(bus: &Connection, target: &Target) -> bool {
     answer.unwrap_or(true)
 }
 
-/// Whether `uid`'s account wants signing in to again, as EDS last found.
-pub async fn signed_out(bus: &Connection, uid: &str) -> bool {
-    timed(source_properties(bus)).await.is_ok_and(|sources| {
-        sources.iter().any(|source| {
-            text(source, "UID").as_deref() == Some(uid)
-                && text(source, "ConnectionStatus").as_deref() == Some("awaiting-credentials")
-        })
-    })
+/// Whether the calendar or list opened at `path` can be changed, or `None` when that can't be told now.
+pub async fn settled_writable(
+    bus: &Connection,
+    target: &Target,
+    name: &str,
+    path: &str,
+) -> Option<bool> {
+    let writable = || async { flag(bus, name, path, "Writable").await.ok() };
+    let mut answer = writable().await;
+    // Not open yet, a calendar reads as read only until it is.
+    if answer == Some(false) {
+        let open = bus.call_method(Some(name), path, Some(CALENDAR), "Open", &());
+        answer = None;
+        if reachable(target).await && timed(open).await.is_ok() {
+            for _ in 0..SETTLE_TRIES {
+                answer = writable().await;
+                if answer != Some(false) {
+                    break;
+                }
+                tokio::time::sleep(SETTLE_STEP).await;
+            }
+        }
+    }
+    answer
+}
+
+/// How a source's account stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Account {
+    /// There is no such source (any more).
+    Missing,
+    /// It wants signing in to again.
+    SignedOut,
+    Fine,
+}
+
+/// How `uid`'s account stands, as EDS last found; `Fine` when it can't say.
+pub async fn account(bus: &Connection, uid: &str) -> Account {
+    let Ok(sources) = timed(source_properties(bus)).await else {
+        return Account::Fine;
+    };
+    let mut found = sources
+        .iter()
+        .filter(|source| text(source, "UID").as_deref() == Some(uid));
+    match found.next().map(|source| text(source, "ConnectionStatus")) {
+        None => Account::Missing,
+        Some(Some(status)) if status == "awaiting-credentials" => Account::SignedOut,
+        Some(_) => Account::Fine,
+    }
+}
+
+/// Calls `say` whenever the desktop's accounts change (one added, removed or signed in to), until the bus goes.
+pub async fn accounts_changed(bus: &Connection, say: impl Fn()) -> zbus::Result<()> {
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(SOURCES)?
+        .path_namespace(SOURCES_PATH)?
+        .build();
+    let mut changes = zbus::MessageStream::for_match_rule(rule, bus, None).await?;
+    while futures_util::StreamExt::next(&mut changes).await.is_some() {
+        // An account comes with all its lists at once, and connecting takes several steps: told once.
+        while tokio::time::timeout(SETTLE_STEP, futures_util::StreamExt::next(&mut changes))
+            .await
+            .is_ok_and(|change| change.is_some())
+        {}
+        say();
+    }
+    Ok(())
 }
 
 /// Every EDS source: its uid and its key file.
@@ -615,6 +674,7 @@ fn targets(sources: &HashMap<String, String>, kind: Kind) -> Vec<Target> {
                 color: value(file, group, "Color").to_owned(),
                 server: (!host.is_empty())
                     .then(|| (host.to_owned(), if port == 0 { 443 } else { port })),
+                local: backend == "local",
             })
         })
         .collect();
@@ -702,6 +762,7 @@ mod tests {
                 account: "someone@gmail.com".into(),
                 color: "#9fe1e7".into(),
                 server: Some(("apidata.googleusercontent.com".into(), 443)),
+                local: false,
             }]
         );
     }
@@ -828,6 +889,7 @@ mod tests {
             account: "me".into(),
             color: String::new(),
             server: Some(("127.0.0.1".into(), port)),
+            local: false,
         };
         // A port just let go may be taken at once by another test running beside this one: tried on another.
         let mut target = at(0);

@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 zickrian
+
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+
+import {closedCount, drawn, dueLabel, groupsOf, layoutOf, mayChange, readable, shownTasks, target, withPending} from '../../gnome-extension/src/taskRules.js';
+
+const TODAY = '2026-12-24';
+const CAN = {add: true, complete: true, rename: true, remove: true};
+const local = (...titles) => titles.map((title, at) => ({id: at + 1, title, done: false}));
+const task = (id, day = null, more = {}) => ({id, title: id, due: day && {day, time: null}, recurring: false, ...more});
+const list = (id, tasks, more = {}) => ({id, name: id, account: `${id}@example.org`, color: '#4285f4', can: CAN, state: 'ready', tasks, ...more});
+const titles = tasks => tasks.map(({title}) => title);
+
+test('this computer\'s reminders are a list only while there are any beside online ones', () => {
+    assert.deepEqual(groupsOf([], []).map(({id}) => id), ['local']);
+    assert.deepEqual(groupsOf(local('Water'), []).map(({id}) => id), ['local']);
+    assert.deepEqual(groupsOf([], [list('eds:a', [])]).map(({id}) => id), ['eds:a']);
+    assert.deepEqual(groupsOf([{id: 1, title: 'Done', done: true}], [list('eds:a', [])]).map(({id}) => id), ['eds:a']);
+    assert.deepEqual(groupsOf(local('Water'), [list('eds:a', [])]).map(({id}) => id), ['eds:a', 'local']);
+});
+
+test('lists of one name are told apart by their account, and one that is gone says so', () => {
+    const named = (id, name, account) => list(id, [], {name, account});
+    const names = groupsOf([], [named('eds:a', 'Tasks', 'ana@example.org'), named('eds:b', 'Tasks', 'bo@example.org'), named('eds:c', 'Work', 'x'),
+        named('eds:d', '', '')]).map(({name}) => name);
+    assert.deepEqual(names, ['Tasks · ana', 'Tasks · bo', 'Work', 'Removed list']);
+});
+
+test('a task\'s key is its own even when two lists use one id', () => {
+    const groups = groupsOf(local('x'), [list('eds:a', [task('1')]), list('eds:b', [task('1')])]);
+    assert.equal(new Set(groups.flatMap(({tasks}) => tasks.map(({key}) => key))).size, 3);
+});
+
+test('today is what is due by now, and this computer\'s reminders, which have no day', () => {
+    const groups = groupsOf(local('Water'), [
+        list('eds:a', [task('late', '2026-12-20'), task('tomorrow', '2026-12-25'), task('someday')]),
+        list('eds:b', [task('now', TODAY)]),
+    ]);
+    assert.deepEqual(titles(shownTasks(groups, {show: 'today', today: TODAY})), ['late', 'now', 'Water']);
+    assert.deepEqual(titles(shownTasks(groups, {show: 'all', today: TODAY})), ['late', 'now', 'tomorrow', 'someday', 'Water']);
+});
+
+test('a list looked into shows all it has left, whatever is due', () => {
+    const groups = groupsOf([], [list('eds:a', [task('someday')]), list('eds:b', [task('now', TODAY)])]);
+    assert.deepEqual(titles(shownTasks(groups, {show: 'today', today: TODAY, picked: 'eds:a'})), ['someday']);
+    // Gone since it was looked into: back to all.
+    assert.deepEqual(titles(shownTasks(groups, {show: 'today', today: TODAY, picked: 'eds:gone'})), ['now']);
+});
+
+test('a huge online list is drawn in part, the soonest, and this computer\'s reminders whole', () => {
+    const many = Array.from({length: 1000}, (_, at) => task(`${at}`));
+    const online = shownTasks(groupsOf([], [list('eds:a', many)]), {show: 'all', today: TODAY});
+    assert.deepEqual([drawn(online).tasks.length, drawn(online).left], [100, 900]);
+    assert.equal(drawn(online).tasks[0].id, '0');
+    const here = shownTasks(groupsOf(local(...many.map(({title}) => title)), []), {show: 'all', today: TODAY});
+    assert.deepEqual([drawn(here).tasks.length, drawn(here).left], [1000, 0]);
+});
+
+test('this computer\'s reminders alone keep the order they were added in', () => {
+    const groups = groupsOf([{id: 2, title: 'a', done: false}, {id: 1, title: 'b', done: false}], []);
+    assert.deepEqual(titles(shownTasks(groups, {show: 'today', today: TODAY})), ['b', 'a']);
+});
+
+test('one account is one list, more are lists beside tasks, and Settings may choose', () => {
+    const one = groupsOf([], [list('eds:a', [], {account: 'me'}), list('eds:b', [], {account: 'me'})]);
+    const two = groupsOf(local('Water'), [list('eds:a', [])]);
+    assert.equal(layoutOf('auto', one), 'list');
+    assert.equal(layoutOf('auto', two), 'split');
+    assert.equal(layoutOf('cards', one), 'cards');
+    assert.equal(layoutOf('nonsense', two), 'split');
+    // Nothing online: as Reminders always were, whatever was chosen.
+    assert.equal(layoutOf('cards', groupsOf(local('Water'), [])), 'list');
+});
+
+test('a new reminder goes to the list looked into, else this computer, else the first that takes it', () => {
+    const readOnly = list('eds:ro', [], {can: {...CAN, add: false}});
+    const down = list('eds:down', [], {state: 'offline'});
+    const groups = groupsOf([], [readOnly, down, list('eds:a', [])]);
+    assert.equal(target(groups, null).id, 'eds:a');
+    assert.equal(target(groups, 'eds:ro'), null);
+    assert.equal(target(groups, 'eds:down'), null);
+    assert.equal(target(groupsOf(local('Water'), [list('eds:a', [])]), null).id, 'local');
+    assert.equal(target(groupsOf(local('Water'), [list('eds:a', [])]), 'eds:a').id, 'eds:a');
+});
+
+test('a task is changed only where its list allows it and answers, and never one that repeats', () => {
+    const may = (more, also) => mayChange(groupsOf([], [list('eds:a', [task('1', null, also)], more)])[0].tasks[0], 'complete');
+    assert.ok(may({}, {}));
+    assert.ok(!may({}, {recurring: true}));
+    assert.ok(!may({state: 'offline'}, {}));
+    assert.ok(!may({can: {...CAN, complete: false}}, {}));
+});
+
+test('when a task is due reads short', () => {
+    const at = (day, time = null) => dueLabel({day, time}, TODAY);
+    assert.deepEqual(at('2026-12-23'), {text: 'Yesterday', late: true});
+    assert.deepEqual(at('2026-12-01'), {text: '1 Dec', late: true});
+    assert.deepEqual(at(TODAY), {text: 'Today', late: false});
+    assert.deepEqual(at(TODAY, '16:30'), {text: '16:30', late: false});
+    assert.deepEqual(at('2026-12-25'), {text: 'Tomorrow', late: false});
+    assert.deepEqual(at('2026-12-28'), {text: 'Mon', late: false});
+    assert.equal(dueLabel({day: TODAY, time: '16:30'}, TODAY, time => `at ${time}`).text, 'at 16:30');
+    // A week on, the weekday would read as this one.
+    assert.deepEqual(at('2026-12-31'), {text: '31 Dec', late: false});
+    assert.deepEqual(at('2028-01-12'), {text: '12 Jan 2028', late: false});
+    assert.deepEqual(dueLabel(null, TODAY), {text: '', late: false});
+});
+
+test('the closed island\'s count has something on both sides or on neither', () => {
+    const many = (id, count) => list(id, Array.from({length: count}, (_, at) => task(`${at}`, TODAY)));
+    const count = lists => closedCount(groupsOf([], lists), {show: 'today', today: TODAY});
+    assert.equal(count([]), null);
+    assert.equal(count([list('eds:a', [task('later', '2027-01-01')])]), null);
+    assert.deepEqual(count([many('eds:a', 5)]), {left: {dots: ['#4285f4'], text: ''}, right: {dots: [], text: '5'}});
+    assert.deepEqual(count([many('eds:a', 3), many('eds:b', 2)]),
+        {left: {dots: ['#4285f4'], text: '3'}, right: {dots: ['#4285f4'], text: '2'}});
+    const four = count(['a', 'b', 'c', 'd'].map(id => many(`eds:${id}`, 40)));
+    assert.equal(four.left.dots.length, 3);
+    assert.equal(four.right.text, '99+');
+    for (let lists = 1; lists <= 5; lists++) {
+        for (const size of [1, 12, 120]) {
+            const {left, right} = count(Array.from({length: lists}, (_, at) => many(`eds:${at}`, size)));
+            for (const side of [left, right])
+                assert.ok(side.dots.length || side.text, `${lists} lists of ${size}`);
+        }
+    }
+});
+
+test('lists with nothing to show are not counted', () => {
+    const groups = groupsOf([], [list('eds:a', [task('1', TODAY)]), list('eds:b', [])]);
+    assert.deepEqual(withPending(groups, {show: 'today', today: TODAY}).map(({group, count}) => [group.id, count]), [['eds:a', 1]]);
+});
+
+test('a list\'s colour can be seen on black, and one that is none is grey', () => {
+    assert.equal(readable('#9fe1e7'), '#9fe1e7');
+    for (const dark of ['#000000', '#0b1f4d', '#3b0000']) {
+        const [r, g, b] = readable(dark).match(/[0-9a-f]{2}/g).map(hex => parseInt(hex, 16));
+        assert.ok(0.2126 * r + 0.7152 * g + 0.0722 * b >= 110, dark);
+    }
+    // Never put into a style as it came.
+    for (const bad of ['', 'red; background: url(x)', '#12345', null, undefined])
+        assert.equal(readable(bad), '#c8c8cc');
+    assert.equal(readable('#4285F4FF'), '#4285f4');
+});

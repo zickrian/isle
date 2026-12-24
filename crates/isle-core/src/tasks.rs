@@ -25,7 +25,11 @@ pub struct Task {
     /// Its id within its list.
     pub id: String,
     pub title: String,
+    /// As of the time zone the computer was in when the task was read; `at` tells it in another.
     pub due: Option<Due>,
+    /// The moment it is due, in seconds since the Unix epoch, for one due at a time in a zone that is known.
+    #[serde(skip)]
+    pub at: Option<i64>,
     /// It repeats: shown, but completed only in its own app, which knows how to make the next one.
     pub recurring: bool,
 }
@@ -170,6 +174,7 @@ mod tests {
             id: id.into(),
             title: title.into(),
             due,
+            at: None,
             recurring: false,
         }
     }

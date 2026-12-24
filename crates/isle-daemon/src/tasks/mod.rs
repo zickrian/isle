@@ -8,13 +8,13 @@ mod pretend;
 mod provider;
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 use std::time::Duration;
 
-use isle_core::tasks::{Can, MAX_LISTS, MAX_TITLE, TitleError, is_day, title};
+use isle_core::tasks::{Can, MAX_LISTS, MAX_TITLE, TitleError, clean, is_day, title};
 use log::warn;
 use serde::Serialize;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 use zbus::message::Header;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
@@ -23,9 +23,14 @@ use zbus::{Connection, fdo, interface};
 use self::hub::{About, Board, Start};
 use self::provider::{Provider, TaskError};
 use crate::caller::shell_only;
+use crate::eds::Target;
 
 /// An id longer than this is no list's or task's.
 const MAX_ID: usize = 1024;
+/// A list's or an account's name shows cut past this many characters.
+const MAX_NAME: usize = 200;
+/// The extension waits 25 s for isled: every change is answered before.
+const ANSWER: Duration = Duration::from_secs(20);
 /// Asked to look again sooner than this, isled lets the servers be: the page asks each time it opens.
 const LOOK_AGAIN: Duration = Duration::from_secs(60);
 /// Changes this close together are told as one: a list comes in many parts.
@@ -46,6 +51,9 @@ struct Hub {
     board: Arc<Mutex<Board>>,
     about: Arc<Mutex<HashMap<String, About>>>,
     changed: Arc<Notify>,
+    /// Tells the followers that the desktop's accounts changed; listened for once there is a list to follow.
+    accounts: Arc<watch::Sender<()>>,
+    listening: Arc<Once>,
 }
 
 /// A list there is to turn on, as Settings shows it.
@@ -57,6 +65,10 @@ struct Source {
     color: String,
     /// A calendar that takes tasks too, and may well hold none.
     calendar: bool,
+    /// Kept on this computer, by GNOME, rather than in an account.
+    local: bool,
+    #[serde(skip)]
+    target: Target,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -64,6 +76,32 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Hub {
+    /// Has the followers told as the desktop's accounts change, and the lists' names read again.
+    fn listen(&self) {
+        let hub = self.clone();
+        self.listening.call_once(|| {
+            tokio::spawn(async move {
+                let news = Notify::new();
+                let names = async {
+                    loop {
+                        news.notified().await;
+                        hub.read_names().await;
+                    }
+                };
+                let told = crate::eds::accounts_changed(&hub.bus, || {
+                    hub.accounts.send_replace(());
+                    news.notify_one();
+                });
+                tokio::select! {
+                    told = told => if let Err(err) = told {
+                        warn!("could not listen to the desktop's accounts: {err}");
+                    },
+                    () = names => {}
+                }
+            });
+        });
+    }
+
     /// Follows exactly `ids`, starting those not yet followed.
     fn follow(&self, ids: &[String]) {
         for start in lock(&self.board).follow(ids) {
@@ -85,7 +123,8 @@ impl Hub {
         match provider {
             Provider::Eds => {
                 let bus = self.bus.clone();
-                tokio::spawn(eds::watch(bus, own, say, start.look, start.stop));
+                let accounts = self.accounts.subscribe();
+                tokio::spawn(eds::watch(bus, own, say, start.look, accounts, start.stop));
             }
         }
     }
@@ -93,14 +132,21 @@ impl Hub {
     /// Every list there is to turn on, or `None` when the desktop couldn't say.
     async fn sources(&self) -> Option<Vec<Source>> {
         let lists = crate::eds::task_lists(&self.bus).await?;
-        let sources = lists.into_iter().map(|(target, calendar)| Source {
-            id: Provider::Eds.list_id(&target.uid),
-            name: target.name,
-            account: target.account,
-            color: target.color,
-            calendar,
-        });
-        Some(sources.collect())
+        let mut sources: Vec<_> = lists
+            .into_iter()
+            .map(|(target, calendar)| Source {
+                id: Provider::Eds.list_id(&target.uid),
+                name: clean(&target.name, MAX_NAME),
+                account: clean(&target.account, MAX_NAME),
+                color: target.color.clone(),
+                calendar,
+                local: target.local,
+                target,
+            })
+            .collect();
+        // EDS names them in no order: each account's together, always the same.
+        sources.sort_by(|a, b| (&a.account, &a.name, &a.id).cmp(&(&b.account, &b.name, &b.id)));
+        Some(sources)
     }
 
     /// Reads the lists' names again.
@@ -144,9 +190,22 @@ impl TasksService {
                 board: Arc::default(),
                 about: Arc::default(),
                 changed: Arc::default(),
+                accounts: Arc::new(watch::channel(()).0),
+                listening: Arc::new(Once::new()),
             },
             looked: Mutex::default(),
         }
+    }
+}
+
+/// Sees a change through, also when it takes longer than the extension waits: then it is told as unsure, and goes on.
+async fn seen_through(
+    change: impl Future<Output = Result<(), TaskError>> + Send + 'static,
+) -> Result<(), TaskError> {
+    match tokio::time::timeout(ANSWER, tokio::spawn(change)).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(_)) => Err(TaskError::Failed),
+        Err(_) => Err(TaskError::Unsure),
     }
 }
 
@@ -172,20 +231,16 @@ fn check_ids(ids: &[&str]) -> fdo::Result<()> {
 
 #[interface(name = "io.github.zickrian.isle.Tasks1")]
 impl TasksService {
-    /// The lists there are to turn on, as JSON `[{id, name, account, color, calendar}]`: their names only, none is
-    /// opened.
-    async fn sources(
-        &self,
-        #[zbus(connection)] connection: &Connection,
-        #[zbus(header)] header: Header<'_>,
-    ) -> fdo::Result<String> {
-        shell_only(connection, &header).await?;
+    /// The lists there are to turn on, as JSON `[{id, name, account, color, calendar, local}]`: their names only, none
+    /// is opened. Anyone's to ask, as Settings is not GNOME Shell, and EDS tells anyone as much.
+    async fn sources(&self) -> fdo::Result<String> {
         let sources = self.hub.sources().await.ok_or(TaskError::TimedOut)?;
         serde_json::to_string(&sources)
             .map_err(|err| fdo::Error::Failed(format!("could not write the lists: {err}")))
     }
 
-    /// The lists worth turning on: those that can be changed, but for calendars that hold no task. Opens each.
+    /// The lists worth turning on: those that can be changed, but for calendars and lists on this computer that hold
+    /// no task. Opens each.
     async fn suggest(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -193,14 +248,22 @@ impl TasksService {
     ) -> fdo::Result<Vec<String>> {
         shell_only(connection, &header).await?;
         let sources = self.hub.sources().await.ok_or(TaskError::TimedOut)?;
+        // A few at a time: some have to send all they hold.
+        let turns = tokio::sync::Semaphore::new(8);
         let asked = sources.iter().take(MAX_LISTS).map(async |source| {
+            let _turn = turns.acquire().await.ok()?;
             let worth = match Provider::of(&source.id) {
-                Some((Provider::Eds, uid)) => eds::worth(&self.hub.bus, uid, source.calendar).await,
+                Some((Provider::Eds, _)) => {
+                    let must_hold = source.calendar || source.local;
+                    eds::worth(&self.hub.bus, &source.target, must_hold).await
+                }
                 None => false,
             };
             worth.then(|| source.id.clone())
         });
-        let worth = futures_util::future::join_all(asked).await;
+        let worth = tokio::time::timeout(ANSWER, futures_util::future::join_all(asked))
+            .await
+            .map_err(|_| TaskError::TimedOut)?;
         Ok(worth.into_iter().flatten().collect())
     }
 
@@ -220,6 +283,7 @@ impl TasksService {
         }
         self.hub.follow(&lists);
         if !lists.is_empty() {
+            self.hub.listen();
             let hub = self.hub.clone();
             tokio::spawn(async move { hub.read_names().await });
         }
@@ -234,7 +298,7 @@ impl TasksService {
     ) -> fdo::Result<String> {
         shell_only(connection, &header).await?;
         let about = lock(&self.hub.about).clone();
-        let lists = lock(&self.hub.board).lists(&about);
+        let lists = lock(&self.hub.board).lists(&about, &crate::clock::zone());
         serde_json::to_string(&lists)
             .map_err(|err| fdo::Error::Failed(format!("could not write the tasks: {err}")))
     }
@@ -256,7 +320,12 @@ impl TasksService {
             return Err(fdo::Error::InvalidArgs("a due day is YYYY-MM-DD".into()));
         }
         match self.hub.may(list, |can| can.add)? {
-            (Provider::Eds, uid) => eds::add(&self.hub.bus, uid, &title, due).await?,
+            (Provider::Eds, uid) => {
+                let (bus, uid) = (self.hub.bus.clone(), uid.to_owned());
+                let due = due.map(str::to_owned);
+                seen_through(async move { eds::add(&bus, &uid, &title, due.as_deref()).await })
+                    .await?;
+            }
         }
         Ok(())
     }
@@ -273,7 +342,10 @@ impl TasksService {
         shell_only(connection, &header).await?;
         check_ids(&[list, task])?;
         match self.hub.may(list, |can| can.complete)? {
-            (Provider::Eds, uid) => eds::set_done(&self.hub.bus, uid, task, done).await?,
+            (Provider::Eds, uid) => {
+                let (bus, uid, task) = (self.hub.bus.clone(), uid.to_owned(), task.to_owned());
+                seen_through(async move { eds::set_done(&bus, &uid, &task, done).await }).await?;
+            }
         }
         Ok(())
     }
@@ -291,7 +363,10 @@ impl TasksService {
         check_ids(&[list, task])?;
         let title = typed(title)?;
         match self.hub.may(list, |can| can.rename)? {
-            (Provider::Eds, uid) => eds::rename(&self.hub.bus, uid, task, &title).await?,
+            (Provider::Eds, uid) => {
+                let (bus, uid, task) = (self.hub.bus.clone(), uid.to_owned(), task.to_owned());
+                seen_through(async move { eds::rename(&bus, &uid, &task, &title).await }).await?;
+            }
         }
         Ok(())
     }
@@ -307,12 +382,15 @@ impl TasksService {
         shell_only(connection, &header).await?;
         check_ids(&[list, task])?;
         match self.hub.may(list, |can| can.remove)? {
-            (Provider::Eds, uid) => eds::remove(&self.hub.bus, uid, task).await?,
+            (Provider::Eds, uid) => {
+                let (bus, uid, task) = (self.hub.bus.clone(), uid.to_owned(), task.to_owned());
+                seen_through(async move { eds::remove(&bus, &uid, &task).await }).await?;
+            }
         }
         Ok(())
     }
 
-    /// Has the followed lists' servers asked for news, at most once a minute.
+    /// Has the followed lists' servers asked for news, at most once a minute; those that fail, each time.
     async fn refresh(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -321,10 +399,12 @@ impl TasksService {
         shell_only(connection, &header).await?;
         let now = Instant::now();
         let mut looked = lock(&self.looked);
-        if looked.is_none_or(|at| now.duration_since(at) >= LOOK_AGAIN)
-            && lock(&self.hub.board).look_again()
-        {
+        let all = looked.is_none_or(|at| now.duration_since(at) >= LOOK_AGAIN);
+        lock(&self.hub.board).look_again(all);
+        if all {
             *looked = Some(now);
+            // The time zone may be another by now, and the tasks due at another time by it.
+            self.hub.changed.notify_one();
             let hub = self.hub.clone();
             tokio::spawn(async move { hub.read_names().await });
         }
@@ -439,7 +519,6 @@ mod tests {
         };
         let from = &desk.other;
         denied(desk.call(from, "Get", &()).await);
-        denied(desk.call(from, "Sources", &()).await);
         denied(desk.call(from, "Suggest", &()).await);
         denied(desk.call(from, "Refresh", &()).await);
         denied(desk.call(from, "SetLists", &(vec!["eds:home"],)).await);
@@ -461,7 +540,7 @@ mod tests {
             serde_json::from_str(&reply.body().deserialize::<String>().unwrap()).unwrap();
         assert_eq!(
             sources,
-            json!([{"id": "eds:home", "name": "Home", "account": "Home", "color": "", "calendar": false}])
+            json!([{"id": "eds:home", "name": "Home", "account": "Home", "color": "", "calendar": false, "local": true}])
         );
         assert_eq!(desk.lists().await, json!([]));
         assert!(server.lock().unwrap().calls.is_empty());
@@ -594,6 +673,10 @@ mod tests {
             reply.body().deserialize::<Vec<String>>().unwrap()
         };
         assert_eq!(suggested().await, ["eds:home"]);
+        // One on this computer that holds nothing is every GNOME's, not one the user keeps.
+        let held = std::mem::take(&mut server.lock().unwrap().objects);
+        assert!(suggested().await.is_empty());
+        server.lock().unwrap().objects = held;
         server.lock().unwrap().read_only = true;
         assert!(suggested().await.is_empty());
     }

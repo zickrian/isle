@@ -182,6 +182,19 @@ on the Shelf's row to give it to the clipboard history instead.
 The last two need [cava](https://github.com/karlstav/cava) from your distribution's packages. Isle runs it only while
 what it moves is on screen. It listens on this computer and sends nothing.
 
+### Reminders
+
+On GNOME, the tasks of the accounts in GNOME's Settings → Online Accounts (Google, Nextcloud and others) can show beside
+your reminders.
+
+| Setting | What it does | Default |
+|---|---|---|
+| Tasks from your accounts | Shows the lists that can be changed; until it is on, Isle opens none | Off |
+| Task lists | A switch for each list. Calendars that may hold tasks too are behind Show | The lists Isle found |
+| Layout | Automatic is one list for one account, and lists beside the tasks for more; or One list, Lists and tasks, Cards | Automatic |
+| Tasks to show | Today (with what is overdue, and reminders without a day) or All; on the page, Home and the count | Today |
+| Count when closed | How many are left, on both sides of the closed island's clock, while nothing else shows there | Off |
+
 ### Timer
 
 | Setting | What it does | Default |

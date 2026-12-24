@@ -80,6 +80,12 @@ pub struct Server {
     pub read_only: bool,
     pub offline: bool,
     pub hangs: bool,
+    /// Its account wants signing in to again, though the network is there.
+    pub signed_out: bool,
+    /// The view ends with an error, half told.
+    pub half: bool,
+    /// The view can't be started.
+    pub no_start: bool,
     pub fails: Option<&'static str>,
 }
 
@@ -149,6 +155,15 @@ impl List {
             .ok_or_else(|| fdo::Error::Failed("gone".into()))
     }
 
+    fn get_object_list(&self, _query: &str) -> Vec<String> {
+        let server = self.0.lock().unwrap();
+        server
+            .objects
+            .iter()
+            .map(|(_, object)| object.clone())
+            .collect()
+    }
+
     async fn create_objects(&self, objects: Vec<String>, _flags: u32) -> Vec<String> {
         let hangs = {
             let mut server = self.0.lock().unwrap();
@@ -196,7 +211,10 @@ pub struct View(pub Shared);
 
 #[interface(name = "org.gnome.evolution.dataserver.CalendarView")]
 impl View {
-    async fn start(&self, #[zbus(signal_emitter)] emitter: SignalEmitter<'_>) {
+    async fn start(&self, #[zbus(signal_emitter)] emitter: SignalEmitter<'_>) -> fdo::Result<()> {
+        if self.0.lock().unwrap().no_start {
+            return Err(fdo::Error::Failed("no".into()));
+        }
         let objects: Vec<_> = self
             .0
             .lock()
@@ -209,7 +227,10 @@ impl View {
         for part in objects.chunks(2) {
             emitter.objects_added(part.to_vec()).await.unwrap();
         }
-        emitter.complete("", "").await.unwrap();
+        let half = self.0.lock().unwrap().half;
+        let error = if half { "org.example.Broken" } else { "" };
+        emitter.complete(error, "").await.unwrap();
+        Ok(())
     }
 
     fn stop(&self) {
@@ -236,19 +257,23 @@ impl View {
 pub type Interfaces = HashMap<String, HashMap<String, OwnedValue>>;
 
 /// EDS's source registry, with one list in it.
-pub struct Registry {
-    status: &'static str,
-}
+pub struct Registry(Shared);
 
 #[interface(name = "org.freedesktop.DBus.ObjectManager")]
 impl Registry {
     fn get_managed_objects(&self) -> HashMap<OwnedObjectPath, Interfaces> {
         let text = |value: &str| OwnedValue::try_from(Value::from(value.to_owned())).unwrap();
+        let server = self.0.lock().unwrap();
+        let status = if server.offline || server.signed_out {
+            "awaiting-credentials"
+        } else {
+            "connected"
+        };
         let data = "[Data Source]\nDisplayName=Home\n[Task List]\nBackendName=local\n";
         let source = HashMap::from([
             ("UID".to_owned(), text("home")),
             ("Data".to_owned(), text(data)),
-            ("ConnectionStatus".to_owned(), text(self.status)),
+            ("ConnectionStatus".to_owned(), text(status)),
         ]);
         let path = ObjectPath::try_from("/source").unwrap().into();
         HashMap::from([(
@@ -269,14 +294,9 @@ pub async fn serve(bus: &Bus, server: &Shared) -> Connection {
     .unwrap();
     at.at(LIST, List(server.clone())).await.unwrap();
     at.at(VIEW, View(server.clone())).await.unwrap();
-    let status = if server.lock().unwrap().offline {
-        "awaiting-credentials"
-    } else {
-        "connected"
-    };
     at.at(
         "/org/gnome/evolution/dataserver/SourceManager",
-        Registry { status },
+        Registry(server.clone()),
     )
     .await
     .unwrap();

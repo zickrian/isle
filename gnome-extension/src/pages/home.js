@@ -19,7 +19,9 @@ import {showsClosed} from '../playback.js';
 import {notificationIcon, plainBody} from '../notifications.js';
 import {shownText} from '../notificationRules.js';
 import {TILES} from '../systemTileRules.js';
-import {BatteryPill, Lines, Ring, deviceIcon, icon, iconButton, label, pressable, setButtonIcon,
+import {mayChange, shownTasks} from '../taskRules.js';
+import {TaskStore} from '../taskStore.js';
+import {BatteryPill, Lines, Ring, deviceIcon, icon, iconButton, label, listDot, pressable, setButtonIcon,
     wrapLines} from '../widgets.js';
 import {notificationBadge} from './notifications.js';
 import {Page} from './page.js';
@@ -32,6 +34,8 @@ import {SystemTiles} from './systemTiles.js';
 const RING = {standard: 70, large: 106};
 /** Rows a card lists at most: reminders, usage plans, devices; notifications and events two. */
 const MAX_ROWS = 3;
+/** Why a tick was refused shows this long. */
+const REFUSED_MS = 6000;
 const MAX_NEWS = 2;
 /** A ticked reminder waits this long before it is done, so a second tap undoes it (as on the Reminders page). */
 const TICK_LINGER_MS = 900;
@@ -166,6 +170,7 @@ export const HomePage = GObject.registerClass({
         this.name = 'home';
         this._center = center;
         this._settings = settings;
+        this._taskStore = new TaskStore(daemon, settings);
         /** Each card built, by its page's name: `{name, page, actor, update, start?, stop?}`. */
         this._cards = new Map();
         /** The names of the cards shown, in order. */
@@ -273,7 +278,7 @@ export const HomePage = GObject.registerClass({
 
     onActivate() {
         const watched = {
-            pomodoro: 'focus', tasks: 'reminders', events: 'calendar',
+            pomodoro: 'focus', tasks: 'reminders', taskLists: 'reminders', events: 'calendar',
             usage: 'usage', system: 'devices',
         };
         this._hold(this.daemon, this.daemon.connect('changed', (_daemon, key) => {
@@ -478,11 +483,36 @@ export const HomePage = GObject.registerClass({
         const body = new St.BoxLayout({...VERTICAL});
         for (const child of [rows, more, none])
             body.add_child(child);
-        /** Ticked a moment ago, waiting to be done: id → its tick. */
+        /** Ticked a moment ago, waiting to be done: its key → the task. */
         const ticked = new Map();
-        const done = id => {
-            ticked.delete(id);
-            this.daemon.call('todo', 'SetDone', id, true);
+        let refusal = '';
+        /** Done here, not yet where they are kept (an account may take seconds). */
+        const gone = new Set();
+        /** Those of `gone` that got no answer. */
+        const unsure = new Set();
+        const done = async task => {
+            ticked.delete(task.key);
+            gone.add(task.key);
+            update();
+            const kept = await this._taskStore.setDone(task, true);
+            if (!kept)
+                return;
+            // Refused: back among the rest, and why for a moment, in the line for what doesn't fit. Unsure, it is back
+            // only after those words: it may be done yet.
+            if (kept.unsure)
+                unsure.add(task.key);
+            else
+                gone.delete(task.key);
+            if (this._destroyed)
+                return;
+            refusal = kept.why;
+            update();
+            this.later('refusal', REFUSED_MS, () => {
+                refusal = '';
+                unsure.forEach(key => gone.delete(key));
+                unsure.clear();
+                update();
+            }, {keep: true});
         };
         // Each line of the title struck in turn, as wide as its own words (the Reminders page strikes its one line).
         const strike = (title, strikes) => {
@@ -515,9 +545,9 @@ export const HomePage = GObject.registerClass({
             });
         };
         const tick = (task, check, title, strikes) => {
-            if (ticked.has(task.id)) {
-                ticked.delete(task.id);
-                this.cancel(`tick-${task.id}`);
+            if (ticked.has(task.key)) {
+                ticked.delete(task.key);
+                this.cancel(`tick-${task.key}`);
                 check.remove_style_pseudo_class('checked');
                 check.accessible_name = `Mark “${task.title}” as done`;
                 check.child.scale_x = check.child.scale_y = 0;
@@ -528,23 +558,29 @@ export const HomePage = GObject.registerClass({
                 }
                 return;
             }
-            ticked.set(task.id, check);
+            ticked.set(task.key, task);
             check.add_style_pseudo_class('checked');
             check.accessible_name = `“${task.title}” is done: undo`;
             check.child.ease({scale_x: 1, scale_y: 1, duration: 200, mode: Clutter.AnimationMode.EASE_OUT_BACK});
             title.child.add_style_class_name('done');
             strike(title, strikes);
-            this.later(`tick-${task.id}`, TICK_LINGER_MS, () => done(task.id));
+            this.later(`tick-${task.key}`, TICK_LINGER_MS, () => done(task));
         };
         const update = () => {
             if (ticked.size)
                 return;
-            const tasks = this.daemon.state.tasks ?? [];
-            const open = tasks.filter(task => !task.done).sort((a, b) => a.id - b.id);
+            const groups = this._taskStore.groups();
+            const view = this._taskStore.view;
+            const due = shownTasks(groups, view);
+            const keys = new Set(due.map(({key}) => key));
+            for (const key of [...gone].filter(each => !keys.has(each)))
+                gone.delete(key);
+            const open = due.filter(({key}) => !gone.has(key));
+            const several = groups.length > 1;
             count.text = open.length ? String(open.length) : '';
             const shown = open.slice(0, MAX_ROWS);
             // The count too: more reminders than rows fitted takes the "+N more" line's room (see `_fitRows`).
-            if (renew(rows, [shown.map(({id, title}) => [id, title]), open.length, this._large])) {
+            if (renew(rows, [shown.map(({key, title, group, recurring}) => [key, title, group.state, group.can.complete, recurring, several && group.color]), open.length, this._large])) {
                 for (const task of shown) {
                     const dot = new St.Widget({style_class: 'isle-reminder-dot', scale_x: 0, scale_y: 0, x_expand: true, y_expand: true});
                     dot.set_pivot_point(0.5, 0.5);
@@ -564,23 +600,32 @@ export const HomePage = GObject.registerClass({
                     titleBox.add_child(title);
                     titleBox.add_child(strikes);
                     row.add_child(titleBox);
-                    check.connect('clicked', () => tick(task, check, title, strikes));
+                    if (several)
+                        row.add_child(listDot(task.group.color, 6));
+                    if (mayChange(task, 'complete')) {
+                        check.connect('clicked', () => tick(task, check, title, strikes));
+                    } else {
+                        check.reactive = check.can_focus = false;
+                        check.add_style_class_name('faint');
+                    }
                     rows.add_child(row);
                 }
                 rows._fitted = this._fitRows('reminders', rows, open.length, more);
             }
             const left = open.length - (rows._fitted ?? shown.length);
-            more.text = left > 0 ? `+${left} more` : '';
-            more.visible = left > 0;
-            none.get_last_child().text = tasks.length ? 'All done' : 'No reminders';
+            more.text = refusal || (left > 0 ? `+${left} more` : '');
+            more.visible = Boolean(more.text);
+            none.get_last_child().text = groups.some(({state}) => state === 'loading') ? 'Loading…'
+                : groups.some(({state}) => state !== 'ready') ? 'Some lists are out of reach'
+                : several || groups[0].account || this.daemon.state.tasks?.length ? 'All done' : 'No reminders';
             none.visible = open.length === 0;
             rows.visible = open.length > 0;
         };
         // Closing settles the ticked ones: done now, so the list never stays frozen.
         const stop = () => {
-            for (const id of [...ticked.keys()]) {
-                this.cancel(`tick-${id}`);
-                done(id);
+            for (const task of [...ticked.values()]) {
+                this.cancel(`tick-${task.key}`);
+                done(task);
             }
         };
         return {body, aside: count, update, stop};

@@ -5,6 +5,8 @@ use isle_core::tasks::{Can, State, Task};
 use isle_core::vtodo::VtodoError;
 use zbus::fdo;
 
+use crate::eds::UNSURE;
+
 /// Where a list comes from. A new one is a variant here and a module beside `eds`; the compiler then names each
 /// place that has to know it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,7 +58,7 @@ pub enum TaskError {
     Gone,
     /// It was changed elsewhere since Isle read it.
     Conflict,
-    /// No answer to a new task in time: it may be there, so it is not sent again.
+    /// No answer to a change in time: it may be made yet, so it is not sent again.
     Unsure,
     TimedOut,
     Failed,
@@ -72,7 +74,7 @@ impl TaskError {
             Self::Repeats => "it repeats · change it in its own app",
             Self::Gone => "it's no longer in the list",
             Self::Conflict => "it changed elsewhere · try again",
-            Self::Unsure => "no answer yet · it may still have been added",
+            Self::Unsure => UNSURE,
             Self::TimedOut => "the list didn't answer · check Online Accounts",
             Self::Failed => "couldn't save · check the list's access",
         }
@@ -81,7 +83,12 @@ impl TaskError {
 
 impl From<TaskError> for fdo::Error {
     fn from(error: TaskError) -> Self {
-        Self::Failed(error.words().into())
+        let words = error.words().into();
+        match error {
+            // Told apart by its name: what was typed is not to be sent again.
+            TaskError::Unsure => Self::Timeout(words),
+            _ => Self::Failed(words),
+        }
     }
 }
 

@@ -4,7 +4,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use isle_core::tasks::{Can, MAX_LISTS, MAX_TASKS, State, Task, TaskList, sort};
+use isle_core::tasks::{Can, Due, MAX_LISTS, MAX_TASKS, State, Task, TaskList, sort};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use tokio::sync::{Notify, oneshot};
 
 use super::provider::{Event, TaskError};
@@ -25,6 +27,10 @@ pub struct Start {
     /// Asks it to look again now.
     pub look: Arc<Notify>,
 }
+
+/// The most open tasks isled keeps of a list; it tells of the first `MAX_TASKS`, soonest due, and of the rest as those
+/// are done.
+pub const MAX_HELD: usize = 10_000;
 
 /// The lists the user chose, as their providers last said; it knows nothing of who those are.
 #[derive(Default)]
@@ -121,8 +127,8 @@ impl Board {
         }
     }
 
-    /// Every list with its tasks in order, named as in `about`.
-    pub fn lists(&self, about: &HashMap<String, About>) -> Vec<TaskList> {
+    /// Every list with its tasks in order, named as in `about` and due by the clock of `zone`.
+    pub fn lists(&self, about: &HashMap<String, About>, zone: &TimeZone) -> Vec<TaskList> {
         self.entries
             .iter()
             .map(|entry| {
@@ -132,7 +138,13 @@ impl Board {
                     color,
                 } = about.get(&entry.id).cloned().unwrap_or_default();
                 let mut tasks: Vec<_> = entry.tasks.values().cloned().collect();
+                for task in &mut tasks {
+                    if let Some(due) = task.at.and_then(|at| due_in(at, zone)) {
+                        task.due = Some(due);
+                    }
+                }
                 sort(&mut tasks);
+                tasks.truncate(MAX_TASKS);
                 TaskList {
                     id: entry.id.clone(),
                     name,
@@ -146,27 +158,45 @@ impl Board {
             .collect()
     }
 
-    /// Asks every list's provider to look again now; returns whether there is any.
-    pub fn look_again(&self) -> bool {
+    /// Has the providers of the lists that fail look again now, and with `all` the others' too.
+    pub fn look_again(&self, all: bool) {
         for entry in &self.entries {
-            entry.look.notify_one();
+            if all || !matches!(entry.state, State::Ready | State::Loading) {
+                entry.look.notify_one();
+            }
         }
-        !self.entries.is_empty()
     }
 }
 
+/// The moment `at` (seconds since the Unix epoch) on the clock of `zone`.
+pub fn due_in(at: i64, zone: &TimeZone) -> Option<Due> {
+    let local = Timestamp::from_second(at)
+        .ok()?
+        .to_zoned_datetime(zone.clone());
+    Some(Due {
+        day: local.strftime("%Y-%m-%d").to_string(),
+        time: Some(local.strftime("%H:%M").to_string()),
+    })
+}
+
 impl Entry {
-    /// Adds or replaces `tasks`, up to the most a list shows; returns whether any was news.
+    /// Adds or replaces `tasks`, keeping the soonest due of more than a list keeps; returns whether any was news.
     fn put(&mut self, tasks: Vec<Task>) -> bool {
         let mut news = false;
         for task in tasks {
-            if self.tasks.len() >= MAX_TASKS && !self.tasks.contains_key(&task.id) {
-                continue;
-            }
             if self.tasks.get(&task.id) != Some(&task) {
                 self.tasks.insert(task.id.clone(), task);
                 news = true;
             }
+        }
+        if self.tasks.len() > MAX_HELD {
+            let mut all: Vec<_> = self.tasks.drain().map(|(_, task)| task).collect();
+            sort(&mut all);
+            all.truncate(MAX_HELD);
+            self.tasks = all
+                .into_iter()
+                .map(|task| (task.id.clone(), task))
+                .collect();
         }
         news
     }
@@ -174,8 +204,6 @@ impl Entry {
 
 #[cfg(test)]
 mod tests {
-    use isle_core::tasks::Due;
-
     use super::*;
 
     fn task(id: &str, day: &str) -> Task {
@@ -186,6 +214,7 @@ mod tests {
                 day: day.into(),
                 time: None,
             }),
+            at: None,
             recurring: false,
         }
     }
@@ -195,7 +224,7 @@ mod tests {
     }
 
     fn shown(board: &Board, list: &str) -> Vec<String> {
-        let lists = board.lists(&HashMap::new());
+        let lists = board.lists(&HashMap::new(), &TimeZone::UTC);
         let list = lists.iter().find(|each| each.id == list).unwrap();
         list.tasks.iter().map(|task| task.id.clone()).collect()
     }
@@ -237,14 +266,17 @@ mod tests {
         let mut board = Board::default();
         board.follow(&ids(&["eds:b", "eds:a", "eds:b"]));
         let order: Vec<_> = board
-            .lists(&HashMap::new())
+            .lists(&HashMap::new(), &TimeZone::UTC)
             .into_iter()
             .map(|list| list.id)
             .collect();
         assert_eq!(order, ["eds:b", "eds:a"]);
         let many: Vec<_> = (0..MAX_LISTS + 5).map(|n| format!("eds:{n}")).collect();
         board.follow(&many);
-        assert_eq!(board.lists(&HashMap::new()).len(), MAX_LISTS);
+        assert_eq!(
+            board.lists(&HashMap::new(), &TimeZone::UTC).len(),
+            MAX_LISTS
+        );
     }
 
     #[test]
@@ -273,7 +305,7 @@ mod tests {
         let old = board.follow(&ids(&["eds:a"]))[0].number;
         board.follow(&[]);
         assert!(!board.apply(old, Event::All(vec![task("1", "2026-12-30")])));
-        assert!(board.lists(&HashMap::new()).is_empty());
+        assert!(board.lists(&HashMap::new(), &TimeZone::UTC).is_empty());
         // Chosen again: what its earlier follower still had to say is not taken for the new one's.
         board.follow(&ids(&["eds:a"]));
         assert!(!board.apply(old, Event::All(vec![task("1", "2026-12-30")])));
@@ -332,6 +364,53 @@ mod tests {
     }
 
     #[test]
+    fn the_soonest_due_of_a_huge_list_show_and_the_rest_as_those_are_done() {
+        let mut board = Board::default();
+        let number = board.follow(&ids(&["eds:a"]))[0].number;
+        let mut all: Vec<_> = (0..MAX_TASKS)
+            .map(|n| task(&n.to_string(), "2027-01-30"))
+            .collect();
+        // Sent last, as EDS sends them in no order.
+        all.push(task("today", "2026-12-24"));
+        board.apply(number, Event::All(all));
+        let before = shown(&board, "eds:a");
+        assert_eq!((before.len(), before[0].as_str()), (MAX_TASKS, "today"));
+        board.apply(number, Event::Remove(vec!["today".into()]));
+        assert_eq!(shown(&board, "eds:a").len(), MAX_TASKS);
+    }
+
+    #[test]
+    fn a_full_list_keeps_the_soonest_due() {
+        let mut board = Board::default();
+        let number = board.follow(&ids(&["eds:a"]))[0].number;
+        let all = (0..MAX_HELD).map(|n| task(&n.to_string(), "2027-01-30"));
+        board.apply(number, Event::All(all.collect()));
+        board.apply(number, Event::Upsert(vec![task("today", "2026-12-24")]));
+        assert_eq!(shown(&board, "eds:a")[0], "today");
+        assert_eq!(board.entries[0].tasks.len(), MAX_HELD);
+    }
+
+    #[test]
+    fn a_task_due_at_a_moment_moves_with_the_computers_zone() {
+        let mut board = Board::default();
+        let number = board.follow(&ids(&["eds:a"]))[0].number;
+        let mut late = task("a", "2026-12-24");
+        // Two in the morning of the 25th, in UTC.
+        late.at = Some(1_798_164_000);
+        board.apply(number, Event::All(vec![late]));
+        let due = |zone: &str| {
+            let zone = TimeZone::get(zone).unwrap();
+            let due = board.lists(&HashMap::new(), &zone)[0].tasks[0].due.clone();
+            due.map(|due| (due.day, due.time.unwrap())).unwrap()
+        };
+        assert_eq!(
+            due("America/Guayaquil"),
+            ("2026-12-24".into(), "21:00".into())
+        );
+        assert_eq!(due("Europe/Madrid"), ("2026-12-25".into(), "03:00".into()));
+    }
+
+    #[test]
     fn an_unchanged_state_is_no_news() {
         let mut board = Board::default();
         let number = board.follow(&ids(&["eds:a"]))[0].number;
@@ -349,7 +428,10 @@ mod tests {
             account: "me@example.org".into(),
             color: "#123456".into(),
         };
-        let lists = board.lists(&HashMap::from([("eds:a".to_owned(), about)]));
+        let lists = board.lists(
+            &HashMap::from([("eds:a".to_owned(), about)]),
+            &TimeZone::UTC,
+        );
         assert_eq!(
             (
                 lists[0].name.as_str(),
@@ -360,5 +442,24 @@ mod tests {
         );
         // Its account was removed: there without a name until Settings lets it go.
         assert_eq!(lists[1].name, "");
+    }
+
+    #[tokio::test]
+    async fn a_list_that_fails_is_asked_again_at_once_the_others_only_in_turn() {
+        let mut board = Board::default();
+        let started = board.follow(&ids(&["eds:a", "eds:b"]));
+        for (start, state) in started.iter().zip([State::Ready, State::SignedOut]) {
+            board.apply(start.number, Event::State(state));
+        }
+        let asked = async |at: usize| {
+            let look = started[at].look.notified();
+            tokio::time::timeout(std::time::Duration::from_millis(20), look)
+                .await
+                .is_ok()
+        };
+        board.look_again(false);
+        assert_eq!((asked(0).await, asked(1).await), (false, true));
+        board.look_again(true);
+        assert_eq!((asked(0).await, asked(1).await), (true, true));
     }
 }
