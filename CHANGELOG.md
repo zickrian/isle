@@ -6,6 +6,10 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Building from source needs Rust 1.95** (it was 1.92, or 1.88 without the shelf helper): one version for every part.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a

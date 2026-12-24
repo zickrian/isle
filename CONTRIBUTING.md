@@ -56,7 +56,7 @@ cargo deny check                                      # advisories and licences 
 ```
 
 CI also checks the code on the oldest Rust it supports (`rust-version` in
-`Cargo.toml`: 1.88 for isle-core and isled, 1.92 for isle-shelf), builds the
+`Cargo.toml`: 1.95), builds the
 release packages, and installs each into a headless GNOME Shell on Ubuntu
 24.04 and Fedora 42, failing on any `JS ERROR` or if `isled` never starts.
 Run that smoke test locally with Docker after `scripts/package.sh`:

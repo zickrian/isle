@@ -18,8 +18,8 @@ default-members = ["crates/isle-assistant", "crates/isle-core", "crates/isle-dae
 [workspace.package]
 version = "1.9.2"
 edition = "2024"
-# isle-core and isled use let chains (1.88); isle-shelf sets its own, for gtk-rs.
-rust-version = "1.88"
+# Every crate's: 1.95 is what the next D-Bus and keyring libraries need.
+rust-version = "1.95"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/zickrian/isle"
 # Released as programs, not on crates.io.
