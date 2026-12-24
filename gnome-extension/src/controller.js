@@ -4524,6 +4524,8 @@ export class Controller {
 
         // The views listen to the services below, so they go first: GNOME's bar out of them before any, as the island
         // takes what is in it along.
+        // Isle's own items first: they listen to it.
+        this._barItems.destroy();
         this._host?.destroy();
         this._destroyMirrors();
         this._island.destroy();
@@ -4537,7 +4539,6 @@ export class Controller {
         this._notifications.destroy();
         this._dock.destroy(this._leaving());
         this._overviewBlur.destroy();
-        this._barItems.destroy();
         // The bar in the island went first (below).
         if (!this._host)
             this._topBar.destroy();
@@ -4612,12 +4613,13 @@ export class Controller {
             part?.destroy();
         this._shelfHelper?.destroy();
         this._dock?.destroy(this._leaving());
-        for (const part of [this._overviewBlur, this._barItems, this._bmsFollow])
+        for (const part of [this._overviewBlur, this._bmsFollow])
             part?.destroy();
         // No island to answer agents' asks: they ask in their terminals.
         this._sayPresent(false);
         // GNOME's bar first of all: the island takes what is in it along.
         Main.overview.disconnectObject(this);
+        this._barItems?.destroy();
         this._host?.destroy();
         // The views are the island's once it is on screen (see `_buildIsland`); before, each goes by itself.
         if (!this._island?.get_parent()) {
