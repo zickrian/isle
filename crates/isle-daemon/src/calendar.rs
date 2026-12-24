@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use isle_core::calendar::{AddError, Calendar, Event, Parsed, Send, format_time, parse};
+use isle_core::ical::escape;
 use jiff::civil::Date;
 use jiff::tz::{AmbiguousOffset, TimeZone};
 use jiff::{Timestamp, ToSpan};
@@ -802,14 +803,6 @@ fn edit_ical(
         ));
     }
     Ok(edited)
-}
-
-/// Text as an iCalendar value: backslashes, commas, semicolons and line breaks escaped.
-fn escape(text: &str) -> String {
-    text.replace('\\', "\\\\")
-        .replace(';', "\\;")
-        .replace(',', "\\,")
-        .replace('\n', "\\n")
 }
 
 #[cfg(test)]
