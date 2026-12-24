@@ -100,6 +100,7 @@ const ANSWER_WIDTH: f64 = 80.0;
 const ANSWER_GAP: f64 = 8.0;
 const ANSWERS_ROOM: f64 = 240.0;
 const SLIDER_WIDTH: f64 = 180.0;
+const SLIDER_RIGHT: f64 = 78.0;
 /// The glass slider moves this much a key press.
 const SLIDER_STEP: u8 = 5;
 /// The window as it first opens, and no smaller (pixels at 96 DPI).
@@ -342,6 +343,7 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         Key::OpenOnHover | Key::HoverTabs => symbolic("isle-mouse-symbolic"),
         Key::HideInFullscreen => symbolic("isle-gamepad-symbolic"),
         Key::StartWithWindows => symbolic("isle-laptop-symbolic"),
+        Key::Language => symbolic("isle-globe"),
         Key::SongTitle | Key::TrackPeek | Key::AlbumCovers | Key::SeekbarWave => {
             symbolic("isle-music")
         }
@@ -733,12 +735,8 @@ impl SettingsWindow {
             // Above the list, Isle and its version, as Windows' Settings has the account there.
             if let Ok(name) = Text::new(graphics, "Isle", &heading_font, 0.0) {
                 let _ = name.draw(context, 22.0 * s, PAGE_TOP * s, ui.text);
-                if let Ok(version) = Text::new(
-                    graphics,
-                    concat!("Version ", env!("CARGO_PKG_VERSION")),
-                    &sub_font,
-                    0.0,
-                ) {
+                let version_text = format!("{} {}", crate::i18n::t("Version"), env!("CARGO_PKG_VERSION"));
+                if let Ok(version) = Text::new(graphics, &version_text, &sub_font, 0.0) {
                     let _ =
                         version.draw(context, 22.0 * s, PAGE_TOP * s + name.height, ui.secondary);
                 }
@@ -787,7 +785,7 @@ impl SettingsWindow {
                 } else {
                     icons.draw(context, colour, gx, gy, glyph, 1.0);
                 }
-                if let Ok(label) = Text::new(graphics, section.name(), &nav_font, 0.0) {
+                if let Ok(label) = Text::new(graphics, crate::i18n::t(section.name()), &nav_font, 0.0) {
                     let ink = if high_contrast() && i == selected {
                         ui.on_accent
                     } else {
@@ -800,11 +798,11 @@ impl SettingsWindow {
                 }
             }
             // The page: its title, then its groups of rows.
-            if let Ok(title) = Text::new(graphics, section.name(), &title_font, 0.0) {
+            if let Ok(title) = Text::new(graphics, crate::i18n::t(section.name()), &title_font, 0.0) {
                 let _ = title.draw(context, layout.left, PAGE_TOP * s - scroll, ui.text);
             }
             for (heading, y, rows) in &layout.groups {
-                if let Ok(heading) = Text::new(graphics, heading, &heading_font, 0.0) {
+                if let Ok(heading) = Text::new(graphics, crate::i18n::t(heading), &heading_font, 0.0) {
                     let _ = heading.draw(context, layout.left, *y, ui.text);
                 }
                 // The group's rows in one card, a hairline between each.
@@ -978,7 +976,8 @@ impl SettingsWindow {
                 } else {
                     &sub_font
                 };
-                if let Ok(text) = Text::new(graphics, words, font, 0.0) {
+                let label = crate::i18n::t(words);
+                if let Ok(text) = Text::new(graphics, label, font, 0.0) {
                     let lit = target.is_some() && hover == Some(Spot::Link(link));
                     let ink = if target.is_some() {
                         ui.accent
@@ -1214,7 +1213,7 @@ impl SettingsWindow {
                     }
                     (Control::Choice(names), Value::Chosen(now)) => {
                         let s = self.scale();
-                        let wide = choice_width(names.get(now).copied().unwrap_or(""));
+                        let wide = choice_width(crate::i18n::t(names.get(now).copied().unwrap_or("")));
                         let mut at = POINT {
                             x: (layout.right - (ROW_PADDING + wide) * s) as i32,
                             y: (row_y + (ROW * s - CHOICE.1 * s) / 2.0 + CHOICE.1 * s) as i32,
@@ -1618,7 +1617,7 @@ impl SettingsWindow {
     fn slide(&self, x: f64, key: Key, settings: &Settings) -> Option<Settings> {
         let s = self.scale();
         let layout = self.layout(settings);
-        let x1 = layout.right - (ROW_PADDING + 40.0) * s;
+        let x1 = layout.right - (ROW_PADDING + SLIDER_RIGHT) * s;
         let x0 = x1 - SLIDER_WIDTH * s;
         let level = (((x - x0) / (x1 - x0)).clamp(0.0, 1.0) * 100.0).round() as u8;
         let next = panel::set(settings, key, Value::Level(level));
@@ -1784,7 +1783,7 @@ pub fn choose(owner: HWND, names: &[&str], now: usize, at: (i32, i32)) -> Option
                 menu,
                 MF_STRING | if i == now { MF_CHECKED } else { MF_UNCHECKED },
                 i + 1,
-                &HSTRING::from(*name),
+                &HSTRING::from(crate::i18n::t(*name)),
             );
         }
         let picked = TrackPopupMenuEx(
@@ -1830,7 +1829,7 @@ fn draw_answers(
     let mut edge = layout.right - ROW_PADDING * s;
     let mut rects = [[0.0; 4]; 2];
     for (place, word) in [(1, "Cancel"), (0, action)] {
-        let label = Text::new(graphics, word, font, 0.0).ok();
+        let label = Text::new(graphics, crate::i18n::t(word), font, 0.0).ok();
         let w = label.as_ref().map_or(ANSWER_WIDTH * s, |l| {
             (l.width + 24.0 * s).max(ANSWER_WIDTH * s)
         });
@@ -1923,7 +1922,7 @@ fn draw_tile(
             let screen = [x + 6.0 * s, y + 6.0 * s, w - 12.0 * s, 56.0 * s];
             draw_wallpaper(context, screen, 4.0 * s);
             draw_island(cx, screen, (look, pill), clock_font);
-            if let Ok(label) = Text::new(cx.graphics, name, label_font, 0.0) {
+            if let Ok(label) = Text::new(cx.graphics, crate::i18n::t(name), label_font, 0.0) {
                 let _ = label.draw(
                     context,
                     x + (w - label.width) / 2.0,
@@ -1938,7 +1937,7 @@ fn draw_tile(
                 [x + 6.0 * s, y + 6.0 * s, w - 12.0 * s, 56.0 * s],
                 index,
             );
-            if let Ok(label) = Text::new(cx.graphics, name, label_font, 0.0) {
+            if let Ok(label) = Text::new(cx.graphics, crate::i18n::t(name), label_font, 0.0) {
                 let _ = label.draw(
                     context,
                     x + (w - label.width) / 2.0,
@@ -1990,7 +1989,7 @@ fn draw_tile(
                     color(0.0, 0.0, 0.0, 0.85),
                 );
             }
-            if let Ok(label) = Text::new(cx.graphics, name, label_font, 0.0) {
+            if let Ok(label) = Text::new(cx.graphics, crate::i18n::t(name), label_font, 0.0) {
                 let _ = label.draw(
                     context,
                     x + (w - label.width) / 2.0,
@@ -2041,7 +2040,7 @@ fn draw_tile(
                 (settings.look, settings.shape == Shape::Pill),
                 clock_font,
             );
-            if let Ok(label) = Text::new(cx.graphics, name, label_font, 0.0) {
+            if let Ok(label) = Text::new(cx.graphics, crate::i18n::t(name), label_font, 0.0) {
                 let _ = label.draw(
                     context,
                     x + (w - label.width) / 2.0,
@@ -2328,12 +2327,12 @@ fn draw_row(
         Control::Ordered => 172.0,
         Control::Choice(names) => {
             let shown = match value {
-                Value::Chosen(i) => names.get(i).copied().unwrap_or(""),
+                Value::Chosen(i) => crate::i18n::t(names.get(i).copied().unwrap_or("")),
                 _ => "",
             };
             choice_width(shown) + 24.0
         }
-        Control::Slider(..) => SLIDER_WIDTH + 100.0,
+        Control::Slider(..) => SLIDER_WIDTH + 160.0,
         Control::Button(_) => BUTTON.0 + 24.0,
         Control::Recorder => 190.0,
         Control::Picker(..) | Control::Note => 0.0,
@@ -2341,10 +2340,10 @@ fn draw_row(
     } * s;
     let text_width = (right - text_left - ROW_PADDING * s - control_room).max(80.0 * s);
     if let (Ok(title), Ok(sub)) = (
-        Text::fitted(graphics, row.title, row_font, 0.0, text_width),
+        Text::fitted(graphics, crate::i18n::t(row.title), row_font, 0.0, text_width),
         Text::fitted(
             graphics,
-            recording.unwrap_or(row.subtitle),
+            crate::i18n::t(recording.unwrap_or(row.subtitle)),
             sub_font,
             0.0,
             text_width,
@@ -2390,7 +2389,7 @@ fn draw_row(
         // A picker's choice named at the right of its title (its tiles are pictures).
         if let (Control::Picker(names, _), Value::Chosen(i)) = (&row.control, &value)
             && let Some(name) = names.get(*i)
-            && let Ok(name) = Text::new(graphics, name, sub_font, 0.0)
+            && let Ok(name) = Text::new(graphics, crate::i18n::t(name), sub_font, 0.0)
         {
             let _ = name.draw(
                 context,
@@ -2406,7 +2405,7 @@ fn draw_row(
         (Control::Switch | Control::Ordered, Value::On(on)) => {
             let (w, h) = (SWITCH.0 * s, SWITCH.1 * s);
             let (x, top) = (edge - w, middle - h / 2.0);
-            if let Ok(label) = Text::new(graphics, if on { "On" } else { "Off" }, row_font, 0.0) {
+            if let Ok(label) = Text::new(graphics, crate::i18n::t(if on { "On" } else { "Off" }), row_font, 0.0) {
                 let _ = label.draw(
                     context,
                     x - 12.0 * s - label.width,
@@ -2441,7 +2440,7 @@ fn draw_row(
             }
         }
         (Control::Choice(names), Value::Chosen(i)) => {
-            let name = names.get(i).copied().unwrap_or("");
+            let name = crate::i18n::t(names.get(i).copied().unwrap_or(""));
             let (w, h) = (choice_width(name) * s, CHOICE.1 * s);
             let (x, top) = (edge - w, middle - h / 2.0);
             let _ = paint::pill(context, x, top, w, h, 4.0 * s, ui.control);
@@ -2452,7 +2451,7 @@ fn draw_row(
             let _ = paint::chevron(context, x + w - 20.0 * s, middle, 4.0 * s, ui.secondary, s);
         }
         (Control::Button(word), _) => {
-            let label = Text::new(graphics, word, row_font, 0.0).ok();
+            let label = Text::new(graphics, crate::i18n::t(word), row_font, 0.0).ok();
             let w = label
                 .as_ref()
                 .map_or(BUTTON.0 * s, |l| (l.width + 24.0 * s).max(BUTTON.0 * s));
@@ -2474,7 +2473,7 @@ fn draw_row(
             let top = middle - h / 2.0;
             if recording.is_some() {
                 // Waiting for the keys: one field, outlined in the accent colour.
-                if let Ok(label) = Text::new(graphics, "Press keys\u{2026}", row_font, 0.0) {
+                if let Ok(label) = Text::new(graphics, crate::i18n::t("Press keys\u{2026}"), row_font, 0.0) {
                     let w = label.width + 2.0 * KEYCAP_PADDING * s;
                     let x = edge - w;
                     let _ = paint::pill(context, x, top, w, h, 4.0 * s, ui.control);
@@ -2489,7 +2488,7 @@ fn draw_row(
                 }
             } else if text.is_empty() {
                 // None yet: a button to set one.
-                if let Ok(label) = Text::new(graphics, "Set shortcut", row_font, 0.0) {
+                if let Ok(label) = Text::new(graphics, crate::i18n::t("Set shortcut"), row_font, 0.0) {
                     let w = (label.width + 24.0 * s).max(BUTTON.0 * s);
                     let (bh, x) = (BUTTON.1 * s, edge - w);
                     let btop = middle - bh / 2.0;
@@ -2525,7 +2524,7 @@ fn draw_row(
             }
         }
         (Control::Slider(low, high), Value::Level(level)) => {
-            let x1 = edge - 40.0 * s;
+            let x1 = edge - SLIDER_RIGHT * s;
             let x0 = x1 - SLIDER_WIDTH * s;
             let at = x0 + (x1 - x0) * f64::from(level) / 100.0;
             let _ = paint::pill(
@@ -2574,8 +2573,8 @@ fn draw_row(
                 ui.accent,
             );
             if let (Ok(low), Ok(high)) = (
-                Text::new(graphics, low, sub_font, 0.0),
-                Text::new(graphics, high, sub_font, 0.0),
+                Text::new(graphics, crate::i18n::t(low), sub_font, 0.0),
+                Text::new(graphics, crate::i18n::t(high), sub_font, 0.0),
             ) {
                 let _ = low.draw(
                     context,

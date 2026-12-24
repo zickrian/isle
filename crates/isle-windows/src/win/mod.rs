@@ -487,6 +487,7 @@ unsafe fn start() -> windows::core::Result<App> {
     theme::menus_follow_windows();
     let settings_path = settings_path();
     let (settings, settings_writable) = Settings::load(&settings_path);
+    crate::i18n::set_language(settings.language);
     if !settings_writable {
         crate::report::trouble(
             "The settings couldn\u{2019}t be read; they are not saved until Isle starts again",
@@ -716,10 +717,11 @@ unsafe fn settings_window_handle() -> windows::core::Result<HWND> {
         // Registered once; again it says it is, which is fine.
         RegisterClassExW(&wc);
         let (x, y, width, height) = settings_window::first_place();
+        let title = HSTRING::from(crate::i18n::t("Isle Settings"));
         CreateWindowExW(
             WS_EX_NOREDIRECTIONBITMAP,
             class,
-            w!("Isle Settings"),
+            &title,
             WS_OVERLAPPEDWINDOW,
             x,
             y,
@@ -2617,6 +2619,18 @@ impl App {
         let shortcut = (&next.voice_shortcut, next.voice_assistant)
             != (&self.settings.voice_shortcut, self.settings.voice_assistant);
         let before = std::mem::replace(&mut self.settings, next);
+        let language_changed = before.language != self.settings.language;
+        if language_changed {
+            crate::i18n::set_language(self.settings.language);
+            if let Some(window) = &self.settings_window {
+                unsafe {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::SetWindowTextW(
+                        window.hwnd,
+                        &HSTRING::from(crate::i18n::t("Isle Settings")),
+                    );
+                }
+            }
+        }
         if bot {
             self.island.voice.set_look(&self.settings);
             decision::set_bot_look(&self.settings);
@@ -2627,7 +2641,7 @@ impl App {
         self.save_soon();
         self.shelf_settings();
         self.notifications_settings();
-        if reshaped {
+        if reshaped || language_changed {
             self.replace();
         } else {
             self.tick_clock();

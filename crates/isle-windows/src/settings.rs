@@ -253,6 +253,8 @@ pub struct Settings {
     pub bot_shape: String,
     pub bot_color: String,
     pub bot_glow: String,
+    /// The interface language (`auto`, `en`, `ru`).
+    pub language: crate::i18n::Language,
     /// What another Isle saved that this one doesn't know (a newer one's settings, an older one's AIs Isle on
     /// Windows no longer asks): kept, and written back as it was.
     #[serde(flatten)]
@@ -278,6 +280,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             look: Look::Black,
+            language: crate::i18n::Language::Auto,
             glass_light: 100,
             shape: Shape::Notch,
             clock_format: ClockFormat::Windows,
