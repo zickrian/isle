@@ -100,6 +100,7 @@ const ANSWER_WIDTH: f64 = 80.0;
 const ANSWER_GAP: f64 = 8.0;
 const ANSWERS_ROOM: f64 = 240.0;
 const SLIDER_WIDTH: f64 = 180.0;
+const SLIDER_RIGHT: f64 = 78.0;
 /// The glass slider moves this much a key press.
 const SLIDER_STEP: u8 = 5;
 /// The window as it first opens, and no smaller (pixels at 96 DPI).
@@ -975,7 +976,8 @@ impl SettingsWindow {
                 } else {
                     &sub_font
                 };
-                if let Ok(text) = Text::new(graphics, words, font, 0.0) {
+                let label = crate::i18n::t(words);
+                if let Ok(text) = Text::new(graphics, label, font, 0.0) {
                     let lit = target.is_some() && hover == Some(Spot::Link(link));
                     let ink = if target.is_some() {
                         ui.accent
@@ -1615,7 +1617,7 @@ impl SettingsWindow {
     fn slide(&self, x: f64, key: Key, settings: &Settings) -> Option<Settings> {
         let s = self.scale();
         let layout = self.layout(settings);
-        let x1 = layout.right - (ROW_PADDING + 40.0) * s;
+        let x1 = layout.right - (ROW_PADDING + SLIDER_RIGHT) * s;
         let x0 = x1 - SLIDER_WIDTH * s;
         let level = (((x - x0) / (x1 - x0)).clamp(0.0, 1.0) * 100.0).round() as u8;
         let next = panel::set(settings, key, Value::Level(level));
@@ -2330,7 +2332,7 @@ fn draw_row(
             };
             choice_width(shown) + 24.0
         }
-        Control::Slider(..) => SLIDER_WIDTH + 100.0,
+        Control::Slider(..) => SLIDER_WIDTH + 160.0,
         Control::Button(_) => BUTTON.0 + 24.0,
         Control::Recorder => 190.0,
         Control::Picker(..) | Control::Note => 0.0,
@@ -2522,7 +2524,7 @@ fn draw_row(
             }
         }
         (Control::Slider(low, high), Value::Level(level)) => {
-            let x1 = edge - 40.0 * s;
+            let x1 = edge - SLIDER_RIGHT * s;
             let x0 = x1 - SLIDER_WIDTH * s;
             let at = x0 + (x1 - x0) * f64::from(level) / 100.0;
             let _ = paint::pill(
