@@ -212,8 +212,7 @@
 .isle-compact-count { font-size: 13px; font-weight: 600; font-feature-settings: "tnum"; color: rgba(255, 255, 255, 0.85); }
 .isle-compact-large .isle-compact-count { font-size: 14.5px; }
 /* The task being timed, without an estimate to fill a ring toward. */
-.isle-compact-track { spacing: 3px; }
-.isle-compact-track-brief { spacing: 5px; }
+.isle-compact-track { spacing: 5px; }
 .isle-compact-track-dot { width: 10px; height: 10px; }
 
 .isle-unseen-dot {

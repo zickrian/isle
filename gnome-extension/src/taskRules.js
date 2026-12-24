@@ -57,6 +57,23 @@ export function spentNow({spent_ms: spent, estimate_ms: estimate, at_ms: at}, no
     return {ms, share: estimate > 0 ? Math.min(1, ms / estimate) : null};
 }
 
+/** What the closed island shows of the task being timed on each side of its clock, from its start to its end. `leads`:
+ * no recording or call comes before it; else it is all on the right. `titled`: with its title, which takes the left,
+ * its mark by its time. Without, its mark is there, after the cover of the `music` playing: that balances the time. */
+export function timedParts({leads, titled, music}) {
+    if (!leads)
+        return {left: [], right: ['mark', 'time']};
+    if (titled)
+        return {left: ['title'], right: ['mark', 'time']};
+    return {left: music ? ['cover', 'mark'] : ['mark'], right: ['time']};
+}
+
+/** The most the timed task's title takes: as much as the side opposite, `beside`, so neither looks empty; but `least`,
+ * under which it could not be read. */
+export function titleRoom(beside, least) {
+    return Math.max(least, beside);
+}
+
 /** Whether `task` is the one being timed. */
 export function isTracked(task) {
     return task.group.tracked?.task === task.id;

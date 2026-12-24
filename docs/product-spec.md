@@ -1036,11 +1036,17 @@ access token pasted in Settings, which is kept in the keyring.
   time on show ("12:36 / 1:00:00" with an estimate), whatever day it is due, and its row or card is filled with its
   project's colour, at 32%. One timed on another of its devices is
   left alone: Isle says to stop it there first.
-- *On the closed island* (`tasks-timer`, on) it is an activity as the others, after a recording and a call and before the music and the timer.
-  Leading, it has on the left a dot in the project's colour, or with an estimate a ring filling toward it and full past
-  it, and the title after it (96 px at most, or as much as the right side needs; cut short past that); the clock in the
-  middle; and on the right the task's time, then the next two activities' signs. After a recording or a call, its dot or
-  ring and its time are on the right. Both sides are as wide, so the clock stays in the middle. Without isled it goes.
+- *On the closed island* (`tasks-timer`) it is an activity as the others, after a recording and a call and before the
+  music and the timer. Its mark is a dot in the project's colour, or with an estimate a ring filling toward it and full
+  past it. The clock is in the middle, both sides as wide, and what is on them as near to that as it can be:
+  - *Title and time* (`title`, the default): the title on the left; on the right the mark and the time, then the next two
+    activities' signs. The title is cut short to the width of the right side, so it has more room the more is there, but
+    never to less than 64 px.
+  - *Time only* (`time`): the mark on the left, after the song's cover if there is one (not with Split pills, where the
+    cover has its capsule); on the right the time, then the timer's ring. As a task starts being timed, or another takes
+    its place, it shows as Title and time for 4 s, counted from when the closed island is seen.
+  - *Off* (`off`): not there.
+  After a recording or a call, its mark and its time are on the right, without the title. Without isled it goes.
 - A task with subtasks is not deleted from Isle, as they would go with it.
 - *When it is asked*, as it tells of nothing by itself: every 5 s while the Reminders page is open; every 15 s, only for
   what is being timed, while something is; as Home opens; as its app opens, closes or its window is left or come back to;

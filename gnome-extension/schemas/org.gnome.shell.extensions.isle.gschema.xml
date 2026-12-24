@@ -898,10 +898,15 @@
       <summary>How the Reminders page lays out online tasks</summary>
       <description>auto is one list for one account, and lists beside their tasks for more.</description>
     </key>
-    <key name="tasks-timer" type="b">
-      <default>true</default>
-      <summary>Show the task being timed on the closed island</summary>
-      <description>Its title and time beside the clock, with Super Productivity on. Off, they are on the Reminders page alone.</description>
+    <key name="tasks-timer" type="s">
+      <choices>
+        <choice value="title"/>
+        <choice value="time"/>
+        <choice value="off"/>
+      </choices>
+      <default>"title"</default>
+      <summary>What the closed island shows of the task being timed</summary>
+      <description>With Super Productivity on: its title and time beside the clock; its time alone, the title only for a moment as it starts; or nothing, and it is on the Reminders page alone.</description>
     </key>
     <key name="tasks-count" type="b">
       <default>false</default>

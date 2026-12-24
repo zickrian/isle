@@ -18,7 +18,7 @@ import * as Cava from './cava.js';
 import {listener} from './cavaCore.js';
 import * as Playback from './playback.js';
 import * as Theme from './theme.js';
-import {closedCount, spentNow} from './taskRules.js';
+import {closedCount, spentNow, timedParts, titleRoom} from './taskRules.js';
 import {TaskStore, today} from './taskStore.js';
 import {watchClock} from './wallClock.js';
 import {leftOf} from './timerRules.js';
@@ -58,9 +58,11 @@ const LARGE_CLOCK_SIDE = {hanging: 28, inBar: 26};
 /** The song's title and artist in the clock's place (Settings) take this much at most, in CSS pixels; past it they
  * are cut short. */
 const SONG_MAX = 200;
-/** The title of the task being timed, beside the clock, takes this much at most, or as much as the
- * other side needs: both are made as wide, and that one stands the emptier the longer the title. */
-const TRACKED_MAX = 96;
+/** The title of the task being timed is cut short to the width of the side opposite, but never to less than this, in
+ * CSS pixels (see `titleRoom`). */
+const TITLE_LEAST = 64;
+/** With only its time on the closed island, a task's title shows this long as its timing starts (ms). */
+const INTRODUCTION_MS = 4000;
 /** Its dot's size, as in the stylesheet. */
 const TRACK_DOT = 10;
 /** A new song: the cover and title fade out, the island takes its new width, and they fade back in (ms). */
@@ -271,25 +273,25 @@ export const CompactView = GObject.registerClass({
         this._countRight = new St.BoxLayout({style_class: 'isle-compact-counts', y_align: Clutter.ActorAlign.CENTER,
             x_align: Clutter.ActorAlign.END});
         this._counted = null;
-        // The task being timed: on the left its list's colour, a ring filling toward its estimate if it has one, and its
-        // title; its time on the right, and the clock between them. After a recording or a call, all on the right, without
-        // the title (`_trackBrief`).
+        // The task being timed: its mark (its list's colour, a ring filling toward its estimate if it has one), its title
+        // and its time. `_trackStart` holds what is left of the clock, `_trackFinish` what is right of it: see `timedParts`.
         this._tracked = null;
         this._trackRing = new Ring({size: 20, lineWidth: 2.5});
         this._trackDot = new St.Widget({style_class: 'isle-list-dot isle-compact-track-dot', y_align: Clutter.ActorAlign.CENTER});
         this._trackMarks = new St.Widget({layout_manager: new Clutter.BinLayout(), y_align: Clutter.ActorAlign.CENTER});
         this._trackTitle = new St.Label({style_class: 'isle-compact-song', y_align: Clutter.ActorAlign.CENTER});
         this._trackTitle.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        this._trackSign = new St.BoxLayout({style_class: 'isle-compact-track', y_align: Clutter.ActorAlign.CENTER});
+        this._trackStart = new St.BoxLayout({style_class: 'isle-compact-track', y_align: Clutter.ActorAlign.CENTER});
         this._trackMarks.add_child(this._trackRing);
         this._trackMarks.add_child(this._trackDot);
-        this._trackSign.add_child(this._trackMarks);
-        this._trackSign.add_child(this._trackTitle);
         this._trackTime = new St.Label({style_class: 'isle-compact-countdown', y_align: Clutter.ActorAlign.CENTER});
         this._trackTime.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
         this._trackEnd = new St.Widget({layout_manager: new InkEndLayout(), y_align: Clutter.ActorAlign.CENTER});
         this._trackEnd.add_child(this._trackTime);
-        this._trackBrief = new St.BoxLayout({style_class: 'isle-compact-track-brief', y_align: Clutter.ActorAlign.CENTER});
+        this._trackFinish = new St.BoxLayout({style_class: 'isle-compact-track', y_align: Clutter.ActorAlign.CENTER});
+        /** The task whose title was shown as its timing started, or is being (`_introducing`): see `_introduce`. */
+        this._introduced = null;
+        this._introducing = false;
         this._countdown = new St.Label({style_class: 'isle-compact-countdown', y_align: Clutter.ActorAlign.CENTER});
         this._countdown.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
         // At the island's end, its ink as far in as the ring's opposite (see `InkEndLayout`).
@@ -312,7 +314,7 @@ export const CompactView = GObject.registerClass({
         // The sides are told not to expand, or their children's x_expand (which the alignment needs) would widen them.
         for (const actor of [this._ring, this._art, this._dot, this._recordingDot, this._callSign, this._bars, this._micOff,
             this._serviceDown, this._assistant, this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt,
-            this._minutes, this._trackSign, this._trackBrief, this._trackEnd, this._trackRing, this._trackDot])
+            this._minutes, this._trackStart, this._trackFinish, this._trackEnd, this._trackRing, this._trackDot])
             actor.set({x_align: Clutter.ActorAlign.CENTER, x_expand: true});
 
         row.add_child(this._left);
@@ -359,6 +361,7 @@ export const CompactView = GObject.registerClass({
             this._tickCall();
             this._refreshRing();
             this._tickTracked();
+            this._tickIntroduction();
             // Measure what could not be off the stage: the sides and the centre.
             if (this.mapped)
                 this._refit();
@@ -409,7 +412,7 @@ export const CompactView = GObject.registerClass({
      * call, the bell or the unseen dot. Null over the clock or between signs: the island then opens as it sees fit. */
     pageUnder(x, y) {
         const signs = [
-            ['reminders', [this._trackSign, this._trackEnd, this._trackMarks]],
+            ['reminders', [this._trackTitle, this._trackEnd, this._trackMarks]],
             ['focus', [this._ring, this._secondRing, this._thirdRing, this._countdown, this._minutes]],
             ['music', [this._art, this._secondArt, this._thirdArt, this._bars]],
             ['call', [this._phone, this._secondPhone, this._callSign, this._callTime, this._micOff]],
@@ -485,20 +488,26 @@ export const CompactView = GObject.registerClass({
         const between = stage ? this._trail.get_theme_node().get_length('spacing') : 0;
         const signs = this._rightSlots.filter(slot => slot.visible);
         const last = signs.at(-1);
-        const leads = this._lead.child === this._trackSign;
-        let brief = 0;
+        const partWidths = new Map();
         if (this._tracked && stage) {
-            // The same of the timed task's time, where it is the last; its mark in a square only where it leads.
+            // The same of the timed task's time, where it is the last; its mark in a square only at the island's start.
             const time = Math.ceil(this._trackTime.get_preferred_width(-1)[1]);
-            const end = last?.child === this._trackEnd || last?.child === this._trackBrief ? atEnd(time) : time;
-            const mark = leads ? square : Math.round(px(this._tracked.estimate_ms ? size.ring : TRACK_DOT));
-            setWidth(this._trackEnd, end);
-            setWidth(this._trackMarks, mark);
-            brief = leads ? 0 : Math.ceil(mark + this._trackBrief.get_theme_node().get_length('spacing') + end);
+            partWidths.set(this._trackEnd, last?.child === this._trackFinish ? atEnd(time) : time);
+            partWidths.set(this._trackMarks, this._trackStart.get_first_child() === this._trackMarks
+                ? square : Math.round(px(this._tracked.estimate_ms ? size.ring : TRACK_DOT)));
+            for (const [part, width] of partWidths)
+                setWidth(part, width);
+            partWidths.set(this._secondArt, square);
         }
+        // From its parts, for the same reason.
+        const widthOfParts = box => {
+            const parts = box.get_children();
+            return Math.ceil(parts.reduce((sum, part) => sum + partWidths.get(part), 0) +
+                box.get_theme_node().get_length('spacing') * (parts.length - 1));
+        };
         let right = 0;
         for (const slot of signs) {
-            const own = slot.child === this._trackBrief ? brief : widthOf(slot.child);
+            const own = slot.child === this._trackFinish && stage ? widthOfParts(slot.child) : widthOf(slot.child);
             const width = slot === last ? Math.max(square, own) : own;
             setWidth(slot, width);
             right += width + (slot === last ? 0 : between);
@@ -506,15 +515,19 @@ export const CompactView = GObject.registerClass({
             if (slot.child instanceof Art)
                 reshape(slot.child, size.art, size.artRadius);
         }
-        // The left sign in the square at the island's start; a call's, with its length, as wide as that is, and a timed
-        // task's mark in that square, its title after it.
+        // The left sign in the square at the island's start; a call's, with its length, as wide as that is, and so a
+        // timed task's title, cut short to the right side, or its mark with the song's cover.
         const spacing = right && dots ? between : 0;
         const rightSide = Math.max(right + spacing + dots, dots && square);
-        let lead = this._lead.visible ? Math.max(square, widthOf(this._lead.child)) : square;
-        if (leads && stage) {
-            const before = square + this._trackSign.get_theme_node().get_length('spacing');
-            lead = Math.ceil(before + this._fitWords(this._trackTitle, Math.max(px(TRACKED_MAX), rightSide - before)));
+        let start = this._lead.visible ? widthOf(this._lead.child) : 0;
+        if (this._lead.child === this._trackStart && stage) {
+            if (this._trackTitle.get_parent() === this._trackStart)
+                partWidths.set(this._trackTitle, this._fitWords(this._trackTitle, titleRoom(rightSide, px(TITLE_LEAST))));
+            if (this._secondArt.get_parent() === this._trackStart)
+                reshape(this._secondArt, size.art, size.artRadius);
+            start = widthOfParts(this._trackStart);
         }
+        const lead = Math.max(square, start);
         setWidth(this._lead, lead);
         // The dots alone sit in the end's square, as a sign would.
         this._trail.x_align = right ? Clutter.ActorAlign.END : Clutter.ActorAlign.CENTER;
@@ -798,7 +811,9 @@ export const CompactView = GObject.registerClass({
         // The first activity that applies takes the left: recording, a call, the task being timed, the music, the timer.
         // The next two, if any, show their signs on the right (or each in a capsule, with Split pills). Without isled
         // nobody knows whether the task still is timed.
-        this._tracked = !this._isServiceDown && this._settings.get_boolean('tasks-timer') ? this._tasks.tracked : null;
+        const timerShows = this._settings.get_string('tasks-timer');
+        this._tracked = !this._isServiceDown && timerShows !== 'off' ? this._tasks.tracked : null;
+        this._introduce(timerShows === 'time' ? this._tracked?.task : null);
         const activities = [recording && 'recording', onCall && 'call', this._tracked && 'task', hasTrack && 'music',
             timerActive && 'timer'].filter(Boolean);
         const [primary, second, third] = activities;
@@ -809,19 +824,25 @@ export const CompactView = GObject.registerClass({
         const phone = Boolean(this._daemon.state.share?.active);
         const dots = {camera: privacy.camera, microphone, screenShare: privacy.screenShare, phone};
         // Left: the activity's sign, else the unread dot.
-        let left = {recording: this._recordingDot, call: this._callSign, task: this._trackSign, music: this._art, timer: this._ring}[primary] ?? null;
+        let left = {recording: this._recordingDot, call: this._callSign, task: this._trackStart, music: this._art, timer: this._ring}[primary] ?? null;
         if (!left && this._unseen)
             left = this._dot;
         // Right: isled down, or the assistant at work, alone; else a call's muted microphone, then the next two
         // activities' signs (the song's bars before the timer's, beside its cover), or with none what goes with the
         // first (the song's bars, the timer's minutes left). The timed task's time is always there.
-        const next = {music: this._secondArt, timer: this._secondRing, call: this._secondPhone, task: this._trackBrief}[second] ?? null;
-        const after = {music: this._thirdArt, timer: this._thirdRing, task: this._trackBrief}[third] ?? null;
+        const next = {music: this._secondArt, timer: this._secondRing, call: this._secondPhone, task: this._trackFinish}[second] ?? null;
+        const after = {music: this._thirdArt, timer: this._thirdRing, task: this._trackFinish}[third] ?? null;
         const rest = [next, after].filter(Boolean);
         // The timed task's time is too wide for a round capsule: it stays in the island.
-        const [secondary = null, tertiary = null] = this._pill && this._split ? rest.filter(sign => sign !== this._trackBrief) : [];
-        const others = rest.filter(sign => sign !== secondary && sign !== tertiary);
-        const own = {task: this._trackEnd, music: this._bars, timer: this._minutes}[primary] ?? null;
+        const [secondary = null, tertiary = null] = this._pill && this._split ? rest.filter(sign => sign !== this._trackFinish) : [];
+        const inside = rest.filter(sign => sign !== secondary && sign !== tertiary);
+        const timed = this._tracked ? timedParts({
+            leads: primary === 'task',
+            titled: timerShows === 'title' || this._introducing,
+            music: inside.includes(this._secondArt),
+        }) : {left: [], right: []};
+        const others = timed.left.includes('cover') ? inside.filter(sign => sign !== this._secondArt) : inside;
+        const own = {task: this._trackFinish, music: this._bars, timer: this._minutes}[primary] ?? null;
         let right = primary === 'task' ? [own, ...others] : others.length ? (primary === 'music' && others.length === 1 ? [own, ...others] : others) : own ? [own] : [];
         if (onCall && this._call.muted)
             right = [this._micOff, ...right.filter(sign => sign !== own)];
@@ -842,6 +863,10 @@ export const CompactView = GObject.registerClass({
             left = this._countLeft;
             right = [this._countRight];
         }
+        // Before the signs take their places: a cover the timed task no longer holds is free to go to another.
+        const parts = {cover: this._secondArt, mark: this._trackMarks, title: this._trackTitle, time: this._trackEnd};
+        this._hold(this._trackStart, timed.left.map(part => parts[part]));
+        this._hold(this._trackFinish, timed.right.map(part => parts[part]));
         if (this._lead.child !== left)
             this._swap(this._lead, left);
         this._lead.visible = Boolean(left);
@@ -858,20 +883,6 @@ export const CompactView = GObject.registerClass({
             this._callTime.get_parent()?.remove_child(this._callTime);
             if (timeAfterPhone)
                 this._callSign.add_child(this._callTime);
-        }
-        if (this._tracked) {
-            // Its mark before its title, or before its time; its time in a slot of its own, or after the mark.
-            const leads = primary === 'task';
-            const holder = leads ? this._trackSign : this._trackBrief;
-            if (this._trackMarks.get_parent() !== holder) {
-                this._trackMarks.get_parent().remove_child(this._trackMarks);
-                holder.insert_child_at_index(this._trackMarks, 0);
-            }
-            if (leads !== (this._trackEnd.get_parent() !== this._trackBrief)) {
-                this._trackEnd.get_parent()?.remove_child(this._trackEnd);
-                if (!leads)
-                    this._trackBrief.add_child(this._trackEnd);
-            }
         }
         this._rightSlots.forEach((slot, at) => {
             const sign = right[at] ?? null;
@@ -960,7 +971,6 @@ export const CompactView = GObject.registerClass({
             this._song.ease(fade);
     }
 
-    /** Puts `sign` in `side`, fading in once on screen: one sign giving way to another reads as a change. */
     /** A split capsule holding `sign` (or nothing, hidden), faded in as `_swap` does; placed in `_fit`. */
     _putIn(capsule, sign) {
         capsule.visible = Boolean(sign);
@@ -975,16 +985,38 @@ export const CompactView = GObject.registerClass({
             return;
         sign.get_parent()?.remove_child(sign);
         capsule.add_child(sign);
-        if (!this.mapped || !St.Settings.get().enable_animations)
-            return;
-        sign.remove_transition('opacity');
-        sign.opacity = 0;
-        sign.ease({opacity: 255, duration: 200, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        this._fadeIn(sign);
     }
 
+    /** Has `box` hold `signs` alone, in that order, out of wherever they were; those new to it fade in if it shows. */
+    _hold(box, signs) {
+        const held = box.get_children();
+        if (held.length === signs.length && held.every((sign, at) => sign === signs[at]))
+            return;
+        box.remove_all_children();
+        for (const sign of signs) {
+            sign.get_parent()?.remove_child(sign);
+            // Out of a capsule, laid out by `box`, not where the capsule placed it.
+            sign.fixed_position_set = false;
+            box.add_child(sign);
+            // Whole, whatever fade its move cut short.
+            sign.remove_transition('opacity');
+            sign.opacity = 255;
+            if (box.mapped && !held.includes(sign))
+                this._fadeIn(sign);
+        }
+    }
+
+    /** Puts `sign` in `side`, fading in once on screen: one sign giving way to another reads as a change. */
     _swap(side, sign) {
         side.child = sign;
-        if (!sign || !this.mapped || !St.Settings.get().enable_animations)
+        if (sign)
+            this._fadeIn(sign);
+    }
+
+    /** Fades `sign` in, once this view is on screen. */
+    _fadeIn(sign) {
+        if (!this.mapped || !St.Settings.get().enable_animations)
             return;
         // To full: a paused song's bars or timer's ring are dimmed after (see `_refresh`).
         sign.remove_transition('opacity');
@@ -1037,6 +1069,27 @@ export const CompactView = GObject.registerClass({
         // slowly to need more than every few.
         if (pomodoro.running)
             this._later('ring', shown ? remaining % 1000 + 20 : RING_REFRESH_S * 1000, () => this._refreshRing());
+    }
+
+    /** With only its time shown, `task`'s title shows too for a moment as its timing starts; null where it needs none. */
+    _introduce(task) {
+        const next = task ?? null;
+        if (next !== this._introduced) {
+            this._introduced = next;
+            this._introducing = next !== null;
+            this._cancel('introduction');
+        }
+        this._tickIntroduction();
+    }
+
+    /** Counted from when it is seen: a task started on the open island is introduced as that closes. */
+    _tickIntroduction() {
+        if (!this._introducing || !this.mapped || this._timeouts.introduction)
+            return;
+        this._later('introduction', INTRODUCTION_MS, () => {
+            this._introducing = false;
+            this._refresh();
+        });
     }
 
     /** The task being timed, if it shows: its list's colour, its title and its time. */
@@ -1201,10 +1254,11 @@ export const CompactView = GObject.registerClass({
             this._settings.disconnect(id);
         this._privacy.disconnect(this._privacyChanged);
         this._call.disconnect(this._callChanged);
-        // Slots may hold actors that are not currently children. (The call's length before its sign, which may hold it.)
+        // Slots may hold actors that are not currently children. (The call's length before its sign, which may hold it;
+        // so the timed task's parts before its two sides.)
         for (const actor of [this._ring, this._art, this._dot, this._recordingDot, this._bars, this._callTime, this._callSign, this._micOff, this._assistant, this._serviceDown,
             this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt, this._minutes, this._countLeft, this._countRight,
-            this._trackEnd, this._trackSign, this._trackBrief]) {
+            this._trackEnd, this._trackMarks, this._trackTitle, this._trackStart, this._trackFinish]) {
             if (!actor.get_parent())
                 actor.destroy();
         }

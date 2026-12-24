@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
 import {closedCount, drawn, dueLabel, groupsOf, isSuperProductivity, layoutOf, listsOn, mayChange, outOfReach, readable, shownTasks, spentNow, stateWord,
-    target, trackedOf, withPending} from '../../gnome-extension/src/taskRules.js';
+    target, trackedOf, withPending, timedParts, titleRoom,
+} from '../../gnome-extension/src/taskRules.js';
 
 const TODAY = '2026-12-24';
 const CAN = {add: true, complete: true, rename: true, remove: true};
@@ -216,4 +217,27 @@ test('Super Productivity is known by its app\'s id, however it was installed', (
         assert.ok(isSuperProductivity(id), id);
     for (const id of ['org.gnome.Nautilus.desktop', '', null, undefined])
         assert.ok(!isSuperProductivity(id));
+});
+
+test('a timed task with its title has it left of the clock, its mark by its time, and the song on the right', () => {
+    assert.deepEqual(timedParts({leads: true, titled: true, music: false}), {left: ['title'], right: ['mark', 'time']});
+    assert.deepEqual(timedParts({leads: true, titled: true, music: true}), {left: ['title'], right: ['mark', 'time']});
+});
+
+test('a timed task without its title has its mark left of the clock, after the cover of a song', () => {
+    assert.deepEqual(timedParts({leads: true, titled: false, music: false}), {left: ['mark'], right: ['time']});
+    assert.deepEqual(timedParts({leads: true, titled: false, music: true}), {left: ['cover', 'mark'], right: ['time']});
+});
+
+test('a timed task after a recording or a call is all on the right, without its title', () => {
+    for (const titled of [true, false]) {
+        for (const music of [true, false])
+            assert.deepEqual(timedParts({leads: false, titled, music}), {left: [], right: ['mark', 'time']});
+    }
+});
+
+test('a timed task\'s title takes as much as the other side, and never too little to be read', () => {
+    assert.equal(titleRoom(45, 64), 64);
+    assert.equal(titleRoom(80, 64), 80);
+    assert.equal(titleRoom(117, 64), 117);
 });
