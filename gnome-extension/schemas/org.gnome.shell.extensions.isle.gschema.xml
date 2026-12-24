@@ -173,6 +173,16 @@
       <summary>Lift the dock's icons under the pointer</summary>
       <description>The icon under the pointer rises 4 px and is drawn 1.3 times its size, those beside it half as much, following the pointer; only while the pointer is over the dock. The dock itself keeps its length and place.</description>
     </key>
+    <key name="dock-auto-hide" type="s">
+      <choices>
+        <choice value="off"/>
+        <choice value="overlap"/>
+        <choice value="always"/>
+      </choices>
+      <default>"off"</default>
+      <summary>Hide the dock automatically</summary>
+      <description>"off": always shown (reserving its room). "overlap": slides away when a window overlaps it, back when the pointer reaches the bottom edge. "always": stays hidden until the pointer reaches the bottom edge.</description>
+    </key>
     <key name="dock-hidden-docks" type="as">
       <default>[]</default>
       <summary>Other docks turned off for Isle's</summary>
