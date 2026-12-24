@@ -6,7 +6,7 @@ import GObject from 'gi://GObject';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 
-import {afterAnswer, afterDone, afterMessage, afterRefused} from './faceRules.js';
+import {afterAnswer, afterDone, afterMessage, afterRefused, afterRequest} from './faceRules.js';
 
 /** Whether `dialog` is GNOME's "Authentication Required" (polkitAgent.js, which doesn't export its class). */
 const asksToAuthenticate = dialog => 'actionId' in dialog && '_passwordEntry' in dialog;
@@ -77,6 +77,7 @@ export class FacePrompts extends Signals.EventEmitter {
         this._session?.disconnectObject(this);
         this._session = session;
         session?.connectObject(
+            'request', () => this._set(afterRequest(this._state)),
             'show-info', (_session, text) => this._set(afterMessage(this._state, text)),
             'show-error', (_session, text) => this._set(afterMessage(this._state, text)),
             // Heard after the dialog: authorized, it is done and left by now; refused, it has its next session.

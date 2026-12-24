@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {afterAnswer, afterDone, afterMessage, afterRefused, checkStroke, faceShape, lookAt, sweepAt} from '../../gnome-extension/src/faceRules.js';
+import {afterAnswer, afterDone, afterRequest, afterMessage, afterRefused, checkStroke, faceShape, lookAt, sweepAt} from '../../gnome-extension/src/faceRules.js';
 
 const close = (a, b, message) => assert.ok(Math.abs(a - b) < 1e-6, `${message ?? ''} ${a} ≈ ${b}`);
 
@@ -138,4 +138,9 @@ test('the light passes down and up over the face without a jump, inside its fram
         assert.ok(Math.abs(y - before) < 0.1, `${i}`);
         before = y;
     }
+});
+
+test('a password asked for after a match drops it, a confirmation does not', () => {
+    assert.equal(afterRequest({phase: 'matched'}), null);
+    assert.equal(afterRequest({phase: 'confirm'}).phase, 'confirm');
 });

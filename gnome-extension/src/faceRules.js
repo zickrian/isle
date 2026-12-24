@@ -61,6 +61,12 @@ export function afterRefused(state) {
     return state?.phase === 'failed' ? state : null;
 }
 
+/** Where it stands as GNOME asks for a password: after a match with no confirmation asked, the face alone won't
+ * authorize, so nothing more is said of it. */
+export function afterRequest(state) {
+    return state?.phase === 'matched' ? null : state;
+}
+
 const clamp = t => Math.min(1, Math.max(0, t));
 const mix = (a, b, t) => a + (b - a) * t;
 
