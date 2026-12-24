@@ -423,7 +423,9 @@ export const CompactView = GObject.registerClass({
         const [start, end] = this._wings;
         // On a call the song's cover is right of the clock (see `_refresh`): the left side then takes the cover's room too,
         // up to as far from the clock as the cover starts: as many icons as at the right fit.
-        const aside = this._songAside && this.get_stage() ? Math.round(px(this._sizes.art)) + start.gap + start.inset : 0;
+        // Never more than the cover and its gap to the clock take opposite, or the clock would leave the middle.
+        const aside = this._songAside && this.get_stage()
+            ? Math.round(px(this._sizes.art)) + Math.min(start.gap + start.inset, Math.round(px(SIDE_GAP))) : 0;
         this._startExtra = aside;
         const balance = end.measure();
         const width = Math.max(balance, start.measure(balance + aside) - aside);
@@ -587,13 +589,14 @@ export const CompactView = GObject.registerClass({
         // The gap to the time, wide enough for the bell of Do Not Disturb while it shows; the same on both sides.
         const belled = Boolean(side) && this._moon.visible;
         const sideGap = belled ? Math.max(SIDE_GAP, this._sizes.moon + 2 * BELL_GAP) : SIDE_GAP;
-        const styles = side ? [`padding-right: ${sideGap}px;`, `padding-left: ${sideGap}px;`] : [null, null];
-        if (this._left.style !== styles[0]) {
+        // The icons have the left side's room beside a song put right of the clock: its own gap would push the clock aside.
+        const styles = side ? [`padding-right: ${this._startExtra ? 0 : sideGap}px;`, `padding-left: ${sideGap}px;`] : [null, null];
+        if (this._left.style !== styles[0] || this._rightSide.style !== styles[1]) {
             this._left.style = styles[0];
             this._rightSide.style = styles[1];
         }
         // Off the stage (Isle starting mid-song) there is no style to read: St complains and returns a blank one.
-        const gap = side && stage ? this._left.get_theme_node().get_padding(St.Side.RIGHT) : 0;
+        const gap = side && stage ? this._rightSide.get_theme_node().get_padding(St.Side.LEFT) : 0;
         for (const slot of [this._left, this._rightSide])
             setWidth(slot, side && side + gap - (slot === this._left ? this._startExtra : 0));
         const moon = this._moon.visible ? widthOf(this._moon) : 0;
