@@ -41,6 +41,8 @@ pub struct Can {
     pub complete: bool,
     pub rename: bool,
     pub remove: bool,
+    /// Its tasks can be timed.
+    pub track: bool,
 }
 
 /// Whether a list's tasks are there to show, and why not.
@@ -67,6 +69,20 @@ pub struct TaskList {
     pub can: Can,
     pub state: State,
     pub tasks: Vec<Task>,
+    /// The task of it being timed now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tracked: Option<Tracked>,
+}
+
+/// The task being timed: `spent_ms` as of `at_ms` (since the Unix epoch), and going up since.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Tracked {
+    pub task: String,
+    pub title: String,
+    pub spent_ms: u64,
+    /// 0 without one.
+    pub estimate_ms: u64,
+    pub at_ms: u64,
 }
 
 /// Why a typed title is refused.
@@ -272,6 +288,7 @@ mod tests {
             can: Can::default(),
             state: State::SignedOut,
             tasks: vec![task("a", "Milk", "", "")],
+            tracked: None,
         };
         let json = serde_json::to_value(&list).unwrap();
         assert_eq!(json["state"], "signed-out");

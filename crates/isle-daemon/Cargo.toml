@@ -36,6 +36,7 @@ tokio.workspace = true
 toml_edit.workspace = true
 ureq.workspace = true
 zbus.workspace = true
+oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
 
 [dev-dependencies]
 # Paused clocks, for phone sharing's idle stop.

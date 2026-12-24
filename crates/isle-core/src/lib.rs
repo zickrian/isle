@@ -13,6 +13,7 @@ pub mod release;
 pub mod reminders;
 pub mod shelf;
 pub mod speech;
+pub mod super_productivity;
 pub mod system;
 pub mod tasks;
 pub mod todo;

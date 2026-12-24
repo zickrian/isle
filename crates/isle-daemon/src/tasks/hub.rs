@@ -137,14 +137,8 @@ impl Board {
                     account,
                     color,
                 } = about.get(&entry.id).cloned().unwrap_or_default();
-                let mut tasks: Vec<_> = entry.tasks.values().cloned().collect();
-                for task in &mut tasks {
-                    if let Some(due) = task.at.and_then(|at| due_in(at, zone)) {
-                        task.due = Some(due);
-                    }
-                }
-                sort(&mut tasks);
-                tasks.truncate(MAX_TASKS);
+                let mut tasks = entry.tasks.values().cloned().collect();
+                settle(&mut tasks, zone);
                 TaskList {
                     id: entry.id.clone(),
                     name,
@@ -153,6 +147,7 @@ impl Board {
                     can: entry.can,
                     state: entry.state,
                     tasks,
+                    tracked: None,
                 }
             })
             .collect()
@@ -166,6 +161,17 @@ impl Board {
             }
         }
     }
+}
+
+/// Puts `tasks` in order, due by the clock of `zone`, and leaves out what is past the most a list shows.
+pub fn settle(tasks: &mut Vec<Task>, zone: &TimeZone) {
+    for task in &mut *tasks {
+        if let Some(due) = task.at.and_then(|at| due_in(at, zone)) {
+            task.due = Some(due);
+        }
+    }
+    sort(tasks);
+    tasks.truncate(MAX_TASKS);
 }
 
 /// The moment `at` (seconds since the Unix epoch) on the clock of `zone`.
@@ -234,6 +240,7 @@ mod tests {
         complete: true,
         rename: true,
         remove: true,
+        track: false,
     };
 
     #[test]

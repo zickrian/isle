@@ -6,6 +6,7 @@ mod hub;
 #[cfg(test)]
 mod pretend;
 mod provider;
+mod sp;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
@@ -22,6 +23,7 @@ use zbus::{Connection, fdo, interface};
 
 use self::hub::{About, Board, Start};
 use self::provider::{Provider, TaskError};
+use self::sp::SuperProductivity;
 use crate::caller::shell_only;
 use crate::eds::Target;
 
@@ -54,6 +56,7 @@ struct Hub {
     /// Tells the followers that the desktop's accounts changed; listened for once there is a list to follow.
     accounts: Arc<watch::Sender<()>>,
     listening: Arc<Once>,
+    sp: SuperProductivity,
 }
 
 /// A list there is to turn on, as Settings shows it.
@@ -126,6 +129,8 @@ impl Hub {
                 let accounts = self.accounts.subscribe();
                 tokio::spawn(eds::watch(bus, own, say, start.look, accounts, start.stop));
             }
+            // Follows its own, all at once.
+            Provider::SuperProductivity => {}
         }
     }
 
@@ -177,19 +182,25 @@ impl Hub {
         list: &'a str,
         allowed: impl FnOnce(Can) -> bool,
     ) -> Result<(Provider, &'a str), TaskError> {
-        lock(&self.board).may(list, allowed)?;
-        Provider::of(list).ok_or(TaskError::Gone)
+        let (provider, own) = Provider::of(list).ok_or(TaskError::Gone)?;
+        match provider {
+            Provider::Eds => lock(&self.board).may(list, allowed)?,
+            Provider::SuperProductivity => self.sp.may(own, allowed)?,
+        }
+        Ok((provider, own))
     }
 }
 
 impl TasksService {
     pub fn new(bus: Connection) -> Self {
+        let changed = Arc::default();
         Self {
             hub: Hub {
+                sp: SuperProductivity::new(bus.clone(), Arc::clone(&changed)),
                 bus,
                 board: Arc::default(),
                 about: Arc::default(),
-                changed: Arc::default(),
+                changed,
                 accounts: Arc::new(watch::channel(()).0),
                 listening: Arc::new(Once::new()),
             },
@@ -257,7 +268,7 @@ impl TasksService {
                     let must_hold = source.calendar || source.local;
                     eds::worth(&self.hub.bus, &source.target, must_hold).await?
                 }
-                None => false,
+                Some((Provider::SuperProductivity, _)) | None => false,
             };
             Ok::<_, zbus::Error>(worth.then(|| source.id.clone()))
         });
@@ -280,10 +291,9 @@ impl TasksService {
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
         shell_only(connection, &header).await?;
-        if lists
-            .iter()
-            .any(|list| list.len() > MAX_ID || Provider::of(list).is_none())
-        {
+        if lists.iter().any(|list| {
+            list.len() > MAX_ID || !matches!(Provider::of(list), Some((Provider::Eds, _)))
+        }) {
             return Err(fdo::Error::InvalidArgs("no such list".into()));
         }
         self.hub.follow(&lists);
@@ -303,7 +313,9 @@ impl TasksService {
     ) -> fdo::Result<String> {
         shell_only(connection, &header).await?;
         let about = lock(&self.hub.about).clone();
-        let lists = lock(&self.hub.board).lists(&about, &crate::clock::zone());
+        let zone = crate::clock::zone();
+        let mut lists = lock(&self.hub.board).lists(&about, &zone);
+        lists.extend(self.hub.sp.lists(&zone));
         serde_json::to_string(&lists)
             .map_err(|err| fdo::Error::Failed(format!("could not write the tasks: {err}")))
     }
@@ -331,6 +343,11 @@ impl TasksService {
                 seen_through(async move { eds::add(&bus, &uid, &title, due.as_deref()).await })
                     .await?;
             }
+            (Provider::SuperProductivity, own) => {
+                let (sp, own) = (self.hub.sp.clone(), own.to_owned());
+                let due = due.map(str::to_owned);
+                seen_through(async move { sp.add(&own, &title, due.as_deref()).await }).await?;
+            }
         }
         Ok(())
     }
@@ -350,6 +367,10 @@ impl TasksService {
             (Provider::Eds, uid) => {
                 let (bus, uid, task) = (self.hub.bus.clone(), uid.to_owned(), task.to_owned());
                 seen_through(async move { eds::set_done(&bus, &uid, &task, done).await }).await?;
+            }
+            (Provider::SuperProductivity, _) => {
+                let (sp, task) = (self.hub.sp.clone(), task.to_owned());
+                seen_through(async move { sp.set_done(&task, done).await }).await?;
             }
         }
         Ok(())
@@ -372,6 +393,10 @@ impl TasksService {
                 let (bus, uid, task) = (self.hub.bus.clone(), uid.to_owned(), task.to_owned());
                 seen_through(async move { eds::rename(&bus, &uid, &task, &title).await }).await?;
             }
+            (Provider::SuperProductivity, _) => {
+                let (sp, task) = (self.hub.sp.clone(), task.to_owned());
+                seen_through(async move { sp.rename(&task, &title).await }).await?;
+            }
         }
         Ok(())
     }
@@ -391,7 +416,79 @@ impl TasksService {
                 let (bus, uid, task) = (self.hub.bus.clone(), uid.to_owned(), task.to_owned());
                 seen_through(async move { eds::remove(&bus, &uid, &task).await }).await?;
             }
+            (Provider::SuperProductivity, _) => {
+                let (sp, task) = (self.hub.sp.clone(), task.to_owned());
+                seen_through(async move { sp.remove(&task).await }).await?;
+            }
         }
+        Ok(())
+    }
+
+    /// Shows Super Productivity's projects too, as lists after the others; or stops. Its access token is read from
+    /// the keyring, where Settings put it: it never comes this way.
+    async fn set_super_productivity(
+        &self,
+        on: bool,
+        #[zbus(connection)] connection: &Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<()> {
+        shell_only(connection, &header).await?;
+        self.hub.sp.turn(on);
+        Ok(())
+    }
+
+    /// Whether the tasks are on show: Super Productivity, which tells of nothing by itself, is asked every few seconds
+    /// while they are.
+    async fn set_watching(
+        &self,
+        watching: bool,
+        #[zbus(connection)] connection: &Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<()> {
+        shell_only(connection, &header).await?;
+        self.hub.sp.watch(watching);
+        Ok(())
+    }
+
+    /// Super Productivity opened, closed or was just used: it is asked what is new, once.
+    async fn look(
+        &self,
+        #[zbus(connection)] connection: &Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<()> {
+        shell_only(connection, &header).await?;
+        self.hub.sp.look();
+        Ok(())
+    }
+
+    /// Starts timing a task where it is kept, in place of any other timed there.
+    async fn start_tracking(
+        &self,
+        list: &str,
+        task: &str,
+        #[zbus(connection)] connection: &Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<()> {
+        shell_only(connection, &header).await?;
+        check_ids(&[list, task])?;
+        self.hub.may(list, |can| can.track)?;
+        let (sp, task) = (self.hub.sp.clone(), task.to_owned());
+        seen_through(async move { sp.start(&task).await }).await?;
+        Ok(())
+    }
+
+    /// Stops timing the task being timed in `list`.
+    async fn stop_tracking(
+        &self,
+        list: &str,
+        #[zbus(connection)] connection: &Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<()> {
+        shell_only(connection, &header).await?;
+        check_ids(&[list])?;
+        self.hub.may(list, |can| can.track)?;
+        let sp = self.hub.sp.clone();
+        seen_through(async move { sp.stop().await }).await?;
         Ok(())
     }
 

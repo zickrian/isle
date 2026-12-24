@@ -50,23 +50,27 @@ pub async fn refresh() {
 /// (agy signing in or out).
 pub async fn watch(bus: zbus::Connection) {
     use futures_util::StreamExt;
+    let mut changes = Box::pin(changes(&bus).await);
+    ask(&bus).await;
+    while changes.next().await.is_some() {
+        ask(&bus).await;
+    }
+}
+
+/// Comes with each of the keyring's items added, changed or removed; nothing ever where that can't be heard.
+pub async fn changes(bus: &zbus::Connection) -> impl futures_util::Stream<Item = ()> + use<> {
+    use futures_util::StreamExt;
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .interface("org.freedesktop.Secret.Collection")
         .build();
     let changes = match rule {
-        Ok(rule) => zbus::MessageStream::for_match_rule(rule, &bus, None)
+        Ok(rule) => zbus::MessageStream::for_match_rule(rule, bus, None)
             .await
             .ok(),
         Err(_) => None,
     };
-    ask(&bus).await;
-    let Some(mut changes) = changes else {
-        return;
-    };
-    while changes.next().await.is_some() {
-        ask(&bus).await;
-    }
+    futures_util::stream::iter(changes).flatten().map(drop)
 }
 
 #[cfg(test)]

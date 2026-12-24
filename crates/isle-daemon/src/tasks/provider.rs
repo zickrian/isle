@@ -13,12 +13,15 @@ use crate::eds::UNSURE;
 pub enum Provider {
     /// The desktop's accounts (Google, Nextcloud, Microsoft...) and its own lists, through Evolution Data Server.
     Eds,
+    /// Super Productivity, on this computer, through its local API: a project is a list.
+    SuperProductivity,
 }
 
 impl Provider {
     fn prefix(self) -> &'static str {
         match self {
             Self::Eds => "eds",
+            Self::SuperProductivity => "sp",
         }
     }
 
@@ -30,7 +33,9 @@ impl Provider {
     /// Whose list `id` is, and that provider's own id for it.
     pub fn of(id: &str) -> Option<(Self, &str)> {
         let (prefix, own) = id.split_once(':')?;
-        let provider = [Self::Eds].into_iter().find(|p| p.prefix() == prefix)?;
+        let provider = [Self::Eds, Self::SuperProductivity]
+            .into_iter()
+            .find(|p| p.prefix() == prefix)?;
         (!own.is_empty()).then_some((provider, own))
     }
 }
@@ -61,6 +66,14 @@ pub enum TaskError {
     /// No answer to a change in time: it may be made yet, so it is not sent again.
     Unsure,
     TimedOut,
+    /// Super Productivity isn't running, or its local API is off.
+    NotOpen,
+    /// Super Productivity's access token is missing, or another by now.
+    Token,
+    /// Another device is timing a task.
+    Elsewhere,
+    /// It has subtasks, which would be deleted with it.
+    Parent,
     Failed,
 }
 
@@ -76,6 +89,10 @@ impl TaskError {
             Self::Conflict => "it changed elsewhere · try again",
             Self::Unsure => UNSURE,
             Self::TimedOut => "the list didn't answer · check Online Accounts",
+            Self::NotOpen => "open Super Productivity, with its local REST API on",
+            Self::Token => "paste Super Productivity's access token in Isle's Settings",
+            Self::Elsewhere => "another device is timing a task · stop it there first",
+            Self::Parent => "it has subtasks · delete it in Super Productivity",
             Self::Failed => "couldn't save · check the list's access",
         }
     }
@@ -109,6 +126,11 @@ mod tests {
     fn a_lists_id_says_whose_it_is() {
         let id = Provider::Eds.list_id("abc:1");
         assert_eq!(Provider::of(&id), Some((Provider::Eds, "abc:1")));
+        let project = Provider::SuperProductivity.list_id("INBOX_PROJECT");
+        assert_eq!(
+            Provider::of(&project),
+            Some((Provider::SuperProductivity, "INBOX_PROJECT"))
+        );
         for bad in ["", "eds", "eds:", "other:abc", ":abc"] {
             assert_eq!(Provider::of(bad), None, "{bad}");
         }
