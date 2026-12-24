@@ -1003,7 +1003,7 @@ Accounts (Google, Nextcloud, Microsoft and any other that keeps tasks), through 
 and syncs; Isle never sees a password or a token. A page with none turned on offers them once, in a line under the
 reminders ("Not now", "Show tasks"), knowing the lists' names only: no list is opened before the answer. Turned on,
 the lists that can be changed show, but for calendars and lists on this computer that hold no task; Settings → Pages
-→ Reminders has a switch for each. Events stay on the Calendar page, tasks here.
+→ Reminders has a switch for each, the calendars that may hold tasks shown and put away with a button. Events stay on the Calendar page, tasks here.
 
 - *Layout* (`tasks-layout`, `auto`): one account is one list, with a filter in the header when it has several; with
   more (this computer's reminders count as one while there are any) the lists stand on the left, 176 px, each a
@@ -1018,8 +1018,9 @@ the lists that can be changed show, but for calendars and lists on this computer
   read only, offline or signed out keeps its tasks on show, their rings faint.
 - At most 100 are drawn, the soonest, then "+N more"; the figures count them all.
 - Delete takes a second press of × within 6 s, as the task goes from the account too.
-- A new one goes to the list looked into, else to this computer's while it has any, else to the first list that
-  takes it; the field says which. Added among today's it is due today. A title holds 500 characters there.
+- A new one goes to the list looked into, else to the one chosen in Settings (`task-list-default`: this computer, a list
+  that is on, or Super Productivity's Inbox), else, or while that one is out of reach, to this computer's while it has
+  any, else to the first list that takes it; the field says which. Added among today's it is due today. A title holds 500 characters there.
 - Nothing is queued: a change the server can't take now is undone and says why under the list for 6 s, a new one's
   words back in the field. One without an answer in 20 s "may still go through", and is not offered again. A list out of
   reach or signed out is named there, with Retry, and is tried again by itself as its account changes; one whose

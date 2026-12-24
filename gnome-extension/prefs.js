@@ -1782,12 +1782,12 @@ function remindersGroups(settings, window) {
             row.add_suffix(removeButton(() => settings.set_strv('task-lists', settings.get_strv('task-lists').filter(each => each !== id)), 'Remove the list'));
             rows.push(row);
         }
-        if (quiet.length && !all) {
-            const more = new Adw.ActionRow({title: quiet.length === 1 ? '1 calendar' : `${quiet.length} calendars`,
+        if (quiet.length) {
+            const more = new Adw.ActionRow({title: all ? 'Calendars' : quiet.length === 1 ? '1 calendar' : `${quiet.length} calendars`,
                 subtitle: 'Their events are on the Calendar page; some hold tasks too'});
-            const button = new Gtk.Button({label: 'Show', valign: Gtk.Align.CENTER});
+            const button = new Gtk.Button({label: all ? 'Hide' : 'Show', valign: Gtk.Align.CENTER});
             button.connect('clicked', () => {
-                all = true;
+                all = !all;
                 show();
             });
             more.add_suffix(button);
@@ -1797,9 +1797,29 @@ function remindersGroups(settings, window) {
             rows.push(new Adw.ActionRow({title: 'No task lists found', subtitle: 'Add an account in GNOME’s Settings, under Online Accounts'}));
         rows.forEach(row => lists.add(row));
     };
+    const into = choiceRow(settings, 'task-list-default', 'New reminders go to', 'Unless you are looking into another list', []);
+    /** The lists turned on, each a place for new reminders. */
+    const offer = () => {
+        const online = settings.get_boolean('online-tasks');
+        const projects = settings.get_boolean('super-productivity');
+        const chosen = settings.get_strv('task-lists');
+        const on = online ? sources.filter(({id}) => chosen.includes(id)) : [];
+        const choices = [['', 'Automatic'], ['local', 'This computer'],
+            // Two accounts' lists of one name are told apart by whose they are.
+            ...on.map(({id, name, account}) => [id, on.filter(each => each.name === name).length > 1 ? `${name} · ${account}` : name])];
+        // Its projects are behind its token, not for Settings to ask for.
+        if (projects)
+            choices.push(['sp:INBOX_PROJECT', 'Super Productivity’s Inbox']);
+        const now = settings.get_string('task-list-default');
+        if (!choices.some(([id]) => id === now))
+            choices.push([now, 'A list that is off']);
+        into.offer(choices);
+        into.visible = online || projects;
+    };
     // Asked for once they are on, never before.
     const sync = () => {
         lists.visible = settings.get_boolean('online-tasks');
+        offer();
         if (!lists.visible)
             return;
         Gio.DBus.session.call(DAEMON, DAEMON_PATH, TASKS_INTERFACE, 'Sources', null, new GLib.VariantType('(s)'),
@@ -1811,19 +1831,23 @@ function remindersGroups(settings, window) {
                     console.warn(`Isle: could not ask for the task lists: ${e.message}`);
                     return;
                 }
-                if (!gone)
+                if (!gone) {
                     show();
+                    offer();
+                }
             });
     };
     // Isle fills the lists in as the switch is turned on: they show then. A switch here changes them too, and its row
     // stays, or it would go from under the pointer.
     const handlers = [
         settings.connect('changed::online-tasks', sync),
+        settings.connect('changed::super-productivity', offer),
         settings.connect('changed::task-lists', () => {
             const chosen = settings.get_strv('task-lists');
             const shown = rows.filter(row => row.list && (row.active ?? true)).map(row => row.list);
             if (chosen.length !== shown.length || chosen.some(id => !shown.includes(id)))
                 show();
+            offer();
         }),
     ];
     window.connect('close-request', () => {
@@ -1833,6 +1857,7 @@ function remindersGroups(settings, window) {
     });
     sync();
     const look = new Adw.PreferencesGroup();
+    look.add(into);
     look.add(choiceRow(settings, 'tasks-layout', 'Layout', 'Automatic: one list, or lists beside the tasks with several accounts or projects',
         [['auto', 'Automatic'], ['list', 'One list'], ['split', 'Lists and tasks'], ['cards', 'Cards']]));
     look.add(choiceRow(settings, 'tasks-show', 'Tasks to show', 'Today includes what is overdue, and reminders without a day',
@@ -1846,7 +1871,7 @@ function remindersGroups(settings, window) {
 function superProductivityGroup(settings, window) {
     const group = new Adw.PreferencesGroup({
         title: 'Super Productivity',
-        description: 'In its Settings, under Misc, turn on the local REST API and copy the access token',
+        description: 'In Super Productivity, open Settings → General and scroll down to Misc Settings. Turn on the local REST API there, copy its access token and paste it here.',
     });
     settings.bind('super-productivity', group, 'visible', Gio.SettingsBindFlags.GET);
     let gone = false;
@@ -1864,9 +1889,10 @@ function superProductivityGroup(settings, window) {
         const row = new Adw.PasswordEntryRow({title: 'Access token', show_apply_button: true});
         const say = title => window.add_toast(new Adw.Toast({title}));
         const saved = new Adw.ActionRow({title: 'Access token saved', subtitle: 'In your keyring', visible: false});
+        // One or the other: another token is put in once the saved one is removed.
         const sync = there => {
             saved.visible = there;
-            row.title = there ? 'Another access token' : 'Access token';
+            row.visible = !there;
         };
         row.connect('apply', () => {
             const token = row.text.trim();
@@ -2415,6 +2441,13 @@ function choiceRow(settings, key, title, subtitle, choices) {
             settings.set_value(key, new GLib.Variant(settings.get_value(key).get_type_string(), value));
     });
     row.connect('destroy', () => settings.disconnect(changed));
+    /** Has other choices from here on. */
+    row.offer = next => {
+        choices = next;
+        syncing = true;
+        row.model = Gtk.StringList.new(choices.map(([, label]) => label));
+        sync();
+    };
     return row;
 }
 

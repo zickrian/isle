@@ -86,6 +86,19 @@ test('a new reminder goes to the list looked into, else this computer, else the 
     assert.equal(target(groupsOf(local('Water'), [list('eds:a', [])]), 'eds:a').id, 'eds:a');
 });
 
+test('a new reminder goes to the list chosen in Settings, unless another is looked into or it takes none', () => {
+    const groups = groupsOf(local('Water'), [list('eds:a', []), list('eds:b', []), list('eds:down', [], {state: 'offline'})]);
+    assert.equal(target(groups, null, 'eds:b').id, 'eds:b');
+    assert.equal(target(groups, 'eds:a', 'eds:b').id, 'eds:a');
+    assert.equal(target(groups, null, 'eds:down').id, 'local');
+    assert.equal(target(groups, null, 'eds:off').id, 'local');
+    // This computer, chosen, is there with nothing left on it too.
+    const empty = groupsOf([], [list('eds:a', [])], 'local');
+    assert.equal(target(empty, null, 'local').id, 'local');
+    assert.equal(target(groupsOf([], [list('eds:a', [])], 'eds:a'), null, 'eds:a').id, 'eds:a');
+    assert.equal(groupsOf([], [list('eds:a', [])], '').length, 1);
+});
+
 test('a task is changed only where its list allows it and answers, and never one that repeats', () => {
     const may = (more, also) => mayChange(groupsOf([], [list('eds:a', [task('1', null, also)], more)])[0].tasks[0], 'complete');
     assert.ok(may({}, {}));

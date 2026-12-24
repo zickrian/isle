@@ -10,7 +10,7 @@ import St from 'gi://St';
 import {VERTICAL} from '../compat.js';
 import * as Format from '../format.js';
 import {allows, drawn, dueLabel, isTracked, layoutOf, LOCAL, mayChange, outOfReach,
-    shownTasks, spentNow, stateWord, target, withPending} from '../taskRules.js';
+    shownTasks, spentNow, stateWord, withPending} from '../taskRules.js';
 import {TaskStore} from '../taskStore.js';
 import {Lines, icon, iconButton, label, listDot, pillButton, scrollSideways, setEnabled, underGear, wrapLines} from '../widgets.js';
 import {Page} from './page.js';
@@ -174,7 +174,8 @@ class TasksPage extends Page {
                 this._resettle();
             },
             'changed::tasks-layout', () => this._resettle(),
-            'changed::tasks-show', () => this._update(), this);
+            'changed::tasks-show', () => this._update(),
+            'changed::task-list-default', () => this._update(), this);
         this.watch(['tasks', 'taskLists'], () => this._update());
         this._update();
     }
@@ -312,7 +313,7 @@ class TasksPage extends Page {
     /** Sends the typed title to isled. */
     async _add() {
         const text = this._entry.text.trim();
-        const group = target(this._groups, this._picked);
+        const group = this._store.target(this._groups, this._picked);
         if (!text || !group || this._syncLimit())
             return;
         this._entry.text = '';
@@ -335,7 +336,7 @@ class TasksPage extends Page {
 
     /** Whether the typed title is past `MAX_TITLE`; says so under the field while it is. */
     _syncLimit() {
-        const most = target(this._groups, this._picked)?.id === LOCAL ? MAX_TITLE.local : MAX_TITLE.online;
+        const most = this._store.target(this._groups, this._picked)?.id === LOCAL ? MAX_TITLE.local : MAX_TITLE.online;
         const over = [...this._entry.text.trim()].length - most;
         this._limit.visible = over > 0;
         if (over > 0)
@@ -473,7 +474,7 @@ class TasksPage extends Page {
             this._fillLists(box, entries);
         }
 
-        const to = target(groups, picked);
+        const to = this._store.target(groups, picked);
         this._newRow.visible = Boolean(to);
         setEnabled(this._addButton, Boolean(to));
         // Where it goes, once there is more than one place.

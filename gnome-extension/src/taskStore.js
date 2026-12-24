@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-import {LOCAL, groupsOf, listsOn, trackedOf} from './taskRules.js';
+import {LOCAL, groupsOf, listsOn, target, trackedOf} from './taskRules.js';
 
 /** Today in local time, "YYYY-MM-DD". */
 export function today() {
@@ -19,7 +19,16 @@ export class TaskStore {
 
     /** Every list with its open tasks (see `groupsOf`). */
     groups() {
-        return groupsOf(this._daemon.state.tasks ?? [], this._lists);
+        return groupsOf(this._daemon.state.tasks ?? [], this._lists, this._into);
+    }
+
+    /** The one of `groups` a new reminder goes to with `picked` looked into, as `target` has it. */
+    target(groups, picked) {
+        return target(groups, picked, this._into);
+    }
+
+    get _into() {
+        return this._settings.get_string('task-list-default');
     }
 
     /** Whether any list but this computer's is turned on. */

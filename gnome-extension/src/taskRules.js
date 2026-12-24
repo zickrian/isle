@@ -63,8 +63,8 @@ export function isTracked(task) {
 }
 
 /** Every list with its open tasks: `lists` as isled has them, then this computer's `reminders` when there are any, or
- * nothing else. Each task knows its list (`group`) and has a `key` no other has. */
-export function groupsOf(reminders, lists) {
+ * nothing else, or new ones go there (`into`). Each task knows its list (`group`) and has a `key` no other has. */
+export function groupsOf(reminders, lists, into = '') {
     const named = lists.map(({name}) => name);
     const groups = lists.map(({tasks, color, name, account, ...list}) => {
         // Google calls everyone's first list the same: two accounts' are told apart by whose they are.
@@ -74,7 +74,7 @@ export function groupsOf(reminders, lists) {
         return {...list, name: shown, account, color: readable(color), gone: !name && list.state === 'unavailable', tasks};
     });
     const open = reminders.filter(({done}) => !done).sort((a, b) => a.id - b.id);
-    if (open.length || !groups.length) {
+    if (open.length || !groups.length || into === LOCAL) {
         groups.push({
             id: LOCAL, name: 'On this computer', account: '', color: GREY, state: 'ready',
             can: {add: true, complete: true, rename: true, remove: true},
@@ -174,13 +174,14 @@ export function mayChange(task, can) {
     return allows(task.group, can) && !task.recurring;
 }
 
-/** The list a new reminder goes to: the `picked` one, else this computer's, else the first that takes one; null when
- * none does. */
-export function target(groups, picked) {
+/** The list a new reminder goes to: the `picked` one, else the one chosen in Settings (`into`) while it takes one, else
+ * this computer's, else the first that takes one; null when none does. */
+export function target(groups, picked, into = '') {
     const group = groups.find(({id}) => id === picked);
     if (group)
         return allows(group, 'add') ? group : null;
-    return groups.find(({id}) => id === LOCAL) ?? groups.find(each => allows(each, 'add')) ?? null;
+    return groups.find(each => each.id === into && allows(each, 'add')) ?? groups.find(({id}) => id === LOCAL) ??
+        groups.find(each => allows(each, 'add')) ?? null;
 }
 
 /** Days from `today` to `day`. Counted at noon in UTC, which no change of clocks moves. */
