@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use zbus::object_server::SignalEmitter;
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, connection, fdo, interface};
+use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
 pub const NAME: &str = "org.gnome.evolution.dataserver.Calendar8";
 pub const LIST: &str = "/list";
@@ -57,7 +57,6 @@ impl Bus {
 
     pub async fn connect(&self) -> Connection {
         connection::Builder::address(self.address.as_str())
-            .unwrap()
             .build()
             .await
             .unwrap()
@@ -270,7 +269,7 @@ impl View {
     async fn complete(emitter: &SignalEmitter<'_>, error: &str, message: &str) -> zbus::Result<()>;
 }
 
-pub type Interfaces = HashMap<String, HashMap<String, OwnedValue>>;
+pub type Interfaces = HashMap<String, HashMap<String, OwnedVariant>>;
 
 /// EDS's source registry, with one list in it.
 pub struct Registry(Shared);
@@ -278,7 +277,7 @@ pub struct Registry(Shared);
 #[interface(name = "org.freedesktop.DBus.ObjectManager")]
 impl Registry {
     fn get_managed_objects(&self) -> HashMap<OwnedObjectPath, Interfaces> {
-        let text = |value: &str| OwnedValue::try_from(Value::from(value.to_owned())).unwrap();
+        let text = |value: &str| OwnedVariant::try_from(Variant::from(value.to_owned())).unwrap();
         let server = self.0.lock().unwrap();
         let status = if server.offline || server.signed_out {
             "awaiting-credentials"

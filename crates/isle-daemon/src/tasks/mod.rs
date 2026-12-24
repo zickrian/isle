@@ -479,8 +479,10 @@ mod tests {
             body: &B,
         ) -> Result<zbus::Message, (String, String)>
         where
-            B: serde::Serialize + zbus::zvariant::DynamicType,
+            B: serde::Serialize + zbus::wire::DynamicType,
         {
+            use zbus::DBusError;
+
             let to = self.isled.unique_name().unwrap().as_str();
             from.call_method(Some(to), PATH, Some(NAME), method, body)
                 .await
@@ -488,6 +490,10 @@ mod tests {
                     zbus::Error::MethodError(name, words, _) => {
                         (name.to_string(), words.unwrap_or_default())
                     }
+                    zbus::Error::FDO(err) => (
+                        err.name().to_string(),
+                        err.description().unwrap_or_default().to_owned(),
+                    ),
                     err => panic!("{err}"),
                 })
         }
@@ -559,10 +565,9 @@ mod tests {
         let desk = Desk::new(&bus).await;
         let rule = zbus::MatchRule::builder()
             .interface(NAME)
-            .unwrap()
             .member("Changed")
-            .unwrap()
-            .build();
+            .build()
+            .unwrap();
         let mut changed = zbus::MessageStream::for_match_rule(rule, &desk.other, None)
             .await
             .unwrap();

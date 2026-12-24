@@ -4,8 +4,8 @@
 use isle_core::app_usage::{AppTotal, AppUsage, KEEP_DAYS, MAX_REPORT_MS};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
+use zbus::Type;
 use zbus::object_server::InterfaceRef;
-use zbus::zvariant::Type;
 use zbus::{fdo, interface};
 
 use crate::clock::{days_back, local_midnight, next_midnight, wait_until, zone};

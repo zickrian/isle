@@ -13,17 +13,13 @@ static AGY_IN: AtomicBool = AtomicBool::new(false);
 #[zbus::proxy(
     interface = "org.freedesktop.Secret.Service",
     default_service = "org.freedesktop.secrets",
-    default_path = "/org/freedesktop/secrets",
-    gen_blocking = false
+    default_path = "/org/freedesktop/secrets"
 )]
 trait Secrets {
     fn search_items(
         &self,
         attributes: HashMap<&str, &str>,
-    ) -> zbus::Result<(
-        Vec<zbus::zvariant::OwnedObjectPath>,
-        Vec<zbus::zvariant::OwnedObjectPath>,
-    )>;
+    ) -> zbus::Result<(Vec<zbus::OwnedObjectPath>, Vec<zbus::OwnedObjectPath>)>;
 }
 
 /// Whether agy's sign-in is in the keyring.
@@ -57,7 +53,7 @@ pub async fn watch(bus: zbus::Connection) {
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .interface("org.freedesktop.Secret.Collection")
-        .map(|rule| rule.build());
+        .build();
     let changes = match rule {
         Ok(rule) => zbus::MessageStream::for_match_rule(rule, &bus, None)
             .await
@@ -90,14 +86,10 @@ mod tests {
         fn search_items(
             &self,
             attributes: HashMap<String, String>,
-        ) -> (
-            Vec<zbus::zvariant::OwnedObjectPath>,
-            Vec<zbus::zvariant::OwnedObjectPath>,
-        ) {
-            let item = zbus::zvariant::OwnedObjectPath::try_from(
-                "/org/freedesktop/secrets/collection/login/1",
-            )
-            .unwrap();
+        ) -> (Vec<zbus::OwnedObjectPath>, Vec<zbus::OwnedObjectPath>) {
+            let item =
+                zbus::OwnedObjectPath::try_from("/org/freedesktop/secrets/collection/login/1")
+                    .unwrap();
             let matches = self.items.lock().unwrap().iter().any(|held| {
                 attributes
                     .iter()
@@ -119,7 +111,7 @@ mod tests {
         #[zbus(signal)]
         async fn item_created(
             emitter: &zbus::object_server::SignalEmitter<'_>,
-            item: zbus::zvariant::ObjectPath<'_>,
+            item: zbus::ObjectPath<'_>,
         ) -> zbus::Result<()>;
     }
 
@@ -141,7 +133,6 @@ mod tests {
         .unwrap();
         let connect = || async {
             zbus::connection::Builder::address(address.trim())
-                .unwrap()
                 .build()
                 .await
                 .unwrap()
@@ -188,8 +179,7 @@ mod tests {
             ("xdg:schema", "org.freedesktop.Secret.Generic"),
         ]));
         let item =
-            zbus::zvariant::ObjectPath::try_from("/org/freedesktop/secrets/collection/login/1")
-                .unwrap();
+            zbus::ObjectPath::try_from("/org/freedesktop/secrets/collection/login/1").unwrap();
         let emitter = zbus::object_server::SignalEmitter::new(&keyring, collection).unwrap();
         FakeCollection::item_created(&emitter, item.clone())
             .await

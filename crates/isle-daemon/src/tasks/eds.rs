@@ -13,8 +13,8 @@ use jiff::tz::TimeZone;
 use log::debug;
 use tokio::sync::{Notify, oneshot, watch as latest};
 use zbus::message::Type;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 use zbus::{Connection, MatchRule, Message, MessageStream};
+use zbus::{OwnedObjectPath, OwnedVariant};
 
 use super::hub::{MAX_HELD, due_in};
 use super::provider::{Event, TaskError};
@@ -144,16 +144,16 @@ async fn follow(
     // Listened to before anything is asked: nothing is missed between.
     let signals = || MatchRule::builder().msg_type(Type::Signal);
     let owner = signals()
-        .sender("org.freedesktop.DBus")?
-        .member("NameOwnerChanged")?
-        .arg(0, name)?
-        .build();
+        .sender("org.freedesktop.DBus")
+        .member("NameOwnerChanged")
+        .arg(0, name)
+        .build()?;
     let mut owner = MessageStream::for_match_rule(owner, bus, None).await?;
     let properties = signals()
-        .sender(name)?
-        .path(path)?
-        .member("PropertiesChanged")?
-        .build();
+        .sender(name)
+        .path(path)
+        .member("PropertiesChanged")
+        .build()?;
     let mut properties = MessageStream::for_match_rule(properties, bus, None).await?;
     timed(bus.call_method(Some(name), path, Some(CALENDAR), "Open", &())).await?;
     say(Event::Can(can(flag(bus, name, path, "Writable").await?)));
@@ -164,11 +164,7 @@ async fn follow(
             .body()
             .deserialize()?;
     let view = held.view.insert(view).clone();
-    let changes = signals()
-        .sender(name)?
-        .path(&view)?
-        .interface(VIEW)?
-        .build();
+    let changes = signals().sender(name).path(&view).interface(VIEW).build()?;
     let mut changes = MessageStream::for_match_rule(changes, bus, None).await?;
     // Not waited for: what it brings comes as signals, which must be read meanwhile.
     let mut start = std::pin::pin!(bus.call_method(Some(name), &view, Some(VIEW), "Start", &()));
@@ -208,7 +204,7 @@ async fn follow(
             }
             change = properties.next() => {
                 let change = change.ok_or(zbus::Error::InterfaceNotFound)??;
-                let (_, changed, _): (String, std::collections::HashMap<String, OwnedValue>, Vec<String>) =
+                let (_, changed, _): (String, std::collections::HashMap<String, OwnedVariant>, Vec<String>) =
                     change.body().deserialize()?;
                 let now = |name: &str| changed.get(name).and_then(|value| bool::try_from(&**value).ok());
                 if let Some(writable) = now("Writable") {
@@ -506,6 +502,7 @@ pub async fn remove(bus: &Connection, uid: &str, id: &str) -> Result<(), TaskErr
 
 impl From<zbus::Error> for TaskError {
     fn from(error: zbus::Error) -> Self {
+        use zbus::DBusError;
         match &error {
             zbus::Error::Failure(words) if words == READ_ONLY => Self::ReadOnly,
             zbus::Error::Failure(words) if words == OFFLINE => Self::Offline,
@@ -513,6 +510,8 @@ impl From<zbus::Error> for TaskError {
             zbus::Error::Failure(words) if words == UNSURE => Self::Unsure,
             _ if is_cal_error(&error, CalError::NotFound) => Self::Gone,
             zbus::Error::MethodError(name, ..) => of_name(name.as_str()),
+            // One D-Bus itself defines (`NoReply`, say).
+            zbus::Error::FDO(standard) => of_name(standard.name().as_str()),
             _ => Self::Failed,
         }
     }
@@ -719,6 +718,13 @@ mod bus_tests {
             })
             .await
         }
+    }
+
+    #[test]
+    fn no_reply_is_told_as_no_answer() {
+        // The errors D-Bus itself defines come apart from EDS's own.
+        let error = zbus::Error::from(zbus::fdo::Error::NoReply("gone".into()));
+        assert!(matches!(TaskError::from(error), TaskError::TimedOut));
     }
 
     #[tokio::test]

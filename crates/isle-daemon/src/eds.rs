@@ -9,7 +9,7 @@ use futures_util::future::join_all;
 use log::{debug, warn};
 use serde::Serialize;
 use zbus::Connection;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+use zbus::{OwnedObjectPath, OwnedVariant};
 
 /// Each calendar service EDS has had, newest first.
 const FACTORIES: [&str; 2] = [
@@ -387,8 +387,8 @@ pub async fn flag(bus: &Connection, name: &str, path: &str, property: &str) -> z
     let properties = Some("org.freedesktop.DBus.Properties");
     let reply =
         timed(bus.call_method(Some(name), path, properties, "Get", &(CALENDAR, property))).await?;
-    let value: OwnedValue = reply.body().deserialize()?;
-    Ok(bool::try_from(&*value)?)
+    let value: OwnedVariant = reply.body().deserialize()?;
+    bool::try_from(&*value)
 }
 
 /// The desktop's calendars a new event can go to, to choose from, by account and name: read only ones
@@ -535,9 +535,9 @@ pub async fn account(bus: &Connection, uid: &str) -> Account {
 pub async fn accounts_changed(bus: &Connection, say: impl Fn()) -> zbus::Result<()> {
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
-        .sender(SOURCES)?
-        .path_namespace(SOURCES_PATH)?
-        .build();
+        .sender(SOURCES)
+        .path_namespace(SOURCES_PATH)
+        .build()?;
     let mut changes = zbus::MessageStream::for_match_rule(rule, bus, None).await?;
     while futures_util::StreamExt::next(&mut changes).await.is_some() {
         // An account comes with all its lists at once, and connecting takes several steps: told once.
@@ -560,15 +560,15 @@ async fn sources(bus: &Connection) -> zbus::Result<HashMap<String, String>> {
 }
 
 /// A text property among `properties`.
-fn text(properties: &HashMap<String, OwnedValue>, name: &str) -> Option<String> {
+fn text(properties: &HashMap<String, OwnedVariant>, name: &str) -> Option<String> {
     <&str>::try_from(&**properties.get(name)?)
         .ok()
         .map(str::to_owned)
 }
 
 /// What EDS says of each of its sources.
-async fn source_properties(bus: &Connection) -> zbus::Result<Vec<HashMap<String, OwnedValue>>> {
-    type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
+async fn source_properties(bus: &Connection) -> zbus::Result<Vec<HashMap<String, OwnedVariant>>> {
+    type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedVariant>>>;
     let objects: Objects = bus
         .call_method(
             Some(SOURCES),
