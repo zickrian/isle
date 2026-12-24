@@ -230,10 +230,16 @@ function figure(count) {
     return count > MOST ? `${MOST}+` : String(count);
 }
 
-/** How many tasks are left in all, as one figure; or null with nothing left to do. */
-export function countLeft(groups, view) {
-    const total = withPending(groups, view).reduce((sum, {count}) => sum + count, 0);
-    return total ? figure(total) : null;
+/** How many tasks are left in all, as one figure, and the colours (a few at most) of the lists they are in; or null with
+ * nothing left to do. */
+export function countTotal(groups, view) {
+    const pending = withPending(groups, view);
+    if (!pending.length)
+        return null;
+    return {
+        dots: pending.slice(0, DOTS).map(({group}) => group.color),
+        text: figure(pending.reduce((sum, {count}) => sum + count, 0)),
+    };
 }
 
 /** What the closed island shows beside the clock: dots and a figure each side, or null with nothing left to do. Both
@@ -246,8 +252,6 @@ export function closedCount(groups, {show, today}) {
         const [left, right] = pending.map(({group, count}) => ({dots: [group.color], text: figure(count)}));
         return {left, right};
     }
-    return {
-        left: {dots: pending.slice(0, DOTS).map(({group}) => group.color), text: ''},
-        right: {dots: [], text: countLeft(groups, {show, today})},
-    };
+    const {dots, text} = countTotal(groups, {show, today});
+    return {left: {dots, text: ''}, right: {dots: [], text}};
 }

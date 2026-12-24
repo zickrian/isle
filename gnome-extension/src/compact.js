@@ -18,7 +18,7 @@ import * as Cava from './cava.js';
 import {listener} from './cavaCore.js';
 import * as Playback from './playback.js';
 import * as Theme from './theme.js';
-import {closedCount, countLeft, spentNow, timedParts, titleRoom} from './taskRules.js';
+import {closedCount, countTotal, spentNow, timedParts, titleRoom} from './taskRules.js';
 import {TaskStore, today} from './taskStore.js';
 import {watchClock} from './wallClock.js';
 import {leftOf} from './timerRules.js';
@@ -67,6 +67,12 @@ const INTRODUCTION_MS = 4000;
 const TRACK_DOT = 10;
 /** Room each side of the figure in the tile of the tasks left, at least, in CSS pixels. */
 const TILE_SIDE = 2;
+/** Under that figure, a dot for each list: their size, the room between them and over them, in CSS pixels; and the
+ * smallest tile that holds them, under which there is only the figure. */
+const TILE_DOT = 4;
+const TILE_DOT_GAP = 1;
+const TILE_GAP = 2;
+const TILE_WITH_DOTS = 16;
 /** A new song: the cover and title fade out, the island takes its new width, and they fade back in (ms). */
 const SONG_OUT_MS = 160;
 const SONG_IN_DELAY_MS = 200;
@@ -160,6 +166,30 @@ class InkEndLayout extends CentreLayout {
         const after = logical.width ? (logical.x + logical.width - ink.x - ink.width) * width / logical.width : 0;
         const x = Math.round(box.x2 - width + after), y = Math.round(box.y1 + (box.get_height() - height) / 2);
         label.allocate(new Clutter.ActorBox({x1: x, y1: y, x2: x + width, y2: y + height}));
+    }
+});
+
+/** Lays a figure over a row (its dots), centred together by what is seen: the figure's ink, not its line, which has
+ * room above and below that would push the two apart and off the middle. */
+const FigureLayout = GObject.registerClass(
+class FigureLayout extends CentreLayout {
+    vfunc_allocate(container, box) {
+        const [label, row] = container.get_children();
+        const [, width] = label.get_preferred_width(-1);
+        const [, height] = label.get_preferred_height(width);
+        // As in `InkEndLayout`: Pango's extents, at the label's size.
+        const [ink, logical] = label.clutter_text.get_layout().get_pixel_extents();
+        const scale = logical.height ? height / logical.height : 1;
+        const [, rowWidth] = row.get_preferred_width(-1);
+        const [, rowHeight] = row.get_preferred_height(rowWidth);
+        const below = row.visible ? Math.round(px(TILE_GAP)) + rowHeight : 0;
+        const top = Math.round(box.y1 + (box.get_height() - ink.height * scale - below) / 2);
+        const x = Math.round(box.x1 + (box.get_width() - ink.width * scale) / 2 - ink.x * scale);
+        const y = Math.round(top - ink.y * scale);
+        label.allocate(new Clutter.ActorBox({x1: x, y1: y, x2: x + width, y2: y + height}));
+        const rowX = Math.round(box.x1 + (box.get_width() - rowWidth) / 2);
+        const rowY = Math.round(top + ink.height * scale + below - rowHeight);
+        row.allocate(new Clutter.ActorBox({x1: rowX, y1: rowY, x2: rowX + rowWidth, y2: rowY + rowHeight}));
     }
 });
 
@@ -275,11 +305,14 @@ export const CompactView = GObject.registerClass({
         this._countRight = new St.BoxLayout({style_class: 'isle-compact-counts', y_align: Clutter.ActorAlign.CENTER,
             x_align: Clutter.ActorAlign.END});
         this._counted = null;
-        // While a song leads and nothing else shows, in place of its bars: how many in all, in a tile as the cover's.
-        this._countTile = new St.Bin({style_class: 'isle-art', y_align: Clutter.ActorAlign.CENTER});
-        this._countTotal = new St.Label({style_class: 'isle-compact-count', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+        // While a song leads and nothing else shows, in place of its bars: how many in all over their lists' colours, in
+        // a tile as the cover's.
+        this._countTile = new St.Widget({style_class: 'isle-art', layout_manager: new FigureLayout(), y_align: Clutter.ActorAlign.CENTER});
+        this._countTotal = new St.Label({style_class: 'isle-compact-count-total'});
         this._countTotal.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
-        this._countTile.child = this._countTotal;
+        this._countDots = new St.BoxLayout({style: `spacing: ${TILE_DOT_GAP}px;`});
+        this._countTile.add_child(this._countTotal);
+        this._countTile.add_child(this._countDots);
         // The task being timed: its mark (its list's colour, a ring filling toward its estimate if it has one), its title
         // and its time. `_trackStart` holds what is left of the clock, `_trackFinish` what is right of it: see `timedParts`.
         this._tracked = null;
@@ -786,6 +819,7 @@ export const CompactView = GObject.registerClass({
         this._thirdArt.resize(size.art, size.artRadius);
         this._assistant.resize(size.art, size.bot);
         this._countTile.height = Math.round(px(size.art));
+        this._countDots.visible = size.art >= TILE_WITH_DOTS;
         this._countTile.style = `border-radius: ${cssLength(size.artRadius)};`;
         this._ring.resize(size.ring);
         this._trackRing.resize(size.ring);
@@ -1189,12 +1223,20 @@ export const CompactView = GObject.registerClass({
     /** The tile with how many tasks are left, to go in place of the song's bars; null with the count off
      * or nothing left to do. */
     _countBesideSong() {
-        const left = this._settings.get_boolean('tasks-count') ? countLeft(this._tasks.groups(), this._tasks.view) : null;
-        if (left === null)
+        const total = this._settings.get_boolean('tasks-count') ? countTotal(this._tasks.groups(), this._tasks.view) : null;
+        if (!total)
             return null;
-        if (this._countTotal.text !== left) {
-            this._countTotal.text = left;
-            this._countTile.accessible_name = `Tasks left: ${left}`;
+        const {dots, text} = total;
+        if (this._countTotal.text !== text) {
+            this._countTotal.text = text;
+            this._countTile.accessible_name = `Tasks left: ${text}`;
+        }
+        const colors = dots.join();
+        if (this._countColors !== colors) {
+            this._countColors = colors;
+            this._countDots.destroy_all_children();
+            for (const color of dots)
+                this._countDots.add_child(listDot(color, TILE_DOT));
         }
         return this._countTile;
     }

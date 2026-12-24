@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {closedCount, countLeft, drawn, dueLabel, groupsOf, isSuperProductivity, layoutOf, listsOn, mayChange, outOfReach, readable, shownTasks, spentNow, stateWord,
+import {closedCount, countTotal, drawn, dueLabel, groupsOf, isSuperProductivity, layoutOf, listsOn, mayChange, outOfReach, readable, shownTasks, spentNow, stateWord,
     target, trackedOf, withPending, timedParts, titleRoom,
 } from '../../gnome-extension/src/taskRules.js';
 
@@ -242,11 +242,12 @@ test('a timed task\'s title takes as much as the other side, and never too littl
     assert.equal(titleRoom(117, 64), 117);
 });
 
-test('beside a song the closed island has one figure for every list, and none with nothing left', () => {
-    const left = counts => countLeft(groupsOf([], counts.map((count, at) =>
-        list(`eds:${at}`, Array.from({length: count}, (_, each) => task(`${each}`, TODAY))))), {show: 'today', today: TODAY});
-    assert.equal(left([3]), '3');
-    assert.equal(left([3, 0, 9]), '12');
-    assert.equal(left([60, 40]), '99+');
-    assert.equal(left([0, 0]), null);
+test('beside a song the closed island has one figure for every list, with the colours of those with something left', () => {
+    const colors = ['#ff5252', '#29a1aa', '#f5b62e', '#8f7cff'];
+    const total = counts => countTotal(groupsOf([], counts.map((count, at) =>
+        list(`eds:${at}`, Array.from({length: count}, (_, each) => task(`${each}`, TODAY)), {color: colors[at]}))), {show: 'today', today: TODAY});
+    assert.deepEqual(total([3]), {dots: ['#ff5252'], text: '3'});
+    assert.deepEqual(total([3, 0, 9]), {dots: ['#ff5252', '#f5b62e'], text: '12'});
+    assert.deepEqual(total([60, 40, 1, 1]), {dots: colors.slice(0, 3), text: '99+'});
+    assert.equal(total([0, 0]), null);
 });
