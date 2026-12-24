@@ -58,6 +58,9 @@ const LARGE_CLOCK_SIDE = {hanging: 28, inBar: 26};
 /** The song's title and artist in the clock's place (Settings) take this much at most, in CSS pixels; past it they
  * are cut short. */
 const SONG_MAX = 200;
+/** The title of the task being timed, beside the clock, takes this much at most: the other side is made as wide, and with
+ * its time alone stands the emptier the longer the title. */
+const TRACKED_MAX = 96;
 /** A new song: the cover and title fade out, the island takes its new width, and they fade back in (ms). */
 const SONG_OUT_MS = 160;
 const SONG_IN_DELAY_MS = 200;
@@ -266,11 +269,19 @@ export const CompactView = GObject.registerClass({
         this._countRight = new St.BoxLayout({style_class: 'isle-compact-counts', y_align: Clutter.ActorAlign.CENTER,
             x_align: Clutter.ActorAlign.END});
         this._counted = null;
-        // The task being timed: its list's colour on the left, a ring filling toward its estimate if it has one, its title
-        // in the clock's place, and its time on the right.
+        // The task being timed: on the left its list's colour, a ring filling toward its estimate if it has one, and its
+        // title; its time on the right, and the clock between them.
         this._tracked = null;
         this._trackRing = new Ring({size: 20, lineWidth: 2.5});
         this._trackDot = new St.Widget({style_class: 'isle-list-dot isle-compact-track-dot', y_align: Clutter.ActorAlign.CENTER});
+        this._trackMarks = new St.Widget({layout_manager: new Clutter.BinLayout(), y_align: Clutter.ActorAlign.CENTER});
+        this._trackTitle = new St.Label({style_class: 'isle-compact-song', y_align: Clutter.ActorAlign.CENTER});
+        this._trackTitle.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this._trackSign = new St.BoxLayout({style_class: 'isle-compact-track', y_align: Clutter.ActorAlign.CENTER});
+        this._trackMarks.add_child(this._trackRing);
+        this._trackMarks.add_child(this._trackDot);
+        this._trackSign.add_child(this._trackMarks);
+        this._trackSign.add_child(this._trackTitle);
         this._countdown = new St.Label({style_class: 'isle-compact-countdown', y_align: Clutter.ActorAlign.CENTER});
         this._countdown.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
         // At the island's end, its ink as far in as the ring's opposite (see `InkEndLayout`).
@@ -293,7 +304,7 @@ export const CompactView = GObject.registerClass({
         // The sides are told not to expand, or their children's x_expand (which the alignment needs) would widen them.
         for (const actor of [this._ring, this._art, this._dot, this._recordingDot, this._callSign, this._bars, this._micOff,
             this._serviceDown, this._assistant, this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt,
-            this._minutes, this._trackRing, this._trackDot])
+            this._minutes, this._trackSign, this._trackRing, this._trackDot])
             actor.set({x_align: Clutter.ActorAlign.CENTER, x_expand: true});
 
         row.add_child(this._left);
@@ -390,7 +401,7 @@ export const CompactView = GObject.registerClass({
      * call, the bell or the unseen dot. Null over the clock or between signs: the island then opens as it sees fit. */
     pageUnder(x, y) {
         const signs = [
-            ['reminders', [this._trackRing, this._trackDot]],
+            ['reminders', [this._trackSign]],
             [this._tracked ? 'reminders' : 'focus', [this._ring, this._secondRing, this._thirdRing, this._countdown, this._minutes]],
             ['music', [this._art, this._secondArt, this._thirdArt, this._bars]],
             ['call', [this._phone, this._secondPhone, this._callSign, this._callTime, this._micOff]],
@@ -474,8 +485,13 @@ export const CompactView = GObject.registerClass({
             if (slot.child instanceof Art)
                 reshape(slot.child, size.art, size.artRadius);
         }
-        // The left sign in the square at the island's start; a call's, with its length, as wide as that is.
-        const lead = this._lead.visible ? Math.max(square, widthOf(this._lead.child)) : square;
+        // The left sign in the square at the island's start; a call's, with its length, as wide as that is, and a timed
+        // task's mark in that square, its title after it.
+        let lead = this._lead.visible ? Math.max(square, widthOf(this._lead.child)) : square;
+        if (this._tracked && stage) {
+            setWidth(this._trackMarks, square);
+            lead = Math.ceil(square + this._trackSign.get_theme_node().get_length('spacing') + this._fitWords(this._trackTitle, TRACKED_MAX));
+        }
         setWidth(this._lead, lead);
         const spacing = right && dots ? between : 0;
         // The dots alone sit in the end's square, as a sign would.
@@ -552,7 +568,7 @@ export const CompactView = GObject.registerClass({
             const dayGap = date ? Math.ceil(this._clockDate.get_theme_node().get_margin(St.Side.RIGHT)) : 0;
             // The time as wide at every scale (see `textWidth`), so the island is too.
             time = this._privacy.recording ? textWidth(this._elapsed) * displayScale()
-                : this._showsSong ? this._fitSong()
+                : this._showsSong ? this._fitWords(this._song, SONG_MAX)
                 : labels.reduce((sum, label) => sum + textWidth(label), 0) * displayScale() +
                   this._clock.get_theme_node().get_length('spacing') * (labels.length - 1) + dayGap;
             moonRoom = moon && !side ? (this._moonBalance.visible ? 2 : 1) * (moon + this._centerRow.get_theme_node().get_length('spacing')) : 0;
@@ -567,22 +583,23 @@ export const CompactView = GObject.registerClass({
         this._contentWidth = evenWidth(2 * inset + 2 * (side + gap) + time + moonRoom);
     }
 
-    /** The song's label as wide as its words, SONG_MAX at most (cut short past it); that width, in stage pixels. */
-    _fitSong() {
-        const text = this._song.clutter_text;
+    /** `label` (the song's or the timed task's) as wide as its words, `most` CSS px at most (cut short past it); that
+     * width, in stage pixels. */
+    _fitWords(label, most) {
+        const text = label.clutter_text;
         // Measured only for new words or another size of type, and on a copy laid out with no width: the label's
         // own, once cut short, would answer with the width it was cut to.
-        const key = `${this._songMarkup}\n${text.font_name}`;
-        if (key !== this._songKey) {
-            this._songKey = key;
+        const key = `${text.text}\n${text.font_name}`;
+        if (key !== label._fittedFor) {
+            label._fittedFor = key;
             const layout = text.get_layout().copy();
             layout.set_width(-1);
             // The layout is made at the display's own scale (a 200% display Mutter scales, St at 1): in stage px.
-            this._songWidth = Math.min(Math.ceil(layout.get_pixel_size()[0] / text.get_resource_scale()), Math.round(px(SONG_MAX)));
+            label._wordsWidth = Math.min(Math.ceil(layout.get_pixel_size()[0] / text.get_resource_scale()), Math.round(px(most)));
         }
-        if (!this._song.natural_width_set || this._song.natural_width !== this._songWidth)
-            this._song.width = this._songWidth;
-        return this._songWidth;
+        if (!label.natural_width_set || label.natural_width !== label._wordsWidth)
+            label.width = label._wordsWidth;
+        return label._wordsWidth;
     }
 
     /** The island's height sets how far in the signs sit: measured again when it changes. */
@@ -795,7 +812,7 @@ export const CompactView = GObject.registerClass({
         const alone = !left && !right.length && !activities.length && !Object.values(dots).some(Boolean);
         this._tracked = alone ? this._tasks.tracked : null;
         if (this._tracked) {
-            left = this._tracked.estimate_ms ? this._trackRing : this._trackDot;
+            left = this._trackSign;
             right = [this._minutes];
         }
         if (alone && !this._tracked && this._settings.get_boolean('tasks-count'))
@@ -856,9 +873,7 @@ export const CompactView = GObject.registerClass({
         const art = primary === 'music' ? this._art : third === 'music' ? this._thirdArt : this._secondArt;
         const track = hasTrack ? `${nowPlaying.title}\n${nowPlaying.artist ?? ''}` : '';
         // The title in the clock's place: only while the song plays and leads, so a pause gives the time back.
-        // The task being timed has its title there the same way.
-        this._showsSong = Boolean(this._tracked) ||
-            (playing && primary === 'music' && !recording && this._settings.get_boolean('compact-song-title'));
+        this._showsSong = playing && primary === 'music' && !recording && this._settings.get_boolean('compact-song-title');
         this._syncTracked();
         // Another song while one shows: the old cover and title fade out first, and what follows waits for that.
         if (track && this._track && track !== this._track && this.mapped && St.Settings.get().enable_animations) {
@@ -997,7 +1012,9 @@ export const CompactView = GObject.registerClass({
             this._cancel('tracked');
             return;
         }
-        const {title, color} = this._tracked;
+        const {title, color, estimate_ms: estimate} = this._tracked;
+        this._trackRing.visible = Boolean(estimate);
+        this._trackDot.visible = !estimate;
         this._trackRing.color = [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16) / 255);
         const style = `background-color: ${color};`;
         if (this._trackDot.style !== style)
@@ -1005,11 +1022,8 @@ export const CompactView = GObject.registerClass({
         // The timer's colour, from when it was here.
         if (this._countdown.style)
             this._countdown.style = null;
-        const markup = GLib.markup_escape_text(title, -1);
-        if (this._songMarkup !== markup) {
-            this._songMarkup = markup;
-            this._song.clutter_text.set_markup(markup);
-        }
+        if (this._trackTitle.text !== title)
+            this._trackTitle.text = title;
         this._tickTracked();
     }
 
@@ -1160,7 +1174,7 @@ export const CompactView = GObject.registerClass({
         // Slots may hold actors that are not currently children. (The call's length before its sign, which may hold it.)
         for (const actor of [this._ring, this._art, this._dot, this._recordingDot, this._bars, this._callTime, this._callSign, this._micOff, this._assistant, this._serviceDown,
             this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt, this._minutes, this._countLeft, this._countRight,
-            this._trackRing, this._trackDot]) {
+            this._trackSign]) {
             if (!actor.get_parent())
                 actor.destroy();
         }

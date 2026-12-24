@@ -12,7 +12,7 @@ All notable changes to Isle are listed here. The format follows
   accounts in GNOME's Online Accounts, beside your reminders on the Reminders page and Home. Tick, add, rename and
   delete them there, and choose the list new ones go to. Off until you turn it on; Isle never sees a password or a token.
 - **Super Productivity** (GNOME, the same place, off by default): its projects beside your reminders, to tick, add,
-  rename and delete tasks and to start and stop its timer. The task being timed shows on the closed island, with its
+  rename and delete tasks and to start and stop its timer. The task being timed shows beside the closed island's clock, with its
   project's colour, or a ring filling toward its estimate. Through its local REST API, on this computer only.
 - **Count when closed** (GNOME, the same place, off by default): how many tasks are left, beside the closed
   island's clock.

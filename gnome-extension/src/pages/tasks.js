@@ -89,6 +89,15 @@ function dueText(due, today) {
     return dueLabel(due, today, time => Format.timeOfDay(GLib.DateTime.new_local(2000, 1, 1, ...time.split(':').map(Number), 0)));
 }
 
+/** Fills `actor`, the row or card of `task`, with its list's colour, faint, while it is the one being timed. */
+function markTimed(actor, task) {
+    if (!isTracked(task))
+        return;
+    const [red, green, blue] = [1, 3, 5].map(at => parseInt(task.group.color.slice(at, at + 2), 16));
+    actor.add_style_class_name('timed');
+    actor.style = `background-color: rgba(${red}, ${green}, ${blue}, 0.32);`;
+}
+
 // This computer's reminders and, once turned on, the online lists' tasks.
 export const TasksPage = GObject.registerClass(
 class TasksPage extends Page {
@@ -386,7 +395,7 @@ class TasksPage extends Page {
         // The rows of unchanged reminders stay; those of changed or gone ones go.
         const aside = this._picked === null && groups.length > 1;
         const keys = new Map(shown.map(task => [task.key, JSON.stringify([task.title, dueText(task.due, view.today),
-            task.recurring, task.group.can, task.group.state, isTracked(task), aside && [task.group.color, task.group.name, this._layout]])]));
+            task.recurring, task.group.can, task.group.state, isTracked(task) && task.group.color, aside && [task.group.color, task.group.name, this._layout]])]));
         const going = [...this._rows].filter(([id, row]) => keys.get(id) !== row._key);
         // A row's field losing its focus as it is destroyed upsets the input method: let go of it first.
         const focus = global.stage.get_key_focus();
@@ -526,6 +535,7 @@ class TasksPage extends Page {
         this._cards.destroy_all_children();
         for (const task of shown) {
             const card = new St.BoxLayout({...VERTICAL, style_class: 'isle-task-card'});
+            markTimed(card, task);
             const from = new St.BoxLayout({style_class: 'isle-task-list-content'});
             from.add_child(listDot(task.group.color));
             from.add_child(label(task.group.name, 'isle-task-note-text', {x_expand: true}));
@@ -633,6 +643,7 @@ class TasksPage extends Page {
         // Never y_expand: its column fills it, and once a child changes (a rename) the row would ask to
         // expand too and take all the list's room.
         const row = new ReminderRow({style_class: 'isle-reminder', reactive: true, y_expand: false});
+        markTimed(row, task);
 
         // The tick box: a ring, and a dot that pops into it when ticked.
         const dot = new St.Widget({style_class: 'isle-reminder-dot', scale_x: 0, scale_y: 0, x_expand: true, y_expand: true});

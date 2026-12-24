@@ -1033,12 +1033,13 @@ ones. With more than one project they stand beside the tasks. Isle asks its loca
 access token pasted in Settings, which is kept in the keyring.
 
 - *Its timer*: ▶ on a row, on hover, or on a card, starts timing the task, in place of any other; the one being timed keeps ■ and its
-  time on show ("12:36 / 1:00:00" with an estimate), whatever day it is due. One timed on another of its devices is
+  time on show ("12:36 / 1:00:00" with an estimate), whatever day it is due, and its row or card is filled with its
+  project's colour, at 32%. One timed on another of its devices is
   left alone: Isle says to stop it there first.
 - *On the closed island*, while nothing else shows a sign there (a recording, a call, music, the timer, the unread dot):
-  a dot in the project's colour, or with an estimate a ring filling toward it and full past it; the title in the
-  clock's place; and the time on the right. Both sides are as wide, so the title stays in the middle. It takes the place
-  of the tasks left.
+  a dot in the project's colour, or with an estimate a ring filling toward it and full past it, and the title
+  after it (96 px at most, cut short past that); the clock in the middle; and the task's time on the right. Both sides
+  are as wide, so the clock stays in the middle. It takes the place of the tasks left.
 - A task with subtasks is not deleted from Isle, as they would go with it.
 - *When it is asked*, as it tells of nothing by itself: every 5 s while the Reminders page is open; every 15 s, only for
   what is being timed, while something is; as Home opens; as its app opens, closes or its window is left or come back to;
