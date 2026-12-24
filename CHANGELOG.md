@@ -8,14 +8,15 @@ All notable changes to Isle are listed here. The format follows
 
 ### Added
 
-- **GNOME: the top bar inside the island** (Settings → Island → Top Bar in the Island, off by default). GNOME's own bar,
+- **GNOME: the top bar inside the island** (Settings → Bar and Dock → Top Bar in the Island, off by default). GNOME's own bar,
   with every icon, menu and shortcut in it, moves into the island and the top of the screen is free. Two designs: the
   island first on hover, or the bar first. With the island open, keep the pointer at its top edge and the bar takes the
   tabs' place; move down and the tabs are back. The wheel over the closed island, the bar or the clock turns the volume,
   and shows it. System and tray icons can be pinned to the closed island, on either side of the clock; the camera,
   microphone and screen sharing show there while in use, and the apps with notifications can too, in colour or white. The
   workspace dots can be left out, and the bar's space can be kept clear of windows. Turning it off, locking the screen or
-  disabling Isle puts the bar back.
+  disabling Isle puts the bar back. While it is on it takes the place of Hide the top bar and of
+  Isle's items, clock and colour in the bar; their settings are kept.
 
 ## [1.9.2] - 2026-12-25
 
