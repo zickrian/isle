@@ -130,6 +130,8 @@ pub enum Key {
     HideInFullscreen,
     /// Kept by Windows (your Run list), not in Isle's file.
     StartWithWindows,
+    /// The interface language (Auto / English / Русский).
+    Language,
     /// GNOME's Island page: the notch's height, the song's title on the closed island, how long the pointer rests
     /// before it opens, tabs turning on hover, hiding itself, its display, alerts over a full-screen app.
     SongTitle,
@@ -1282,6 +1284,12 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
                             subtitle: "Isle waits in the notification area, bottom right",
                             control: Control::Switch,
                         },
+                        Row {
+                            key: Key::Language,
+                            title: "Language",
+                            subtitle: "Language of Isle\u{2019}s interface",
+                            control: Control::Choice(&crate::i18n::LANGUAGE_NAMES),
+                        },
                     ],
                 },
             ]
@@ -1898,6 +1906,7 @@ pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value 
         }
         Key::HideInFullscreen => Value::On(settings.hide_in_fullscreen),
         Key::StartWithWindows => Value::On(starts_with_windows),
+        Key::Language => Value::Chosen(settings.language.index()),
         Key::CheckUpdates => Value::On(settings.check_updates),
         Key::EventAlerts => Value::On(settings.event_alerts),
         // A number set by hand shows as the nearest choice.
@@ -2135,6 +2144,9 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
         }
         (Key::NotificationsDirect, Value::On(on)) => next.notifications_direct = on,
         (Key::HideFromCapture, Value::On(on)) => next.hide_from_capture = on,
+        (Key::Language, Value::Chosen(i)) => {
+            next.language = crate::i18n::Language::from_index(i);
+        }
         (Key::CallActivity, Value::On(on)) => next.call_activity = on,
         (Key::CallPreview, Value::On(on)) => next.call_preview = on,
         (Key::ClipboardHistory, Value::On(on)) => next.clipboard_history = on,

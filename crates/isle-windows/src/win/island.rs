@@ -4212,7 +4212,7 @@ impl Island {
             tabs: tabs.len(),
             longest_name: tabs
                 .iter()
-                .map(|kind| wide(kind.label(), Style::Tab))
+                .map(|kind| wide(crate::i18n::t(kind.label()), Style::Tab))
                 .fold(0.0, f64::max),
             time: wide(&clock::steady(&time), Style::HeaderTime) + meridiem,
             day_long: wide(&clock::long_day(self.now), Style::HeaderDate),
@@ -4286,7 +4286,7 @@ impl Island {
             };
             let name = fit
                 .name
-                .then(|| cx.line(kind.label(), Style::Tab))
+                .then(|| cx.line(crate::i18n::t(kind.label()), Style::Tab))
                 .flatten();
             let name_width = name
                 .as_ref()
