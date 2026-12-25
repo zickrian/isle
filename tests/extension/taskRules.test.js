@@ -247,6 +247,12 @@ test('a timed task without its title has its mark left of the clock, after the c
     assert.deepEqual(timedParts({leads: true, titled: false, music: true}), {left: ['cover', 'mark'], right: ['time']});
 });
 
+test('without its title, beside an agent, a timed task is as the timer: its mark and its time on the left', () => {
+    for (const music of [true, false])
+        assert.deepEqual(timedParts({leads: true, titled: false, music, beside: true}), {left: ['mark', 'time'], right: []});
+    assert.deepEqual(timedParts({leads: true, titled: true, music: false, beside: true}), {left: ['title'], right: ['mark', 'time']});
+});
+
 test('a timed task after a recording or a call is all on the right, without its title', () => {
     for (const titled of [true, false]) {
         for (const music of [true, false])

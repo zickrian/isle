@@ -59,12 +59,15 @@ export function spentNow({spent_ms: spent, estimate_ms: estimate, at_ms: at}, no
 
 /** What the closed island shows of the task being timed on each side of its clock, from its start to its end. `leads`:
  * no recording or call comes before it; else it is all on the right. `titled`: with its title, which takes the left,
- * its mark by its time. Without, its mark is there, after the cover of the `music` playing: that balances the time. */
-export function timedParts({leads, titled, music}) {
+ * its mark by its time. Without, its mark is there, after the cover of the `music` playing: that balances the time; or,
+ * with an agent on the right (`beside`), its mark and its time, as the timer's. */
+export function timedParts({leads, titled, music, beside = false}) {
     if (!leads)
         return {left: [], right: ['mark', 'time']};
     if (titled)
         return {left: ['title'], right: ['mark', 'time']};
+    if (beside)
+        return {left: ['mark', 'time'], right: []};
     return {left: music ? ['cover', 'mark'] : ['mark'], right: ['time']};
 }
 

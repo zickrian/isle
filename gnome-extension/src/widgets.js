@@ -672,6 +672,14 @@ export const Ring = GObject.registerClass({
         this._area.queue_repaint();
     }
 
+    /** Whether it has a hand (see `_init`). */
+    set hand(hand) {
+        if (hand === this._hand)
+            return;
+        this._hand = hand;
+        this._area.queue_repaint();
+    }
+
     /** [r, g, b], each 0..1. */
     set color(rgb) {
         const color = this._color;

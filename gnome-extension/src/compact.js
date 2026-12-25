@@ -556,7 +556,7 @@ export const CompactView = GObject.registerClass({
             const time = Math.ceil(this._trackTime.get_preferred_width(-1)[1]);
             partWidths.set(this._trackEnd, last?.child === this._trackFinish ? atEnd(time) : time);
             partWidths.set(this._trackMarks, this._trackStart.get_first_child() === this._trackMarks
-                ? square : Math.round(px(this._tracked.estimate_ms ? size.ring : TRACK_DOT)));
+                ? square : Math.round(px(this._trackRing.visible ? size.ring : TRACK_DOT)));
             for (const [part, width] of partWidths)
                 setWidth(part, width);
             partWidths.set(this._secondArt, square);
@@ -595,7 +595,9 @@ export const CompactView = GObject.registerClass({
         this._trail.x_align = right ? Clutter.ActorAlign.END : Clutter.ActorAlign.CENTER;
         let leftSide = this._lead.visible ? lead : 0;
         if (this._beside.visible) {
-            const width = widthOf(this._beside.child);
+            const width = this._beside.child === this._trackFinish && stage ? widthOfParts(this._trackFinish) : widthOf(this._beside.child);
+            if (this._beside.child instanceof Art)
+                reshape(this._beside.child, size.art, size.artRadius);
             setWidth(this._beside, width);
             leftSide += between + width;
         }
@@ -918,11 +920,12 @@ export const CompactView = GObject.registerClass({
             leads: primary === 'task',
             titled: timerShows === 'title' || this._introducing,
             music: inside.includes(this._secondArt),
+            beside: Boolean(beside),
         }) : {left: [], right: []};
         const others = timed.left.includes('cover') ? inside.filter(sign => sign !== this._secondArt) : inside;
         const songSign = (primary === 'music' && !others.length ? this._countBesideSong() : null) ?? this._bars;
-        const own = {task: this._trackFinish, music: songSign, timer: this._minutes}[primary] ?? null;
-        let right = primary === 'task' ? [own, ...others] : others.length ? (primary === 'music' && others.length === 1 ? [own, ...others] : others) : own ? [own] : [];
+        const own = {task: timed.right.length ? this._trackFinish : null, music: songSign, timer: this._minutes}[primary] ?? null;
+        let right = primary === 'task' ? [own, ...others].filter(Boolean) : others.length ? (primary === 'music' && others.length === 1 ? [own, ...others] : others) : own ? [own] : [];
         if (agents)
             right = [this._agentsRight];
         if (onCall && this._call.muted)
@@ -930,8 +933,17 @@ export const CompactView = GObject.registerClass({
         if (primary === 'call' && !right.length)
             right = [this._callTime];
         // What goes with the activity moves to its side, so both hold as much; the timed task's time stays by its title's
-        // other end.
+        // other end. A recording's dot is all it has: the next activity goes beside it.
         let paired = null;
+        if (primary === 'recording' && others.length + (beside ? 1 : 0) > 1) {
+            // The timed task's time is the widest.
+            paired = others.find(sign => sign === this._trackFinish) ?? others[0];
+            right = right.filter(sign => sign !== paired);
+        } else if (primary === 'recording' && others[0] === this._trackFinish) {
+            // Alone with the timed task: its mark beside the dot, its time opposite.
+            paired = this._trackMarks;
+            timed.right = ['time'];
+        }
         if (beside) {
             if (own && primary !== 'task') {
                 paired = own;
@@ -939,12 +951,14 @@ export const CompactView = GObject.registerClass({
             }
             right = [...right.filter(sign => sign !== this._callTime).slice(0, this._rightSlots.length - 1), this._agentsRight];
         }
-        this._drawAgents(beside, right.length > 1);
+        this._drawAgents(beside, right.length > 1 || (primary === 'recording' && !paired));
         if (this._assistantBusy)
             right = [this._assistant];
         this._assistant.alive = right[0] === this._assistant;
         if (this._isServiceDown)
             right = [this._serviceDown];
+        if (this._assistantBusy || this._isServiceDown)
+            paired = null;
         // The tasks left beside the clock, alone: whatever else shows a sign comes before them.
         const alone = !left && !right.length && !activities.length && !Object.values(dots).some(Boolean);
         if (alone && this._settings.get_boolean('tasks-count'))
@@ -1196,8 +1210,14 @@ export const CompactView = GObject.registerClass({
             return;
         }
         const {title, color, estimate_ms: estimate} = this._tracked;
-        this._trackRing.visible = Boolean(estimate);
-        this._trackDot.visible = !estimate;
+        // Without its title it looks as the timer: a dial with its hand, and the time in the same colour.
+        const dial = this._settings.get_string('tasks-timer') === 'time' && !this._introducing;
+        this._trackRing.visible = dial || Boolean(estimate);
+        this._trackDot.visible = !this._trackRing.visible;
+        this._trackRing.hand = dial;
+        const words = dial ? `color: ${color};` : null;
+        if (this._trackTime.style !== words)
+            this._trackTime.style = words;
         this._trackRing.color = [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16) / 255);
         const style = `background-color: ${color};`;
         if (this._trackDot.style !== style)
@@ -1214,7 +1234,8 @@ export const CompactView = GObject.registerClass({
             return;
         }
         const {ms, share} = spentNow(this._tracked, Format.nowMs());
-        this._trackRing.progress = share ?? 0;
+        // Toward its estimate, or with none round once an hour.
+        this._trackRing.progress = share ?? ms % 3600000 / 3600000;
         const estimate = this._tracked.estimate_ms;
         this._trackRing.accessible_name = this._trackDot.accessible_name =
             `Timing ${this._tracked.title}${estimate ? `, ${Math.round(share * 100)}% of ${Format.duration(estimate)}` : ''}`;

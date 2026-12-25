@@ -409,9 +409,11 @@ with the wheel or touchpad and never show a scrollbar.
 - *The AI agents at work* (GNOME; Settings → AI Agents → Live sessions, on by default), beside the clock,
   over the unread dot and the tasks left. With nothing else on the island, one agent: its logo in a ring on the left and a mark for
   each of its sessions on the right. Two: a side each, the logo outside; of more, those with the session that matters most.
-  Beside an activity (a recording, a call, music, the timer, a timed task) one agent stays, at the island's right end: the one that
+  A timed task without its title looks as the timer: a dial with its hand, toward its estimate or round once an hour, and its time in
+  its list's colour. Beside an activity (a recording, a call, music, the timer, a timed task) one agent stays, at the island's right end: the one that
   needs the user, else the first at work. What goes with the activity moves to its own side (the cover and its bars, the ring and the
-  time left, the phone and the call's length), so both sides hold as much; other activities' signs and a muted microphone come before the
+  time left, the phone and the call's length), so both sides hold as much (a recording has only its dot: the next activity's sign goes beside it, the timed task's first, with an agent or a second activity on the right; with the timed task alone, only its mark; and a
+  timed task without its title has its mark and its time there); other activities' signs and a muted microphone come before the
   agent, two at most, and then it has one mark. Only the assistant at work, or isled down, takes its place.
   Each of the user's accounts is an agent of its own, with the account's first letter beside the logo. Neither side
   is wider than the other, so the clock stays in the middle.
