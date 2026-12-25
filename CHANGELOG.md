@@ -6,6 +6,11 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Packaging**: Home Manager `settings` can change Isle's defaults, a pre-release `.deb` sorts before its release,
+  and the charge limit covers every battery.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a

@@ -122,7 +122,7 @@ in
         top-bar-style = lib.mkDefault "glass";
         island-in-top-bar = lib.mkDefault true;
       }
-      (lib.mapAttrs (k: v: lib.mkDefault v) cfg.settings)
+      cfg.settings
     ];
   };
 }
