@@ -14,11 +14,13 @@ if [ "$PERCENT" -lt 20 ] || [ "$PERCENT" -gt 100 ]; then
     exit 2
 fi
 
-LIMIT=
-for file in /sys/class/power_supply/BAT*/charge_control_end_threshold; do
-    [ -e "$file" ] && LIMIT="$file" && break
+# Every battery's (some laptops have two); a pattern, so that one put in later is limited at the next start too.
+LIMITS='/sys/class/power_supply/BAT*/charge_control_end_threshold'
+FOUND=
+for file in $LIMITS; do
+    [ -e "$file" ] && FOUND=1
 done
-if [ -z "$LIMIT" ]; then
+if [ -z "$FOUND" ]; then
     echo "This laptop has no charge limit setting (no charge_control_end_threshold)." >&2
     exit 1
 fi
@@ -29,7 +31,7 @@ run() { if [ "${ISLE_DRY_RUN:-}" = 1 ]; then echo "+ $*"; else "$@"; fi; }
 SLEEP="suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target"
 
 if [ "$PERCENT" = 100 ]; then
-    run sudo sh -c "echo 100 > '$LIMIT'"
+    run sudo sh -c "echo 100 | tee $LIMITS >/dev/null"
     run sudo systemctl disable --now isle-charge-limit.service 2>/dev/null || true
     run sudo rm -f "$UNIT"
     echo "Charge limit removed: the battery charges to 100%."
@@ -42,7 +44,7 @@ After=multi-user.target $SLEEP
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'echo $PERCENT > $LIMIT'
+ExecStart=/bin/sh -c 'echo $PERCENT | tee $LIMITS >/dev/null'
 
 [Install]
 WantedBy=multi-user.target $SLEEP"

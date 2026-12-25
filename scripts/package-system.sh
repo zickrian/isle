@@ -83,7 +83,7 @@ EOF
     mkdir -p "$root/DEBIAN"
     cat > "$root/DEBIAN/control" <<EOF
 Package: isle
-Version: $VERSION
+Version: ${VERSION//-/\~}
 Architecture: amd64
 Maintainer: $MAINTAINER
 Installed-Size: $(du -sk --exclude=DEBIAN "$root" | cut -f1)
