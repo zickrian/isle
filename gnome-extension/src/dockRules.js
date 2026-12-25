@@ -54,20 +54,63 @@ export function colouredLook(glass, hex, opacity) {
     };
 }
 
-/** Whether two axis-aligned rectangles ({x, y, width, height}) overlap. Touching edges do not overlap. */
-export function rectsOverlap(a, b) {
-    return a.x < b.x + b.width && a.x + a.width > b.x &&
-        a.y < b.y + b.height && a.y + a.height > b.y;
+/** Auto-hide's times (ms). Away, the dock comes once the pointer has rested this long on the screen's edge under it, or
+ * something dragged has: passing along the edge is no rest. */
+const REST_MS = 120, DRAG_REST_MS = 300;
+/** It goes this long after the pointer left it, sooner once it was clicked: what was asked of it is done. */
+const LEAVE_MS = 300, USED_MS = 100;
+/** A window counts as over its place, or as gone from it, once it has been for this long: one that opens and takes its
+ * size in steps, or a workspace passed through, moves the dock once or not at all. */
+const COVER_MS = 100, CLEAR_MS = 250;
+/** And (CSS px): a pointer that moved no further rests; a window is gone from its place once this far from it. */
+const REST_REACH = 12, CLEAR_GAP = 12;
+
+/** Auto-hide's memory as the dock comes: shown, until something says it should go. */
+export const DOCK_SHOWN = {shown: true, covered: false, turning: null, over: false, since: null, from: null, used: false, next: null};
+
+/** Whether the dock is shown at `now` (ms), from its memory `was` and what there is to see: Settings' `mode` ('off',
+ * 'overlap', 'always'); the `overview` up; `held` by a menu, a drag or the keyboard; an app `fullscreen` there; `busy`
+ * with a menu or the open island; a mouse button `pressed`, or something `dragging`; `at`, how far across the pointer is
+ * on the dock (away: on the edge under it), else null; `used`, it was clicked just now; and the `gap` to the nearest
+ * window, under 0 over its place. Returns its new memory, with when to look again (`next`, null: once something changes). */
+export function dockStep(was, now, {mode, overview, held, fullscreen, busy, pressed, dragging, at, used, gap}) {
+    const looks = [];
+    const by = due => {
+        if (now < due)
+            looks.push(due);
+        return now >= due;
+    };
+    let {covered} = was;
+    const over = at !== null && !fullscreen, under = gap < (covered ? CLEAR_GAP : 0);
+    let turning = under === covered ? null : was.turning ?? now;
+    if (turning !== null && by(turning + (under ? COVER_MS : CLEAR_MS))) {
+        covered = under;
+        turning = null;
+    }
+    const stays = overview || held || !(mode === 'always' || (mode === 'overlap' && covered));
+    const to = {shown: true, covered, turning, over, since: null, from: null, used: false};
+    if (was.shown) {
+        // `since`: when the pointer left it.
+        to.used = Boolean(used) || (was.used && !(over && !was.over));
+        if (!over) {
+            to.since = was.over ? now : was.since;
+            to.shown = stays || (to.since !== null && !by(to.since + (to.used ? USED_MS : LEAVE_MS)));
+        }
+    } else if (!stays) {
+        // `since`, `from`: when and where the pointer came to rest. A button held is a selection or a window's edge.
+        to.shown = false;
+        if (over && !busy && (!pressed || dragging)) {
+            const rests = was.since !== null && Math.abs(at - was.from) <= REST_REACH;
+            to.since = rests ? was.since : now;
+            to.from = rests ? was.from : at;
+            to.shown = by(to.since + (dragging ? DRAG_REST_MS : REST_MS));
+        }
+    }
+    return {...to, next: looks.length ? Math.min(...looks) : null};
 }
 
-/** Whether the dock should slide away for `mode` ('off', 'overlap', 'always'). It stays visible in the overview,
- * while the pointer is on it (or its bottom edge trigger), or while a menu or drag holds it open. */
-export function shouldHideDock({mode, overview, hovered, held, overlapped}) {
-    if (overview || hovered || held)
-        return false;
-    if (mode === 'always')
-        return true;
-    if (mode === 'overlap')
-        return Boolean(overlapped);
-    return false;
+/** How far apart two boxes ({x, y, width, height}) are, along the axis they are further apart on: under 0 where they
+ * overlap. */
+export function gapBetween(a, b) {
+    return Math.max(b.x - (a.x + a.width), a.x - (b.x + b.width), b.y - (a.y + a.height), a.y - (b.y + b.height));
 }

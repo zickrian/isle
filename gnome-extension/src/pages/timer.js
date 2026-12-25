@@ -5,12 +5,13 @@ import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
+import {Choices} from '../choices.js';
 import {timerColor} from '../compact.js';
 import {VERTICAL, iconSize, onUiScale, px} from '../compat.js';
 import * as Format from '../format.js';
 import {LENGTHS, PRESETS, SWITCHES, canStep, heldNow, presetName, presetOf, roundNote, roundOf, stepped,
     typedMinutes} from '../timerRules.js';
-import {Ring, icon, iconButton, label, setEnabled} from '../widgets.js';
+import {Ring, icon, iconButton, label, pressable, setEnabled, swapIcon} from '../widgets.js';
 import {PAGE_HEIGHT} from '../expanded.js';
 import {Page} from './page.js';
 
@@ -118,8 +119,8 @@ class TimerPage extends Page {
         if (sign)
             box.add_child(sign);
         box.add_child(text);
-        const button = new St.Button({style_class: `isle-start-pill ${styleClass}`.trim(), child: box, can_focus: true,
-            x_expand: true});
+        const button = pressable(new St.Button({style_class: `isle-start-pill ${styleClass}`.trim(), child: box, can_focus: true,
+            x_expand: true}));
         button.connect('clicked', () => onClick());
         return {button, sign, text};
     }
@@ -140,17 +141,17 @@ class TimerPage extends Page {
         bar.add_child(ends);
         side.add_child(bar);
 
-        const presets = new St.BoxLayout({style_class: 'isle-timer-presets', x_expand: true});
-        presets.layout_manager.homogeneous = true;
+        const presets = this._presetChoices = new Choices({litClass: 'isle-timer-preset-lit', rowClass: 'isle-timer-presets',
+            groundClass: 'isle-pill isle-pill-small', homogeneous: true, x_expand: true});
         PRESETS.forEach((preset, index) => {
             const button = this._buildSmall(presetName(preset), () => this._setPreset(preset), 'isle-timer-preset');
             button.accessible_name = `${preset.focus_minutes} minutes of work, ${preset.short_break_minutes} of break`;
             this._presets[index] = button;
-            presets.add_child(button);
+            presets.add(button);
         });
         // Custom: any other pair, typed or stepped below; pressed, it hands the keys to Work's field.
         this._custom = this._buildSmall('Custom', () => this._fields[0].entry.clutter_text.grab_key_focus(), 'isle-timer-preset');
-        presets.add_child(this._custom);
+        presets.add(this._custom);
         side.add_child(presets);
 
         const columns = new St.BoxLayout({style_class: 'isle-timer-columns', x_expand: true});
@@ -168,8 +169,8 @@ class TimerPage extends Page {
 
     /** A small pill with `caption`: Back, Done, a preset. */
     _buildSmall(caption, onClick, styleClass = '') {
-        const button = new St.Button({style_class: `isle-pill isle-pill-small isle-timer-small ${styleClass}`.trim(),
-            label: caption, can_focus: true, x_expand: Boolean(styleClass)});
+        const button = pressable(new St.Button({style_class: `isle-pill isle-pill-small isle-timer-small ${styleClass}`.trim(),
+            label: caption, can_focus: true, x_expand: Boolean(styleClass)}));
         button.connect('clicked', () => onClick());
         return button;
     }
@@ -444,12 +445,7 @@ class TimerPage extends Page {
                 button.checked = on;
         }
         const picked = shown ? presetOf(shown) : null;
-        [...this._presets, this._custom].forEach((button, index) => {
-            if (picked === (index < PRESETS.length ? index : -1))
-                button.add_style_pseudo_class('checked');
-            else
-                button.remove_style_pseudo_class('checked');
-        });
+        this._presetChoices.choose(picked === null ? null : this._presets[picked] ?? this._custom);
         this._syncPresetLock();
         this._syncSteps();
         this._syncNote();
@@ -506,7 +502,7 @@ class TimerPage extends Page {
         this._ring.progress = idle ? 0 : remaining / state.duration_ms;
         this._time.text = Format.duration(remaining);
         this._phase.text = PHASES[state.phase] ?? 'Focus';
-        this._play.sign.gicon = icon(state.running ? 'isle-pause-symbolic' : 'isle-play-symbolic');
+        swapIcon(this._play.sign, icon(state.running ? 'isle-pause-symbolic' : 'isle-play-symbolic'));
         this._play.text.text = state.running ? 'Pause' : idle ? 'Start' : 'Resume';
         // Start takes the ring's colour: green on a break.
         if (state.phase === 'short_break' || state.phase === 'long_break')

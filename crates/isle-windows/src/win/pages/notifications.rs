@@ -103,6 +103,9 @@ const GREY_LIGHT: [f64; 3] = [
 ];
 const LIT: [[f64; 3]; 2] = [[1.0; 3], [0xe6 as f64 / 255.0; 3]];
 
+/// Its sign while on.
+const BELL_OFF: &str = "isle-bell-off";
+
 /// The offer to read Windows' own list, where Windows shares no notifications with this Isle: what is asked, what
 /// saying yes does (in full: nothing else happens), and its button.
 pub const OFFER: (&str, &str, &str) = (
@@ -363,13 +366,7 @@ impl NotificationsPage {
             let w = word.width + cx.px(2.0 * CLEAR_PADDING.1);
             let h = word.height + cx.px(2.0 * CLEAR_PADDING.0);
             let rect = Rect::new(right - w, middle - h / 2.0, w, h);
-            pill_button(cx, rect);
-            let _ = word.draw(
-                cx.context,
-                rect.x + (w - word.width) / 2.0,
-                middle - word.height / 2.0,
-                cx.white(1.0),
-            );
+            pill_button(cx, rect, &word);
             cx.target(rect, Action::Notifications(Ask::Clear));
             right = rect.x - cx.px(BAR_SPACING);
         }
@@ -382,33 +379,39 @@ impl NotificationsPage {
         };
         let bell = Rect::new(right - bar + hang, middle - bar / 2.0, bar, bar);
         // Lit while Windows' Do Not Disturb is on; a click leads to where Windows switches it.
-        let lit = self.dnd;
-        if !lit && !cx.glass {
-            let lit = cx.hover(bell, super::HOVER);
-            cx.pill(bell, bar / 2.0, cx.control_fill(lit, 1.0));
+        let over = cx.hover(bell, super::HOVER);
+        let turned = cx.turned(bell, self.dnd);
+        let rest = if cx.glass {
+            mix(grey(cx, false), grey(cx, true), over)
         } else {
-            let fill = cx.hover_fill(bell, |hover| match (lit, cx.glass) {
-                (true, false) => cx.rgba(LIT[usize::from(hover)], 1.0),
-                (true, true) if hover => cx.rgba(crate::look::accent_hover(), 1.0),
-                (true, true) => cx.rgba(crate::look::accent(), 1.0),
-                (false, _) => grey(cx, hover),
-            });
-            cx.pill(bell, bar / 2.0, fill);
-        }
+            cx.control_fill(over, 1.0)
+        };
+        let on = if cx.glass {
+            [crate::look::accent(), crate::look::accent_hover()]
+        } else {
+            LIT
+        };
+        let on = mix(cx.rgba(on[0], 1.0), cx.rgba(on[1], 1.0), over);
+        cx.pill(bell, bar / 2.0, mix(rest, on, turned));
         let icon = cx.px(BELL_ICON);
-        let (x, y) = (bell.x + (bar - icon) / 2.0, middle - icon / 2.0);
-        if lit {
-            // Crossed out on a lit button: dark on Black's white, as Windows writes on its accent on glass.
-            let ink = if cx.glass {
-                crate::look::on_accent()
-            } else {
-                [0.0; 3]
-            };
-            cx.icons
-                .draw_colored(cx.context, "isle-bell-off", x, y, icon, cx.alpha, ink);
-        } else {
-            cx.icon("isle-bell", x, y, icon, 1.0);
-        }
+        let sign = if self.dnd { BELL_OFF } else { "isle-bell" };
+        cx.pressed(bell, icon, || {
+            cx.sign(bell, sign, bell.middle(), |sign, shown| {
+                let (x, y) = (bell.x + (bar - icon) / 2.0, middle - icon / 2.0);
+                if sign != BELL_OFF {
+                    cx.icon(sign, x, y, icon, shown);
+                    return;
+                }
+                // Crossed out on a lit button: dark on Black's white, as Windows writes on its accent on glass.
+                let ink = if cx.glass {
+                    crate::look::on_accent()
+                } else {
+                    [0.0; 3]
+                };
+                cx.icons
+                    .draw_colored(cx.context, sign, x, y, icon, cx.alpha * shown, ink);
+            });
+        });
         // The heading, in what is left of the row.
         let heading_room = bell.x - cx.px(BAR_SPACING) - area.x;
         if let Some(heading) = cx.fitted("Notifications", Style::NotificationsHeading, heading_room)
@@ -543,15 +546,14 @@ impl NotificationsPage {
         let Some(words) = self.note(Measure::of(cx), area.w) else {
             return top;
         };
-        cx.target(
-            Rect::new(
-                area.x,
-                top,
-                icon + cx.px(NOTE_SPACING) + words.width,
-                words.height.max(icon),
-            ),
-            Action::Notifications(Ask::DoNotDisturb),
+        let line = Rect::new(
+            area.x,
+            top,
+            icon + cx.px(NOTE_SPACING) + words.width,
+            words.height.max(icon),
         );
+        cx.target(line, Action::Notifications(Ask::DoNotDisturb));
+        let cx = &cx.dimmed(line);
         let height = words.height.max(icon);
         let middle = top + height / 2.0;
         cx.icon(
@@ -694,6 +696,7 @@ impl NotificationsPage {
         };
         cx.pill(rect, cx.px(CARD_RADIUS), flat);
         cx.target(shown, Action::Notifications(Ask::Open(item.id)));
+        let cx = &cx.dimmed_by(card_spot(item.id));
         let inner = Rect::new(
             rect.x + cx.px(CARD_PADDING.1),
             rect.y + cx.px(CARD_PADDING.0),
@@ -762,13 +765,7 @@ impl NotificationsPage {
             if rect.bottom() <= view.y || rect.y >= view.bottom() {
                 continue;
             }
-            pill_button(cx, rect);
-            let _ = word.draw(
-                cx.context,
-                rect.x + (rect.w - word.width) / 2.0,
-                rect.y + (rect.h - word.height) / 2.0,
-                cx.white(1.0),
-            );
+            pill_button(cx, rect, word);
             cx.target(rect, Action::Notifications(Ask::Button(item.id, index)));
         }
         // The corner: the time, or under the pointer its ×, the two cross-fading over 120 ms (`notify::hover`).
@@ -800,14 +797,8 @@ impl NotificationsPage {
                 mix(cx.rgba(GREY_LIGHT, 1.0), cx.white(0.12), lit)
             };
             cx.pill(button, dismiss / 2.0, flat);
-            let icon = cx.px(DISMISS_ICON);
-            cx.icon(
-                "isle-close-symbolic",
-                button.x + (dismiss - icon) / 2.0,
-                button.y + (dismiss - icon) / 2.0,
-                icon,
-                if cx.glass { 0.8 } else { 0.7 },
-            );
+            let ink = if cx.glass { 0.8 } else { 0.7 };
+            cx.button_icon(button, "isle-close-symbolic", cx.px(DISMISS_ICON), ink);
             if hover {
                 cx.target(button, Action::Notifications(Ask::Dismiss(item.id)));
             }
@@ -888,6 +879,11 @@ fn rows<'a>(m: Measure, items: &'a [Item], width: f64, now: i64) -> Vec<Row<'a>>
 /// `rect` moved `x` pixels to the right.
 fn shifted(rect: Rect, x: f64) -> Rect {
     Rect::new(rect.x + x, rect.y, rect.w, rect.h)
+}
+
+/// What card `id`'s press is known by: it may be dragged aside, or move as the list closes up.
+pub fn card_spot(id: u32) -> crate::motion::Spot {
+    (-10, i64::from(id), 0, 0)
 }
 
 /// "Delete" where the card at `rect` was, showing as the card is `x` pixels aside.
@@ -1051,8 +1047,8 @@ fn card(m: Measure, item: &Item, width: f64, now: i64) -> Card {
     card
 }
 
-/// A pill button (`.isle-button-round`, `.isle-pill-small`): grey on black, frosted on glass.
-fn pill_button(cx: &Cx, rect: Rect) {
+/// A pill button with `word` (`.isle-button-round`, `.isle-pill-small`): grey on black, frosted on glass.
+fn pill_button(cx: &Cx, rect: Rect, word: &Text) {
     let lit = cx.hover(rect, super::HOVER);
     let flat = if cx.glass {
         mix(grey(cx, false), grey(cx, true), lit)
@@ -1060,6 +1056,7 @@ fn pill_button(cx: &Cx, rect: Rect) {
         cx.control_fill(lit, 1.0)
     };
     cx.pill(rect, rect.h / 2.0, flat);
+    cx.button_word(rect, word, cx.white(1.0));
 }
 
 /// A button's grey, lighter under the pointer.
@@ -1117,13 +1114,7 @@ fn empty(cx: &Cx, column: Rect, (title, hint): (&str, &str), pill: Option<(&str,
     if let (Some((word, action)), Some(h)) = (pill, pill_h) {
         let w = word.width + cx.px(2.0 * PILL_PADDING.1);
         let rect = Rect::new(middle_x - w / 2.0, y + cx.px(PILL_ABOVE), w, h);
-        pill_button(cx, rect);
-        let _ = word.draw(
-            cx.context,
-            rect.x + (w - word.width) / 2.0,
-            rect.y + (h - word.height) / 2.0,
-            cx.white(1.0),
-        );
+        pill_button(cx, rect, &word);
         cx.target(rect, action);
     }
 }

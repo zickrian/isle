@@ -6,11 +6,78 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.9.2] - 2026-12-25
+
+Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a
+finer glass edge, GNOME's dock can hide itself, Home's System card shows four readings instead of two, and an empty
+calendar day says so quietly.
+
+### Added
+
+- **System Monitor** (Windows, Settings → Pages): a page with the processor, the graphics card, memory, the disk and the
+  network, each with its last minute, and a card for Home. Off until turned on, and read only while it is on screen.
+- **The System card as tiles** (GNOME and Windows, #180): CPU with its temperature, GPU, memory and disk, two by two in
+  the same card, each its icon in a ring with its percentage. One the computer can't read is left out and the others
+  close up. The card opens this way now; the two bars are in Settings → Pages → Home → System card.
+- **Auto-hide for Isle's dock** (GNOME, Settings → Bar and Dock → Dock, #164): the dock slides off the screen when a
+  window covers it, or always, and windows get its place. Rest the pointer on the bottom edge and it comes up over them;
+  passing along the edge, selecting text there or a full-screen app never brings it. It goes a moment after the pointer
+  left, and shows in the overview. Off by default. Thanks to Vishal Maheshwari (#173).
+
+### Changed
+
+- **Every touch is answered** (GNOME and Windows): a pressed button gives a little and comes back, a card or a row
+  dims; an icon that changes (play and pause, mute, the bell) gives way to the new one; the lit ground of a tab, a
+  segment and a timer preset slides to the one chosen. A deleted reminder folds away, clips and files slide to make
+  room, a slider glides when something else moves it. On Windows the top bar, its menus and Settings answer the same
+  way. Short, without a bounce, the same at every open and close speed, and none of it with the system's animations off.
+- **A finer edge on Glass** (Windows): the thick white line round the island and the top bar's cards, two pixels wide
+  at 150% and with a band inside it, is now a line a pixel wide that follows the light: brightest at the upper left,
+  softer at the lower right, all but gone down the sides. The colours behind the glass gather along its edge.
+- **Home's System card reads only what it shows** (GNOME): set to bars, it no longer asks for the GPU's use, nor
+  the processor's temperature, so `nvidia-smi` doesn't run for them while Home is open.
+- **The clock is 24-hour by default** (Windows), wherever Isle shows the time, instead of as Windows'. An Isle whose
+  settings you have changed keeps the format it has; Settings → Island → Time format has 12-hour and As Windows.
+- **A day with nothing on it says so quietly** (GNOME and Windows, Calendar): a ticked calendar over "Nothing for today",
+  in place of "No events today" and how to add one.
+- **The Shelf's sign is a plain tray** (GNOME and Windows), without its arrow.
+- **An alert's second line is easier to read** (GNOME and Windows, #170): 13 px instead of 12 (14.5 on Large) and
+  brighter, on every look and over light and dark wallpapers alike. Thanks to Vishal Maheshwari (#172).
+
+### Performance
+
+One run each on GNOME 50 (Intel UHD 630, 1920×1080), the same steps on both. The new motion costs nothing more:
+
+| | 1.9.1 | 1.9.2 |
+|---|---|---|
+| A window moving behind the open island, GPU time for 121 frames: Glass, Crystal | 164, 336 ms | 161, 337 ms |
+| Six openings and closings, GPU time: Glass, Crystal | 523, 862 ms | 518, 850 ms |
+| 24 page switches: the longest Isle took over a frame, frames lost to Isle | 7.0 ms, 0 | 7.6 ms, 0 |
+| Closed and idle: frames Isle draws | 0 | 0 |
+| Glass beside a window that draws without pause: blurs a second | 60 | 0 |
+
 ### Fixed
 
+- **Hover lights keep still with Windows' animation effects off** (Windows): they still faded in and out. What is on
+  already as a page opens no longer fades in each time.
+- **The island comes to the display you point at** (GNOME, Display: All displays): the first time the pointer went to
+  the island on another display, it vanished from there instead of opening.
+- **No clock under the island on other displays** (GNOME, #168): an extension that puts a top bar on them has its clock
+  where the island hangs, and it showed through. It is away while the island is there, as GNOME's own clock is.
+- **OpenCode's window no longer opens by itself** (GNOME, #167, #171 by @vishalnawal): OpenCode's desktop app now
+  installs under its CLI's name, and Isle ran it as the CLI. Isle tells them apart, uses the CLI where there is one, and
+  keeps whatever it starts of OpenCode off the screen.
+- **The gear brings Settings to the front** (GNOME) when they are open already behind another window; it did nothing.
 - **Glass looks no longer blur again for windows beside the island** (GNOME): a window's invisible shadow margin reached
-  under the island, so every frame it drew (a video, a spinner) had the glass blurred again. The glass now goes by the
-  part of a window that is seen.
+  under the island, so every frame it drew (a video, a spinner) had the glass blurred again: 60 times a second beside a
+  spinner, now none. The glass goes by the part of a window that is seen. Thanks to Ahmet Oğuzhan Kökülü (#169).
+- **A long notification on Large is no longer cut through** (GNOME): its lines were measured at the Standard size, so the
+  second one was cut off and the rest was missing without a "…".
+- **"Still working" waits for 8 seconds of quiet** (GNOME and Windows, the assistant): a new request could show it at
+  once.
+- **Short file names on the Shelf stay on one line** (GNOME, displays at 200%): "Lake.png" broke after its dot. A name
+  with a space breaks there rather than at the dot, on Windows too.
+- **Reminders' rings and the counts on Home's cards are level with their words** (GNOME); they sat up to 3 px low.
 
 ## [1.9.1] - 2026-12-22
 
@@ -449,8 +516,6 @@ island no longer keeps the bar's black band while the bar is away, and GNOME She
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - **GNOME:** the glow and the mask over a moving page no longer carry the split pill's outline, which only the
   island's own shape draws: the same pixels from smaller shaders, and less memory in GNOME Shell.
 - **Windows:** Glass over bright windows is toned as GNOME's glass is, so white text stays readable; on Windows 10,
@@ -529,8 +594,6 @@ edited, and the Notifications page grows taller.
 
 #### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - **New icons.** The island's icons are now [Hairline Icons](https://hairlineui.com/icons) (MIT), the same on GNOME
   and Windows; Shelf, Calendar, the assistant's sparkle and the AI logos keep Isle's own.
 - **The closed island counts down.** A timer running on its own shows the minutes left beside its ring.
@@ -559,8 +622,6 @@ edited, and the Notifications page grows taller.
 
 #### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - Window actions check their result, update checks explain GitHub's rate limits, and the first focus session says once
   that Windows' own banners can still show.
 - The island's window is only as wide as Home can grow, not the whole display.
@@ -596,8 +657,6 @@ edited, and the Notifications page grows taller.
 
 #### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - **The System page settles instead of jumping.** Its bars glide to each reading and take their colour as they cross
   into it, each value leads with its figure (the temperature amber from 80°C, red from 95°C), and Settings → Pages →
   System → Network graph (off by default) draws download and upload as a stepped graph with a 64 KiB/s floor beside
@@ -664,8 +723,6 @@ sits on the clock's baseline.
 
 #### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - **Lighter.** isled wakes about a third as often at rest, 50 openings and closings leave nothing behind, the
   shell relayouts less, and the expanded island leaves other top-bar indicators clickable. Every page is laid out
   out of sight once the closed island rests, so the first opening of the Shelf (Super+V or a dragged file), the
@@ -704,8 +761,6 @@ sits on the clock's baseline.
 
 #### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - **The assistant is typed to.** The microphone and speech recognition (`isle-whisper.exe` and its 265 MB model)
   are gone: they were heavy and slow to start. The field always ends in Send, and upgrading removes the old
   program and model.
@@ -794,8 +849,6 @@ release.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - **Crisper alerts on the notch.** On GNOME an alert hung from the top had corners as round as half a capsule;
   they are now a third of its height, as the closed notch's and Isle for Windows' are, so it reads as the notch
   grown. A pill's alert floats and stays a capsule.
@@ -1079,8 +1132,6 @@ GNOME unless it says Windows.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - **The Timer page sets the whole timer.** More, under Work and Break, turns the page: Work, Break, Long break
   and Sessions, each with − and + or a typed number, and switches for starting breaks and focus sessions on
   their own; ✓ turns it back. − and + dim at their limits, and the sessions before a long break can change
@@ -1353,8 +1404,6 @@ click Update on the new-version alert (or Settings → About → Update), then l
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - **Every AI thinks at medium.** Claude Code, Codex, Grok, opencode and Antigravity all answer at medium effort,
   the same for each and not a setting (Codex and Grok thought at low before; Claude and opencode as their own
   settings had it). Where a model has no medium, it thinks as that model does by default. Antigravity lists each
@@ -1457,8 +1506,6 @@ Update), then log out and back in.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - **Super+V opens the Calendar page by default** (it opened the clipboard history). To keep the clipboard
   history on Super+V: Settings → Island → Shortcuts, click the Shelf's row and press Super+V. A choice you made
   before is kept.
@@ -1553,8 +1600,6 @@ click Update on the new-version alert (or Settings → About → Update), then l
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - **Notifications show more of their text (#29).** Up to three lines under the title, instead of one line cut
   short. Click one to read it all.
 
@@ -1712,8 +1757,6 @@ Settings → About → Update), then log out and back in.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - The closed island is as wide as what it shows: its signs sit evenly at both ends, as far in as from
   its top, the clock stays exactly centred (the Do Not Disturb moon sits before it), and it grows or
   shrinks with its content instead of stretching to a fixed width.
@@ -1879,8 +1922,6 @@ music keeping its place and a sun or moon on each world clock (thanks to @caffei
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - While Isle's event alert is on, GNOME's own calendar reminder for the same event no longer comes
   too: it showed as a second alert, and clicked, opened a cramped Reminders window with Dismiss and
   Dismiss All. Only a reminder of the very occurrence Isle alerts of, or did alert of, goes; others
@@ -1959,8 +2000,6 @@ music keeping its place and a sun or moon on each world clock (thanks to @caffei
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - Codex is listed as "Codex (ChatGPT)": it is how Isle uses ChatGPT, with your ChatGPT plan.
 - Plans are named as the apps name them: ChatGPT "Pro" (was "Pro Lite"), as Codex does.
 - Claude's Fable models are not offered: in the assistant they would use your usage credits without asking.
@@ -2005,8 +2044,6 @@ music keeping its place and a sun or moon on each world clock (thanks to @caffei
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - Alerts go sooner: a notification after 4 seconds, as GNOME's own banner does, and a passing one such as
   "Screenshot captured" after 2.5. Once the pointer leaves an alert it goes 1.5 seconds later, its button
   included, rather than starting its time over. An answer from the assistant stays at most 8 seconds.
@@ -2069,8 +2106,6 @@ music keeping its place and a sun or moon on each world clock (thanks to @caffei
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - The README shows a new demo of the assistant, a command waiting for Run, the island's pages and an agent
   asking, with a link to the full video.
 - The installation guide shows how to install on Arch Linux step by step, and says Isle is not in the
@@ -2088,8 +2123,6 @@ music keeping its place and a sun or moon on each world clock (thanks to @caffei
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - The assistant talks things through: explanations, discussions, research and what it found out get a full
   answer (with short lists, **bold** and `code`) instead of one or two sentences, it gives its own opinion
   when asked, and it never says it may not look at the computer.
@@ -2101,8 +2134,6 @@ music keeping its place and a sun or moon on each world clock (thanks to @caffei
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - The Files tab always takes dropped files: when it settled without a later change (its fade cut short),
   its drop window could stay away until the island was opened again.
 - With AI usage on, Isle's service no longer reads Codex's logs every minute while the screen is locked;
@@ -2370,8 +2401,6 @@ music keeping its place and a sun or moon on each world clock (thanks to @caffei
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - Isle speaks for itself: its settings, its description and its documents
   no longer compare it to other companies' products, and the README says
   who holds its copyright under the GPL.
@@ -2409,8 +2438,6 @@ music keeping its place and a sun or moon on each world clock (thanks to @caffei
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - The assistant's answers and the conversation are as wide as the open
   island (600 px instead of 460), with wider bubbles.
 - A song and the focus timer together: the closed island keeps the music
@@ -2484,8 +2511,6 @@ shape and colour.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - The bot has real eyelids, glances about on a spring, perks up and
   bounces with your voice, reads its answer along, nods at a yes, shakes
   at a no, and looks pleased, focused, puzzled or sleepy.
@@ -2547,8 +2572,6 @@ shape and colour.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - The Focus page is a ring with the time left, the work and break lengths
   to change with − and +, and a Start button.
 - Notifications are a plain list, newest first, one line each, with Clear;
@@ -2576,8 +2599,6 @@ Lighter and smoother all round, with nothing changed in how Isle looks.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - Logging in and unlocking no longer hold the screen still for a tenth of a
   second: Isle builds itself a part at a time, frames drawn in between.
 - `isled` is 42% smaller (6.1 MB) and uses about a quarter less memory;
@@ -2632,8 +2653,6 @@ Lighter and smoother all round, with nothing changed in how Isle looks.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - Reminders' header and rows are 24 px, so five fit beside the timer.
 - A running timer says when it ends ("Ends at 23:56").
 - A notification's icon sits beside its text when it has buttons.
@@ -2665,8 +2684,6 @@ Lighter and smoother all round, with nothing changed in how Isle looks.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - The top bar is glass or black; the theme's own colour is no longer offered
   (a bar set to it before reads as glass).
 
@@ -2688,8 +2705,6 @@ Lighter and smoother all round, with nothing changed in how Isle looks.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - The assistant's steps read as what it does ("Setting the volume to
   30%…", "Turning Wi-Fi off…"), with each step done ticked on a line of its
   own; a long answer is set smaller and lighter, as a paragraph.
@@ -2744,8 +2759,6 @@ Lighter and smoother all round, with nothing changed in how Isle looks.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - **Speech recognition without Python.** The voice assistant now hears you
   with `isle-whisper`, built on whisper.cpp: no Python environment, and about
   a tenth of the space (the program 29 MB and the `small` model 265 MB,
@@ -2889,8 +2902,6 @@ Lighter and smoother all round, with nothing changed in how Isle looks.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - The Focus page's Break and Focus are round buttons, lit in the phase's
   colour, so the timer and today's reminders share the usual width.
 
@@ -2902,8 +2913,6 @@ Lighter and smoother all round, with nothing changed in how Isle looks.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - **Focus and Reminders share one page**: the timer on the left, today's
   reminders on the right, so what to work on sits beside the time to work
   on it. The header has one tab fewer; this page is a little wider than the
@@ -2946,8 +2955,6 @@ Lighter and smoother all round, with nothing changed in how Isle looks.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - **Tasks are now Reminders**, laid out as a reminders list: an orange title
   and count, a round tick box, plain rows under hairlines and a New
   Reminder row last (Enter adds one and leaves the field ready for the
@@ -2996,8 +3003,6 @@ Lighter and smoother all round, with nothing changed in how Isle looks.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - The lyrics: the line being sung large and bright,
   the others smaller and dimmer, faded edges, breathing dots for pauses and
   a long intro, a clearer column for the player with the music bars by the
@@ -3066,8 +3071,6 @@ Lighter and smoother all round, with nothing changed in how Isle looks.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - A paused song keeps its cover in the closed island, with the music bars
   resting and dimmed, until the player closes.
 - `isle-shelf` draws on the CPU (GTK's cairo renderer): about 28 MB instead
@@ -3166,8 +3169,6 @@ The first release.
 
 ### Changed
 
-- **The island never goes past its size and back** (GNOME): it grows and shrinks straight to its size, as its
-  corners do. The Bounce switch (#154) is gone, since this is now how it always moves.
 - The extension's id is `isle@zickrian.github.io`. `./install.sh` replaces
   an install under the development id `isle@isle.github.io`, keeping its
   settings.
@@ -3195,7 +3196,8 @@ The first release.
   dark, vivid ones bright.
 - Text is at least 12 px throughout.
 
-[Unreleased]: https://github.com/zickrian/isle/compare/v1.9.1...HEAD
+[Unreleased]: https://github.com/zickrian/isle/compare/v1.9.2...HEAD
+[1.9.2]: https://github.com/zickrian/isle/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/zickrian/isle/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/zickrian/isle/compare/v1.8.6...v1.9.0
 [1.8.6]: https://github.com/zickrian/isle/compare/v1.8.5...v1.8.6

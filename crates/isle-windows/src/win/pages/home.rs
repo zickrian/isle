@@ -9,10 +9,11 @@ use super::devices::DevicesPage;
 use super::music::Music;
 use super::notifications::NotificationsPage;
 use super::reminders::{self, RemindersPage};
+use super::system::SystemPage;
 use super::timer::TimerPage;
 use super::usage::UsagePage;
 use super::{Action, Cx, HOVER, Kind, Rect};
-use crate::home::{CALENDAR, CARD, GAP, MUSIC, PADDING, RADIUS};
+use crate::home::{CALENDAR, CARD, GAP, MUSIC, PADDING, RADIUS, SYSTEM};
 use crate::layout::PAGE_HEIGHT;
 use crate::media;
 use crate::win::media::Command;
@@ -61,6 +62,7 @@ pub struct Sources<'a> {
     pub apps: &'a AppsPage,
     pub devices: &'a DevicesPage,
     pub usage: &'a UsagePage,
+    pub system: &'a SystemPage,
     pub now_ms: i64,
 }
 
@@ -75,6 +77,7 @@ pub fn widths(kind: Kind) -> [f64; 2] {
     match kind {
         Kind::Music => MUSIC,
         Kind::Calendar => CALENDAR,
+        Kind::System => SYSTEM,
         _ => CARD,
     }
 }
@@ -144,6 +147,7 @@ impl HomePage {
         }
         // A click anywhere on it opens its page; its buttons, drawn after, are over it.
         cx.target(card, Action::Tab(kind));
+        let cx = &cx.dimmed(card);
         let inner = Rect::new(
             card.x + cx.px(PADDING),
             card.y + cx.px(PADDING),
@@ -176,6 +180,7 @@ impl HomePage {
             Kind::Usage => usage(cx, body, s.usage),
             Kind::Apps => apps(cx, body, s.apps),
             Kind::Devices => devices(cx, body, s.devices),
+            Kind::System => s.system.draw_home(cx, body, cx.px(ROW + 10.0)),
             Kind::Home | Kind::Call | Kind::Shelf | Kind::Timer => {}
         }
     }
@@ -322,9 +327,12 @@ impl HomePage {
             let track = Rect::new(x0, bar_row - cx.px(TRACK) / 2.0, x1 - x0, cx.px(TRACK));
             cx.pill(track, cx.px(2.0), cx.white(0.28));
             let fraction = playing.fraction_at(cx.now).clamp(0.0, 1.0);
-            if fraction > 0.0 {
+            // Known by the card's width: its own is what the times either side leave it.
+            let row = Rect::new(inner.x, track.y, inner.w, track.h);
+            let played = cx.glide(row, track.w * fraction);
+            if played > 0.0 {
                 cx.pill(
-                    Rect::new(track.x, track.y, (track.w * fraction).max(track.h), track.h),
+                    Rect::new(track.x, track.y, played.max(track.h), track.h),
                     cx.px(2.0),
                     cx.white(1.0),
                 );
@@ -583,34 +591,34 @@ fn reminders(cx: &Cx, body: Rect, page: &RemindersPage) {
         let here = 1.0 - ticked.folded;
         let middle = y + line / 2.0;
         let ring = Rect::around(body.x + tick / 2.0, middle, tick, tick);
-        let lit = cx.hover(ring.grown(cx.px(4.0)), super::HOVER_RING);
-        let _ = paint::ring(
-            cx.context,
-            ring.x + tick / 2.0,
-            middle,
-            tick / 2.0 - cx.px(0.75),
-            cx.px(1.5),
-            1.0,
-            super::mix(
-                cx.white((0.55 + 0.45 * lit) * here),
-                cx.rgba(orange, here),
-                ticked.ring,
-            ),
-            cx.white(0.0),
-        );
-        if ticked.dot > 0.001 {
-            let _ = paint::circle(
+        let around = ring.grown(cx.px(4.0));
+        let lit = cx.hover(around, super::HOVER_RING);
+        cx.pressed(around, tick, || {
+            let _ = paint::ring(
                 cx.context,
                 ring.x + tick / 2.0,
                 middle,
-                cx.px(DOT) / 2.0 * ticked.dot,
-                cx.rgba(orange, here),
+                tick / 2.0 - cx.px(0.75),
+                cx.px(1.5),
+                1.0,
+                super::mix(
+                    cx.white((0.55 + 0.45 * lit) * here),
+                    cx.rgba(orange, here),
+                    ticked.ring,
+                ),
+                cx.white(0.0),
             );
-        }
-        cx.target(
-            ring.grown(cx.px(4.0)),
-            Action::Reminders(reminders::Ask::Tick(item.id)),
-        );
+            if ticked.dot > 0.001 {
+                let _ = paint::circle(
+                    cx.context,
+                    ring.x + tick / 2.0,
+                    middle,
+                    cx.px(DOT) / 2.0 * ticked.dot,
+                    cx.rgba(orange, here),
+                );
+            }
+        });
+        cx.target(around, Action::Reminders(reminders::Ask::Tick(item.id)));
         let done = if cx.glass { 0.58 } else { 0.38 };
         let ink = cx.white((0.95 + (done - 0.95) * ticked.title) * here);
         let below = put(cx, &title, x, y, ink) + cx.px(4.0);

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {alongTop, blendsWithBar, centreRoom, fitCount, overflowRange} from '../../gnome-extension/src/barRules.js';
+import {alongTop, blendsWithBar, centreRoom, clockUnderIsland, fitCount, isTopBar, overflowRange} from '../../gnome-extension/src/barRules.js';
 
 const monitor = {x: 0, y: 0, width: 1280, height: 720};
 
@@ -157,4 +157,22 @@ test('a glass island never blends in, however black the bar', () => {
         assert.equal(blendsWithBar({theme, colors: true, opacity: 100}), false);
         assert.equal(blendsWithBar({theme, colors: false, background: black}), false);
     }
+});
+
+test("another extension's bar along a display's top is told from what else the shell shows there", () => {
+    const monitor = {x: 1920, y: 0, width: 1280, height: 720};
+    assert.ok(isTopBar({x: 1920, y: 0, width: 1280, height: 32}, monitor));
+    assert.ok(isTopBar({x: 1920, y: -32, width: 1280, height: 32}, monitor), 'slid out of sight');
+    assert.ok(!isTopBar({x: 0, y: 0, width: 1920, height: 32}, monitor), 'on another display');
+    assert.ok(!isTopBar({x: 1920, y: 688, width: 1280, height: 32}, monitor), 'along the bottom');
+    assert.ok(!isTopBar({x: 2400, y: 0, width: 300, height: 32}, monitor), 'the island');
+    assert.ok(!isTopBar({x: 1920, y: 0, width: 1280, height: 720}, monitor), 'the desktop');
+});
+
+test('only a clock in the middle of its bar is under the island', () => {
+    const monitor = {x: 1920, y: 0, width: 1280, height: 720};
+    assert.ok(clockUnderIsland({centre: 2560, monitor, island: 150}));
+    assert.ok(clockUnderIsland({centre: 2640, monitor, island: 150}), 'beside a weather item');
+    assert.ok(!clockUnderIsland({centre: 2000, monitor, island: 150}), 'at the left');
+    assert.ok(!clockUnderIsland({centre: 3140, monitor, island: 150}), 'at the right');
 });

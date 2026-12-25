@@ -87,6 +87,7 @@ fn cli_json(program: &Path, cwd: &Path, args: &[&str]) -> Result<Value, ()> {
         .env_remove("OPENCODE_CONFIG")
         .env_remove("OPENCODE_CONFIG_CONTENT")
         .env_remove("OPENCODE_CONFIG_DIR");
+    crate::assistant::without_desktop(command.as_std_mut());
     let output = run_quota_cli(&mut command).map_err(|_| ())?;
     if !output.status.success() {
         return Err(());

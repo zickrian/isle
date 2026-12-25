@@ -16,7 +16,7 @@ pub const HOTKEY_BASE: usize = 0x1600;
 pub const ESCAPE_HOTKEY: usize = 0x1620;
 
 /// Each page that can have one, by its name in Settings, and its letter.
-pub const PAGES: [(&str, Kind); 9] = [
+pub const PAGES: [(&str, Kind); 10] = [
     ("music", Kind::Music),
     ("notifications", Kind::Notifications),
     ("focus", Kind::Timer),
@@ -26,6 +26,7 @@ pub const PAGES: [(&str, Kind); 9] = [
     ("apps", Kind::Apps),
     ("devices", Kind::Devices),
     ("usage", Kind::Usage),
+    ("system", Kind::System),
 ];
 
 impl App {

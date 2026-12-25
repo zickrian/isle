@@ -38,6 +38,7 @@ import {PrivacyMonitor} from './privacy.js';
 import {PeekView} from './peek.js';
 import {pageOrder} from './pageOrder.js';
 import * as Playback from './playback.js';
+import {OtherBars} from './otherBars.js';
 import {KeyboardWatcher, OsdHook, REACH_PX, TopBar, windowAtTop} from './shell.js';
 import {ShelfHelper} from './shelfHelper.js';
 import {isShelfCopy, saveToDownloads, showInFiles} from './downloads.js';
@@ -360,6 +361,7 @@ export class Controller {
     // The bar and the island appear together: the clock gives way to it in the same frame.
     _buildIsland() {
         this._topBar = new TopBar(this._settings);
+        this._otherBars = new OtherBars();
         // Followed from the first layout on: the bar takes Isle's height (32 px, 34 on Large) a frame after it is styled,
         // between this step and the last, and the island's open header must have it (it stayed 2 px short otherwise).
         for (const signal of ['height-changed', 'style-changed', 'moved'])
@@ -367,7 +369,7 @@ export class Controller {
         this._barItems = new BarItems(this._settings, this._topBar, this);
         this._dock = new Dock(this._settings, this._extension.uuid);
         this._overviewBlur = new OverviewBlur(this._settings);
-        this._barItems.connect('settings-requested', () => this._extension.openPreferences());
+        this._barItems.connect('settings-requested', () => this._openSettings());
         this._barItems.connect('assistant-requested', () => this._onVoiceKey());
         this._shelf = this._expanded.pageNamed('shelf');
         this._shelfHelper = new ShelfHelper(this._island, this._shelf);
@@ -555,9 +557,20 @@ export class Controller {
         // Settings open in their own window; the island gets out of its way.
         expanded.connect('settings-requested', () => {
             this.collapse();
-            this._extension.openPreferences();
+            this._openSettings();
         });
         return expanded;
+    }
+
+    /** Settings open already, behind another window or on another workspace, come to the front: GNOME only refuses to
+     * open them twice. */
+    _openSettings() {
+        const open = global.display.list_all_windows()
+            .find(window => window.get_wm_class() === 'org.gnome.Shell.Extensions' && window.get_title() === this._extension.metadata.name);
+        if (open)
+            Main.activateWindow(open);
+        else
+            this._extension.openPreferences();
     }
 
     /** Opens GNOME's screenshot mode once the island is closed and drawn so. The mode shows a picture of the screen, and
@@ -1035,6 +1048,13 @@ export class Controller {
         this._syncScanout();
     }
 
+    /** On a display without GNOME's bar, another extension's own bar has its clock where the island hangs. */
+    _syncOtherBars() {
+        this._otherBars.places = [{compact: this._compact, monitor: this._monitor}, ...this._mirrors.filter(mirror => mirror.shown)]
+            .filter(({monitor}) => monitor && !this._isOnBar(monitor))
+            .map(({compact, monitor}) => ({monitor, width: this._footprint(compact, false)}));
+    }
+
     /** With the island on every display (Settings), a copy of it on each (see mirror.js); the one on the island's
      * own display stays hidden. Made again as the displays change. */
     _syncMirrors() {
@@ -1067,10 +1087,12 @@ export class Controller {
             for (const [name, value] of Object.entries(this._compactState))
                 mirror.compact[name] = value;
             this._styleIsland(mirror.island);
-            if (this._alert)
-                mirror.setAlert(this._alert, this._alertDone(this._alert));
             return mirror;
         });
+        if (this._alert) {
+            this._sizeAlerts();
+            this._mirrors.forEach(mirror => mirror.setAlert(this._alert, this._alertDone(this._alert)));
+        }
         this._keepAbovePanel();
     }
 
@@ -1759,7 +1781,7 @@ export class Controller {
             const told = this._settings.get_strv('agents-announced');
             if (!told.includes(provider)) {
                 this._settings.set_strv('agents-announced', [...told, provider]);
-                this._post(Alerts.agentConnected(provider, this._botLook, () => this._extension.openPreferences()));
+                this._post(Alerts.agentConnected(provider, this._botLook, () => this._openSettings()));
             }
             return;
         }
@@ -1911,6 +1933,7 @@ export class Controller {
                 : this._footprint(this._compact);
             this._topBar.reserveWidth(span);
         }
+        this._syncOtherBars();
         this._island.morph(size, view);
         this._expanded.setActive(presentation === 'expanded');
         this._voice.setActive(presentation === 'voice');
@@ -1972,10 +1995,11 @@ export class Controller {
     }
 
     /** How much of the top bar `compact`, closed on it, spans: its body and the shoulders flaring from it (a pill has
-     * none), in stage px. The bar's items must keep clear of it all (see TopBar `reserveWidth`). */
-    _footprint(compact) {
-        const pill = this._pillGapOn(true) !== null;
-        const inBar = this._insideBar;
+     * none), in stage px. The bar's items must keep clear of it all (see TopBar `reserveWidth`). Not `onBar`, of the
+     * top of a display without GNOME's. */
+    _footprint(compact, onBar = true) {
+        const pill = this._pillGapOn(onBar) !== null;
+        const inBar = this._compactInBar(onBar);
         const shoulder = pill ? 0 : Math.round((inBar ? IN_BAR_SHOULDER : COMPACT_SHOULDER) * uiScale());
         return compact.preferredWidth + 2 * shoulder;
     }
@@ -1983,11 +2007,6 @@ export class Controller {
     /** An alert's size on a display with the top bar (`onBar`) or without, `peek` (showing it) styled for it. */
     _peekShape(peek, onBar) {
         const scale = uiScale();
-        // Settings → Size → Large: its type larger, as the closed island's and the pages'.
-        if (this._settings.get_string('open-size') === 'large')
-            peek.add_style_class_name('isle-peek-large');
-        else
-            peek.remove_style_class_name('isle-peek-large');
         // Off a black bar its room above counts from the screen's top, as much as below; a pill's from where it floats.
         const gap = this._pillOpenGapOn(onBar);
         const inset = gap ?? this._bandOn(onBar);
@@ -2025,6 +2044,7 @@ export class Controller {
         view.set_size(size.width, size.height);
         if (onBar && mirror.shown)
             this._topBar.reserveWidth(this._footprint(mirror.compact));
+        this._syncOtherBars();
         mirror.island.morph(size, view);
         this._tintMirror(mirror);
     }
@@ -2870,6 +2890,18 @@ export class Controller {
         }
     }
 
+    /** Settings → Size → Large: alerts' type larger, as the closed island's and the pages'. Before one is set, as its words
+     * are cut to the lines they take. */
+    _sizeAlerts() {
+        const large = this._settings.get_string('open-size') === 'large';
+        for (const peek of [...this._peeks, ...this._mirrors.flatMap(mirror => mirror.peeks)]) {
+            if (large)
+                peek.add_style_class_name('isle-peek-large');
+            else
+                peek.remove_style_class_name('isle-peek-large');
+        }
+    }
+
     /** `inPlace` for a newer version of the alert on screen (the volume moving): it doesn't animate in again. */
     _showAlert(alert, {inPlace = false} = {}) {
         // Another alert on screen takes the other view; the same one (the volume moving) updates in place.
@@ -2883,6 +2915,7 @@ export class Controller {
                 alert.shown = true;
                 alert.onShown?.();
             }
+            this._sizeAlerts();
             this._peek.setAlert(alert, this._alertDone(alert), {fresh: !inPlace});
             // Shown on every display: the copies show it too.
             for (const mirror of this._mirrors)
@@ -3165,7 +3198,7 @@ export class Controller {
         // Settings' About page has the Update button (or, for a package, how to update it).
         this._post(Alerts.update(latest, () => {
             this._settings.set_string('prefs-page', 'about');
-            this._extension.openPreferences();
+            this._openSettings();
         }, this._extension.path.startsWith('/usr/')));
     }
 
@@ -4047,6 +4080,7 @@ export class Controller {
         this._overviewBlur.destroy();
         this._barItems.destroy();
         this._topBar.destroy();
+        this._otherBars.destroy();
         this._bmsFollow.destroy();
         Theme.setFollowed(null);
         this._daemon.destroy();

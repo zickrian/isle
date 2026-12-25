@@ -37,7 +37,9 @@ impl Installed for Provider {
             .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
             .chain(install_dirs(&home))
             .map(|dir| dir.join(name))
-            .find(|path| path.is_file())
+            .filter(|path| path.is_file())
+            // OpenCode's desktop app has its CLI's name.
+            .find(|path| self != Provider::Opencode || !super::opencode::is_desktop_app(path))
     }
 
     /// Whether the user signed in to it, as far as its sign-in file (or for agy, the keyring) tells.

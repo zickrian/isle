@@ -24,7 +24,7 @@ import {plainBody} from './notifications.js';
 import {Surge} from './spring.js';
 import {screenshotAttachment} from './thumbnails.js';
 import {Reveal, glowMarkup, visibleLength} from './textGlow.js';
-import {cornerClose, icon, iconButton, pillButton, revealClose, wrapLines} from './widgets.js';
+import {cornerClose, icon, iconButton, pillButton, popIn, pressable, revealClose, wrapLines} from './widgets.js';
 
 
 /** Sizes in CSS pixels (see `px`). */
@@ -254,12 +254,12 @@ export const VoiceView = GObject.registerClass({
 
         const row = new St.BoxLayout({style_class: 'isle-voice-row', x_expand: true, y_expand: true});
         this._face = new Face(look);
-        this._faceButton = new St.Button({
+        this._faceButton = pressable(new St.Button({
             style_class: 'isle-voice-orb',
             child: this._face,
             accessible_name: 'Speak',
             y_align: Clutter.ActorAlign.CENTER,
-        });
+        }));
         this._faceButton.connect('clicked', () => this.emit(this.typing ? 'speak' : 'orb-clicked'));
         // Over an answer, under the pointer, a × on the face's corner puts it away, as an alert's does.
         this._pointerOn = false;
@@ -278,8 +278,8 @@ export const VoiceView = GObject.registerClass({
             y_align: Clutter.ActorAlign.CENTER, visible: false});
         heardRow.add_child(this._earlier);
         heardRow.add_child(this._heard);
-        this._heardButton = new St.Button({child: heardRow, style_class: 'isle-voice-heard-button', reactive: false,
-            x_align: Clutter.ActorAlign.START, accessible_name: 'Show the conversation'});
+        this._heardButton = pressable(new St.Button({child: heardRow, style_class: 'isle-voice-heard-button', reactive: false,
+            x_align: Clutter.ActorAlign.START, accessible_name: 'Show the conversation'}), {dims: true});
         this._heardButton.connect('clicked', () => this.openChat());
         // After +: the old conversation can come back for a moment.
         this._undo = new St.BoxLayout({style_class: 'isle-voice-undo', visible: false});
@@ -315,7 +315,7 @@ export const VoiceView = GObject.registerClass({
         // Ideas under an empty field, so what it can do is never a guess: one asks at once, one starts the words.
         this._ideas = new St.BoxLayout({style_class: 'isle-voice-ideas', visible: false});
         for (const [text, words, send] of IDEAS) {
-            const chip = new St.Button({label: text, style_class: 'isle-voice-idea', can_focus: true});
+            const chip = pressable(new St.Button({label: text, style_class: 'isle-voice-idea', can_focus: true}));
             chip.connect('clicked', () => {
                 this._entry.text = words;
                 this._entry.clutter_text.set_cursor_position(-1);
@@ -338,7 +338,6 @@ export const VoiceView = GObject.registerClass({
         // Inside the field, as in Messages: a mic while it is empty (speak instead), Send once there are words.
         this._sendIcon = new St.Icon({gicon: icon('isle-mic-symbolic'), icon_size: iconSize(14)});
         this._sendButton = new St.Bin({style_class: 'isle-voice-send', reactive: true, child: this._sendIcon});
-        this._sendButton.set_pivot_point(0.5, 0.5);
         this._sendShows = null;
         this._entry.set_secondary_icon(this._sendButton);
         this._entry.connect('secondary-icon-clicked', () => {
@@ -380,10 +379,8 @@ export const VoiceView = GObject.registerClass({
             {accessibleName: 'Type instead'});
         this._stop = iconButton('isle-stop-symbolic', 'isle-voice-action isle-voice-stop', () => this.emit('stop'),
             {size: 12, accessibleName: 'Stop'});
-        for (const button of [this._typeButton, this._stop]) {
-            button.set_pivot_point(0.5, 0.5);
+        for (const button of [this._typeButton, this._stop])
             this._action.add_child(button);
-        }
         this._shownAction = null;
         row.add_child(this._action);
         // The conversation above the pill's row, when open; the row stays as it is below it.
@@ -463,7 +460,7 @@ export const VoiceView = GObject.registerClass({
         this._syncEarlier();
         // By the clock, not the animation's time: that starts over when the view opens again mid-request.
         if (WORKING.includes(state.phase) && !WORKING.includes(this._lastPhase ?? ''))
-            this._workingAt = Date.now() / 1000;
+            this._workingAt = this._stepAt = Date.now() / 1000;
         const newStep = step !== this._lastStep;
         if (newStep)
             this._stepAt = Date.now() / 1000;
@@ -876,11 +873,7 @@ export const VoiceView = GObject.registerClass({
         this._sendIcon.gicon = icon(shows === 'send' ? 'isle-send-symbolic' : 'isle-mic-symbolic');
         this._sendButton.style_class = shows === 'send' ? 'isle-voice-send' : 'isle-voice-send isle-voice-send-mic';
         this._sendButton.accessible_name = shows === 'send' ? 'Send' : 'Speak instead';
-        if (!St.Settings.get().enable_animations || !this._sendButton.mapped)
-            return;
-        this._sendButton.remove_all_transitions();
-        this._sendButton.set({scale_x: 0.6, scale_y: 0.6});
-        this._sendButton.ease({scale_x: 1, scale_y: 1, duration: 200, mode: Clutter.AnimationMode.EASE_OUT_BACK});
+        popIn(this._sendButton);
     }
 
     /** The steps done, a tick each; one just done fades in. */
@@ -1003,11 +996,8 @@ export const VoiceView = GObject.registerClass({
         this._shownAction = button;
         for (const other of [this._typeButton, this._stop])
             other.visible = other === button;
-        if (!button || !St.Settings.get().enable_animations)
-            return;
-        button.remove_all_transitions();
-        button.set({opacity: 0, scale_x: 0.6, scale_y: 0.6});
-        button.ease({opacity: 255, scale_x: 1, scale_y: 1, duration: 220, mode: Clutter.AnimationMode.EASE_OUT_BACK});
+        if (button)
+            popIn(button);
     }
 
     /** Keeps the steps of the request being worked on; a new request starts the list over. */

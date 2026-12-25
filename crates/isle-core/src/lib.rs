@@ -12,6 +12,7 @@ pub mod release;
 pub mod reminders;
 pub mod shelf;
 pub mod speech;
+pub mod system;
 pub mod todo;
 pub mod track;
 pub mod voice;

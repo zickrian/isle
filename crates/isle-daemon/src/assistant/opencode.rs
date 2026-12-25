@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -81,6 +81,17 @@ static USER_SIGN_INS: Mutex<Option<(PathBuf, std::time::Instant, Option<Vec<Valu
     Mutex::new(None);
 /// opencode's version as last asked, with the program and its change time it is good for.
 static VERSION: Mutex<Option<(PathBuf, std::time::SystemTime, [u32; 3])>> = Mutex::new(None);
+/// Whether each `opencode` found is the desktop app (see `is_desktop_app`), with the change time it is good for.
+static DESKTOP_APPS: Mutex<BTreeMap<PathBuf, (std::time::SystemTime, bool)>> =
+    Mutex::new(BTreeMap::new());
+/// What a program finds the desktop by: Wayland's and X11's screens and the session bus.
+const DESKTOP_ENV: &[&str] = &[
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "WAYLAND_SOCKET",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "XDG_RUNTIME_DIR",
+];
 /// The sandbox's sign-ins as last synced, so a pre-turn or pre-listing sync need not start opencode.
 static SANDBOX_SIGN_INS: Mutex<Option<(PathBuf, Vec<Value>)>> = Mutex::new(None);
 /// All opencode gets of isled's environment (and `LC_*`): no OPENCODE_* settings, no provider keys.
@@ -283,6 +294,14 @@ fn usable_sign_ins(auth: &Value) -> Value {
     Value::Object(kept.collect())
 }
 
+/// Keeps `command` from the user's screen: Isle only ever asks opencode for text, and one that turned out to have a
+/// window would open it unasked (#167).
+pub fn without_desktop(command: &mut std::process::Command) {
+    for name in DESKTOP_ENV {
+        command.env_remove(name);
+    }
+}
+
 /// `command` for the blocking auth calls below, which cannot await.
 fn std_command(program: &Path) -> std::process::Command {
     let mut command = std::process::Command::new(program);
@@ -303,17 +322,8 @@ fn auth_command(program: &Path, data_home: &Path, sandbox: bool) -> std::process
     let mut command = if sandbox {
         std_command(program)
     } else {
-        // Strip display and session vars so a desktop/wrapper binary cannot open a GUI window
-        // (killed after AUTH_TIMEOUT) while still reading the user's own database.
         let mut command = std::process::Command::new(program);
-        for var in [
-            "DISPLAY",
-            "WAYLAND_DISPLAY",
-            "DBUS_SESSION_BUS_ADDRESS",
-            "XDG_RUNTIME_DIR",
-        ] {
-            command.env_remove(var);
-        }
+        without_desktop(&mut command);
         command
     };
     command.env("XDG_DATA_HOME", data_home);
@@ -1106,6 +1116,52 @@ fn known_version(program: &Path) -> Option<[u32; 3]> {
         .map(|(_, _, found)| *found)
 }
 
+/// Whether `program` is OpenCode's desktop app: since 2.6 its Linux packages install it as `/usr/bin/opencode`, the
+/// CLI's own name. It answers `--version` ("opencode-rune 2.6.7") but opens its window for everything else (#167).
+/// Blocking, a fraction of a second: asked once per installed program, and only where the app is installed.
+pub fn is_desktop_app(program: &Path) -> bool {
+    desktop_app_installed() && says_it_is_the_desktop_app(program)
+}
+
+/// Whether OpenCode's desktop app is installed: its packages bring this entry for the apps grid.
+fn desktop_app_installed() -> bool {
+    super::apps::app_dirs(&dirs::home_dir().unwrap_or_default())
+        .iter()
+        .any(|folder| folder.join("ai.opencode.desktop.desktop").is_file())
+}
+
+fn says_it_is_the_desktop_app(program: &Path) -> bool {
+    let Some((path, changed)) = version_key(program) else {
+        return false;
+    };
+    let mut known = DESKTOP_APPS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, desktop)) = known.get(&path).filter(|(time, _)| *time == changed) {
+        return *desktop;
+    }
+    let desktop = says_version(program).is_some_and(|said| said.starts_with("opencode-rune"));
+    known.insert(path, (changed, desktop));
+    desktop
+}
+
+/// What `program --version` prints, or `None` if it fails or takes too long.
+fn says_version(program: &Path) -> Option<String> {
+    let mut command = std::process::Command::new(program);
+    without_desktop(&mut command);
+    command
+        .arg("--version")
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = child::own_group(&mut command).spawn().ok()?;
+    child::wait_or_kill(&mut child, AUTH_TIMEOUT)
+        .ok()?
+        .filter(std::process::ExitStatus::success)?;
+    let mut said = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take()?, &mut said).ok()?;
+    Some(said)
+}
+
 /// Asks opencode its version now, for `isled --doctor`, which lists or runs nothing first.
 pub async fn learn_version(program: &Path) {
     let _ = check_version(program).await;
@@ -1705,24 +1761,6 @@ mod tests {
             || name == "HOME"
             || name.starts_with("OPENCODE_")));
         assert!(!passed.iter().any(|name| name == "OPENCODE_CONFIG"));
-
-        let user_auth_cmd = auth_command(Path::new("/bin/true"), Path::new("/tmp/data"), false);
-        let removed: Vec<String> = user_auth_cmd
-            .get_envs()
-            .filter(|(_, value)| value.is_none())
-            .map(|(name, _)| name.to_string_lossy().into_owned())
-            .collect();
-        for forbidden in [
-            "DISPLAY",
-            "WAYLAND_DISPLAY",
-            "DBUS_SESSION_BUS_ADDRESS",
-            "XDG_RUNTIME_DIR",
-        ] {
-            assert!(
-                removed.iter().any(|name| name == forbidden),
-                "user auth command must remove {forbidden}"
-            );
-        }
     }
 
     #[test]
@@ -1779,6 +1817,45 @@ mod tests {
         hand_back(&isle, &user);
         assert_eq!(std::fs::read(&user).unwrap(), before);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// #167: the desktop app is not taken for the CLI, wherever it is on the PATH.
+    #[test]
+    fn tells_the_desktop_app_from_the_cli() {
+        let dir = std::env::temp_dir().join(format!("isle-opencode-app-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let program = |name: &str, script: &str| {
+            use std::os::unix::fs::PermissionsExt;
+            let path = dir.join(name).join("opencode");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let app = program("app", "echo 'opencode-rune 2.6.7 (stable)'");
+        let cli = program("cli", "echo 'opencode v2.6.7'");
+        let old = program("old", "echo 1.18.30");
+        let broken = program("broken", "exit 1");
+        assert!(says_it_is_the_desktop_app(&app));
+        for path in [&cli, &old, &broken, &dir.join("none/opencode")] {
+            assert!(!says_it_is_the_desktop_app(path), "{}", path.display());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// #167: what Isle starts in the user's own folder still knows their settings, and nothing of their screen.
+    #[test]
+    fn reads_the_users_sign_ins_without_their_screen() {
+        let command = auth_command(Path::new("/bin/true"), Path::new("/tmp/data"), false);
+        let changed: BTreeMap<_, _> = command.get_envs().collect();
+        for name in DESKTOP_ENV {
+            assert_eq!(
+                changed.get(std::ffi::OsStr::new(name)),
+                Some(&None),
+                "{name}"
+            );
+        }
+        assert!(!changed.contains_key(std::ffi::OsStr::new("PATH")));
     }
 
     #[test]

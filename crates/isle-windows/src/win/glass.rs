@@ -10,13 +10,15 @@ use windows::UI::Composition::{
 };
 use windows::Win32::Foundation::{E_BOUNDS, E_INVALIDARG};
 use windows::Win32::Graphics::Direct2D::{
-    CLSID_D2D1AlphaMask, CLSID_D2D1ArithmeticComposite, CLSID_D2D1GammaTransfer,
-    CLSID_D2D1Grayscale, CLSID_D2D1Invert, CLSID_D2D1Saturation,
+    CLSID_D2D1AlphaMask, CLSID_D2D1ArithmeticComposite, CLSID_D2D1GammaTransfer, CLSID_D2D1Invert,
+    CLSID_D2D1Saturation,
 };
 use windows::Win32::System::WinRT::Graphics::Direct2D::{
     GRAPHICS_EFFECT_PROPERTY_MAPPING, IGraphicsEffectD2D1Interop, IGraphicsEffectD2D1Interop_Impl,
 };
 use windows::core::{GUID, HSTRING, Interface, PCWSTR, Result, implement};
+
+use crate::look::GATHERED;
 
 /// The effect's two sources, by name.
 const BACKDROP: &str = "backdrop";
@@ -113,9 +115,11 @@ fn effect(
 }
 
 /// The blurred backdrop cut to `outline`'s alpha, toned as GNOME's glass tones it, and whether it is: its light held
-/// down (bright things behind the island more than dark ones: `reach` × (1 - (1 - light)^`curve`), so white words
-/// read over a white window), its colour kept round that light, `colour` times as far from it. Else the backdrop as
-/// it is, where the compositor won't take that; an error where it can't at all (no blur to give).
+/// down (bright things behind the island more than dark ones: by (1 - `reach`) × light^`curve`, so white words read
+/// over a white window), its colour kept round that light, `colour` times as far from it; and where `outline` is white
+/// (`paint::glass_mask`) more of its colour, which gathers along the edge as thick glass gathers it. (Windows lets no
+/// backdrop be bent: "Backdrop brushes cannot be transformed".) Else the backdrop as it is, where the compositor won't
+/// take that; an error where it can't at all (no blur to give).
 pub fn brush(
     compositor: &Compositor,
     outline: &CompositionSurfaceBrush,
@@ -124,11 +128,11 @@ pub fn brush(
     let source = |name: &str| -> Result<IGraphicsEffectSource> {
         CompositionEffectSourceParameter::Create(&HSTRING::from(name))?.cast()
     };
-    let saturated = |from: IGraphicsEffectSource, amount: f32| {
+    let saturated = |amount: f32| {
         effect(
             CLSID_D2D1Saturation,
             vec![Property::Number(amount)],
-            vec![from],
+            vec![source(BACKDROP)?],
         )
     };
     let cut = |from: IGraphicsEffectSource| -> Result<IGraphicsEffect> {
@@ -139,70 +143,57 @@ pub fn brush(
         )?
         .cast()
     };
-    // a × `first` + b × `second`, kept within black and white.
-    let sum = |a: IGraphicsEffectSource, first: f32, b: IGraphicsEffectSource, second: f32| {
-        effect(
-            CLSID_D2D1ArithmeticComposite,
-            vec![
-                Property::Numbers([0.0, first, second, 0.0]),
-                Property::Flag(true),
-            ],
-            vec![a, b],
-        )
-    };
-    let held = || -> Result<IGraphicsEffect> {
-        let light = || effect(CLSID_D2D1Grayscale, Vec::new(), vec![source(BACKDROP)?]);
-        let inverted = effect(CLSID_D2D1Invert, Vec::new(), vec![light()?])?;
-        // Red, green and blue each: amplitude, exponent, offset, left alone; alpha left alone; clamped.
-        let bent = |amplitude: f32, exponent: f32| {
+    // `both` × a × b + `first` × a + `second` × b, kept within black and white.
+    let sum =
+        |a: IGraphicsEffectSource, b: IGraphicsEffectSource, [both, first, second]: [f32; 3]| {
+            effect(
+                CLSID_D2D1ArithmeticComposite,
+                vec![
+                    Property::Numbers([both, first, second, 0.0]),
+                    Property::Flag(true),
+                ],
+                vec![a, b],
+            )
+        };
+    let inverted = |from| effect(CLSID_D2D1Invert, Vec::new(), vec![from]);
+    // Red, green and blue each to `amplitude` × itself ^ `exponent`; alpha left alone; clamped.
+    let transfer = |from: IGraphicsEffectSource, amplitude: f32, exponent: f32| {
+        let channel = |amplitude: f32, exponent: f32, alone: bool| {
             [
                 Property::Number(amplitude),
                 Property::Number(exponent),
                 Property::Number(0.0),
-                Property::Flag(false),
+                Property::Flag(alone),
             ]
         };
-        let alpha = [
-            Property::Number(1.0),
-            Property::Number(1.0),
-            Property::Number(0.0),
-            Property::Flag(true),
-        ];
-        let transfer = |from: IGraphicsEffectSource, amplitude: f32, exponent: f32| {
-            let colour = bent(amplitude, exponent);
-            let properties = [colour, colour, colour, alpha]
-                .concat()
-                .into_iter()
-                .chain([Property::Flag(true)])
-                .collect();
-            effect(CLSID_D2D1GammaTransfer, properties, vec![from])
-        };
-        let held = effect(
-            CLSID_D2D1Invert,
-            Vec::new(),
-            vec![transfer(inverted, 1.0, curve)?],
-        )?;
-        // Scaled here and not in the sum, which would scale how solid it is too.
-        let held = transfer(held, reach, 1.0)?;
-        // The colour over its light and under it apart: neither can be less than nothing on the way.
-        let over = sum(source(BACKDROP)?, 1.0, light()?, -1.0)?;
-        let under = sum(light()?, 1.0, source(BACKDROP)?, -1.0)?;
-        cut(sum(sum(held, 1.0, over, colour)?, 1.0, under, -colour)?)
+        let bent = channel(amplitude, exponent, false);
+        let properties = [bent, bent, bent, channel(1.0, 1.0, true)]
+            .concat()
+            .into_iter()
+            .chain([Property::Flag(true)])
+            .collect();
+        effect(CLSID_D2D1GammaTransfer, properties, vec![from])
     };
-    let (factory, is_held) = match held().and_then(|held| compositor.CreateEffectFactory(&held)) {
-        Ok(factory) => (factory, true),
-        Err(_) => {
-            let vivid = cut(saturated(source(BACKDROP)?, SATURATION)?)?;
-            let plain = cut(source(BACKDROP)?)?;
-            let factory = compositor
-                .CreateEffectFactory(&vivid)
-                .or_else(|_| compositor.CreateEffectFactory(&plain))?;
-            (factory, false)
-        }
+    let held = || -> Result<IGraphicsEffect> {
+        // What the light loses, added to the negative: taken off the picture itself, it would take off how solid that
+        // is too.
+        let lost = transfer(saturated(0.0)?, 1.0 - reach, curve)?;
+        let toned = inverted(sum(inverted(saturated(colour)?)?, lost, [0.0, 1.0, 1.0])?)?;
+        // Twice as vivid less itself: only its colour.
+        let vivid = sum(saturated(2.0)?, source(BACKDROP)?, [0.0, 1.0, -1.0])?;
+        let gathered = sum(vivid, source(OUTLINE)?, [1.0, 0.0, 0.0])?;
+        cut(sum(toned, gathered, [0.0, 1.0, GATHERED as f32])?)
     };
-    let brush = factory.CreateBrush()?;
     let backdrop: CompositionBrush = compositor.CreateHostBackdropBrush()?.cast()?;
-    brush.SetSourceParameter(&HSTRING::from(BACKDROP), &backdrop)?;
-    brush.SetSourceParameter(&HSTRING::from(OUTLINE), outline)?;
-    Ok((brush.cast()?, is_held))
+    let made = |graph: IGraphicsEffect| -> Result<CompositionBrush> {
+        let brush = compositor.CreateEffectFactory(&graph)?.CreateBrush()?;
+        brush.SetSourceParameter(&HSTRING::from(BACKDROP), &backdrop)?;
+        brush.SetSourceParameter(&HSTRING::from(OUTLINE), outline)?;
+        brush.cast()
+    };
+    if let Ok(brush) = held().and_then(made) {
+        return Ok((brush, true));
+    }
+    let brush = made(cut(saturated(SATURATION)?)?).or_else(|_| made(cut(source(BACKDROP)?)?))?;
+    Ok((brush, false))
 }

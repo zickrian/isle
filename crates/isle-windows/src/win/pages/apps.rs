@@ -166,6 +166,7 @@ impl AppsPage {
         let switch = Rect::new(area.right() - switch_w, top, switch_w, bar_h);
         cx.pill(switch, bar_h / 2.0, glass.channel(cx));
         let mut x = switch.x + cx.px(SEGMENTED_PADDING);
+        let mut at = Vec::with_capacity(segments.len());
         for (period, word) in &segments {
             let rect = Rect::new(
                 x,
@@ -173,29 +174,27 @@ impl AppsPage {
                 word.width + cx.px(2.0 * SEGMENT_PADDING.1),
                 segment_h,
             );
-            let chosen = *period == self.period;
-            let hover = !chosen && cx.hovered(rect);
-            let lit = cx.hover(rect, super::HOVER);
-            if chosen {
-                glass.chosen(cx, rect);
-            } else if lit > 0.0 {
-                cx.pill(rect, rect.h / 2.0, cx.white(glass.hover() * lit));
-            }
-            let ink = if chosen || hover {
-                cx.white(1.0)
-            } else {
-                cx.white(glass.quiet(0.6, 0.73))
-            };
-            let _ = word.draw(
-                cx.context,
-                rect.x + cx.px(SEGMENT_PADDING.1),
-                middle - word.height / 2.0,
-                ink,
-            );
-            if !chosen {
+            if *period != self.period {
+                let lit = cx.hover(rect, super::HOVER);
+                if lit > 0.0 {
+                    cx.pill(rect, rect.h / 2.0, cx.white(glass.hover() * lit));
+                }
                 cx.target(rect, Action::Apps(Ask::Period(*period)));
             }
+            at.push(rect);
             x += rect.w + cx.px(SEGMENTED_SPACING);
+        }
+        // The chosen one's ground slides to the next, under their words.
+        let chosen = segments
+            .iter()
+            .position(|(period, _)| *period == self.period);
+        let ground = cx.ground((-3, 0, 0, 0), chosen.map(|chosen| (chosen, at[chosen])));
+        if let Some((cx, ground)) = &ground {
+            glass.chosen(cx, *ground);
+        }
+        let ground = ground.map(|(_, ground)| ground);
+        for ((_, word), &rect) in segments.iter().zip(&at) {
+            cx.segment_word(rect, word, glass.quiet(0.6, 0.73), ground);
         }
         let mut right = switch.x - cx.px(BAR_SPACING);
         if total > 0 {

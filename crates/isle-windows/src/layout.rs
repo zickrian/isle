@@ -833,9 +833,9 @@ mod tests {
     #[test]
     fn every_page_fits_its_window_and_the_screen_at_every_scale_and_text_size() {
         use crate::header;
-        use crate::home::{self, CALENDAR, CARD, MUSIC};
+        use crate::home::{self, CALENDAR, CARD, MUSIC, SYSTEM};
         // Home's cards: all of them (a song on), or Settings' own four.
-        let all = vec![MUSIC, CARD, CARD, CARD, CALENDAR, CARD, CARD, CARD];
+        let all = vec![MUSIC, CARD, CARD, CARD, CALENDAR, CARD, CARD, CARD, SYSTEM];
         let picked = vec![CARD, CARD, CARD, CALENDAR];
         // Each page's least width: the island's own, the Calendar's add row and the lyrics at their widest.
         let pages = [OPEN_WIDTH, LYRICS_WIDTH];
@@ -912,7 +912,7 @@ mod tests {
                                 if voice {
                                     tallest.push(("assistant", VOICE_TALLEST));
                                 }
-                                let tabs = if few { 4 } else { 11 };
+                                let tabs = if few { 4 } else { 12 };
                                 let parts = header::Parts {
                                     tabs,
                                     longest_name: 84.0,

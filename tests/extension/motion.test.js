@@ -6,7 +6,8 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 
-import {GENTLE, MOTION_MAX_MS, MOTION_MIN_MS, MOTION_MS, paced, setMotionTime} from '../../gnome-extension/src/motion.js';
+import {GENTLE, MOTION_MAX_MS, MOTION_MIN_MS, MOTION_MS, TOUCH, boxBetween, glides, paced, pressScale, setMotionTime}
+    from '../../gnome-extension/src/motion.js';
 
 const source = readFileSync('gnome-extension/src/spring.js', 'utf8').replace(/^import .*;$/gm, '').replaceAll('export ', '');
 const {Spring} = runInNewContext(`${source}\n({Spring})`, {GENTLE, Clutter: {}, GLib: {}});
@@ -82,4 +83,41 @@ test('a speed changed on the way is taken from there on, never past the size it 
         }
     }
     setMotionTime(MOTION_MS);
+});
+
+test('a touch is answered the same at every speed: down at once, back within a quarter of a second, no bounce', () => {
+    const before = JSON.stringify(TOUCH);
+    setMotionTime(MOTION_MAX_MS);
+    assert.equal(JSON.stringify(TOUCH), before);
+    setMotionTime(MOTION_MS);
+    assert.equal(TOUCH.press.ms, 80);
+    assert.equal(TOUCH.release.ms, 200);
+    for (const {ms, curve} of Object.values(TOUCH)) {
+        assert.ok(ms >= 60 && ms <= 250, `${ms} ms`);
+        assert.match(curve, /^EASE_(IN|OUT)_(QUAD|CUBIC)$/);
+    }
+    assert.ok(TOUCH.iconOut.ms + TOUCH.iconIn.ms <= 250);
+});
+
+test('a press moves a small icon and a long word by about as much, and never by more than a sixth', () => {
+    for (const extent of [0, 1, 8, 13, 16, 22, 40, 80, 300]) {
+        const scale = pressScale(extent);
+        assert.ok(scale >= 0.84 && scale < 1, `${extent}: ${scale}`);
+        assert.ok(extent * (1 - scale) <= 4.001, `${extent}: ${extent * (1 - scale)} px`);
+    }
+    assert.ok(16 * (1 - pressScale(16)) > 2.5);
+});
+
+test('a slider glides over a jump, not over a tick, nor to where it starts as it shows', () => {
+    assert.equal(glides(120, 1000), true);
+    assert.equal(glides(-120, 1000), true);
+    assert.equal(glides(1, 1000), false);
+    assert.equal(glides(120, 20), false);
+});
+
+test('the lit ground of a choice sets out from the old one and lands exactly on the new one', () => {
+    const [from, to] = [{x: 3, y: 3, width: 60, height: 23}, {x: 70, y: 3, width: 44, height: 23}];
+    assert.deepEqual(boxBetween(from, to, 0), from);
+    assert.deepEqual(boxBetween(from, to, 1), to);
+    assert.deepEqual(boxBetween(from, to, 0.5), {x: 36.5, y: 3, width: 52, height: 23});
 });

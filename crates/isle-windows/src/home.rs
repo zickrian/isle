@@ -7,6 +7,8 @@ use crate::layout::{OPEN_WIDTH, PAGE_INSET};
 /// that doesn't fit goes whole), grown towards its preferred as the room allows.
 pub const CARD: [f64; 2] = [152.0, 168.0];
 pub const CALENDAR: [f64; 2] = [164.0, 176.0];
+/// What its tiles need for their words whole.
+pub const SYSTEM: [f64; 2] = [176.0, 188.0];
 pub const MUSIC: [f64; 2] = [224.0, 256.0];
 /// The room between cards, their corners and the room inside them.
 pub const GAP: f64 = 8.0;
@@ -230,7 +232,7 @@ mod tests {
 
     /// Every page's card, in Isle's own order, as a user with every page on and a song playing has them.
     fn all() -> Vec<[f64; 2]> {
-        vec![MUSIC, CARD, CARD, CARD, CALENDAR, CARD, CARD, CARD]
+        vec![MUSIC, CARD, CARD, CARD, CALENDAR, CARD, CARD, CARD, SYSTEM]
     }
 
     /// The island's CSS width of a `width` × `height` display at Windows' `percent` scale, as `Island::place`
@@ -370,15 +372,15 @@ mod tests {
                 most,
             )
         };
-        // Eight cards, Music among them (nine slots): two rows, five slots over four (Music and three, then four),
-        // the island as wide as the top row at its preferred widths (824 px).
-        assert_eq!(notch(3840.0, 2160.0, 150.0, 4), (824.0, vec![4, 4]));
-        assert_eq!(notch(1920.0, 1080.0, 100.0, 4), (824.0, vec![4, 4]));
+        // Nine cards, Music among them (ten slots): two rows of five slots (Music and three, then five), the island
+        // as wide as the lower row at its preferred widths (940 px).
+        assert_eq!(notch(3840.0, 2160.0, 150.0, 4), (940.0, vec![4, 5]));
+        assert_eq!(notch(1920.0, 1080.0, 100.0, 4), (940.0, vec![4, 5]));
         // A display whose top half holds one row: in one, as wide as the display allows.
         assert_eq!(notch(1920.0, 1080.0, 150.0, 1), (1424.0, vec![8]));
         // Too narrow for two rows of them: three, as even as can be; with room for one row only, as many as it
         // holds, the rest left out from the end.
-        assert_eq!(rows(&all(), 640.0, 700.0, 4).1, vec![3, 3, 2]);
+        assert_eq!(rows(&all(), 640.0, 700.0, 4).1, vec![3, 3, 3]);
         assert_eq!(rows(&all(), 640.0, 700.0, 1), (648.0, vec![3]));
         // Rows as even as can be, the earlier one taking the extra card.
         assert_eq!(balanced(7, 2), vec![4, 3]);
@@ -426,11 +428,11 @@ mod tests {
                 }
             }
         }
-        // Every card: room for their row at its preferred widths (1536 px) and the shoulders where the display has
+        // Every card: room for their row at its preferred widths (1732 px) and the shoulders where the display has
         // it; else the display's own width.
         assert_eq!(
             window(&all(), display(3840.0, 2160.0, 150.0), shoulder).round(),
-            1677.0
+            1885.0
         );
         assert_eq!(
             window(&all(), display(1366.0, 768.0, 100.0), shoulder).round(),

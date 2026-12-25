@@ -785,6 +785,16 @@ impl Music {
                     cx.pill(row, cx.px(OUTPUT_RADIUS), flat);
                 }
             }
+            // A click on a row that shows (not on its part scrolled out of the list).
+            let shown_top = row.y.max(list.y);
+            let shown = Rect::new(
+                row.x,
+                shown_top,
+                row.w,
+                row.bottom().min(list.bottom()) - shown_top,
+            );
+            cx.target(shown, Action::Music(Ask::Output(output.id.clone())));
+            let cx = &cx.dimmed(shown);
             let icon = cx.px(OUTPUT_ICON);
             let mid = row.y + row.h / 2.0;
             cx.icon(
@@ -824,15 +834,6 @@ impl Music {
                     1.0,
                 );
             }
-            // A click on a row that shows (not on its part scrolled out of the list).
-            let shown_top = row.y.max(list.y);
-            let shown = Rect::new(
-                row.x,
-                shown_top,
-                row.w,
-                row.bottom().min(list.bottom()) - shown_top,
-            );
-            cx.target(shown, Action::Music(Ask::Output(output.id.clone())));
         }
         unsafe {
             cx.context.PopAxisAlignedClip();
@@ -862,19 +863,19 @@ impl Music {
         } else {
             volume.level.clamp(0.0, 1.0)
         };
-        let fill = cx.white(1.0);
-        if share > 0.0 {
+        let heard = cx.glide(reach, (x1 - x0) * share);
+        if heard > 0.0 {
             cx.pill(
-                Rect::new(x0, line_y, (x1 - x0) * share, cx.px(TRACK)),
+                Rect::new(x0, line_y, heard, cx.px(TRACK)),
                 cx.px(2.0),
-                fill,
+                cx.white(1.0),
             );
         }
         let lit = cx.hover(reach, super::HOVER);
         if lit > 0.0 {
             let knob = cx.px(KNOB);
             cx.pill(
-                Rect::around(x0 + (x1 - x0) * share, middle, knob, knob),
+                Rect::around(x0 + heard, middle, knob, knob),
                 knob / 2.0,
                 cx.white(lit),
             );
@@ -892,6 +893,15 @@ impl Music {
         (left, x0, x1, row): (f64, f64, f64, f64),
     ) -> Rect {
         let fraction = self.scrub.unwrap_or_else(|| playing.fraction_at(cx.now));
+        // A seek anywhere along it, a little past its ends and as tall as its slider.
+        let reach = cx.px(4.0);
+        let bar = Rect::new(
+            x0 - reach,
+            row - cx.px(SLIDER),
+            x1 - x0 + 2.0 * reach,
+            2.0 * cx.px(SLIDER),
+        );
+        let played = cx.glide(bar, (x1 - x0) * fraction);
         let track_y = row - cx.px(TRACK) / 2.0;
         cx.pill(
             Rect::new(x0, track_y, x1 - x0, cx.px(TRACK)),
@@ -901,34 +911,25 @@ impl Music {
         match self.swell(cx.now) {
             // The played part waving with the music, ending at the knob.
             Some((levels, phase)) => {
-                let played = ((x1 - x0) * fraction).round();
-                if played > 0.0 {
-                    draw_wave(cx, x0, row, played, &levels, phase);
+                if played.round() > 0.0 {
+                    draw_wave(cx, x0, row, played.round(), &levels, phase);
                 }
                 let knob = cx.px(KNOB);
                 cx.pill(
-                    Rect::around(x0 + (x1 - x0) * fraction, row, knob, knob),
+                    Rect::around(x0 + played, row, knob, knob),
                     knob / 2.0,
                     cx.white(1.0),
                 );
             }
             // White on every look, as GNOME's `.isle-slider-fill`.
-            None if fraction > 0.0 => cx.pill(
-                Rect::new(x0, track_y, (x1 - x0) * fraction, cx.px(TRACK)),
+            None if played > 0.0 => cx.pill(
+                Rect::new(x0, track_y, played, cx.px(TRACK)),
                 cx.px(2.0),
                 cx.white(1.0),
             ),
             None => {}
         }
         if playing.length_ms > 0.0 {
-            // A seek anywhere along it, a little past its ends and as tall as its slider.
-            let reach = cx.px(4.0);
-            let bar = Rect::new(
-                x0 - reach,
-                row - cx.px(SLIDER),
-                x1 - x0 + 2.0 * reach,
-                2.0 * cx.px(SLIDER),
-            );
             cx.target(bar, Action::Seek(f64::NAN));
             self.track_ends.set(Some((x0, x1)));
         }
@@ -1181,7 +1182,7 @@ impl Music {
                     .breath
                     .filter(|(row, _)| *row == i as isize && playing_now)
                     .map(|(_, since)| since);
-                scaled(cx.context, row.x, row.y + row.h / 2.0, scale, || {
+                paint::scaled(cx.context, row.x, row.y + row.h / 2.0, scale, || {
                     if view.synced && words.is_empty() {
                         draw_dots(
                             cx,
@@ -1529,13 +1530,11 @@ pub(super) fn transport_button(cx: &Cx, rect: Rect, icon: &'static str, command:
             cx.white(if cx.glass { 0.16 } else { 0.12 } * lit),
         );
     }
-    let (x, y) = rect.middle();
-    cx.icon(icon, x - glyph / 2.0, y - glyph / 2.0, glyph, 1.0);
+    cx.button_icon(rect, icon, glyph, 1.0);
     cx.target(rect, Action::Media(command));
 }
 
-/// One of Music's toggles (the lyrics', the pin): a flat round button, its icon at `ink`; lit while `on`
-/// (`.isle-mode-toggle.on`: 0.16, on glass 0.22 under the pointer and a hairline of light along its top).
+/// The next player's button: its logo, the music sign with none.
 fn switch_button(cx: &Cx, rect: Rect, logo: Option<&ID2D1Bitmap1>, ink: f64, action: Action) {
     let lit = cx.hover(rect, super::HOVER);
     let fill = if cx.glass { 0.16 } else { 0.12 } * lit;
@@ -1544,20 +1543,18 @@ fn switch_button(cx: &Cx, rect: Rect, logo: Option<&ID2D1Bitmap1>, ink: f64, act
     }
     let size = cx.px(SWITCH_ICON);
     let (x, y) = rect.middle();
-    match logo {
-        Some(logo) => super::notifications::draw_logo(
-            cx.context,
-            logo,
-            x - size / 2.0,
-            y - size / 2.0,
-            size,
-            cx.alpha,
-        ),
-        None => cx.icon("isle-music", x - size / 2.0, y - size / 2.0, size, ink),
-    }
+    let (left, top) = (x - size / 2.0, y - size / 2.0);
+    cx.pressed(rect, size, || match logo {
+        Some(logo) => {
+            super::notifications::draw_logo(cx.context, logo, left, top, size, cx.alpha);
+        }
+        None => cx.icon("isle-music", left, top, size, ink),
+    });
     cx.target(rect, action);
 }
 
+/// One of Music's toggles (the lyrics', the pin): a flat round button, its icon at `ink`; lit while `on`
+/// (`.isle-mode-toggle.on`: 0.16, on glass 0.22 under the pointer and a hairline of light along its top).
 fn mode_toggle(
     cx: &Cx,
     rect: Rect,
@@ -1566,34 +1563,25 @@ fn mode_toggle(
     ink: f64,
     action: Action,
 ) {
-    // Lit under the pointer, eased (`.isle-button`).
-    let shade = |hover: bool| match (on, hover, cx.glass) {
-        (true, true, true) => 0.22,
-        (true, _, _) => 0.16,
-        (false, true, true) => 0.16,
-        (false, true, false) => 0.12,
-        (false, false, _) => 0.0,
-    };
+    // Lit under the pointer and as it is turned on, eased (`.isle-button`).
     let lit = cx.hover(rect, super::HOVER);
-    let fill = Some(shade(false) + (shade(true) - shade(false)) * lit).filter(|&fill| fill > 0.0);
-    if on && !cx.glass {
-        cx.pill(rect, rect.h / 2.0, cx.white(0.16));
-    } else if let Some(fill) = fill {
+    let turned = cx.turned(rect, on);
+    let (off, over) = if cx.glass { (0.16, 0.22) } else { (0.12, 0.16) };
+    let fill = off * lit * (1.0 - turned) + (0.16 + (over - 0.16) * lit) * turned;
+    if fill > 0.0 {
         cx.pill(rect, rect.h / 2.0, cx.white(fill));
-        if on && cx.glass {
-            // The inset light along its top.
-            let _ = paint::outline_pill(
-                cx.context,
-                [rect.x, rect.y, rect.w, rect.h],
-                rect.h / 2.0,
-                cx.white(0.04),
-                cx.scale,
-            );
-        }
     }
-    let size = rect.w - 2.0 * cx.px(padding);
-    let (x, y) = rect.middle();
-    cx.icon(icon, x - size / 2.0, y - size / 2.0, size, ink);
+    if turned > 0.0 && cx.glass {
+        // The inset light along its top.
+        let _ = paint::outline_pill(
+            cx.context,
+            [rect.x, rect.y, rect.w, rect.h],
+            rect.h / 2.0,
+            cx.white(0.04 * turned),
+            cx.scale,
+        );
+    }
+    cx.button_icon(rect, icon, rect.w - 2.0 * cx.px(padding), ink);
     cx.target(rect, action);
 }
 
@@ -1895,30 +1883,6 @@ fn small_cover(context: &ID2D1DeviceContext5, bytes: &[u8]) -> windows::core::Re
             WICBitmapPaletteTypeMedianCut,
         )?;
         context.CreateBitmapFromWicBitmap(&converter, None)
-    }
-}
-
-/// Draws `draw` scaled by `scale` about (`x`, `y`) (a line's left middle, its pivot in lyrics.js).
-fn scaled(context: &ID2D1DeviceContext5, x: f64, y: f64, scale: f64, draw: impl FnOnce()) {
-    if (scale - 1.0).abs() < 1e-4 {
-        draw();
-        return;
-    }
-    unsafe {
-        let mut before = Matrix3x2::default();
-        context.GetTransform(&mut before);
-        let (x, y, s) = (x as f32, y as f32, scale as f32);
-        let about = Matrix3x2 {
-            m11: s,
-            m12: 0.0,
-            m21: 0.0,
-            m22: s,
-            m31: x - s * x,
-            m32: y - s * y,
-        };
-        context.SetTransform(&(about * before));
-        draw();
-        context.SetTransform(&before);
     }
 }
 

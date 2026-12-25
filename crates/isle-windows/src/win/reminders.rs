@@ -169,6 +169,7 @@ impl App {
                 self.redraw();
             }
             Ask::Remove(id) => {
+                self.island.reminders.fold_away(id);
                 // Once: a double click would ask to delete what is gone already.
                 if self.reminders.todo.value.remove(id) {
                     self.reminders_saved();

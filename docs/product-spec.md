@@ -56,7 +56,9 @@ and sides with it, and the open island as the Expanded row says. Closed, inside 
 the clock alone 128 wide at least (96 in a pill), its corners 11 px round. Hanging: 4 px deeper than Settings' height,
 the clock 18.5 px, the cover 20, the clock alone 136 wide at least (100 in a pill, which is 36 tall), corners 17. Open, every page's type is 12% larger, to the half pixel (13 px is
 14.5, 17 is 19: the stylesheet's "Large type", written by scripts/large-type.py from the pages' own sizes), icons
-and controls as they are. An alert keeps its height; its title is 15.5 px, its second line 13.5, its figure 20.
+and controls as they are. An alert keeps its height; its title is 15.5 px, its second line 14.5, its figure 20.
+On Standard they are 14 and 13; the second line is white at 75%, 83% on the glass looks, so it reads over a white
+wallpaper too (4.6:1 on Crystal, the clearest).
 
 **Shape: notch or pill** (Settings → Island → Shape; notch by default). The table is the
 notch, joined to the screen's top with its shoulders. A pill floats free, round all over, with no
@@ -117,7 +119,8 @@ smoked, clear, or rippled crystal"); Black is the default:
   again (less) down and right. The edge is the outline's: beside a shoulder it follows the shoulder's
 curve up to the screen's top, one line with no other where the shoulder meets the body. All in the one pass, so it costs no more than
   the blur; nothing is redrawn while it is still. What is behind the glass is blurred again in the frame it
-  changes in; a window is behind it by the part that is seen, not by the clear margin its shadow is drawn in. Opening, it is blurred at the size the island goes to, and closing it follows the island down in
+  changes in; a window is behind it by the part that is seen, not by the clear margin its shadow is drawn in.
+  Opening, it is blurred at the size the island goes to, and closing it follows the island down in
   steps, so the glass does not change again once the island stops (`glassRules.js`).
 - **Clear Glass** (#81): the same glass, clearer. The same blur (radius 14),
   edge and light, under a much thinner smoke (rgba(5, 6, 9) at 7%), with more
@@ -254,6 +257,20 @@ place, dimmed, so the layout never jumps.
 - Content cross-fades: outgoing 160 ms, incoming 320 ms after a 120 ms delay
   (the shape makes room first). No scaling.
 - Pages slide 48 px with a fade, 260 ms ease-out.
+- Touches keep their own time at every open and close speed (`TOUCH` in motion.js), start from wherever the last motion
+  left off, never go past their end, and do nothing with the system's animations off:
+  - Pressed (pointer, finger or keys), what a button holds draws in by 4 px, an icon by a sixth at most, in 80 ms, and
+    comes back in 200 ms as it is let go or left; the shortest click goes all the way down first. The button itself
+    keeps its size, so its edge stays a place to click. Cards, notification rows, files and other rows dim instead of
+    scaling; a button inside one answers alone.
+  - An icon that changes (play and pause, mute, the pin, the bell) draws in and fades in 70 ms, then the new one comes
+    in 170 ms: one icon throughout, so quick toggles never show two.
+  - The lit ground of the open tab, a segment and a timer preset slides to the new choice in 220 ms (choices.js), by its
+    transform alone.
+  - A deleted reminder folds away as a ticked one does. A removed clip fades, then the others slide over; a new clip or
+    file fades in as the others make room.
+  - A slider glides over a change of 4 px or more made elsewhere, never under the pointer nor as it first shows. A tab's
+    dot fades in and out.
 - A cleared notification fades and folds away in 240 ms, its gap with it; Clear
   ripples down the list 24 ms a card (144 ms at most), then the empty state
   fades in over 180 ms once the last card has gone. A card slid right follows
@@ -321,6 +338,8 @@ with the wheel or touchpad and never show a scrollbar.
 - Other items another extension puts in the bar's centre (Vitals, Top Bar Organizer) line up beside the
   island, clear of it and its shoulders: the room Isle keeps there grows on the side with fewer items, so the
   island stays centred on the display.
+- On a display where another extension puts a top bar of its own, that bar's clock is away while the island or a
+  copy of it is there, as GNOME's is in its own bar; a clock kept at that bar's left or right stays (#168).
 - On every display, the island itself is on the display of the window in use, as above, and each other
   display shows a copy of it: the closed island, and every alert at the same time and in the same shape.
   Only the island opens. The pointer coming onto a copy (or a press on it) moves the island into the
@@ -426,7 +445,20 @@ with the wheel or touchpad and never show a scrollbar.
   curve with no corner as the pointer moves (without widening the dock), drawn from a picture of that size so
   it stays crisp; no icon moves sideways, and the bar keeps its length and place. A running app's dot (4 px, white, dark on a pale dock) stays at the dock's foot under its icon as the icon rises. Growing and settling take
   140 ms; nothing moves while the pointer is elsewhere, an item's menu holds the row as it is, and a drag lays
-  it flat. Windows keep clear of the dock at rest; it steps aside for a fullscreen window. In the overview it stays as it is on
+  it flat. Windows keep clear of the dock at rest; it steps aside for a fullscreen window. Auto-hide (`dock-auto-hide`,
+  #164, off by default) hides it **When a window covers it** (one on this workspace that lies over its place, in front or
+  not, a dialog too) or **Always**. Windows then have the whole height, and the dock slides up over them from the bottom
+  edge and off it again, on the island's own spring (so at the Open and close speed), turning round from where it is, at
+  once with animations off; its glass goes along without being blurred again. When it does is `dockStep` (`dockRules.js`):
+  it comes once the pointer rested 120 ms on the edge under it (moving less than 12 px; pushing on against the edge is
+  resting), 300 ms for something dragged, never for one passing by, with a button held, over a full-screen app or while
+  a menu or the open island has the pointer; it goes 300 ms after the pointer left it, its grown icons and their name,
+  100 ms once it was clicked, and stays while a menu of its is open, an icon is dragged or the keyboard is in it. A
+  window covers it once it lay there for 100 ms, and has left once it is 12 px clear for 250 ms, so one held at the border, one
+  that opens in steps or a workspace passed through moves it once or not at all. Hidden, it takes no pointer: a click at
+  the edge is the window's. The edge is its last 2 px, or 12 with a display below, where the pointer does not stop: one
+  on its way down there is through before the 120 ms, and nothing holds it up.
+  It shows in the overview, coming and going with it. In the overview it stays as it is on
   the desktop, in place of GNOME's own dash there (larger, and a second dock), which is hidden while Isle's dock
   is on; Show Apps in it opens and closes the app grid there. Never two docks: with Dash to Dock or Ubuntu Dock running, Isle asks “Hide
   … while Isle's dock is on?”: Hide turns that one off, and on again when Isle's dock is turned off or Isle is
@@ -563,7 +595,19 @@ is quiet, the same in every card: the page's icon over one dim line.
   say hidden while the screen is shared as on the page; "No notifications". Home showing them does not count as
   seeing them.
 - **AI Usage**: up to three plans, each with its most used limit as the Usage page's bar and colours.
-- **System**: CPU and memory as the System page's meters with their figures, from that page's own samples.
+- **System**: CPU, GPU, Memory and Disk two by two, from the System page's own samples; or, with Settings → Pages →
+  Home → System card on Bars (`system-card-look`, `tiles` until then), CPU and memory as that page's meters with their
+  figures. A tile (8 px corners, 6 px apart, a step lighter than the card) has the metric's icon
+  in a ring as long as its share (28 px, 36 on Large; down to 20 and 26 where a tight tile's words need the room),
+  centred on its height, and beside it the name, dim, over the percentage, bold; the CPU's temperature at the right
+  end of the percentage's line, or of the name's where a tile is under 120 px wide (three digits in the tightest take
+  the name's place). Rings and the temperature turn amber, then red: use from 70 and 90% as the meters', the disk
+  from 90 and 95% full (where GNOME warns; at the meters' steps an ordinary disk would always be amber), the
+  temperature from 80 and 95 °C, near where processors slow down. A metric switched off, or that nothing on this
+  computer tells, has no tile: of three, the last goes across; one or two take a row each. Before its first reading a
+  tile shows "—". The disk is the one that holds the user's home, its share as `df` counts it; on
+  Windows the drive Windows is on. The GPU, the temperature and the disk are read for the card only while it shows
+  tiles.
 - **Apps**: today's total and the app used most, with its time; "Nothing timed today".
 - **Devices**: up to three connected devices, each with its level inside a small battery as on the Devices page (red when low; none for a device that reports no battery), or "No devices connected".
 
@@ -972,8 +1016,8 @@ Today, finished events recede, one on now says "now" in green, the next to start
 and a red line with the time it is now lies between what has begun and what has not, starting in the times'
 column and running to the list's edge, kept current each minute; scrolled out of sight, it is not shown. Four
 events show at once, the island growing to fit them and no further; more scroll, a line under the list saying how
-many are out of sight ("3 more · scroll", at the end "3 earlier · scroll up"). A day with none says "No events
-today" ("No events" on another day) and "Type a title above, then Add", the island at its usual height. Enter clears the
+many are out of sight ("3 more · scroll", at the end "3 earlier · scroll up"). A day with none shows a ticked calendar over "Nothing
+for today" ("Nothing for this day" on another), dim, the island at its usual height. Enter clears the
 field at once and shows the event, faint, until its calendar lists it (or 30
 seconds at most), so a slow server never invites a second Enter. With the
 account's calendar out of reach (offline, its server down) the event is kept in
@@ -1105,6 +1149,12 @@ Monitor), only while the page is open (or Home shows its System card), the first
 closed, nothing is read, and a reopened card keeps its last value until the new one; the graphs keep their lines too
 when the page was away less than a minute, and otherwise start empty before the page shows. With every
 card off, the page says so.
+
+On Windows the page has the disk too, in two rows: CPU, GPU and memory over the disk (a bar, as how full it is hardly
+moves in a minute) and the network, twice as wide. A card has its icon and name with the quieter words at their right
+(the processor's temperature, the graphics card's name, "7.4 of 15.9 GB", the upload), its figure under them (20 px
+bold) and its graph beside it. Without a graphics card the others share the row. Its switches and its interval
+(2 s) are not in Settings.
 
 ## 6. Alerts
 

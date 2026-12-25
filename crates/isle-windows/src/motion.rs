@@ -136,6 +136,11 @@ impl Ease {
         }
     }
 
+    /// On from where it is at `now` to `to`, as `touch` moves.
+    fn answer(&self, to: f64, now: Instant, touch: Touch) -> Self {
+        self.towards(to, now, Duration::ZERO, touch.length, touch.curve)
+    }
+
     /// Whether it has got where it goes by `now`.
     pub fn done(&self, now: Instant) -> bool {
         now.saturating_duration_since(self.since) >= self.delay + self.length
@@ -433,28 +438,166 @@ impl IconMotion {
     }
 }
 
-/// Where a thing under the pointer is drawn (its rectangle in whole pixels): what its light is kept by.
-pub type Spot = (i64, i64, i64, i64);
-
-/// The pointer's light on what it is over, eased in and out as GNOME's stylesheet transitions a background or a border
-/// (St's `transition-duration`, ease-in-out-quad): each thing by where it is drawn.
-#[derive(Debug, Default)]
-pub struct Hovers {
-    each: Vec<Lit>,
+/// A motion that answers a touch: how long it takes and along what curve. Fixed, whatever speed the island opens at:
+/// a button is a button at every speed. None goes past its end. The GNOME island's are the same (motion.js's `TOUCH`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Touch {
+    pub length: Duration,
+    pub curve: Curve,
 }
 
+const fn touch(ms: u64, curve: Curve) -> Touch {
+    Touch {
+        length: Duration::from_millis(ms),
+        curve,
+    }
+}
+
+/// A press: quick to go down, slower to come back.
+const PRESS: Touch = touch(80, Curve::OutQuad);
+const RELEASE: Touch = touch(200, Curve::OutCubic);
+/// An icon giving way to another: the old one goes, then the new one comes.
+const ICON_OUT: Touch = touch(70, Curve::InQuad);
+pub const ICON_IN: Touch = touch(170, Curve::OutCubic);
+/// Something small coming in, or going: a tab's dot, a new card.
+pub const APPEAR: Touch = touch(180, Curve::OutCubic);
+/// Something going to a new place: the lit ground of a choice, a row making room, a slider's value.
+pub const MOVE: Touch = touch(220, Curve::OutCubic);
+
+/// How far what a button holds draws in under a press, from edge to edge (CSS px), and the most of its size that
+/// takes: an icon and a long word move by about the same.
+const PRESS_DEPTH: f64 = 4.0;
+const PRESS_MOST: f64 = 0.16;
+/// How strong a pressed row, card or tile is drawn: never scaled, as its text and pictures would shiver.
+const PRESS_DIM: f64 = 185.0 / 255.0;
+/// How small an icon is as it gives way to another, and as the other comes.
+const SWAP_SCALE: f64 = 0.6;
+/// A slider's new value fewer CSS px away than this is a tick of what plays, not a jump to glide over; nor is one set
+/// before the slider has been on screen this long, which is where it starts.
+const GLIDE_FROM: f64 = 4.0;
+const GLIDE_AFTER: Duration = Duration::from_millis(300);
+
+/// How large what a button holds is drawn, `extent` CSS px on its longer side, `pressed` 0 to 1.
+pub fn press_scale(extent: f64, pressed: f64) -> f64 {
+    1.0 - PRESS_MOST.min(PRESS_DEPTH / extent.max(1.0)) * pressed
+}
+
+/// How strong a row, card or tile is drawn, `pressed` 0 to 1.
+pub fn press_dim(pressed: f64) -> f64 {
+    1.0 - (1.0 - PRESS_DIM) * pressed
+}
+
+/// How large an icon is drawn, `shown` 0 to 1 as it goes or comes.
+pub fn swap_scale(shown: f64) -> f64 {
+    SWAP_SCALE + (1.0 - SWAP_SCALE) * shown
+}
+
+/// A box in the window's pixels: its left, top, width and height.
+pub type Box4 = [f64; 4];
+
+/// What a thing that answers a touch is known by: where it is drawn (its rectangle in whole pixels), or a name of its
+/// own for one that moves (a negative first number, another for each kind of thing in the same window).
+pub type Spot = (i64, i64, i64, i64);
+
+/// One thing in motion, `what` it is and how far along; forgotten once a frame goes by without it.
 #[derive(Debug)]
-struct Lit {
+struct Kept<T> {
     spot: Spot,
-    on: bool,
+    what: T,
     ease: Ease,
     drawn: bool,
 }
 
-impl Hovers {
-    /// How lit `spot` is at `now` (0 to 1), the pointer on it (`on`) or not; a change eased over `length` along
-    /// `curve`.
-    pub fn amount(
+/// An icon on show, and whether it is on its way out.
+#[derive(Debug)]
+struct Sign {
+    name: &'static str,
+    leaving: bool,
+}
+
+/// The lit ground of a row of choices: the one chosen, where it set out from, where it is, how lit.
+#[derive(Debug)]
+struct Ground {
+    chosen: Option<i64>,
+    from: Box4,
+    at: Box4,
+    lit: Ease,
+}
+
+/// A slider's value: what it was told, where the glide there set out from, and since when it shows.
+#[derive(Debug)]
+struct Glide {
+    to: f64,
+    from: f64,
+    since: Instant,
+}
+
+/// The small motions of what is drawn and touched, each thing by its spot: the pointer's light on it and what is on or
+/// off, its press, its icon, a choice's lit ground, a slider's value. Each goes on from where it is when it is turned
+/// back, and one first drawn is where it belongs already.
+#[derive(Debug, Default)]
+pub struct Touches {
+    /// Windows' animation effects are off: everything is at once where it goes.
+    still: bool,
+    /// When the frame being drawn, or the last one drawn, began.
+    frame: Option<Instant>,
+    /// What the pointer holds: where it is, and whether the pointer is still on it.
+    held: Option<(Spot, bool)>,
+    lights: Vec<Kept<bool>>,
+    /// Each press, and since when it is let go.
+    presses: Vec<Kept<Option<Instant>>>,
+    signs: Vec<Kept<Sign>>,
+    grounds: Vec<Kept<Ground>>,
+    glides: Vec<Kept<Glide>>,
+}
+
+/// `spot`'s among `each`, drawn now.
+fn found<T>(each: &mut [Kept<T>], spot: Spot) -> Option<&mut Kept<T>> {
+    let kept = each.iter_mut().find(|kept| kept.spot == spot)?;
+    kept.drawn = true;
+    Some(kept)
+}
+
+fn keep<T>(each: &mut Vec<Kept<T>>, spot: Spot, what: T, ease: Ease) {
+    each.push(Kept {
+        spot,
+        what,
+        ease,
+        drawn: true,
+    });
+}
+
+/// Forgets those the last frame did not draw.
+fn forget<T>(each: &mut Vec<Kept<T>>) {
+    each.retain_mut(|kept| std::mem::take(&mut kept.drawn));
+}
+
+/// Whether two icons are one sign: the speaker with a wave more or less is the same one, louder.
+fn same_sign(a: &str, b: &str) -> bool {
+    let waves =
+        |name: &str| name.starts_with("isle-speaker-") && name != "isle-speaker-off-symbolic";
+    a == b || (waves(a) && waves(b))
+}
+
+impl Touches {
+    /// A frame begins at `now`: what the last one did not draw is forgotten. `still`: Windows' animations are off.
+    pub fn begin(&mut self, now: Instant, still: bool) {
+        self.still = still;
+        self.frame = Some(now);
+        forget(&mut self.lights);
+        forget(&mut self.presses);
+        forget(&mut self.signs);
+        forget(&mut self.grounds);
+        forget(&mut self.glides);
+    }
+
+    /// Whether Windows' animation effects are off.
+    pub fn still(&self) -> bool {
+        self.still
+    }
+
+    /// How lit `spot` is at `now` (0 to 1), `on` or not; a change eased over `length` along `curve`.
+    pub fn light(
         &mut self,
         spot: Spot,
         on: bool,
@@ -463,43 +606,267 @@ impl Hovers {
         now: Instant,
     ) -> f64 {
         let to = if on { 1.0 } else { 0.0 };
-        if let Some(lit) = self.each.iter_mut().find(|lit| lit.spot == spot) {
-            lit.drawn = true;
-            if lit.on != on {
-                lit.on = on;
-                lit.ease = lit.ease.towards(to, now, Duration::ZERO, length, curve);
+        let length = if self.still { Duration::ZERO } else { length };
+        match found(&mut self.lights, spot) {
+            Some(lit) => {
+                if lit.what != on {
+                    lit.what = on;
+                    lit.ease = lit.ease.towards(to, now, Duration::ZERO, length, curve);
+                }
+                lit.ease.value(now)
             }
-            return lit.ease.value(now);
+            None => {
+                keep(&mut self.lights, spot, on, Ease::at_rest(to, now));
+                to
+            }
         }
-        if !on {
+    }
+
+    /// The pointer holds `spot`, or nothing now; `over`, it is on it still (off it, the press comes back until the
+    /// pointer does). Whether there is something new to draw.
+    pub fn hold(&mut self, spot: Option<Spot>, over: bool, now: Instant) -> bool {
+        let held = spot.map(|spot| (spot, over));
+        let was = std::mem::replace(&mut self.held, held);
+        if was == held || self.still {
+            return false;
+        }
+        if let Some((spot, true)) = was {
+            self.press(spot, false, now);
+        }
+        if let Some((spot, true)) = held {
+            self.press(spot, true, now);
+        }
+        true
+    }
+
+    /// `spot` pressed or let go. The shortest click still goes all the way down before it comes back.
+    pub fn press(&mut self, spot: Spot, down: bool, now: Instant) {
+        if self.still {
+            return;
+        }
+        match found(&mut self.presses, spot) {
+            Some(press) if down => {
+                if press.what.take().is_some() {
+                    press.ease = press.ease.answer(1.0, now, PRESS);
+                }
+            }
+            Some(press) => {
+                press.what.get_or_insert(now);
+            }
+            None if down => {
+                let ease = Ease::at_rest(0.0, now).answer(1.0, now, PRESS);
+                keep(&mut self.presses, spot, None, ease);
+            }
+            None => {}
+        }
+    }
+
+    /// How far down `spot` is pressed at `now` (0 to 1).
+    pub fn pressed(&mut self, spot: Spot, now: Instant) -> f64 {
+        let Some(press) = found(&mut self.presses, spot).filter(|_| !self.still) else {
             return 0.0;
+        };
+        if let Some(let_go) = press.what
+            && press.ease.to == 1.0
+            && press.ease.done(now)
+        {
+            let from = let_go.max(press.ease.end());
+            press.ease = press.ease.answer(0.0, from, RELEASE);
         }
-        let ease = Ease::at_rest(0.0, now).towards(1.0, now, Duration::ZERO, length, curve);
-        self.each.push(Lit {
-            spot,
-            on,
-            ease,
-            drawn: true,
-        });
-        ease.value(now)
+        press.ease.value(now)
     }
 
-    /// A frame begins: what was not drawn in the last is forgotten, and what is dark again.
-    pub fn begin(&mut self, now: Instant) {
-        self.each
-            .retain(|lit| lit.drawn && (lit.on || !lit.ease.done(now)));
-        for lit in &mut self.each {
-            lit.drawn = false;
+    /// The icon to draw at `spot`, which is to show `name`, and how much of it (0 to 1): the old one goes, then the
+    /// new one comes. One at a time, so however fast it is changed it ends on the last.
+    pub fn sign(&mut self, spot: Spot, name: &'static str, now: Instant) -> (&'static str, f64) {
+        let still = self.still;
+        let Some(kept) = found(&mut self.signs, spot) else {
+            let sign = Sign {
+                name,
+                leaving: false,
+            };
+            keep(&mut self.signs, spot, sign, Ease::at_rest(1.0, now));
+            return (name, 1.0);
+        };
+        let sign = &mut kept.what;
+        if still {
+            *sign = Sign {
+                name,
+                leaving: false,
+            };
+            kept.ease = Ease::at_rest(1.0, now);
+        } else if sign.leaving {
+            if kept.ease.done(now) {
+                let gone = kept.ease.end();
+                *sign = Sign {
+                    name,
+                    leaving: false,
+                };
+                kept.ease = kept.ease.answer(1.0, gone, ICON_IN);
+            }
+        } else if same_sign(sign.name, name) {
+            sign.name = name;
+        } else {
+            sign.leaving = true;
+            kept.ease = kept.ease.answer(0.0, now, ICON_OUT);
         }
+        (sign.name, kept.ease.value(now))
     }
 
-    /// When the last light still easing settles, if any is.
+    /// Where the lit ground of the choices `spot` is at `now`, and how lit (0 to 1), `chosen` being the one chosen now
+    /// and its box (which may itself be on its way somewhere). None while none has been chosen.
+    pub fn ground(
+        &mut self,
+        spot: Spot,
+        chosen: Option<(i64, Box4)>,
+        now: Instant,
+    ) -> Option<(Box4, f64)> {
+        let still = self.still;
+        let which = chosen.map(|(which, _)| which);
+        let Some(kept) = found(&mut self.grounds, spot) else {
+            let at = chosen.map_or([0.0; 4], |(_, at)| at);
+            let ground = Ground {
+                chosen: which,
+                from: at,
+                at,
+                lit: Ease::at_rest(if chosen.is_some() { 1.0 } else { 0.0 }, now),
+            };
+            keep(&mut self.grounds, spot, ground, Ease::at_rest(1.0, now));
+            return chosen.map(|(_, at)| (at, 1.0));
+        };
+        let ground = &mut kept.what;
+        if ground.chosen != which {
+            // Lit again from nothing, it is where it belongs.
+            let slides = !still && which.is_some() && ground.lit.value(now) > 0.0;
+            if ground.chosen.is_some() != which.is_some() {
+                let to = if which.is_some() { 1.0 } else { 0.0 };
+                ground.lit = if still {
+                    Ease::at_rest(to, now)
+                } else {
+                    ground.lit.answer(to, now, APPEAR)
+                };
+            }
+            ground.chosen = which;
+            ground.from = ground.at;
+            kept.ease = if slides {
+                Ease::at_rest(0.0, now).answer(1.0, now, MOVE)
+            } else {
+                Ease::at_rest(1.0, now)
+            };
+        }
+        if let Some((_, to)) = chosen {
+            let along = kept.ease.value(now);
+            ground.at = if kept.ease.done(now) {
+                to
+            } else {
+                std::array::from_fn(|i| ground.from[i] + (to[i] - ground.from[i]) * along)
+            };
+        }
+        let lit = ground.lit.value(now);
+        (lit > 0.0).then_some((ground.at, lit))
+    }
+
+    /// Where the slider `spot` is drawn at `now`, told to be `to` pixels along: there at once under the user's own
+    /// hand, or for a tick; gliding there over a jump (`scale`: the window's pixels to a CSS px).
+    pub fn glide(&mut self, spot: Spot, to: f64, scale: f64, now: Instant) -> f64 {
+        let at_once = self.still || self.held.is_some_and(|(held, _)| held == spot);
+        let Some(kept) = found(&mut self.glides, spot) else {
+            let glide = Glide {
+                to,
+                from: to,
+                since: now,
+            };
+            keep(&mut self.glides, spot, glide, Ease::at_rest(1.0, now));
+            return to;
+        };
+        let glide = &mut kept.what;
+        let along = |glide: &Glide, ease: &Ease| {
+            if ease.done(now) {
+                glide.to
+            } else {
+                glide.from + (glide.to - glide.from) * ease.value(now)
+            }
+        };
+        let jumps = (to - glide.to).abs() >= GLIDE_FROM * scale
+            && now.saturating_duration_since(glide.since) >= GLIDE_AFTER;
+        if at_once {
+            kept.ease = Ease::at_rest(1.0, now);
+        } else if jumps {
+            glide.from = along(glide, &kept.ease);
+            kept.ease = Ease::at_rest(0.0, now).answer(1.0, now, MOVE);
+        }
+        glide.to = to;
+        along(glide, &kept.ease)
+    }
+
+    /// When the last of those the frame drew settles, if any is still on its way at `now`.
     pub fn end(&self, now: Instant) -> Option<Instant> {
-        self.each
-            .iter()
-            .filter(|lit| !lit.ease.done(now))
-            .map(|lit| lit.ease.end())
-            .max()
+        fn last<T>(each: &[Kept<T>], end: impl Fn(&Kept<T>) -> Instant) -> Option<Instant> {
+            each.iter().filter(|kept| kept.drawn).map(end).max()
+        }
+        [
+            last(&self.lights, |lit| lit.ease.end()),
+            // Let go while still going down, it comes back after; an icon gone, the new one comes.
+            last(&self.presses, |press| {
+                let back = press.what.is_some() && press.ease.to == 1.0;
+                press.ease.end() + if back { RELEASE.length } else { Duration::ZERO }
+            }),
+            last(&self.signs, |sign| {
+                let next = sign.what.leaving;
+                sign.ease.end() + if next { ICON_IN.length } else { Duration::ZERO }
+            }),
+            last(&self.grounds, |ground| {
+                ground.ease.end().max(ground.what.lit.end())
+            }),
+            last(&self.glides, |glide| glide.ease.end()),
+        ]
+        .into_iter()
+        .flatten()
+        .max()
+        .filter(|end| *end > now)
+    }
+
+    /// Whether the last frame drew something still on its way: another is to follow.
+    pub fn moving(&self) -> bool {
+        self.frame.is_some_and(|frame| self.end(frame).is_some())
+    }
+}
+
+/// A row of things whose places changed: each that stayed slides over from where it stood, each new one fades in.
+#[derive(Debug, Clone)]
+pub struct Reflow<K> {
+    /// Each one's place before, or between two if it was on its way.
+    was: Vec<(K, f64)>,
+    since: Instant,
+}
+
+impl<K: PartialEq> Reflow<K> {
+    /// The row was `before`, itself perhaps still on its way (`last`), until `now`.
+    pub fn new(before: Vec<K>, last: Option<&Self>, now: Instant) -> Self {
+        let was = before
+            .into_iter()
+            .enumerate()
+            .map(|(index, key)| {
+                let place = last.map_or(index as f64, |last| last.place(&key, index, now).0);
+                (key, place)
+            })
+            .collect();
+        Self { was, since: now }
+    }
+
+    /// Where `key`, now the `index`th, is drawn at `now` (in places), and how strong (0 to 1).
+    pub fn place(&self, key: &K, index: usize, now: Instant) -> (f64, f64) {
+        let gone = now.saturating_duration_since(self.since).as_secs_f64();
+        let along = |touch: Touch| touch.curve.at(gone / touch.length.as_secs_f64());
+        let to = index as f64;
+        match self.was.iter().find(|(was, _)| was == key) {
+            Some((_, from)) => (from + (to - from) * along(MOVE), 1.0),
+            None => (to, along(APPEAR)),
+        }
+    }
+
+    pub fn moving(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.since) < MOVE.length
     }
 }
 
@@ -702,40 +1069,264 @@ mod tests {
         assert_eq!(views.alpha_of("c", start + ms(600)), 1.0);
     }
 
+    const SPOT: Spot = (10, 10, 40, 20);
+
+    /// The pointer's light on SPOT at `now`, as a page asks for it.
+    fn light(touches: &mut Touches, on: bool, now: Instant) -> f64 {
+        touches.light(SPOT, on, ms(120), Curve::InOutQuad, now)
+    }
+
     #[test]
     fn the_pointer_s_light_eases_in_and_out() {
         let start = Instant::now();
-        let mut hovers = Hovers::default();
-        let spot = (10, 10, 40, 20);
-        assert_eq!(
-            hovers.amount(spot, true, ms(120), Curve::InOutQuad, start),
-            0.0
-        );
-        assert_eq!(
-            hovers.amount(spot, true, ms(120), Curve::InOutQuad, start + ms(60)),
-            0.5
-        );
-        assert_eq!(
-            hovers.amount(spot, true, ms(120), Curve::InOutQuad, start + ms(120)),
-            1.0
-        );
-        assert_eq!(hovers.end(start + ms(120)), None);
+        let mut touches = Touches::default();
+        assert_eq!(light(&mut touches, false, start), 0.0);
+        assert_eq!(light(&mut touches, true, start), 0.0);
+        assert_eq!(light(&mut touches, true, start + ms(60)), 0.5);
+        assert_eq!(light(&mut touches, true, start + ms(120)), 1.0);
+        assert_eq!(touches.end(start + ms(120)), None);
         // Off: from where it is, back to nothing.
         let off = start + ms(200);
+        assert_eq!(light(&mut touches, false, off), 1.0);
+        assert!(light(&mut touches, false, off + ms(30)) > 0.8);
+        assert_eq!(touches.end(off + ms(30)), Some(off + ms(120)));
+        // Something no longer drawn is forgotten.
+        touches.begin(off + ms(130), false);
+        touches.begin(off + ms(140), false);
+        assert!(touches.lights.is_empty());
+    }
+
+    #[test]
+    fn one_first_drawn_on_is_on_already_each_time_its_page_opens() {
+        let start = Instant::now();
+        let mut touches = Touches::default();
+        for opened in [start, start + ms(5000)] {
+            touches.begin(opened, false);
+            assert_eq!(light(&mut touches, true, opened), 1.0);
+            assert_eq!(touches.end(opened), None);
+            assert!(!touches.moving());
+            // The page left: a frame goes by without it.
+            touches.begin(opened + ms(1000), false);
+        }
+    }
+
+    #[test]
+    fn a_touch_is_answered_the_same_at_every_speed_with_no_bounce() {
+        set_motion_time(MOTION_MOST_MS);
+        assert_eq!((PRESS.length, RELEASE.length), (ms(80), ms(200)));
+        for touch in [PRESS, RELEASE, ICON_OUT, ICON_IN, APPEAR, MOVE] {
+            assert!(touch.length >= ms(60) && touch.length <= ms(250));
+            let steps = (0..=100).map(|n| touch.curve.at(f64::from(n) / 100.0));
+            assert!(steps.clone().all(|at| (0.0..=1.0).contains(&at)));
+            assert!(steps.clone().zip(steps.skip(1)).all(|(a, b)| a <= b));
+        }
+        assert!(ICON_OUT.length + ICON_IN.length <= ms(250));
+        set_motion_time(MOTION_MS);
+    }
+
+    #[test]
+    fn a_press_moves_a_small_icon_and_a_long_word_by_about_as_much() {
+        for extent in [0.0, 1.0, 8.0, 13.0, 16.0, 22.0, 40.0, 80.0, 300.0] {
+            let scale = press_scale(extent, 1.0);
+            assert!((0.84 - 1e-9..1.0).contains(&scale), "{extent}: {scale}");
+            assert!(extent * (1.0 - scale) <= 4.0 + 1e-9, "{extent}");
+            assert_eq!(press_scale(extent, 0.0), 1.0);
+        }
+        assert_eq!((press_dim(0.0), press_dim(1.0)), (1.0, PRESS_DIM));
+    }
+
+    #[test]
+    fn a_press_goes_down_and_comes_back_once_let_go() {
+        let start = Instant::now();
+        let mut touches = Touches::default();
+        assert!(touches.hold(Some(SPOT), true, start));
+        assert!(!touches.hold(Some(SPOT), true, start + ms(5)));
+        assert_eq!(touches.pressed(SPOT, start), 0.0);
+        assert!((touches.pressed(SPOT, start + ms(40)) - 0.75).abs() < 1e-9);
+        // Held, it stays down and nothing moves.
+        assert_eq!(touches.pressed(SPOT, start + ms(900)), 1.0);
+        assert_eq!(touches.end(start + ms(900)), None);
+        let let_go = start + ms(1000);
+        assert!(touches.hold(None, false, let_go));
+        assert_eq!(touches.pressed(SPOT, let_go), 1.0);
+        assert_eq!(touches.end(let_go), Some(let_go + ms(200)));
+        let back = touches.pressed(SPOT, let_go + ms(100));
+        assert!(back > 0.0 && back < 0.5);
+        assert_eq!(touches.pressed(SPOT, let_go + ms(200)), 0.0);
+        assert_eq!(touches.end(let_go + ms(200)), None);
+    }
+
+    #[test]
+    fn the_shortest_click_goes_all_the_way_down_first() {
+        let start = Instant::now();
+        let mut touches = Touches::default();
+        // Down and up before a single frame.
+        touches.hold(Some(SPOT), true, start);
+        touches.hold(None, false, start + ms(1));
+        touches.begin(start + ms(8), false);
+        assert!(touches.pressed(SPOT, start + ms(8)) > 0.0);
+        assert_eq!(touches.end(start + ms(8)), Some(start + ms(280)));
+        assert_eq!(touches.pressed(SPOT, start + ms(80)), 1.0);
+        assert!(touches.pressed(SPOT, start + ms(100)) < 1.0);
+        assert_eq!(touches.pressed(SPOT, start + ms(280)), 0.0);
+    }
+
+    #[test]
+    fn a_press_taken_up_again_goes_on_from_where_it_is() {
+        let start = Instant::now();
+        let mut touches = Touches::default();
+        touches.hold(Some(SPOT), true, start);
+        touches.pressed(SPOT, start + ms(80));
+        // Off the button with the button held: back; on it again: down from there, with no jump.
+        touches.hold(Some(SPOT), false, start + ms(80));
+        let then = start + ms(130);
+        let on_its_way = touches.pressed(SPOT, then);
+        assert!(on_its_way > 0.0 && on_its_way < 1.0);
+        touches.hold(Some(SPOT), true, then);
+        assert_eq!(touches.pressed(SPOT, then), on_its_way);
+        assert!(touches.pressed(SPOT, then + ms(20)) > on_its_way);
+        assert_eq!(touches.pressed(SPOT, then + ms(80)), 1.0);
+    }
+
+    #[test]
+    fn a_press_on_what_draws_none_asks_for_no_frames() {
+        let start = Instant::now();
+        let mut touches = Touches::default();
+        touches.hold(Some(SPOT), true, start);
+        touches.begin(start + ms(8), false);
+        assert_eq!(touches.end(start + ms(8)), None);
+        assert!(!touches.moving());
+    }
+
+    #[test]
+    fn an_icon_gives_way_to_another_and_ends_on_the_last() {
+        let start = Instant::now();
+        let mut touches = Touches::default();
+        assert_eq!(touches.sign(SPOT, "play", start), ("play", 1.0));
+        assert_eq!(touches.sign(SPOT, "pause", start), ("play", 1.0));
+        assert_eq!(touches.end(start), Some(start + ms(240)));
+        let (name, shown) = touches.sign(SPOT, "pause", start + ms(50));
+        assert!(name == "play" && shown < 0.5);
+        assert_eq!(touches.sign(SPOT, "pause", start + ms(70)), ("pause", 0.0));
+        assert_eq!(touches.sign(SPOT, "pause", start + ms(240)), ("pause", 1.0));
+        // Toggled each 10 ms, whatever it shows on the way, it comes to rest on the last one asked for.
+        let again = start + ms(1000);
+        for n in 0..31 {
+            let name = if n % 2 == 0 { "play" } else { "pause" };
+            touches.sign(SPOT, name, again + ms(10 * n));
+        }
+        let mut now = again + ms(300);
+        while let Some(end) = touches.end(now) {
+            now = end;
+            touches.sign(SPOT, "play", now);
+        }
+        assert_eq!(touches.sign(SPOT, "play", now), ("play", 1.0));
+        assert!(now <= again + ms(600));
+    }
+
+    #[test]
+    fn a_speaker_s_wave_more_or_less_changes_in_place() {
+        let start = Instant::now();
+        let mut touches = Touches::default();
+        touches.sign(SPOT, "isle-speaker-1-symbolic", start);
+        let louder = touches.sign(SPOT, "isle-speaker-2-symbolic", start + ms(10));
+        assert_eq!(louder, ("isle-speaker-2-symbolic", 1.0));
+        let muted = touches.sign(SPOT, "isle-speaker-off-symbolic", start + ms(40));
+        assert_eq!(muted, ("isle-speaker-2-symbolic", 1.0));
+        assert!(touches.end(start + ms(40)).is_some());
+    }
+
+    #[test]
+    fn a_choice_s_ground_slides_to_the_new_one_from_where_it_is() {
+        let start = Instant::now();
+        let mut touches = Touches::default();
+        let (one, two) = ([3.0, 3.0, 60.0, 23.0], [70.0, 3.0, 44.0, 23.0]);
+        let mut at = |chosen, now| touches.ground(SPOT, chosen, now);
+        assert_eq!(at(Some((0, one)), start), Some((one, 1.0)));
+        assert_eq!(at(Some((1, two)), start), Some((one, 1.0)));
+        let (then, half) = (start + ms(60), at(Some((1, two)), start + ms(60)));
+        let (between, _) = half.unwrap();
+        assert!(between[0] > 3.0 && between[0] < 70.0 && between[2] < 60.0);
+        // Turned back on the way: from there, landing exactly.
+        assert_eq!(at(Some((0, one)), then), half);
+        assert_eq!(at(Some((0, one)), then + ms(220)), Some((one, 1.0)));
+        // The one chosen widens: the ground at rest goes with it.
+        let wider = [3.0, 3.0, 80.0, 23.0];
+        assert_eq!(at(Some((0, wider)), then + ms(300)), Some((wider, 1.0)));
+        // None chosen: it fades where it is; another chosen once it is gone comes in at its own place.
+        let none = then + ms(400);
+        assert_eq!(at(None, none), Some((wider, 1.0)));
+        assert_eq!(at(None, none + ms(180)), None);
+        assert_eq!(at(Some((1, two)), none + ms(200)), None);
+        let (there, lit) = at(Some((1, two)), none + ms(250)).unwrap();
+        assert!(there == two && lit > 0.0 && lit < 1.0);
+    }
+
+    #[test]
+    fn a_slider_glides_over_a_jump_and_never_under_the_hand() {
+        let start = Instant::now();
+        let mut touches = Touches::default();
+        let shown = start + ms(400);
+        assert_eq!(touches.glide(SPOT, 20.0, 1.0, start), 20.0);
+        // Where it starts as it shows, and a tick: at once.
+        assert_eq!(touches.glide(SPOT, 90.0, 1.0, start + ms(20)), 90.0);
+        assert_eq!(touches.glide(SPOT, 92.0, 1.0, shown), 92.0);
+        assert_eq!(touches.end(shown), None);
+        // A jump from outside: there in 220 ms, a tick meanwhile taken along.
+        assert_eq!(touches.glide(SPOT, 10.0, 1.0, shown), 92.0);
+        let on_its_way = touches.glide(SPOT, 11.0, 1.0, shown + ms(60));
+        assert!(on_its_way > 11.0 && on_its_way < 92.0);
+        assert_eq!(touches.glide(SPOT, 11.0, 1.0, shown + ms(220)), 11.0);
+        // Held, it is under the pointer.
+        let held = shown + ms(500);
+        touches.hold(Some(SPOT), true, held);
+        assert_eq!(touches.glide(SPOT, 70.0, 1.0, held), 70.0);
+        assert_eq!(touches.glide(SPOT, 30.0, 1.0, held + ms(8)), 30.0);
+        // Off the slider with the button still held too.
+        touches.hold(Some(SPOT), false, held + ms(16));
+        assert_eq!(touches.glide(SPOT, 0.0, 1.0, held + ms(16)), 0.0);
+    }
+
+    #[test]
+    fn with_animations_off_everything_is_at_once_where_it_goes() {
+        let start = Instant::now();
+        let then = start + ms(1000);
+        let mut touches = Touches::default();
+        touches.begin(start, true);
+        light(&mut touches, false, start);
+        touches.sign(SPOT, "play", start);
+        touches.ground(SPOT, Some((0, [0.0; 4])), start);
+        touches.glide(SPOT, 0.0, 1.0, start);
+        assert!(!touches.hold(Some(SPOT), true, then));
+        assert_eq!(touches.pressed(SPOT, then), 0.0);
+        assert!(!touches.hold(None, false, then));
+        assert_eq!(light(&mut touches, true, then), 1.0);
+        assert_eq!(touches.sign(SPOT, "pause", then), ("pause", 1.0));
+        let there = [9.0, 9.0, 9.0, 9.0];
         assert_eq!(
-            hovers.amount(spot, false, ms(120), Curve::InOutQuad, off),
-            1.0
+            touches.ground(SPOT, Some((1, there)), then),
+            Some((there, 1.0))
         );
-        assert!(hovers.amount(spot, false, ms(120), Curve::InOutQuad, off + ms(30)) > 0.8);
-        assert_eq!(hovers.end(off + ms(30)), Some(off + ms(120)));
-        // Something never lit isn't kept; something no longer drawn is forgotten.
-        assert_eq!(
-            hovers.amount((0, 0, 1, 1), false, ms(120), Curve::InOutQuad, off),
-            0.0
-        );
-        hovers.begin(off + ms(130));
-        hovers.begin(off + ms(140));
-        assert!(hovers.each.is_empty());
+        assert_eq!(touches.ground(SPOT, None, then), None);
+        assert_eq!(touches.glide(SPOT, 200.0, 1.0, then), 200.0);
+        assert_eq!(touches.end(then), None);
+    }
+
+    #[test]
+    fn a_row_slides_together_as_one_goes_or_comes() {
+        let start = Instant::now();
+        let gone = Reflow::new(vec!["a", "b", "c"], None, start);
+        // "a" went: the others slide a place over, from where they stood.
+        assert_eq!(gone.place(&"b", 0, start), (1.0, 1.0));
+        assert_eq!(gone.place(&"b", 0, start + ms(220)), (0.0, 1.0));
+        assert!(!gone.moving(start + ms(220)));
+        // "z" comes in front while they slide: from where they are, the new one fading in at its place.
+        let then = start + ms(60);
+        let (b, _) = gone.place(&"b", 0, then);
+        let come = Reflow::new(vec!["b", "c"], Some(&gone), then);
+        assert_eq!(come.place(&"b", 1, then), (b, 1.0));
+        assert_eq!(come.place(&"z", 0, then), (0.0, 0.0));
+        assert_eq!(come.place(&"z", 0, then + ms(180)), (0.0, 1.0));
     }
 
     #[test]

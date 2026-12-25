@@ -5,26 +5,30 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D_RECT_F, D2D_SIZE_F, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
-    D2D1_GRADIENT_STOP,
+    D2D_RECT_F, D2D_SIZE_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F,
+    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL,
-    D2D1_COMBINE_MODE_UNION, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2,
-    D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
-    D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, ID2D1DeviceContext5,
-    ID2D1Geometry, ID2D1LinearGradientBrush, ID2D1PathGeometry, ID2D1RenderTarget,
-    ID2D1SvgDocument, ID2D1SvgGlyphStyle,
+    D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_PROPERTIES1, D2D1_COMBINE_MODE_UNION,
+    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2,
+    D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1,
+    D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_SWEEP_DIRECTION_CLOCKWISE,
+    D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, ID2D1DeviceContext5, ID2D1Geometry,
+    ID2D1LinearGradientBrush, ID2D1PathGeometry, ID2D1RenderTarget, ID2D1SvgDocument,
+    ID2D1SvgGlyphStyle,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, IDWriteTextFormat3, IDWriteTextLayout1,
 };
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::core::{Interface, Result};
 use windows_numerics::{Matrix3x2, Vector2};
 
 use super::graphics::Graphics;
 use crate::shape::{Outline, Step};
+use crate::{look, rim};
 
 thread_local! {
     /// Whether what is drawn now is the island's (`as_island`).
@@ -270,13 +274,11 @@ pub fn sheen(
 }
 
 /// A rim of light: its colour, its alpha at the `top` and the `bottom` of the gradient running from `from` to `to`
-/// (y, pixels), no rim above `skip` (the screen's top edge, which a notch runs along), and how strong the soft
-/// light inside it is (thick glass's edge; none at 0).
+/// (y, pixels), and no rim above `skip` (the screen's top edge, which a notch runs along).
 pub struct Rim {
     pub rgb: [f64; 3],
     pub top: f64,
     pub bottom: f64,
-    pub glow: f64,
     pub from: f64,
     pub to: f64,
     pub skip: f64,
@@ -293,7 +295,6 @@ pub fn rim(
         rgb,
         top,
         bottom,
-        glow,
         from,
         to,
         skip,
@@ -310,18 +311,85 @@ pub fn rim(
             },
             D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
         );
-        // The soft light first, in two steps fading inwards (5 and 2.5 pixels deep), as bright as the rim is there.
-        let soft = (glow > 0.0)
-            .then(|| fade(context, rgb, (glow * top, glow * bottom), (from, to)).ok())
-            .flatten();
         within(context, shape, 1.0, || {
-            if let Some(soft) = &soft {
-                context.DrawGeometry(shape, soft, (10.0 * scale) as f32, None);
-                context.DrawGeometry(shape, soft, (5.0 * scale) as f32, None);
-            }
             context.DrawGeometry(shape, &brush, (2.0 * scale) as f32, None)
         });
         context.PopAxisAlignedClip();
+    }
+    Ok(())
+}
+
+/// `outline`'s edge as glass catches the light (`look::edge_light`), `strength` its alpha where it faces it.
+pub fn glass_edge(
+    context: &ID2D1DeviceContext5,
+    outline: &Outline,
+    strength: f64,
+    scale: f64,
+) -> Result<()> {
+    let level = |depth, out| strength * look::edge_light(depth, out, scale);
+    along(
+        context,
+        &rim::sprite(outline, look::EDGE_REACH * scale, level),
+    )
+}
+
+/// The glass's mask (`glass::brush`): solid where the glass is, white as much as what is behind it gathers there.
+pub fn glass_mask(context: &ID2D1DeviceContext5, outline: &Outline, scale: f64) -> Result<()> {
+    let shape = geometry(context, outline)?.cast()?;
+    fill(context, &shape, color(0.0, 0.0, 0.0, 1.0))?;
+    let level = |depth, _| look::gathered(depth, scale);
+    along(context, &rim::sprite(outline, look::BEZEL * scale, level))
+}
+
+/// Draws what runs along an edge, each pixel of `sprite` on its own (or all along a straight part).
+fn along(context: &ID2D1DeviceContext5, sprite: &rim::Sprite) -> Result<()> {
+    if sprite.pixels.is_empty() {
+        return Ok(());
+    }
+    let rect = |x: &rim::Band, y: &rim::Band, placed: bool| {
+        let run = |band: &rim::Band| match placed {
+            true => (band.at as f32, (band.at + band.length) as f32),
+            false => (band.cell as f32, (band.cell + band.cells) as f32),
+        };
+        let ((left, right), (top, bottom)) = (run(x), run(y));
+        D2D_RECT_F {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    };
+    unsafe {
+        let bitmap = context.CreateBitmap(
+            D2D_SIZE_U {
+                width: sprite.width,
+                height: sprite.height,
+            },
+            Some(sprite.pixels.as_ptr().cast()),
+            sprite.width * 4,
+            &D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: D2D1_PIXEL_FORMAT {
+                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                },
+                dpiX: 96.0,
+                dpiY: 96.0,
+                bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+                colorContext: std::mem::ManuallyDrop::new(None),
+            },
+        )?;
+        for row in &sprite.rows {
+            for column in &sprite.columns {
+                context.DrawBitmap(
+                    &bitmap,
+                    Some(&rect(column, row, true)),
+                    1.0,
+                    D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                    Some(&rect(column, row, false)),
+                    None,
+                );
+            }
+        }
     }
     Ok(())
 }
@@ -481,6 +549,30 @@ pub fn icon(context: &ID2D1DeviceContext5, svg: &str, size: f64) -> Result<ID2D1
         )?;
         let _ = size;
         Ok(document)
+    }
+}
+
+/// Draws `draw` scaled by `scale` about (`x`, `y`).
+pub fn scaled(context: &ID2D1DeviceContext5, x: f64, y: f64, scale: f64, draw: impl FnOnce()) {
+    if (scale - 1.0).abs() < 1e-4 {
+        draw();
+        return;
+    }
+    unsafe {
+        let mut before = Matrix3x2::default();
+        context.GetTransform(&mut before);
+        let (x, y, s) = (x as f32, y as f32, scale as f32);
+        let about = Matrix3x2 {
+            m11: s,
+            m12: 0.0,
+            m21: 0.0,
+            m22: s,
+            m31: x - s * x,
+            m32: y - s * y,
+        };
+        context.SetTransform(&(about * before));
+        draw();
+        context.SetTransform(&before);
     }
 }
 

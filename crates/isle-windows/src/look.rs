@@ -8,14 +8,12 @@ use crate::settings::Look;
 /// RGBA in 0..1.
 pub type Rgba = [f64; 4];
 
-/// The rim of light inside the island's edge: its colour, its alpha at the top and the bottom, and how strong the
-/// soft light is that the edge of thick glass throws inwards (none on black).
+/// An even hairline inside the island's edge: its colour, its alpha at the top and the bottom.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Edge {
     pub color: [f64; 3],
     pub top: f64,
     pub bottom: f64,
-    pub glow: f64,
 }
 
 /// What the island is drawn with: its fill over what is behind, the rim, and (glass) how what shows through is
@@ -29,6 +27,8 @@ pub struct Paint {
     /// over what is behind, smoked glass without the frost.
     pub haze: f64,
     pub edge: Option<Edge>,
+    /// Glass's edge, lit as `edge_light` says: its alpha where it faces the light, 0 for none.
+    pub light: f64,
     /// Light falling in from the top of the glass: its alpha there, gone by the middle.
     pub sheen: f64,
     pub glass: Option<Tone>,
@@ -38,28 +38,27 @@ pub struct Paint {
 pub struct Tone {
     pub lo: f64,
     pub span: f64,
-    /// Where the brightest thing behind the glass ends, and how soon it gets there: light l shows as
-    /// lo + (top - lo) × (1 - (1 - l)^curve), fitted to GNOME's `deep` and `knee` (theme.js); its colour kept
-    /// round that, `colour` times as far from it as it was (GNOME's span × saturation).
+    /// Where the brightest thing behind the glass ends, and how late it is held down: light l shows as
+    /// l - (1 - top) × l^curve, fitted to GNOME's `deep` and `knee` (theme.js); its colour kept round that, `colour`
+    /// times as far from it as it was (GNOME's span × saturation).
     pub top: f64,
     pub curve: f64,
     pub colour: f64,
 }
 
 /// Glass, as GNOME's Crystal (theme.js `crystal`): nothing of its own over what is behind it (no veil, no light
-/// from the top), only bright things held deeper and colours a little stronger, and a line of light along its
-/// edge, brighter at the top.
+/// from the top), only bright things held deeper and colours a little stronger, a hair of light along its edge
+/// (`edge_light`) and what is behind it gathered there (`gathered`).
 const GLASS_FILL: Rgba = [0.0, 0.0, 0.0, 0.0];
 /// What it is where Windows gives no blur (Crystal's solid).
 pub const GLASS_SOLID: [f64; 3] = [0.2, 0.21, 0.23];
-const GLASS_EDGE: (f64, f64) = (0.6, 0.38);
-const GLASS_GLOW: f64 = 0.06;
+const GLASS_LIGHT: f64 = 0.62;
 const GLASS_SHEEN: f64 = 0.0;
 const GLASS_TONE: Tone = Tone {
     lo: 0.0,
     span: 1.0,
     top: 0.46,
-    curve: 2.4,
+    curve: 2.05,
     colour: 1.3,
 };
 /// Where Windows blurs nothing but lets windows be seen through (no graphics card, Windows 10): how opaque the
@@ -70,8 +69,45 @@ pub const PILL_EDGE: Edge = Edge {
     color: [1.0, 1.0, 1.0],
     top: 0.1,
     bottom: 0.04,
-    glow: 0.0,
 };
+
+/// Where the light on the glass comes from: above, a little from the left.
+const LIGHT_FROM: (f64, f64) = (-0.447, -0.894);
+/// How brightly the edge that faces away from the light catches it again, and the least any edge is lit: a straight
+/// side is all but dark, never lost against a dark screen.
+const FAR_LIGHT: f64 = 0.55;
+const LEAST_LIGHT: f64 = 0.12;
+/// The line's width at 100%, never under a pixel; and the soft light inside it: how strong beside the line, how soon it
+/// fades.
+const LINE: f64 = 0.75;
+const SOFT_LIGHT: f64 = 0.28;
+const SOFT_FADE: f64 = 2.5;
+/// How deep in from the edge its light goes at 100%.
+pub const EDGE_REACH: f64 = 12.0;
+
+/// How brightly glass's edge is lit (0..1) `depth` pixels in where it faces `out` (a unit vector), at `scale`: a line a
+/// pixel wide fading softly inwards, brightest where the edge faces the light, less where it faces away (as
+/// rust-glass lights its rim: `glass.wgsl`, MIT licence, Copyright (c) 2026 Mohammad Amara).
+pub fn edge_light(depth: f64, out: (f64, f64), scale: f64) -> f64 {
+    let facing = out.0 * LIGHT_FROM.0 + out.1 * LIGHT_FROM.1;
+    let lit = facing.max(0.0).powi(2) + FAR_LIGHT * (-facing).max(0.0).powi(2);
+    let lit = LEAST_LIGHT + (1.0 - LEAST_LIGHT) * lit;
+    let line = (LINE * scale).max(1.0);
+    let past = (depth - line / 2.0).max(0.0) / (0.6 * line);
+    let soft = (-depth / (SOFT_FADE * scale)).exp();
+    lit * ((1.0 - SOFT_LIGHT) * (-past * past).exp() + SOFT_LIGHT * soft)
+}
+
+/// How far in from the edge at 100% the glass curves away, and how much of the colour behind it gathers there.
+pub const BEZEL: f64 = 14.0;
+pub const GATHERED: f64 = 0.7;
+
+/// How much of the colour behind the glass gathers `depth` pixels in at `scale` (1 at the rim, none past the bezel): as
+/// a round edge would bend it in, steeply at the rim (rust-glass's `bevel`).
+pub fn gathered(depth: f64, scale: f64) -> f64 {
+    let up = 1.0 - (depth / (BEZEL * scale)).clamp(0.0, 1.0);
+    1.0 - (1.0 - up * up).sqrt()
+}
 
 fn mix(a: f64, b: f64, t: f64) -> f64 {
     a + (b - a) * t
@@ -204,8 +240,8 @@ pub fn contrast_paint() -> Paint {
             color: [1.0; 3],
             top: 1.0,
             bottom: 1.0,
-            glow: 0.0,
         }),
+        light: 0.0,
         sheen: 0.0,
         glass: None,
     }
@@ -224,11 +260,11 @@ pub fn set_accent(fill: [f64; 3], ink: Option<[f64; 3]>) -> bool {
 }
 
 /// The glass at its darkest (Settings' slider at Dark): a black veil this strong over what shows through, its solid
-/// and its haze where Windows gives no blur, and a dimmer line of light along its edge. At Light it is Crystal.
+/// and its haze where Windows gives no blur, and its edge less brightly lit. At Light it is Crystal.
 const DARK_VEIL: f64 = 0.5;
 const DARK_SOLID: [f64; 3] = [0.06, 0.065, 0.075];
 const DARK_HAZE: f64 = 0.9;
-const DARK_EDGE: (f64, f64) = (0.42, 0.26);
+const DARK_LIGHT: f64 = 0.44;
 
 /// What `look` is drawn with, its glass at its lightest.
 pub fn paint(look: Look) -> Paint {
@@ -244,6 +280,7 @@ pub fn paint_at(look: Look, light: u8) -> Paint {
             solid: [0.0; 3],
             haze: 1.0,
             edge: None,
+            light: 0.0,
             sheen: 0.0,
             glass: None,
         },
@@ -251,12 +288,8 @@ pub fn paint_at(look: Look, light: u8) -> Paint {
             fill: [0.0, 0.0, 0.0, mix(DARK_VEIL, GLASS_FILL[3], t)],
             solid: [0, 1, 2].map(|i| mix(DARK_SOLID[i], GLASS_SOLID[i], t)),
             haze: mix(DARK_HAZE, GLASS_HAZE, t),
-            edge: Some(Edge {
-                color: [1.0; 3],
-                top: mix(DARK_EDGE.0, GLASS_EDGE.0, t),
-                bottom: mix(DARK_EDGE.1, GLASS_EDGE.1, t),
-                glow: GLASS_GLOW,
-            }),
+            edge: None,
+            light: mix(DARK_LIGHT, GLASS_LIGHT, t),
             sheen: GLASS_SHEEN,
             glass: Some(GLASS_TONE),
         },
@@ -293,10 +326,70 @@ mod tests {
         assert!(1.05 / (brightest + 0.05) >= 3.0, "{brightest}");
         // Nothing of its own over what is behind it: no veil, no lift, no light from the top.
         assert!(tone.top >= 0.45 && glass.fill[3] == 0.0 && tone.lo == 0.0 && glass.sheen == 0.0);
-        assert!(glass.edge.is_some_and(|edge| edge.top > edge.bottom));
+        assert!(glass.light > 0.0 && glass.edge.is_none());
         let black = paint(Look::Black);
         assert_eq!(black.fill, [0.0, 0.0, 0.0, 1.0]);
         assert_eq!((black.glass, black.edge, black.sheen), (None, None, 0.0));
+        assert_eq!(black.light, 0.0);
+    }
+
+    const UP: (f64, f64) = (0.0, -1.0);
+    const SCALES: [f64; 5] = [1.0, 1.25, 1.5, 1.75, 2.0];
+
+    #[test]
+    fn the_glass_edge_is_a_hair_that_fades_without_a_band() {
+        for scale in SCALES {
+            // Pixel by pixel in from an edge on the pixels' grid.
+            let lit: Vec<f64> = (0..(EDGE_REACH * scale) as usize)
+                .map(|i| edge_light(i as f64 + 0.5, UP, scale))
+                .collect();
+            // One pixel at half its brightness or more, two past 150%.
+            let wide = lit.iter().filter(|&&l| l >= lit[0] / 2.0).count();
+            assert!(
+                wide <= if scale > 1.5 { 2 } else { 1 },
+                "{wide} px at {scale}"
+            );
+            // Dimmer with every pixel, and past the line ever more slowly: no band ends anywhere.
+            let steps: Vec<f64> = lit.windows(2).map(|pair| pair[0] - pair[1]).collect();
+            let past = wide + 1;
+            assert!(steps.iter().all(|&step| step > 0.0), "{steps:?}");
+            assert!(
+                steps[past..].windows(2).all(|two| two[1] <= two[0]),
+                "{steps:?}"
+            );
+            // Gone to the eye where it is cut off: under one of 255 levels.
+            assert!(lit.last().unwrap() * GLASS_LIGHT * 255.0 < 1.0);
+        }
+    }
+
+    #[test]
+    fn the_glass_edge_follows_the_light() {
+        let slant = std::f64::consts::FRAC_1_SQRT_2;
+        let at = |x, y| edge_light(0.5, (x, y), 1.0);
+        let (upper_left, lower_right) = (at(-slant, -slant), at(slant, slant));
+        assert!(upper_left > at(0.0, -1.0) && at(0.0, -1.0) > at(0.0, 1.0));
+        assert!(upper_left > 1.5 * lower_right && lower_right > at(0.0, 1.0));
+        // The straight sides all but dark, and still there.
+        for side in [at(-1.0, 0.0), at(1.0, 0.0)] {
+            assert!(side < 0.35 * upper_left && side * DARK_LIGHT > 0.05);
+        }
+    }
+
+    #[test]
+    fn white_words_read_beside_the_glass_edge() {
+        // Over a white window, the brightest there is, from 6 px in (the closed island's clock is 8 px in).
+        for light in [0, 50, 100] {
+            let paint = paint_at(Look::Glass, light);
+            for scale in SCALES {
+                let lit = paint.light * edge_light(6.0 * scale, UP, scale);
+                let shown = mix(paint.glass.unwrap().top * (1.0 - paint.fill[3]), 1.0, lit);
+                let ratio = 1.05 / (luminance([shown; 3]) + 0.05);
+                assert!(ratio >= 4.0, "{ratio} at {light}, {scale}");
+            }
+        }
+        // The colour that gathers is all at the rim: a third of it 3 px in, next to none beside the words.
+        assert_eq!((gathered(0.0, 1.0), gathered(BEZEL, 1.0)), (1.0, 0.0));
+        assert!(gathered(3.0, 1.0) < 0.4 && gathered(6.0, 1.0) < 0.2);
     }
 
     #[test]

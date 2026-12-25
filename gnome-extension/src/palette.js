@@ -9,6 +9,7 @@ export const GREEN = rgb('30d158');
 export const RED = rgb('ff453a');
 export const BLUE = rgb('0a84ff');
 export const ORANGE = rgb('ff9f0a');
+export const YELLOW = rgb('ffd60a');
 export const INDIGO = rgb('5e5ce6');
 
 // Each AI's own colour, as its mark has it (icons/isle-claude.svg, isle-agy.svg; OpenAI's green; Grok's white): its

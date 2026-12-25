@@ -11,7 +11,7 @@ import St from 'gi://St';
 
 import {VERTICAL, doubleClickTime, iconSize, onUiScale, px, uiScale} from '../compat.js';
 import {isShelfCopy} from '../downloads.js';
-import {Lines, Picture, icon, iconButton, label} from '../widgets.js';
+import {Lines, Picture, icon, iconButton, label, pressable, reflow} from '../widgets.js';
 
 /** The shelf holds this many files (as isled enforces). */
 export const SHELF_CAPACITY = 6;
@@ -43,8 +43,8 @@ const FILES_TYPE = 'x-special/gnome-copied-files';
 /** Pango's line separator: a line break that keeps the name one paragraph, centred line by line. */
 const LINE_BREAK = '\u2028';
 
-/** `name` for `label`, `width` wide: one too long for a line whose name before the extension fits breaks after the
- * dot ("MuriSugi12." over "txt"), not inside the word ("MuriSugi12.t-" over "xt"); any other as it is. */
+/** `name` for `label`, `width` wide: one whose last word is too long for a line, but not without its extension, breaks
+ * after the dot ("MuriSugi12." over "txt"), not inside the word ("MuriSugi12.t-" over "xt"); any other as it is. */
 function splitAtExtension(label, name, width) {
     const dot = name.lastIndexOf('.');
     if (dot <= 0 || dot === name.length - 1)
@@ -53,9 +53,9 @@ function splitAtExtension(label, name, width) {
     layout.set_width(-1);
     const widthOf = text => {
         layout.set_text(text, -1);
-        return layout.get_pixel_size()[0];
+        return layout.get_pixel_size()[0] / label.get_resource_scale();
     };
-    if (widthOf(name) <= width || widthOf(name.slice(0, dot + 1)) > width)
+    if (widthOf(name.slice(name.lastIndexOf(' ') + 1)) <= width || widthOf(name.slice(0, dot + 1)) > width)
         return name;
     return `${name.slice(0, dot + 1)}${LINE_BREAK}${name.slice(dot + 1)}`;
 }
@@ -256,9 +256,13 @@ export const FilesView = GObject.registerClass({
             this._thumbnails.keepOnly(this._items.map(item => item.uri));
         }
         const items = this._items;
-        this._syncTiles(items);
-        this._syncZone();
         this._tiles.visible = items.length > 0;
+        // The helper's window draws the pictures at their places at once: the names under it go with them.
+        if (this._helperActive)
+            this._syncTiles(items);
+        else
+            reflow(this._tiles, () => this._syncTiles(items));
+        this._syncZone();
         this._empty.visible = items.length === 0;
         // Under the helper's window each tile's picture and × stay laid out but unseen (hidden, the tab would shrink
         // and the window go, blinking): the window draws them.
@@ -413,13 +417,13 @@ export const FilesView = GObject.registerClass({
         lines.add_child(new Lines(text, 2, {x_expand: false, x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER}));
         box.add_child(lines);
-        const button = new St.Button({
+        const button = pressable(new St.Button({
             style_class: 'isle-shelf-tile',
             child: box,
             can_focus: true,
             width: px(TILE_WIDTH),
             y_align: Clutter.ActorAlign.CENTER,
-        });
+        }), {dims: true});
         button._frame = frame;
         return button;
     }

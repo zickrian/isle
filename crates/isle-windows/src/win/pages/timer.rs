@@ -57,6 +57,8 @@ pub const MORE_EXTRA: f64 = 16.0;
 const MORE_SPACING: f64 = 6.0;
 const SMALL_PADDING: (f64, f64) = (4.0, 14.0);
 const COLUMNS_SPACING: f64 = 8.0;
+/// The presets, and Custom after them.
+const PILLS: usize = timer::PRESETS.len() + 1;
 /// The front turning into "More" and back.
 const TURN: Duration = Duration::from_millis(180);
 const TURN_SPOT: crate::motion::Spot = (-104, -104, 0, 0);
@@ -363,31 +365,20 @@ impl TimerPage {
         cx.px(STEPPER_BUTTON_ICON + 2.0 * STEPPER_BUTTON_PADDING) + 2.0 * cx.px(STEPPER_PADDING.0)
     }
 
-    /// A small pill with `word` (`.isle-timer-small`): Back, Done, a preset; white with black words while
-    /// `checked` (as readable while not `enabled`: the pair a running session holds), the others faint and still
-    /// while not `enabled`.
-    fn draw_small(&self, cx: &Cx, rect: Rect, word: &str, checked: bool, enabled: bool, ask: Ask) {
+    /// The word of a small pill (`.isle-timer-small`): Back, Done, a preset; black as far as the white ground of the
+    /// pair picked is under it (`lit` 0 to 1; as readable while not `enabled`: the pair a running session holds),
+    /// else faint and still while not `enabled`.
+    fn draw_small(&self, cx: &Cx, rect: Rect, word: &str, lit: f64, enabled: bool, ask: Ask) {
         let Some(word) = cx.line(word, Style::PillSmall) else {
             return;
         };
-        let opacity = if enabled {
+        let rest = if enabled {
             1.0
         } else {
             DISABLED[usize::from(cx.glass)]
         };
-        if checked {
-            cx.pill(rect, rect.h / 2.0, cx.white(1.0));
-        } else {
-            self.draw_grey(cx, rect, enabled);
-        }
-        let (mx, my) = rect.middle();
-        let ink = if checked { [0.0; 3] } else { [1.0; 3] };
-        let _ = word.draw(
-            cx.context,
-            mx - word.width / 2.0,
-            my - word.height / 2.0,
-            cx.rgba(ink, if checked { 1.0 } else { opacity }),
-        );
+        let ink = mix(cx.white(rest), cx.rgba([0.0; 3], 1.0), lit);
+        cx.button_word(rect, &word, ink);
         if enabled {
             cx.target(rect, Action::Timer(ask));
         }
@@ -484,13 +475,7 @@ impl TimerPage {
             height,
         );
         // Its knob slides as its track turns green.
-        let spot = (
-            track.x.round() as i64,
-            track.y.round() as i64,
-            track.w.round() as i64,
-            -1,
-        );
-        let slid = cx.light(spot, on, HOVER, crate::motion::Curve::InOutQuad);
+        let slid = cx.turned(track, on);
         let off = cx.white(if cx.glass { 0.22 } else { 0.16 });
         cx.pill(
             track,
@@ -531,8 +516,10 @@ impl TimerPage {
         let back = Rect::new(area.x, y, end("Back"), small);
         let done = end("Done");
         let done = Rect::new(area.right() - done, y, done, small);
-        self.draw_small(cx, back, "Back", false, true, Ask::More(false));
-        self.draw_small(cx, done, "Done", false, true, Ask::More(false));
+        for (pill, word) in [(back, "Back"), (done, "Done")] {
+            self.draw_grey(cx, pill, true);
+            self.draw_small(cx, pill, word, 0.0, true, Ask::More(false));
+        }
         let _ = title.draw(
             cx.context,
             area.x + (area.w - title.width) / 2.0,
@@ -541,35 +528,34 @@ impl TimerPage {
         );
         y += small + spacing;
 
-        // The presets and Custom, as wide as each other; the pair the timer holds white.
+        // The presets and Custom, as wide as each other; under the pair the timer holds a white ground, which slides
+        // to the next one picked.
         let locked = self.locked(Length::Work);
-        let picked = timer::preset_of(&self.config);
-        let each = (area.w - 3.0 * spacing) / 4.0;
-        for index in 0..4 {
-            let rect = Rect::new(
-                (area.x + index as f64 * (each + spacing)).round(),
-                y,
-                each.floor(),
-                small,
-            );
+        let picked = timer::preset_of(&self.config).unwrap_or(PILLS - 1);
+        let each = (area.w - (PILLS - 1) as f64 * spacing) / PILLS as f64;
+        let pills: [Rect; PILLS] = std::array::from_fn(|index| {
+            let x = (area.x + index as f64 * (each + spacing)).round();
+            Rect::new(x, y, each.floor(), small)
+        });
+        for (index, &pill) in pills.iter().enumerate() {
+            self.draw_grey(cx, pill, !locked && index != picked);
+        }
+        let ground = cx.ground((-2, 0, 0, 0), Some((picked, pills[picked])));
+        if let Some((cx, ground)) = &ground {
+            cx.pill(*ground, ground.h / 2.0, cx.white(1.0));
+        }
+        for (index, &pill) in pills.iter().enumerate() {
+            let lit = ground.map_or(0.0, |(_, ground)| pill.covered(ground));
             match timer::PRESETS.get(index) {
-                Some(&(work, rest)) => self.draw_small(
-                    cx,
-                    rect,
-                    &format!("{work} / {rest}"),
-                    picked == Some(index),
-                    !locked,
-                    Ask::Preset(index),
-                ),
+                Some(&(work, rest)) => {
+                    let word = format!("{work} / {rest}");
+                    self.draw_small(cx, pill, &word, lit, !locked, Ask::Preset(index));
+                }
                 // Custom: any other pair, typed or stepped below; pressed, it hands the keys to Work's field.
-                None => self.draw_small(
-                    cx,
-                    rect,
-                    "Custom",
-                    picked.is_none(),
-                    !locked,
-                    Ask::Field(Length::Work),
-                ),
+                None => {
+                    let ask = Ask::Field(Length::Work);
+                    self.draw_small(cx, pill, "Custom", lit, !locked, ask);
+                }
             }
         }
         y += small + spacing;
@@ -607,15 +593,20 @@ fn control(
     let lead = sign.map_or(0.0, |_| icon + cx.px(START_SPACING));
     let (_, cy) = pill.middle();
     let x = pill.x + (pill.w - lead - word.width) / 2.0;
-    if let Some(sign) = sign {
-        let opacity = opacity * cx.alpha;
-        cx.icons
-            .draw_colored(cx.context, sign, x, cy - icon / 2.0, icon, opacity, ink);
-    }
-    let _ = word.draw(
-        cx.context,
-        x + lead,
-        cy - word.height / 2.0,
-        cx.rgba(ink, opacity),
-    );
+    cx.pressed(pill, lead + word.width, || {
+        if let Some(sign) = sign {
+            cx.sign(pill, sign, (x + icon / 2.0, cy), |sign, shown| {
+                let opacity = opacity * shown * cx.alpha;
+                let top = cy - icon / 2.0;
+                cx.icons
+                    .draw_colored(cx.context, sign, x, top, icon, opacity, ink);
+            });
+        }
+        let _ = word.draw(
+            cx.context,
+            x + lead,
+            cy - word.height / 2.0,
+            cx.rgba(ink, opacity),
+        );
+    });
 }

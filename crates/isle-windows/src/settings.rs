@@ -59,8 +59,8 @@ impl Look {
 #[serde(rename_all = "lowercase")]
 pub enum ClockFormat {
     /// As Windows has it (Settings → Time & language).
-    #[default]
     Windows,
+    #[default]
     #[serde(rename = "24h")]
     TwentyFour,
     #[serde(rename = "12h")]
@@ -78,6 +78,17 @@ pub enum UsageLayout {
     Rows,
     /// Every plan on the page side by side, each one's limits below it.
     Columns,
+}
+
+/// How Home's System card looks (GNOME's `system-card-look`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SystemCard {
+    /// CPU and memory, a bar each.
+    Bars,
+    /// CPU, GPU, memory and disk, a small ring each.
+    #[default]
+    Tiles,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -186,6 +197,9 @@ pub struct Settings {
     pub usage_order: Vec<String>,
     pub usage_warn: u8,
     pub usage_critical: u8,
+    /// The System page (`system-enabled`), and how its card on Home looks (`system-card-look`).
+    pub system_enabled: bool,
+    pub system_card_look: SystemCard,
     /// The volume and the brightness show in the island as they change (`replace-osd`); Windows' own still shows.
     pub replace_osd: bool,
     /// An alert when the network drops (`alert-network`), and as Caps Lock turns on or off (`alert-caps-lock`).
@@ -280,7 +294,7 @@ impl Default for Settings {
             look: Look::Black,
             glass_light: 100,
             shape: Shape::Notch,
-            clock_format: ClockFormat::Windows,
+            clock_format: ClockFormat::TwentyFour,
             clock_seconds: crate::clock::Seconds::System,
             show_am_pm: true,
             island_clock: true,
@@ -329,6 +343,8 @@ impl Default for Settings {
             usage_order: Vec::new(),
             usage_warn: 80,
             usage_critical: 95,
+            system_enabled: false,
+            system_card_look: SystemCard::Tiles,
             replace_osd: true,
             alert_network: true,
             alert_caps_lock: true,
@@ -529,7 +545,7 @@ fn keep_aside(path: &Path, bytes: &[u8]) -> bool {
 
 /// The pages that can be moved, in Isle's own order (pageOrder.js's DEFAULT_ORDER); the Call's tab is not among
 /// them: it comes first, and only during a call.
-pub const PAGE_ORDER: [&str; 10] = [
+pub const PAGE_ORDER: [&str; 11] = [
     "home",
     "music",
     "notifications",
@@ -540,6 +556,7 @@ pub const PAGE_ORDER: [&str; 10] = [
     "apps",
     "devices",
     "usage",
+    "system",
 ];
 
 /// `wanted` (`page-order`) made whole (pageOrder.js's `pageOrder`): names Isle doesn't know and repeats dropped, and
@@ -618,6 +635,7 @@ mod tests {
                 "apps",
                 "devices",
                 "usage",
+                "system",
                 "music",
                 "notifications",
                 "focus",
@@ -686,6 +704,10 @@ mod tests {
         // From before the focus hint: not said yet.
         assert!(!Settings::parse(r#"{"focus_dnd": true}"#).focus_dnd_hinted);
         // From before AM/PM could be left out: shown, as it always was.
+        assert!(Settings::parse("{}").clock_format == ClockFormat::TwentyFour);
+        assert!(Settings::parse("{}").system_card_look == SystemCard::Tiles);
+        let kept = Settings::parse(r#"{"clock_format": "windows"}"#);
+        assert!(kept.clock_format == ClockFormat::Windows);
         let settings = Settings::parse(r#"{"clock_format": "12h"}"#);
         assert!(settings.clock_format == ClockFormat::Twelve && settings.show_am_pm);
         let settings = Settings::parse(r#"{"clock_format": "12h", "show_am_pm": false}"#);

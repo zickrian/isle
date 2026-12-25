@@ -22,6 +22,18 @@ export function blendsWithBar({theme, colors, light = false, opacity = 0, backgr
         background.red === 0 && background.green === 0 && background.blue === 0;
 }
 
+/** Whether `actor` ({x, y, width, height}), one of the shell's own, is a bar along the top of `monitor`. */
+export function isTopBar({x, y, width, height}, monitor) {
+    return x >= monitor.x && x + width <= monitor.x + monitor.width && width > monitor.width / 2 &&
+        Math.abs(y - monitor.y) <= height && height > 0 && height < monitor.height / 8;
+}
+
+/** Whether a clock with its `centre` there has the island over it, `island` px wide in the middle of `monitor`: one
+ * its extension keeps at the bar's left or right does not. */
+export function clockUnderIsland({centre, monitor, island}) {
+    return Math.abs(centre - monitor.x - monitor.width / 2) < island;
+}
+
 /** The width to keep in the bar's centre box for the island, `island` px wide with its shoulders, when the box's
  * other items (another extension's) take `before` px left of that room and `after` px right of it. */
 export function centreRoom(island, before, after) {

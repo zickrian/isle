@@ -2,6 +2,9 @@
 // Copyright (C) 2026 zickrian
 
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+
+import {diskShare} from './systemTileRules.js';
 
 export const MIN_INTERVAL = 1;
 export const MAX_INTERVAL = 10;
@@ -323,6 +326,22 @@ export function readTextAsync(path, cancellable = null) {
             try {
                 const [, contents] = file.load_contents_finish(result);
                 resolve(new TextDecoder().decode(contents));
+            } catch {
+                resolve(null);
+            }
+        });
+    });
+}
+
+/** How full the disk holding `path` is (0..1, see `diskShare`), read off the main loop; null when it does not tell. */
+export function readDiskAsync(path, cancellable = null) {
+    return new Promise(resolve => {
+        const [used, free] = ['filesystem::used', 'filesystem::free'];
+        Gio.File.new_for_path(path).query_filesystem_info_async(`${used},${free}`, GLib.PRIORITY_DEFAULT, cancellable, (file, result) => {
+            try {
+                const info = file.query_filesystem_info_finish(result);
+                const bytes = name => info.has_attribute(name) ? info.get_attribute_uint64(name) : null;
+                resolve(diskShare(bytes(used), bytes(free)));
             } catch {
                 resolve(null);
             }

@@ -14,7 +14,7 @@ import * as Monitor from '../systemMonitor.js';
 import {Page} from './page.js';
 
 const SETTINGS_KEYS = ['system-enabled', 'system-cpu', 'system-gpu', 'system-memory', 'system-network', 'system-network-graph',
-    'system-interval'];
+    'system-interval', 'system-card-look'];
 const SAMPLE = 'system-sample';
 /** The first two samples come this close (ms): a rate needs two, and a dash for a whole interval reads as broken. */
 const FIRST_GAP_MS = 500;
@@ -23,6 +23,8 @@ const FIRST_GAP_MS = 500;
 const SETTLE_MS = 300;
 /** What a card's graph spans (µs): the last minute. The network's busiest sample in it sets its scale. */
 const GRAPH_SPAN = 60e6;
+/** A metric not read yet, as Home's card shows it (see `SystemPage.reading`). */
+const UNREAD = {share: 0, text: '—', missing: false};
 /** Each card's name and its graph's colour on black. */
 const CARDS = {
     cpu: ['CPU', [0.04, 0.52, 1]],
@@ -187,6 +189,7 @@ class SystemCard extends St.BoxLayout {
     _init(name, color) {
         super._init({...VERTICAL, style_class: 'isle-system-card', x_expand: true, y_expand: true});
         this._unavailable = false;
+        this._missing = false;
         this._level = 0;
         /** Whether it has shown a reading: on the page's next showing it stays until the new one, not a dash. */
         this.live = false;
@@ -201,9 +204,10 @@ class SystemCard extends St.BoxLayout {
     }
 
     /** Shows `share` (0..1) as `text`, with the quieter `detail` under it (in `detailLevel`'s colour when given);
-     * `unavailable` dims the card. */
-    setLevel(share, text, {detail = '', detailLevel = null, unavailable = false} = {}) {
+     * `unavailable` dims the card, `missing` with nothing on this computer to read it from. */
+    setLevel(share, text, {detail = '', detailLevel = null, missing = false, unavailable = missing} = {}) {
         this._level = share;
+        this._missing = missing;
         this.live = !unavailable;
         if (this._value.text !== text)
             this._value.text = text;
@@ -231,9 +235,9 @@ class SystemCard extends St.BoxLayout {
         this._graph.visible = shown;
     }
 
-    /** What it shows now, for Home's card: `{share, text, unavailable}`. */
+    /** What it shows now, for Home's card (see `SystemPage.reading`). */
     get reading() {
-        return {share: this._level, text: this._value.text, unavailable: this._unavailable};
+        return {share: this._level, text: this._value.text, missing: this._missing};
     }
 });
 
@@ -257,10 +261,12 @@ export const SystemPage = GObject.registerClass({
         this._running = false;
         /** Last successful CPU and network samples, and the clocks they were taken at. */
         this._previous = {cpu: null, net: null, gpuIdle: null, mono: null, wall: null};
-        /** Each card's samples of the last minute, `[at, ...values]` (µs, monotonic), and when the last came: kept
-         * between showings, so a graph reopens as it was and carries on. */
+        /** Each card's samples of the last minute, `[at, ...values]` (µs, monotonic): kept between showings, so a
+         * graph reopens as it was and carries on. */
         this._history = {cpu: [], memory: [], gpu: [], network: []};
-        this._historyAt = 0;
+        /** The processor's temperature (°C) when last read, and the disk's reading, which only Home's tiles show. */
+        this._degrees = null;
+        this._disk = UNREAD;
         /** How the GPU's use is read, once found (see `_probeGpu`); `probed` stops rescanning once nothing is. */
         this._gpu = {source: null, probed: false};
         /** The processor's temperature file, once found; `probed` likewise. */
@@ -314,12 +320,13 @@ export const SystemPage = GObject.registerClass({
         this.add_child(stack);
     }
 
-    /** Every graph's samples dropped: each starts its minute afresh. */
-    _forget() {
-        this._history = {cpu: [], memory: [], gpu: [], network: []};
-        this._historyAt = 0;
-        for (const name of Object.keys(this._rows ?? {}))
-            this._plot(name);
+    /** The samples of `names`' graphs dropped: each starts its minute afresh. */
+    _forget(names = Object.keys(this._history)) {
+        for (const name of names) {
+            this._history[name] = [];
+            if (this._rows)
+                this._plot(name);
+        }
     }
 
     /** Adds `values` (shares, or the network's rates) taken at `at` to `name`'s minute; none, for a sample without a
@@ -332,7 +339,6 @@ export const SystemPage = GObject.registerClass({
             history.push([at, ...values]);
             while (history[0][0] < at - GRAPH_SPAN)
                 history.shift();
-            this._historyAt = at;
         }
         this._plot(name);
     }
@@ -352,6 +358,7 @@ export const SystemPage = GObject.registerClass({
     _readSettings() {
         this._enabled = this._settings.get_boolean('system-enabled');
         this._graphs = this._settings.get_boolean('system-network-graph');
+        this._tiles = this._settings.get_string('system-card-look') === 'tiles';
         this._flags = {
             cpu: this._settings.get_boolean('system-cpu'),
             gpu: this._settings.get_boolean('system-gpu'),
@@ -373,9 +380,25 @@ export const SystemPage = GObject.registerClass({
         this._syncCollection();
     }
 
-    /** The latest reading of `name` ('cpu', 'memory'), or null while it is switched off in Settings. */
+    /** The latest reading of `name` ('cpu', 'memory', 'gpu', 'disk'), `{share, text, missing}`, `missing` when nothing
+     * on this computer tells it; null while it is switched off in Settings. The processor's has its temperature too
+     * (`degrees`, or null). */
     reading(name) {
-        return this._flags[name] && this._rows ? this._rows[name].reading : null;
+        if (name === 'disk')
+            return this._disk;
+        if (!this._flags[name])
+            return null;
+        const reading = this._rows?.[name].reading ?? UNREAD;
+        return name === 'cpu' ? {...reading, degrees: this._degrees} : reading;
+    }
+
+    /** What a sample reads: the page's own metrics; while Home shows its card instead, the GPU (which may take running
+     * a program) and the temperature only for its tiles, and the disk, which nothing else shows. */
+    _reads() {
+        const {cpu, memory, gpu, network} = this._flags;
+        const tiles = this._tiles && !this.active;
+        const all = this.active || tiles;
+        return {cpu, memory, network, gpu: gpu && all, temperature: cpu && all, disk: tiles};
     }
 
     _hasMetrics() {
@@ -427,7 +450,8 @@ export const SystemPage = GObject.registerClass({
     _syncCollection() {
         if (this._destroyed)
             return;
-        const wanted = this._enabled && (this.active || this._homeShown) && !this.hidden && this._hasMetrics();
+        const wanted = this._enabled && (this.active || this._homeShown) && !this.hidden &&
+            Object.values(this._reads()).some(Boolean);
         if (!wanted) {
             this._stopCollection();
             return;
@@ -441,10 +465,10 @@ export const SystemPage = GObject.registerClass({
         this._session++;
         this._running = true;
         this._previous = {cpu: null, net: null, gpuIdle: null, mono: null, wall: null};
-        // Away longer than the graph spans, its line is no longer the last minute: start it afresh, before the page
-        // shows, rather than show the old line and then cut it to one point.
-        if (GLib.get_monotonic_time() - this._historyAt > GRAPH_SPAN)
-            this._forget();
+        // Not sampled for longer than the graph spans, its line is no longer the last minute: start it afresh, before
+        // the page shows, rather than show the old line and then cut it to one point.
+        const oldest = GLib.get_monotonic_time() - GRAPH_SPAN;
+        this._forget(Object.keys(this._history).filter(name => !(this._history[name].at(-1)?.[0] >= oldest)));
         // What was not found last time may be there now (a driver loaded, a card plugged in).
         if (!this._gpu.source)
             this._gpu.probed = false;
@@ -482,26 +506,27 @@ export const SystemPage = GObject.registerClass({
         const io = new Gio.Cancellable();
         this._io = io;
         // Settings may change while the reads are in flight: this sample keeps the switches it started with.
-        const flags = {...this._flags};
+        const reads = this._reads();
 
         let results;
         try {
             results = await Promise.all([
-                flags.cpu ? Monitor.readTextAsync('/proc/stat', io) : null,
-                flags.memory ? Monitor.readTextAsync('/proc/meminfo', io) : null,
-                flags.network ? Monitor.readTextAsync('/proc/net/dev', io) : null,
-                flags.gpu ? this._readGpu(io) : null,
-                flags.cpu ? this._readTemperature(io) : null,
+                reads.cpu ? Monitor.readTextAsync('/proc/stat', io) : null,
+                reads.memory ? Monitor.readTextAsync('/proc/meminfo', io) : null,
+                reads.network ? Monitor.readTextAsync('/proc/net/dev', io) : null,
+                reads.gpu ? this._readGpu(io) : null,
+                reads.temperature ? this._readTemperature(io) : null,
+                reads.disk ? Monitor.readDiskAsync(GLib.get_home_dir(), io) : null,
             ]);
         } catch {
-            results = [null, null, null, null, null];
+            results = [null, null, null, null, null, null];
         }
         if (session !== this._session || !this._running || io.is_cancelled())
             return;
         if (this._io === io)
             this._io = null;
 
-        const [statText, memText, netText, gpu, degrees] = results;
+        const [statText, memText, netText, gpu, degrees, disk] = results;
         const previous = this._previous;
         const seconds = previous.mono === null ? 0 : (startedMono - previous.mono) / 1e6;
         const wallSeconds = previous.wall === null ? 0 : (startedWall - previous.wall) / 1e6;
@@ -511,7 +536,12 @@ export const SystemPage = GObject.registerClass({
         const reliable = !first &&
             Monitor.ratesReliable(seconds, wallSeconds, this._interval);
 
-        if (flags.cpu) {
+        if (reads.temperature)
+            this._degrees = degrees;
+        if (reads.disk)
+            this._disk = disk === null ? {...UNREAD, missing: true} : {share: disk, text: `${Math.round(disk * 100)}%`, missing: false};
+
+        if (reads.cpu) {
             const cpu = Monitor.parseCpuStat(statText);
             let usage = null;
             if (!cpu) {
@@ -522,43 +552,44 @@ export const SystemPage = GObject.registerClass({
                 this._previous.cpu = cpu;
             }
             const cores = GLib.get_num_processors();
-            const heat = `${cores} ${cores === 1 ? 'core' : 'cores'}${degrees ? ` · ${degrees} °C` : ''}`;
-            const heatLevel = degrees ? Monitor.temperatureLevel(degrees) : null;
+            const heat = `${cores} ${cores === 1 ? 'core' : 'cores'}${this._degrees ? ` · ${this._degrees} °C` : ''}`;
+            const heatLevel = this._degrees ? Monitor.temperatureLevel(this._degrees) : null;
             if (usage !== null) {
                 this._rows.cpu.setLevel(usage / 100, `${Math.round(usage)}%`, {detail: heat, detailLevel: heatLevel});
                 this._record('cpu', startedMono, [usage / 100]);
             } else if (!cpu || !keeps(this._rows.cpu)) {
-                this._rows.cpu.setLevel(0, '—', {detail: cpu ? heat : 'Not available', detailLevel: cpu ? heatLevel : null, unavailable: true});
+                this._rows.cpu.setLevel(0, '—', {detail: cpu ? heat : 'Not available', detailLevel: cpu ? heatLevel : null,
+                    missing: !cpu, unavailable: true});
                 if (!cpu)
                     this._record('cpu', startedMono, null);
             }
         }
 
-        if (flags.memory) {
+        if (reads.memory) {
             const memory = Monitor.parseMeminfo(memText);
             if (memory) {
                 const amount = Monitor.formatBytesOf(memory.usedKb * 1024, memory.totalKb * 1024).replace(' / ', ' of ');
                 this._rows.memory.setLevel(memory.share, `${Math.round(memory.share * 100)}%`, {detail: amount});
                 this._record('memory', startedMono, [memory.share]);
             } else {
-                this._rows.memory.setLevel(0, '—', {detail: 'Not available', unavailable: true});
+                this._rows.memory.setLevel(0, '—', {detail: 'Not available', missing: true});
                 this._record('memory', startedMono, null);
             }
         }
 
-        if (flags.gpu) {
+        if (reads.gpu) {
             if (gpu?.status === 'ok') {
                 this._rows.gpu.setLevel(gpu.percent / 100, `${gpu.percent}%`);
                 this._record('gpu', startedMono, [gpu.percent / 100]);
             } else if (gpu?.status !== 'waiting') {
-                this._rows.gpu.setLevel(0, '—', {detail: gpu?.status === 'unsupported' ? 'Not supported' : 'Not available', unavailable: true});
+                this._rows.gpu.setLevel(0, '—', {detail: gpu?.status === 'unsupported' ? 'Not supported' : 'Not available', missing: true});
                 this._record('gpu', startedMono, null);
             } else if (!keeps(this._rows.gpu)) {
                 this._rows.gpu.setLevel(0, '—', {unavailable: true});
             }
         }
 
-        if (flags.network) {
+        if (reads.network) {
             const interfaces = Monitor.parseNetDev(netText);
             let rate = null;
             if (interfaces.size > 0) {

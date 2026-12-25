@@ -18,12 +18,15 @@ import {MonthGrid, startOfDay} from '../monthGrid.js';
 import {showsClosed} from '../playback.js';
 import {notificationIcon, plainBody} from '../notifications.js';
 import {shownText} from '../notificationRules.js';
-import {BatteryPill, Lines, Ring, deviceIcon, icon, iconButton, label, setButtonIcon, wrapLines} from '../widgets.js';
+import {TILES} from '../systemTileRules.js';
+import {BatteryPill, Lines, Ring, deviceIcon, icon, iconButton, label, pressable, setButtonIcon,
+    wrapLines} from '../widgets.js';
 import {notificationBadge} from './notifications.js';
 import {Page} from './page.js';
 import {DEFAULT_STATE, remainingMs} from './timer.js';
 import {Bar, mark} from './usage.js';
 import {Meter} from './system.js';
+import {SystemTiles} from './systemTiles.js';
 
 /** The timer card's ring (CSS px), on Standard and Large: with its buttons under it, as tall as the card's inside. */
 const RING = {standard: 70, large: 106};
@@ -318,8 +321,8 @@ export const HomePage = GObject.registerClass({
             parts.body.y_expand = true;
             child.add_child(parts.body);
         }
-        card.actor = new St.Button({style_class: `isle-home-card isle-home-card-${name}`, child, can_focus: true,
-            accessible_name: TABS[name].label, x_expand: false, y_expand: true});
+        card.actor = pressable(new St.Button({style_class: `isle-home-card isle-home-card-${name}`, child, can_focus: true,
+            accessible_name: TABS[name].label, x_expand: false, y_expand: true}), {dims: true});
         card.actor.connect('clicked', () => this.emit('open-page', name));
         // Its page changed out of sight: Home is laid out ahead again too, before it next shows.
         const cold = page.connect('cold', () => this.markCold());
@@ -468,7 +471,7 @@ export const HomePage = GObject.registerClass({
     }
 
     _remindersCard() {
-        const count = label('', 'isle-home-count isle-home-count-reminders');
+        const count = label('', 'isle-home-count isle-home-count-reminders', {y_align: Clutter.ActorAlign.START});
         const rows = new St.BoxLayout({...VERTICAL, style_class: 'isle-home-rows'});
         const more = label('', 'isle-home-more');
         const none = this._quiet('reminders');
@@ -547,6 +550,8 @@ export const HomePage = GObject.registerClass({
                     dot.set_pivot_point(0.5, 0.5);
                     const check = new St.Button({style_class: 'isle-reminder-check', child: dot,
                         accessible_name: `Mark “${task.title}” as done`, can_focus: true, y_align: Clutter.ActorAlign.START});
+                    // Level with the first line of its title, without a taller row: the card has no pixel over.
+                    check.translation_y = px(-2);
                     const row = new St.BoxLayout({style_class: 'isle-home-reminder'});
                     row.add_child(check);
                     // On up to two lines, as many reminders as the card holds whole; the strike lies over them.
@@ -582,7 +587,7 @@ export const HomePage = GObject.registerClass({
     }
 
     _notificationsCard() {
-        const count = label('', 'isle-home-count isle-home-count-news');
+        const count = label('', 'isle-home-count isle-home-count-news', {y_align: Clutter.ActorAlign.START});
         const rows = new St.BoxLayout({...VERTICAL, style_class: 'isle-home-rows isle-home-news-rows'});
         const none = this._quiet('notifications', 'No notifications');
         const body = new St.BoxLayout({...VERTICAL});
@@ -659,10 +664,24 @@ export const HomePage = GObject.registerClass({
             meters.add_child(box);
             return {name, box, value, meter};
         });
+        // Settings' other look, built once asked for.
+        let tiles = null;
         const none = this._quiet('system', 'CPU and memory are off');
         body.add_child(meters);
         body.add_child(none);
         const update = () => {
+            const tiled = this._settings.get_string('system-card-look') === 'tiles';
+            if (tiled && !tiles) {
+                tiles = new SystemTiles();
+                body.add_child(tiles);
+            }
+            if (tiles)
+                tiles.visible = tiled && tiles.update(Object.fromEntries(TILES.map(([name]) => [name, page.reading(name)])), this._large);
+            if (tiled) {
+                none.visible = !tiles.visible;
+                meters.visible = false;
+                return;
+            }
             for (const {name, box, value, meter} of parts) {
                 const reading = page.reading(name);
                 box.visible = reading !== null;
@@ -677,6 +696,7 @@ export const HomePage = GObject.registerClass({
         // The System page's own samples, read for Home while it shows (see `SystemPage.homeShown`).
         const start = () => {
             this._hold(page, page.connect('sampled', update));
+            this._hold(this._settings, this._settings.connect('changed::system-card-look', update));
             page.homeShown = true;
         };
         return {body, update, start, stop: () => (page.homeShown = false)};

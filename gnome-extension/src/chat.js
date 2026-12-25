@@ -14,7 +14,7 @@ import {copiedText, cutMessage} from './actionRules.js';
 import {BotIcon} from './botIcon.js';
 import {VERTICAL, iconSize, onUiScale, px} from './compat.js';
 import * as Format from './format.js';
-import {Picture, icon, iconButton, playMotion, slideBy, wrapLines} from './widgets.js';
+import {Picture, icon, iconButton, playMotion, pressable, slideBy, tap, wrapLines} from './widgets.js';
 
 /** The little face beside its answers, in CSS pixels (see `px`). */
 const FACE_SIZE = 18;
@@ -115,7 +115,7 @@ function copyButton(child, command, copied) {
         copy(command());
         copied();
     });
-    return button;
+    return pressable(button, {dims: true});
 }
 
 /** m:ss for an elapsed time in seconds. */
@@ -261,7 +261,7 @@ function keyButton(text, key, styleClass, onClick) {
     button.connect('clicked', () => onClick());
     button.cap = cap;
     button.label_actor = name;
-    return button;
+    return pressable(button);
 }
 
 // The card for one command, set straight on the pill. Waiting: why, the coloured command, one risk, Deny and Run;
@@ -471,15 +471,9 @@ export const CommandCard = GObject.registerClass({
         // An Enter or a click meant for something else never answers a card that just showed.
         if (this._state !== 'waiting' || GLib.get_monotonic_time() - this._waitingSince < ARMED_AFTER_MS * 1000)
             return;
-        const button = run ? this._run : this._deny;
-        if (St.Settings.get().enable_animations) {
-            button.set_pivot_point(0.5, 0.5);
-            button.ease({scale_x: 0.92, scale_y: 0.92, duration: 80, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                onComplete: () => !this._destroyed && button.ease({scale_x: 1, scale_y: 1, duration: 240,
-                    mode: Clutter.AnimationMode.EASE_OUT_BACK})});
-            if (!run)
-                playMotion(this, 'shake');
-        }
+        tap(run ? this._run : this._deny);
+        if (!run)
+            playMotion(this, 'shake');
         this.emit('decided', run);
     }
 });

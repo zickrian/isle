@@ -28,6 +28,7 @@ import {
     parseMeminfo,
     parseNetDev,
     ratesReliable,
+    readDiskAsync,
     readTextAsync,
 } from '../../gnome-extension/src/systemMonitor.js';
 
@@ -219,6 +220,9 @@ check('missing file', await readTextAsync(testFile + '.missing'), null);
 const cancelled = new Gio.Cancellable();
 cancelled.cancel();
 check('cancelled file read', await readTextAsync(testFile, cancelled), null);
+const disk = await readDiskAsync('/');
+check('how full a disk is', disk > 0 && disk <= 1, true);
+check('disk of a missing path', await readDiskAsync(testFile + '.missing'), null);
 
 if (failures)
     imports.system.exit(1);

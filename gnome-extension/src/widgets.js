@@ -12,10 +12,10 @@ import Pango from 'gi://Pango';
 import PangoCairo from 'gi://PangoCairo';
 import St from 'gi://St';
 
-import {cssLength, displayScale, iconSize, onUiScale, px, uiScale} from './compat.js';
+import {cssLength, displayScale, eventActor, iconSize, onUiScale, px, uiScale} from './compat.js';
 import {BATTERY_COLORS, BATTERY_OUTLINE, batteryGeometry, batteryName, batteryState, boltPath, boltWidth, shownPercent}
     from './batteryRules.js';
-import {paced} from './motion.js';
+import {PRESS_DIM, SWAP_SCALE, TOUCH, glides, paced, pressScale} from './motion.js';
 import {backgroundScale} from './pictureRules.js';
 import * as Theme from './theme.js';
 import {barLevels, loudestOf, waveLevel} from './cavaCore.js';
@@ -255,6 +255,80 @@ export function fence(box) {
     return end;
 }
 
+/** A `TOUCH` motion as `ease` takes it. */
+export function timed({ms, curve}) {
+    return {duration: ms, mode: Clutter.AnimationMode[curve]};
+}
+
+/** Whether motion is wanted on `actor` now: it is on screen, and the system's animations are on. */
+export function moves(actor) {
+    return actor.mapped && St.Settings.get().enable_animations;
+}
+
+/** Whether something holds `button` down: the pointer over it, a finger or a key. St's own :active, as its `pressed`
+ * leaves out the keys (GNOME 49 and later). */
+const held = button => button.has_style_pseudo_class('active');
+
+/** Has `button` answer a press: what it holds draws in a little, or with `dims` (a row, a card) only dims, and comes
+ * back as it is let go or left. Its own size, where it is hit, stays. */
+export function pressable(button, {dims = false} = {}) {
+    let down = false;
+    button.connect('notify::pseudo-class', () => {
+        if (held(button) === down)
+            return;
+        down = !down;
+        // GNOME 49 and later press a card with the button in it: that one answers alone.
+        if (down && !(dims && pressedWithin(button)))
+            dip(button, dims);
+        else if (!down && !button._isleDip)
+            rise(button.child, dims);
+    });
+    return button;
+}
+
+/** Presses `button` for a key that isn't its own (Enter on a card): down and back, unless it is answering one now. */
+export function tap(button) {
+    if (restsAt(button.child, 'scale_x', 1))
+        dip(button, false);
+}
+
+/** Whether the press under way is on a button inside `button`. */
+function pressedWithin(button) {
+    const event = Clutter.get_current_event();
+    let actor = event ? eventActor(event) : null;
+    while (actor && actor !== button && !(actor instanceof St.Button))
+        actor = actor.get_parent();
+    return Boolean(actor) && actor !== button;
+}
+
+/** What `button` holds goes down, all the way even for the shortest click, then back once nothing holds it. */
+function dip(button, dims) {
+    const {child} = button;
+    if (!child || !moves(child))
+        return;
+    const scale = pressScale(Math.max(child.width, child.height) / uiScale());
+    child.set_pivot_point(0.5, 0.5);
+    const now = button._isleDip = {};
+    child.ease({
+        ...dims ? {opacity: PRESS_DIM} : {scale_x: scale, scale_y: scale},
+        ...timed(TOUCH.press),
+        // Not finished: another motion took it over, or it is gone.
+        onStopped: finished => {
+            if (button._isleDip === now)
+                button._isleDip = null;
+            if (finished && !held(button))
+                rise(child, dims);
+        },
+    });
+}
+
+/** Back to its full size or strength from wherever a press left it. */
+function rise(child, dims) {
+    const [property, full] = dims ? ['opacity', 255] : ['scale_x', 1];
+    if (child && !restsAt(child, property, full))
+        child.ease({...dims ? {opacity: 255} : {scale_x: 1, scale_y: 1}, ...timed(TOUCH.release)});
+}
+
 /** A round icon button. */
 export function iconButton(iconName, styleClass, onClick, {size = 16, accessibleName = ''} = {}) {
     const button = new St.Button({
@@ -265,7 +339,7 @@ export function iconButton(iconName, styleClass, onClick, {size = 16, accessible
         y_align: Clutter.ActorAlign.CENTER,
     });
     button.connect('clicked', () => onClick());
-    return button;
+    return pressable(button);
 }
 
 /** The gear's icon in the open island's header, in CSS pixels (expanded.js). */
@@ -345,7 +419,7 @@ export function pillButton(text, styleClass, onClick) {
         y_align: Clutter.ActorAlign.CENTER,
     });
     button.connect('clicked', () => onClick());
-    return button;
+    return pressable(button);
 }
 
 /** Lays its children out in a row at their natural sizes, going on to a line below where the next would not
@@ -425,12 +499,72 @@ export function setEnabled(button, enabled) {
 
 /** Whether `actor`'s `property` is `value`, with no ease under way: Clutter would still run one to it. */
 export function restsAt(actor, property, value) {
-    return actor[property] === value && !actor.get_transition(property);
+    return actor[property] === value && !actor.get_transition(property.replaceAll('_', '-'));
 }
 
-/** Sets an icon button's icon. */
-export function setButtonIcon(button, iconName) {
-    button.child.gicon = icon(iconName);
+/** Sets an icon button's icon, as `swapIcon` does. */
+export function setButtonIcon(button, iconName, options) {
+    swapIcon(button.child, icon(iconName), options);
+}
+
+/** Has `sign` (an St.Icon at full strength) show `gicon`: on screen the old one draws in and fades, then the new one
+ * comes the same way. One icon throughout, so however fast it is changed it never shows two, and ends on the last.
+ * `still` for one that only fills in or empties a little: changed in place. */
+export function swapIcon(sign, gicon, {still = false} = {}) {
+    const same = (one, other) => one === other || Boolean(one && other?.equal(one));
+    if (same(sign._isleNext ?? sign.gicon, gicon))
+        return;
+    if (!moves(sign)) {
+        sign._isleNext = null;
+        sign.remove_all_transitions();
+        sign.set({gicon, opacity: 255, scale_x: 1, scale_y: 1});
+        return;
+    }
+    if (sign._isleNext) {
+        // Going already, it takes whichever is newest once it is gone.
+        sign._isleNext = gicon;
+        return;
+    }
+    if (still) {
+        sign.gicon = gicon;
+        return;
+    }
+    sign._isleNext = gicon;
+    sign.set_pivot_point(0.5, 0.5);
+    sign.ease({
+        // The opacity first: its end is the one waited for, as a press may take the scale over.
+        opacity: 0,
+        scale_x: SWAP_SCALE,
+        scale_y: SWAP_SCALE,
+        ...timed(TOUCH.iconOut),
+        onStopped: () => {
+            const next = sign._isleNext;
+            sign._isleNext = null;
+            // Put straight to its icon above, or going with the page.
+            if (!next || !sign.get_stage())
+                return;
+            const picture = sign.get_first_child();
+            const back = same(sign.gicon, next);
+            sign.gicon = next;
+            if (back || sign.get_first_child() !== picture) {
+                popIn(sign);
+                return;
+            }
+            // Read from its file the first time: St keeps the old picture until then.
+            const read = sign.connect('child-added', () => {
+                sign.disconnect(read);
+                if (!sign._isleNext)
+                    popIn(sign);
+            });
+        },
+    });
+}
+
+/** Brings `actor` in, small and faint at first. */
+export function popIn(actor, scale = SWAP_SCALE) {
+    actor.set_pivot_point(0.5, 0.5);
+    actor.set({opacity: 0, scale_x: scale, scale_y: scale});
+    actor.ease({opacity: 255, scale_x: 1, scale_y: 1, ...timed(TOUCH.iconIn)});
 }
 
 /** Any wheel or touchpad direction moves `scroll`'s row sideways while it overflows; for its 'scroll-event'. */
@@ -1382,6 +1516,45 @@ export function easeTo(actor, props, duration, mode = Clutter.AnimationMode.EASE
     actor.restore_easing_state();
 }
 
+/** Shows or hides `actor` (a badge, a dot) softly, where it is. */
+export function reveal(actor, shown) {
+    if (shown === Boolean(actor._isleRevealed))
+        return;
+    actor._isleRevealed = shown;
+    if (shown) {
+        const hidden = !actor.visible;
+        actor.show();
+        if (hidden)
+            actor.opacity = 0;
+    }
+    actor.ease({opacity: shown ? 255 : 0, ...timed(TOUCH.appear), onComplete: () => (actor.visible = shown)});
+}
+
+/** Runs `change` on `box`'s children, then has each that was there slide over from where it stood and each new one
+ * fade in. One layout, whenever `change` would have had it; the rest moves by transform. `keyOf` tells a child made
+ * again for the same thing, which stays put or fades in. */
+export function reflow(box, change, keyOf = child => child) {
+    const shown = () => box.get_children().filter(child => child.visible);
+    if (!moves(box)) {
+        change();
+        return;
+    }
+    const before = new Map(shown().map(child => [keyOf(child), {child, x: child.allocation.x1}]));
+    change();
+    for (const child of shown()) {
+        const was = before.get(keyOf(child));
+        // Asked for its box, it is laid out now.
+        const {x1} = child.get_allocation_box();
+        if (was?.child === child) {
+            if (was.x !== x1)
+                slideBy(child, 'x', Math.round(was.x + child.translation_x - x1), 0, {duration: TOUCH.move.ms});
+        } else if (was?.x !== x1) {
+            child.opacity = 0;
+            child.ease({opacity: 255, ...timed(TOUCH.appear)});
+        }
+    }
+}
+
 /** Slides `actor` along `axis` ('x' or 'y') from `from` to `to` px, in whole pixels: between two pixels a picture
  * or text is resampled and shivers. `onDone` runs on arrival; a later slide on the same axis takes over. */
 export function slideBy(actor, axis, from, to, {delay = 0, duration = 0, onDone = null} = {}) {
@@ -1680,6 +1853,11 @@ export const Slider = GObject.registerClass({
         this.add_child(this._fill);
         this.add_child(this._knob);
         this._value = 0;
+        /** The value drawn: on its way to `_value` while it glides there. */
+        this._drawn = 0;
+        this._glide = null;
+        this._shownAt = 0;
+        this.connect('notify::mapped', () => (this._shownAt = GLib.get_monotonic_time()));
         /** The fill's width last laid out, in whole pixels, and the width it was out of. */
         this._filled = null;
         this._width = 0;
@@ -1689,6 +1867,7 @@ export const Slider = GObject.registerClass({
         this.connect('destroy', () => {
             this._grab?.dismiss();
             this._grab = null;
+            this._glide?.stop();
         });
     }
 
@@ -1702,14 +1881,41 @@ export const Slider = GObject.registerClass({
         return [0, 0];
     }
 
-    /** Sets the value from outside; ignored while the user is dragging. */
+    /** Sets the value from outside, gliding there when it is a jump; ignored while the user is dragging. */
     set value(value) {
         if (this._grab)
             return;
         this._value = Math.min(1, Math.max(0, value || 0));
-        // Laid out again only when the fill moves a pixel, not on each tick of a playing song.
-        if (Math.round(this._width * this._value) !== this._filled)
+        const shownFor = (GLib.get_monotonic_time() - this._shownAt) / 1000;
+        if (moves(this) && glides(this._width * (this._value - this._drawn), shownFor))
+            this._glideThere();
+        else if (!this._glide)
+            this._draw(this._value);
+    }
+
+    /** Glides to the value from where it is drawn: a layout a frame of the slider alone, as a drag's. */
+    _glideThere() {
+        this._glide?.stop();
+        const from = this._drawn;
+        const glide = this._glide = new Clutter.Timeline({actor: this, duration: TOUCH.move.ms,
+            progress_mode: Clutter.AnimationMode[TOUCH.move.curve]});
+        glide.connect('new-frame', () => this._draw(from + (this._value - from) * glide.get_progress()));
+        glide.connect('stopped', () => (this._glide = null));
+        glide.start();
+    }
+
+    /** Draws `value`: laid out again only when the fill moves a pixel, not on each tick of a playing song. */
+    _draw(value) {
+        this._drawn = value;
+        if (Math.round(this._width * value) !== this._filled)
             this.queue_relayout();
+    }
+
+    /** Goes to `value` at once: the user's own hand. */
+    _put(value) {
+        this._glide?.stop();
+        this._value = this._drawn = Math.min(1, Math.max(0, value));
+        this.queue_relayout();
     }
 
     /** The music's levels (0..1 each, from cava) to draw the played part as a wave with, or null for the plain
@@ -1746,7 +1952,7 @@ export const Slider = GObject.registerClass({
     _drawWave(area) {
         const cr = area.get_context();
         const [width, height] = area.get_surface_size();
-        const played = Math.round(width * this._value);
+        const played = Math.round(width * this._drawn);
         const line = px(4);
         if (played > 0 && this._levels) {
             const color = area.get_theme_node().get_foreground_color();
@@ -1797,7 +2003,7 @@ export const Slider = GObject.registerClass({
         const trackHeight = px(4);
         const y = Math.round((height - trackHeight) / 2);
         this._width = width;
-        this._filled = Math.round(width * this._value);
+        this._filled = Math.round(width * this._drawn);
         allocateAt(this._track, 0, y, width, trackHeight);
         allocateAt(this._fill, 0, y, this._filled, trackHeight);
         if (this._wave) {
@@ -1805,16 +2011,14 @@ export const Slider = GObject.registerClass({
             this._wave.queue_repaint();
         }
         const knob = px(12);
-        allocateAt(this._knob, Math.round(width * this._value - knob / 2), Math.round((height - knob) / 2), knob, knob);
+        allocateAt(this._knob, Math.round(width * this._drawn - knob / 2), Math.round((height - knob) / 2), knob, knob);
     }
 
     /** Sets the value under the pointer and emits `value-changed`. */
     _moveTo(event) {
         const [x] = event.get_coords();
         const [ok, localX] = this.transform_stage_point(x, 0);
-        if (ok)
-            this._value = Math.min(1, Math.max(0, localX / this.width));
-        this.queue_relayout();
+        this._put(ok ? localX / this.width : this._value);
         this.emit('value-changed', this._value);
     }
 
@@ -1860,8 +2064,7 @@ export const Slider = GObject.registerClass({
             delta = -event.get_scroll_delta()[1] * this._scrollStep;
         if (!delta)
             return Clutter.EVENT_STOP;
-        this._value = Math.min(1, Math.max(0, this._value + delta));
-        this.queue_relayout();
+        this._put(this._value + delta);
         this.emit('value-changed', this._value);
         this.emit('released', this._value);
         return Clutter.EVENT_STOP;

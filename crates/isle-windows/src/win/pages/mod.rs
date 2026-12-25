@@ -10,6 +10,7 @@ pub mod music;
 pub mod notifications;
 pub mod reminders;
 pub mod shelf;
+pub mod system;
 pub mod timer;
 pub mod usage;
 
@@ -26,7 +27,7 @@ use super::paint::{self, Text, color};
 use super::text::{Style, Texts};
 
 /// The pages, in Isle's own order (`page-order`'s description: home, music, notifications, focus, reminders, shelf,
-/// calendar, apps, devices, usage), with their tab's icon and name (expanded.js's TABS).
+/// calendar, apps, devices, usage, system), with their tab's icon and name (expanded.js's TABS).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     Call,
@@ -40,11 +41,12 @@ pub enum Kind {
     Apps,
     Devices,
     Usage,
+    System,
 }
 
 impl Kind {
     /// Every page, in order.
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 12] = [
         Kind::Call,
         Kind::Home,
         Kind::Music,
@@ -56,6 +58,7 @@ impl Kind {
         Kind::Apps,
         Kind::Devices,
         Kind::Usage,
+        Kind::System,
     ];
 
     /// The tab's icon: drawn in lines, filled while its page is open.
@@ -72,6 +75,7 @@ impl Kind {
             Kind::Apps => ["isle-apps", "isle-apps-fill"],
             Kind::Devices => ["isle-headphones", "isle-headphones-fill"],
             Kind::Usage => ["isle-gauge", "isle-gauge-fill"],
+            Kind::System => ["isle-laptop-symbolic", "isle-laptop-fill"],
         };
         if open { filled } else { lines }
     }
@@ -97,6 +101,7 @@ impl Kind {
             Kind::Apps => Some("apps"),
             Kind::Devices => Some("devices"),
             Kind::Usage => Some("usage"),
+            Kind::System => Some("system"),
             other => other.setting(),
         }
     }
@@ -114,6 +119,7 @@ impl Kind {
             Kind::Apps => "Apps",
             Kind::Devices => "Devices",
             Kind::Usage => "Usage",
+            Kind::System => "System",
         }
     }
 }
@@ -162,6 +168,18 @@ impl Rect {
     pub fn contains(&self, x: f64, y: f64) -> bool {
         x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
     }
+
+    /// What is drawn here is known by it (`crate::motion::Touches`).
+    pub fn spot(&self) -> crate::motion::Spot {
+        let whole = |v: f64| v.round() as i64;
+        (whole(self.x), whole(self.y), whole(self.w), whole(self.h))
+    }
+
+    /// How much of its width `over` covers (0 to 1).
+    pub fn covered(&self, over: Rect) -> f64 {
+        let shared = self.right().min(over.right()) - self.x.max(over.x);
+        (shared / self.w.max(1.0)).clamp(0.0, 1.0)
+    }
 }
 
 /// What a click on a page asks for. (The pages still being built ask nothing yet.)
@@ -200,6 +218,7 @@ pub enum Action {
 }
 
 /// What a page draws with, for one frame.
+#[derive(Clone, Copy)]
 pub struct Cx<'a> {
     pub context: &'a ID2D1DeviceContext5,
     pub graphics: &'a Graphics,
@@ -220,8 +239,8 @@ pub struct Cx<'a> {
     /// How far down it is drawn from where it is laid out (window px): the view sliding in or out as the island
     /// changes what it shows. What can be clicked moves with it.
     pub shift: f64,
-    /// The pointer's light on what it is over, as it eases in and out.
-    pub hovers: &'a RefCell<crate::motion::Hovers>,
+    /// The small motions of what is touched: the pointer's light, a press, an icon giving way to another.
+    pub touches: &'a RefCell<crate::motion::Touches>,
 }
 
 /// `a` turning into `b` as `t` goes from 0 to 1.
@@ -285,18 +304,19 @@ impl Cx<'_> {
     /// How lit `rect` is by the pointer (0 to 1): its background or border eases in and out over `length`, as
     /// GNOME's stylesheet transitions them; what is drawn over it (an icon, words) changes at once.
     pub fn hover(&self, rect: Rect, length: Duration) -> f64 {
-        let spot = (
-            rect.x.round() as i64,
-            rect.y.round() as i64,
-            rect.w.round() as i64,
-            rect.h.round() as i64,
-        );
         self.light(
-            spot,
+            rect.spot(),
             self.hovered(rect),
             length,
             crate::motion::Curve::InOutQuad,
         )
+    }
+
+    /// How far what is at `rect` is turned on (0 to 1), eased as the pointer's light on it is.
+    pub fn turned(&self, rect: Rect, on: bool) -> f64 {
+        // A spot of its own beside the light's: no rectangle is this tall.
+        let (x, y, w, h) = rect.spot();
+        self.light((x, y, w, -h), on, HOVER, crate::motion::Curve::InOutQuad)
     }
 
     /// How lit `spot` is (0 to 1), `on` or not, a change eased over `length` along `curve`: for what is kept by
@@ -308,9 +328,92 @@ impl Cx<'_> {
         length: Duration,
         curve: crate::motion::Curve,
     ) -> f64 {
-        self.hovers
+        self.touches
             .borrow_mut()
-            .amount(spot, on, length, curve, self.now)
+            .light(spot, on, length, curve, self.now)
+    }
+
+    /// Whether Windows' animation effects are off: nothing eases.
+    pub fn still(&self) -> bool {
+        self.touches.borrow().still()
+    }
+
+    /// Draws what the button at `rect` holds, `extent` pixels on its longer side: drawn in a little while it is
+    /// pressed. The button's own ground, and where it is hit, stay as they are.
+    pub fn pressed(&self, rect: Rect, extent: f64, draw: impl FnOnce()) {
+        self.pressed_by(rect.spot(), rect.middle(), extent, draw);
+    }
+
+    /// The same of a button known by `spot` rather than by where it is, about its middle (`x`, `y`).
+    pub fn pressed_by(
+        &self,
+        spot: crate::motion::Spot,
+        (x, y): (f64, f64),
+        extent: f64,
+        draw: impl FnOnce(),
+    ) {
+        let pressed = self.touches.borrow_mut().pressed(spot, self.now);
+        let scale = crate::motion::press_scale(extent / self.scale, pressed);
+        paint::scaled(self.context, x, y, scale, draw);
+    }
+
+    /// What the row, card or tile at `rect` is drawn with: fainter while it is pressed, never scaled.
+    pub fn dimmed(&self, rect: Rect) -> Self {
+        self.dimmed_by(rect.spot())
+    }
+
+    /// The same of a row known by `spot`.
+    pub fn dimmed_by(&self, spot: crate::motion::Spot) -> Self {
+        let pressed = self.touches.borrow_mut().pressed(spot, self.now);
+        Self {
+            alpha: self.alpha * crate::motion::press_dim(pressed),
+            ..*self
+        }
+    }
+
+    /// Draws the sign of the button at `rect`, `name`, centred on (`x`, `y`): with the icon and the opacity `draw` is
+    /// given, the one before giving way to it as it changes.
+    pub fn sign(
+        &self,
+        rect: Rect,
+        name: &'static str,
+        (x, y): (f64, f64),
+        draw: impl FnOnce(&'static str, f64),
+    ) {
+        let (name, shown) = self.touches.borrow_mut().sign(rect.spot(), name, self.now);
+        let scale = crate::motion::swap_scale(shown);
+        paint::scaled(self.context, x, y, scale, || draw(name, shown));
+    }
+
+    /// The icon `name` in its square `at`, at `opacity`: the one before gives way to it as it changes.
+    pub fn swapped(&self, at: Rect, name: &'static str, opacity: f64) {
+        self.sign(at, name, at.middle(), |name, shown| {
+            self.icon(name, at.x, at.y, at.w, opacity * shown);
+        });
+    }
+
+    /// Where the lit ground of the row of choices `spot` is drawn: under the one `chosen` (its number and place), or
+    /// on its way there from the last; and what to draw it with (it fades as none is chosen).
+    pub fn ground(
+        &self,
+        spot: crate::motion::Spot,
+        chosen: Option<(usize, Rect)>,
+    ) -> Option<(Self, Rect)> {
+        let chosen = chosen.map(|(which, at)| (which as i64, [at.x, at.y, at.w, at.h]));
+        let mut touches = self.touches.borrow_mut();
+        let ([x, y, w, h], lit) = touches.ground(spot, chosen, self.now)?;
+        let cx = Self {
+            alpha: self.alpha * lit,
+            ..*self
+        };
+        Some((cx, Rect::new(x, y, w, h)))
+    }
+
+    /// How far along (pixels) the slider hit at `rect` is drawn, its value `to`: gliding there as that is changed
+    /// from outside, at once under the pointer that holds it.
+    pub fn glide(&self, rect: Rect, to: f64) -> f64 {
+        let mut touches = self.touches.borrow_mut();
+        touches.glide(rect.spot(), to, self.scale, self.now)
     }
 
     /// `rect`'s background as the pointer lights it: `fill(false)` turning into `fill(true)` as it eases in, and
@@ -367,10 +470,40 @@ impl Cx<'_> {
             self.rgba([grey, grey, grey + 0.007], 1.0)
         };
         self.pill(rect, rect.h.min(rect.w) / 2.0, fill);
-        let size = self.px(icon_size);
-        let (cx, cy) = rect.middle();
-        self.icon(icon, cx - size / 2.0, cy - size / 2.0, size, 1.0);
+        self.button_icon(rect, icon, self.px(icon_size), 1.0);
         self.target(rect, action);
+    }
+
+    /// The icon in the middle of the button at `rect`, `size` pixels at `opacity`: drawn in under a press, giving way
+    /// to another as it changes.
+    pub fn button_icon(&self, rect: Rect, icon: &'static str, size: f64, opacity: f64) {
+        let (x, y) = rect.middle();
+        self.pressed(rect, size, || {
+            self.sign(rect, icon, (x, y), |icon, shown| {
+                let (left, top) = (x - size / 2.0, y - size / 2.0);
+                self.icon(icon, left, top, size, opacity * shown);
+            });
+        });
+    }
+
+    /// `word` in the middle of the button at `rect`, in `ink`: drawn in under a press.
+    pub fn button_word(&self, rect: Rect, word: &Text, ink: D2D1_COLOR_F) {
+        let (x, y) = rect.middle();
+        self.pressed(rect, word.width, || {
+            let (left, top) = (x - word.width / 2.0, y - word.height / 2.0);
+            let _ = word.draw(self.context, left, top, ink);
+        });
+    }
+
+    /// `word` of the segment at `rect`: white as far as the lit `ground` is under it or while the pointer is on it,
+    /// else `quiet`.
+    pub fn segment_word(&self, rect: Rect, word: &Text, quiet: f64, ground: Option<Rect>) {
+        let lit = if self.hovered(rect) {
+            1.0
+        } else {
+            ground.map_or(0.0, |ground| rect.covered(ground))
+        };
+        self.button_word(rect, word, self.white(quiet + (1.0 - quiet) * lit));
     }
 
     /// A flat icon button (`.isle-button-flat`): no fill until the pointer is on it; its icon at `opacity`, white
@@ -398,8 +531,6 @@ impl Cx<'_> {
                 self.white(if self.glass { 0.16 } else { 0.1 } * lit),
             );
         }
-        let size = self.px(icon_size);
-        let (cx, cy) = rect.middle();
         let opacity = if !enabled {
             opacity * 0.4
         } else if hover {
@@ -407,7 +538,7 @@ impl Cx<'_> {
         } else {
             opacity
         };
-        self.icon(icon, cx - size / 2.0, cy - size / 2.0, size, opacity);
+        self.button_icon(rect, icon, self.px(icon_size), opacity);
         if enabled {
             self.target(rect, action);
         }

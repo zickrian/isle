@@ -13,7 +13,7 @@ import {PAGE_HEIGHT} from '../expanded.js';
 import * as Format from '../format.js';
 import {roundCorners} from '../glass.js';
 import * as Theme from '../theme.js';
-import {icon, label, setEnabled} from '../widgets.js';
+import {icon, label, pressable, setEnabled, swapIcon} from '../widgets.js';
 import {Page} from './page.js';
 
 /** Sizes in CSS pixels (see `px`). */
@@ -241,14 +241,14 @@ class CallPage extends Page {
         this._available = call.active;
 
         this._preview = new WindowPreview();
-        this._previewButton = new St.Button({
+        this._previewButton = pressable(new St.Button({
             style_class: 'isle-call-preview-button',
             child: this._preview,
             can_focus: true,
             track_hover: true,
             accessible_name: 'Go to the call',
             y_align: Clutter.ActorAlign.CENTER,
-        });
+        }), {dims: true});
         this._previewButton.connect('clicked', () => this._open());
         this._previewButton.connect('notify::hover', () => (this._preview.hovered = this._previewButton.hover));
         this.add_child(this._previewButton);
@@ -302,13 +302,13 @@ class CallPage extends Page {
         const box = new St.BoxLayout({style_class: 'isle-call-control-box'});
         box.add_child(sign);
         box.add_child(text);
-        const button = new St.Button({
+        const button = pressable(new St.Button({
             style_class: `isle-call-control ${styleClass}`.trim(),
             child: box,
             can_focus: true,
             accessible_name: caption,
             y_align: Clutter.ActorAlign.CENTER,
-        });
+        }));
         button.connect('clicked', () => onClick());
         return {button, sign, text};
     }
@@ -339,7 +339,7 @@ class CallPage extends Page {
         this._kind.text = app && app !== call.name ? `${kind} · ${app}` : kind;
 
         const muted = call.muted;
-        this._mute.sign.gicon = icon(muted ? 'isle-mic-off-symbolic' : 'isle-mic-symbolic');
+        swapIcon(this._mute.sign, icon(muted ? 'isle-mic-off-symbolic' : 'isle-mic-symbolic'));
         if (muted)
             this._mute.button.add_style_pseudo_class('checked');
         else

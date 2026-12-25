@@ -4,7 +4,9 @@
 use isle_assistant::provider::Provider;
 
 use crate::clock::Seconds;
-use crate::settings::{AutoHide, ClockFormat, Look, Monitor, Settings, Shape, UsageLayout};
+use crate::settings::{
+    AutoHide, ClockFormat, Look, Monitor, Settings, Shape, SystemCard, UsageLayout,
+};
 
 /// A section on the left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,7 +50,7 @@ impl Section {
 }
 
 /// An AI plan the Usage page can show, as Settings names it (prefs.js's `usageProviders`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Plan {
     Claude,
     Codex,
@@ -98,7 +100,7 @@ const PERCENTS: [&str; 51] = [
 ];
 
 /// One setting a row changes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Key {
     Look,
     Shape,
@@ -173,6 +175,9 @@ pub enum Key {
     UsageLayout,
     UsageWarn,
     UsageCritical,
+    SystemPage,
+    /// How Home's System card looks.
+    SystemCardLook,
     ReplaceOsd,
     AlertNetwork,
     AlertCapsLock,
@@ -909,7 +914,7 @@ const AUTO_HIDE_DELAY_NAMES: [&str; 7] = [
 ];
 
 /// The pages that can have a shortcut, by their names in Settings (`win/shortcuts.rs`' order), and their titles.
-const SHORTCUT_PAGES: [(&str, &str); 9] = [
+const SHORTCUT_PAGES: [(&str, &str); 10] = [
     ("music", "Music"),
     ("notifications", "Notifications"),
     ("focus", "Timer"),
@@ -919,6 +924,7 @@ const SHORTCUT_PAGES: [(&str, &str); 9] = [
     ("apps", "Apps"),
     ("devices", "Devices"),
     ("usage", "Usage"),
+    ("system", "System"),
 ];
 
 /// The choice nearest `value` in `choices`.
@@ -1347,6 +1353,12 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
                         control: Control::Switch,
                     })
                 }))
+                .chain(std::iter::once(Row {
+                    key: Key::SystemCardLook,
+                    title: "System card",
+                    subtitle: "Bars for CPU and memory, or rings for GPU and disk too",
+                    control: Control::Choice(&["Bars", "Tiles"]),
+                }))
                 .collect(),
             },
             Group {
@@ -1645,6 +1657,12 @@ fn page_rows() -> Vec<Row> {
             subtitle: "Your AI plans\u{2019} limits, and warnings as one nears its end",
             control: Control::Ordered,
         },
+        Row {
+            key: Key::SystemPage,
+            title: "System Monitor",
+            subtitle: "Live CPU, GPU, memory, disk and network use",
+            control: Control::Ordered,
+        },
     ]
 }
 
@@ -1670,13 +1688,17 @@ fn tab_rows(settings: &Settings, rows: Vec<Row>) -> Vec<Row> {
     ordered
 }
 
-/// Whether `key`'s row can be changed with `settings`: a Home card's only while its page has a tab (prefs.js's
-/// `row.sensitive`); every other row always.
+/// Whether `key`'s row can be changed with `settings`: a Home card's only while its page has a tab, and the System
+/// card's look only while Home has that card (prefs.js's `row.sensitive`); every other row always.
 pub fn enabled(key: Key, settings: &Settings) -> bool {
     match key {
         Key::HomeCard("apps") => settings.app_usage,
         Key::HomeCard("devices") => settings.devices_page,
         Key::HomeCard("usage") => settings.usage_enabled,
+        Key::HomeCard("system") => settings.system_enabled,
+        Key::SystemCardLook => {
+            settings.system_enabled && settings.home_cards.iter().any(|page| page == "system")
+        }
         Key::HomeCard(name) => !settings.hidden_pages.iter().any(|page| page == name),
         _ => true,
     }
@@ -1688,6 +1710,7 @@ pub fn tab_key(name: &'static str) -> Key {
         "apps" => Key::AppUsage,
         "devices" => Key::DevicesPage,
         "usage" => Key::UsageEnabled,
+        "system" => Key::SystemPage,
         name => Key::PageTab(name),
     }
 }
@@ -1699,6 +1722,7 @@ pub fn tab_name(key: Key) -> Option<&'static str> {
         Key::AppUsage => Some("apps"),
         Key::DevicesPage => Some("devices"),
         Key::UsageEnabled => Some("usage"),
+        Key::SystemPage => Some("system"),
         _ => None,
     }
 }
@@ -1945,6 +1969,10 @@ pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value 
             UsageLayout::Rows => 1,
             UsageLayout::Columns => 2,
         }),
+        Key::SystemPage => Value::On(settings.system_enabled),
+        Key::SystemCardLook => {
+            Value::Chosen(usize::from(settings.system_card_look == SystemCard::Tiles))
+        }
         Key::UsageWarn => Value::Chosen(usize::from(settings.usage_warn.saturating_sub(50))),
         Key::UsageCritical => {
             Value::Chosen(usize::from(settings.usage_critical.saturating_sub(50)))
@@ -2097,6 +2125,10 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
         (Key::Lyrics, Value::On(on)) => next.lyrics_online = on,
         (Key::LyricsNetease, Value::On(on)) => next.lyrics_netease = on,
         (Key::UsageEnabled, Value::On(on)) => next.usage_enabled = on,
+        (Key::SystemPage, Value::On(on)) => next.system_enabled = on,
+        (Key::SystemCardLook, Value::Chosen(i)) => {
+            next.system_card_look = [SystemCard::Bars, SystemCard::Tiles][i.min(1)];
+        }
         (Key::UsagePlan(plan), Value::On(on)) => match plan {
             Plan::Claude => next.usage_claude = on,
             Plan::Codex => next.usage_codex = on,
@@ -2466,9 +2498,15 @@ mod tests {
                 Key::HomeCard("apps"),
                 Key::HomeCard("devices"),
                 Key::HomeCard("usage"),
+                Key::HomeCard("system"),
+                Key::SystemCardLook,
             ]
         );
-        assert!(home[1..].iter().all(|row| row.control == Control::Switch));
+        assert!(
+            home[1..]
+                .iter()
+                .all(|row| row.control == Control::Switch || row.key == Key::SystemCardLook)
+        );
         // Home's own four on until said; a switch adds or takes its card, in the tabs' order whatever the order.
         let on = |s: &Settings, name| value(Key::HomeCard(name), s, false) == Value::On(true);
         assert!(on(&settings, "reminders") && on(&settings, "focus") && !on(&settings, "music"));
@@ -2495,6 +2533,16 @@ mod tests {
                 ..apps
             }
         ));
+        // The System card's look only while Home has the card.
+        let mut system = Settings {
+            system_enabled: true,
+            ..Settings::default()
+        };
+        assert!(!enabled(Key::SystemCardLook, &system));
+        system = set(&system, Key::HomeCard("system"), Value::On(true));
+        assert!(enabled(Key::SystemCardLook, &system));
+        system.system_enabled = false;
+        assert!(!enabled(Key::SystemCardLook, &system));
         // Every other row as before.
         assert!(enabled(Key::CaptureButton, &hidden));
         // The Home tab says where its cards come from.

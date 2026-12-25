@@ -16,7 +16,7 @@ import {EVENTS_AT_ONCE, REMINDER_LATE_MS, agendaMarks, alarmKey, alarmsDone, dur
 import {VERTICAL, cssLength, iconSize, onUiScale, px, uiScale} from '../compat.js';
 import * as Format from '../format.js';
 import {MonthGrid, addDays, busyDays, dayKey, startOfDay} from '../monthGrid.js';
-import {icon, iconButton, label, setEnabled, wrapLines} from '../widgets.js';
+import {icon, iconButton, label, pressable, setEnabled, wrapLines} from '../widgets.js';
 import * as WorldClocks from '../worldClocks.js';
 import {Page} from './page.js';
 
@@ -32,6 +32,8 @@ const OWN_COLOR = [255, 159, 10];
 /** An event just added shows at once, faint, until its calendar lists it, or this long (ms) at most. */
 const PENDING_MS = 30000;
 const PENDING_OPACITY = 140;
+/** An empty day's picture, as dim as its words. */
+const EMPTY_ICON_OPACITY = 150;
 /** The day's list's padding under its last row, CSS px (`.isle-cal-events`). */
 const LIST_PADDING = 2;
 /** An event's title in the day's list wraps on up to this many lines, the last ending in "…". */
@@ -325,7 +327,7 @@ export const CalendarPage = GObject.registerClass({
         this._year = label('', 'isle-cal-year');
         title.add_child(this._monthName);
         title.add_child(this._year);
-        const titleButton = new St.Button({style_class: 'isle-cal-month-title', child: title, can_focus: true, accessible_name: 'Go to today', x_expand: true, x_align: Clutter.ActorAlign.START});
+        const titleButton = pressable(new St.Button({style_class: 'isle-cal-month-title', child: title, can_focus: true, accessible_name: 'Go to today', x_expand: true, x_align: Clutter.ActorAlign.START}));
         titleButton.connect('clicked', () => this._goToToday());
         header.add_child(titleButton);
         const arrows = [
@@ -365,12 +367,12 @@ export const CalendarPage = GObject.registerClass({
         this._dayName = label('', 'isle-cal-day-name', {x_expand: true});
         this._dayName.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         header.add_child(this._dayName);
-        this._todayButton = new St.Button({style_class: 'isle-cal-today', label: 'Today', can_focus: true, y_align: Clutter.ActorAlign.CENTER});
+        this._todayButton = pressable(new St.Button({style_class: 'isle-cal-today', label: 'Today', can_focus: true, y_align: Clutter.ActorAlign.CENTER}));
         this._todayButton.connect('clicked', () => this._goToToday());
         header.add_child(this._todayButton);
         // While picking where new events go: back to the day, the field with them.
-        this._doneButton = new St.Button({style_class: 'isle-cal-today', label: 'Done', can_focus: true,
-            y_align: Clutter.ActorAlign.CENTER, visible: false});
+        this._doneButton = pressable(new St.Button({style_class: 'isle-cal-today', label: 'Done', can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER, visible: false}));
         this._doneButton.connect('clicked', () => this._setPicking(false));
         header.add_child(this._doneButton);
         this._worldButton = iconButton('isle-globe', 'isle-button-flat isle-cal-world-toggle',
@@ -466,13 +468,16 @@ export const CalendarPage = GObject.registerClass({
         });
         this._scroll.set_child(this._list);
         listArea.add_child(this._scroll);
-        this._noEvents = new St.BoxLayout({...VERTICAL, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER,
-            x_expand: true, y_expand: true});
-        this._noEventsTitle = label('No events', 'isle-cal-empty', {x_align: Clutter.ActorAlign.CENTER});
+        this._noEvents = new St.BoxLayout({...VERTICAL, style_class: 'isle-empty', x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER, x_expand: true, y_expand: true});
+        // A white picture takes no colour: as dim as the words by its opacity.
+        const picture = new St.Icon({gicon: icon('isle-calendar-check'), icon_size: iconSize(24), opacity: EMPTY_ICON_OPACITY,
+            x_align: Clutter.ActorAlign.CENTER});
+        this._noEvents.add_child(picture);
+        this._noEventsTitle = label('', 'isle-cal-empty', {x_align: Clutter.ActorAlign.CENTER});
         this._noEvents.add_child(this._noEventsTitle);
-        this._noEvents.add_child(label('Type a title above, then Add', 'isle-cal-empty-hint', {x_align: Clutter.ActorAlign.CENTER}));
-        this._noAccounts = new St.Button({style_class: 'isle-cal-accounts', label: 'Connect Google Calendar',
-            can_focus: true, x_align: Clutter.ActorAlign.CENTER, visible: false});
+        this._noAccounts = pressable(new St.Button({style_class: 'isle-cal-accounts', label: 'Connect Google Calendar',
+            can_focus: true, x_align: Clutter.ActorAlign.CENTER, visible: false}));
         this._noAccounts.connect('clicked', () => this._openAccounts());
         this._noEvents.add_child(this._noAccounts);
         listArea.add_child(this._noEvents);
@@ -503,11 +508,15 @@ export const CalendarPage = GObject.registerClass({
         this._list.connect('notify::allocation', settle);
 
         // The cities at a glance, as GNOME's calendar menu lists them; a click shows them in full.
-        this._worldStrip = new St.Button({style_class: 'isle-cal-world-strip', can_focus: true, x_expand: true,
-            visible: false, accessible_name: 'World clocks'});
+        this._worldStrip = pressable(new St.Button({style_class: 'isle-cal-world-strip', can_focus: true, x_expand: true,
+            visible: false, accessible_name: 'World clocks'}), {dims: true});
         this._worldStrip.set_child(new St.BoxLayout({style_class: 'isle-cal-world-strip-box'}));
         this._worldStrip.connect('clicked', () => this._setShowingWorld(true));
         column.add_child(this._worldStrip);
+        // The strip and the link to an account leave an empty day no room for its picture.
+        const roomy = () => (picture.visible = !(this._worldStrip.visible && this._noAccounts.visible));
+        for (const actor of [this._worldStrip, this._noAccounts])
+            actor.connect('notify::visible', roomy);
         return column;
     }
 
@@ -843,7 +852,7 @@ export const CalendarPage = GObject.registerClass({
             this._list.add_style_class_name('isle-cal-12h');
         else
             this._list.remove_style_class_name('isle-cal-12h');
-        this._noEventsTitle.text = +day === +this._today ? 'No events today' : 'No events';
+        this._noEventsTitle.text = +day === +this._today ? 'Nothing for today' : 'Nothing for this day';
         // Another day's list starts at its top.
         if (day.getTime() !== this._listedDay?.getTime()) {
             this._scroll.vadjustment.value = 0;
@@ -973,7 +982,7 @@ export const CalendarPage = GObject.registerClass({
             adjustment.ease(value, {duration: 200, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
     }
 
-    /** Either the day's events (or "No events"), the world clocks, or where new events go. */
+    /** Either the day's events (or that there are none), the world clocks, or where new events go. */
     _syncListShown(count = this._list.get_n_children()) {
         const agenda = !this._showingWorld && !this._picking;
         this._addRow.visible = agenda && !this._formKind;
@@ -1254,7 +1263,7 @@ export const CalendarPage = GObject.registerClass({
         return this._calendars.find(calendar => calendar.uid === picked) ?? this._calendars[0] ?? null;
     }
 
-    /** Where to add a calendar account, under "No events" while there is none at all. */
+    /** Where to add a calendar account, under an empty day's words while there is none at all. */
     _syncNoAccounts() {
         this._noAccounts.visible = this._source?.hasCalendars === false && !this._calendars.length;
     }
@@ -1326,7 +1335,7 @@ export const CalendarPage = GObject.registerClass({
         const tick = new St.Icon({gicon: icon('isle-check-symbolic'), icon_size: iconSize(12), style_class: 'isle-cal-target-tick',
             y_align: Clutter.ActorAlign.CENTER, opacity: chosen ? 255 : 0});
         box.add_child(tick);
-        const row = new St.Button({style_class: 'isle-cal-target-row', child: box, x_expand: true, can_focus: true});
+        const row = pressable(new St.Button({style_class: 'isle-cal-target-row', child: box, x_expand: true, can_focus: true}), {dims: true});
         row.connect('clicked', () => {
             this._settings.set_string('event-calendar', calendar.uid);
             this._setPicking(false);
@@ -1475,8 +1484,8 @@ export const CalendarPage = GObject.registerClass({
         if (glyph)
             contents.add_child(new St.Icon({gicon: icon(glyph), icon_size: iconSize(13)}));
         contents.add_child(caption);
-        const button = new St.Button({style_class: primary ? 'isle-cal-action isle-cal-primary' : 'isle-cal-action',
-            child: contents, accessible_name: name ?? text, can_focus: true, y_align: Clutter.ActorAlign.CENTER});
+        const button = pressable(new St.Button({style_class: primary ? 'isle-cal-action isle-cal-primary' : 'isle-cal-action',
+            child: contents, accessible_name: name ?? text, can_focus: true, y_align: Clutter.ActorAlign.CENTER}));
         button.caption = caption;
         button.connect('clicked', clicked);
         return button;

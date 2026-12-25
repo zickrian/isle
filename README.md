@@ -16,7 +16,7 @@ your screen.
 ![Rust 1.92+](https://img.shields.io/badge/Rust-1.92%2B-orange.svg)
 [![Buy me a coffee](https://img.shields.io/badge/support-buy%20me%20a%20coffee-ffdd00.svg)](https://sociabuzz.com/zickrian/tribe)
 
-<img src="docs/images/demo.webp" alt="Isle on a GNOME desktop: the assistant playing music when asked, a command waiting for Run, every page of the island one hover away, and Claude Code asking for permission" width="800">
+<img src="docs/images/demo.webp" alt="Isle on a GNOME desktop: the assistant playing music when asked, a command waiting for Run, Home and the other pages one hover away, and Claude Code asking for permission" width="800">
 
 [![Watch the full demo on YouTube](https://img.shields.io/badge/Watch%20the%20full%20demo-2%20min%2C%20with%20sound-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/D65nLECDgOo)
 
@@ -34,34 +34,40 @@ instead of in the middle of the screen.
 
 ## Preview
 
+Isle on GNOME in its Crystal look; it starts out black (Settings → Island → Theme).
+
 <table>
 <tr>
-<td width="50%" align="center"><img src="docs/images/music.webp" alt="The Music page in glass: cover art, the song, a scrubber and controls" width="100%"><br><sub>Music</sub></td>
-<td width="50%" align="center"><img src="docs/images/lyrics.webp" alt="Synced lyrics, the glass tinted in the cover's colour" width="100%"><br><sub>Lyrics</sub></td>
+<td width="50%" align="center"><img src="docs/images/home.webp" alt="The Home page: cards for the song playing, notifications, the focus timer, reminders, the month, and CPU, GPU, memory and disk" width="100%"><br><sub>Home</sub></td>
+<td width="50%" align="center"><img src="docs/images/system.webp" alt="The System page: CPU, memory, GPU and network, each a card with its reading and a graph of the last minute" width="100%"><br><sub>System</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/images/assistant.webp" alt="The assistant's card for sudo apt install -y vlc, with Deny and Run" width="100%"><br><sub>Assistant</sub></td>
-<td width="50%" align="center"><img src="docs/images/usage.webp" alt="AI plan usage: a bar for the session and one for the week, with when each resets" width="100%"><br><sub>AI usage</sub></td>
+<td width="50%" align="center"><img src="docs/images/music.webp" alt="The Music page: cover art, the song, a scrubber and controls, the wallpaper bent along the glass edge" width="100%"><br><sub>Music</sub></td>
+<td width="50%" align="center"><img src="docs/images/lyrics.webp" alt="Synced lyrics beside the song, the line being sung brightest, the glass tinted in the cover's colour" width="100%"><br><sub>Lyrics</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/images/notifications.webp" alt="The Notifications page: two messages, with Clear and Do Not Disturb" width="100%"><br><sub>Notifications</sub></td>
-<td width="50%" align="center"><img src="docs/images/calendar.webp" alt="The Calendar: the month beside the day's events, and world clocks under them" width="100%"><br><sub>Calendar</sub></td>
+<td width="50%" align="center"><img src="docs/images/assistant.webp" alt="The assistant's card for sudo apt install -y vlc: what it is, that it needs your password, Deny and Run" width="100%"><br><sub>Assistant</sub></td>
+<td width="50%" align="center"><img src="docs/images/usage.webp" alt="AI plan usage: a bar for the last 5 hours and one for the week, with when each resets" width="100%"><br><sub>AI usage</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/images/timer.webp" alt="The focus timer: its ring at 24:58, the work and break lengths, and Pause" width="100%"><br><sub>Timer</sub></td>
+<td width="50%" align="center"><img src="docs/images/notifications.webp" alt="The Notifications page: two messages and a finished download, with Do Not Disturb and Clear" width="100%"><br><sub>Notifications</sub></td>
+<td width="50%" align="center"><img src="docs/images/calendar.webp" alt="The Calendar: the month beside the day's two events, a line at the time now, and world clocks under them" width="100%"><br><sub>Calendar</sub></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="docs/images/timer.webp" alt="The focus timer: the time left in its ring, round 1 of 4, with Reset, Pause and More" width="100%"><br><sub>Timer</sub></td>
 <td width="50%" align="center"><img src="docs/images/reminders.webp" alt="The Reminders page: three reminders and a line for a new one" width="100%"><br><sub>Reminders</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/images/clipboard.webp" alt="The clipboard history: a note, a command and a link" width="100%"><br><sub>Clipboard</sub></td>
-<td width="50%" align="center"><img src="docs/images/files.webp" alt="The files tray: two pictures and a document, and Phone" width="100%"><br><sub>Files</sub></td>
+<td width="50%" align="center"><img src="docs/images/clipboard.webp" alt="The clipboard history: a picture, a message, a link and a command, each with the app it came from" width="100%"><br><sub>Clipboard</sub></td>
+<td width="50%" align="center"><img src="docs/images/files.webp" alt="The files tray: a document and two pictures, and Phone" width="100%"><br><sub>Files</sub></td>
 </tr>
 <tr>
 <td width="50%" align="center"><img src="docs/images/devices.webp" alt="The Devices page: headphones, a mouse and a keyboard with their batteries" width="100%"><br><sub>Devices</sub></td>
 <td width="50%" align="center"><img src="docs/images/apps.webp" alt="App usage today: four apps with a bar and their time each" width="100%"><br><sub>Screen time</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/images/pill-notification.webp" alt="The closed pill as a message arrives" width="100%"><br><sub>Alerts</sub></td>
-<td width="50%" align="center"><img src="docs/images/pill-charging.webp" alt="The closed pill as the charger is plugged in: 57%" width="100%"><br><sub>Charging</sub></td>
+<td width="50%" align="center"><img src="docs/images/pill-notification.webp" alt="The closed island as a message arrives" width="100%"><br><sub>Alerts</sub></td>
+<td width="50%" align="center"><img src="docs/images/pill-charging.webp" alt="The closed island as the charger is plugged in: 57%" width="100%"><br><sub>Charging</sub></td>
 </tr>
 </table>
 
@@ -88,7 +94,7 @@ instead of in the middle of the screen.
 | Dock | Isle's dock, off at first | The taskbar stays as it is |
 | Assistant | Spoken or typed to; Claude Code, Codex, Grok, opencode, Pi or Antigravity | Typed to; Claude Code, Codex or Antigravity |
 | AI usage | Claude, ChatGPT, Grok, Antigravity, OpenCode Go, Qwen Code | Claude, ChatGPT, Antigravity |
-| System Monitor | Yes | No |
+| System Monitor | CPU, GPU, memory, network | CPU, GPU, memory, disk, network |
 | Notifications | In place of GNOME's banners | Once turned on, beside Windows' own banners |
 | Volume and brightness | In place of GNOME's | Beside Windows' own, which no app can hide |
 | Calendar | Isle's events and GNOME Online Accounts | Isle's own events; Windows' calendars once releases are signed |
@@ -281,9 +287,9 @@ Also:
 |---|---|---|
 | `isled`, the background service (GNOME) | 8 MB | 0% |
 | The extension, inside GNOME Shell | 21 to 26 MB | None measurable beside GNOME's own |
-| Isle for Windows | 20 MB | Under 0.5% of one core |
+| Isle for Windows | Under 20 MB | Under 0.5% of one core |
 
-Measured with Isle 1.9.1 on GNOME 50, and on Windows 11 in a virtual machine without a graphics card, a timer running.
+Measured with Isle 1.9.2 on GNOME 50 (the extension's memory with 1.9.1), and on Windows 11 in a virtual machine without a graphics card, a timer running.
 The first start after installing takes more on GNOME, as the graphics driver prepares the island's shaders.
 
 Closed and idle, Isle draws nothing: the clock wakes it once a minute, or once a second while it shows seconds. Animations
@@ -447,12 +453,16 @@ Thanks to everyone whose work is in Isle:
 - [@hamzaabika](https://github.com/hamzaabika): editing and deleting calendar events, and event reminders.
 - [@jvspier](https://github.com/jvspier): the island on every display, and with a top bar at the bottom.
 - [@naufalgholib](https://github.com/naufalgholib): Antigravity's plans in AI usage.
+- [@Oguzhankokulu](https://github.com/Oguzhankokulu): glass that is left alone by windows beside the island.
 - [@ProMaster420](https://github.com/ProMaster420): cava, the song's title in the closed island, and more lyrics
   sources.
 - [@rohanhalaj18](https://github.com/rohanhalaj18): no more stutter with Blur My Shell's Popups.
 - [@stefan-hacks](https://github.com/stefan-hacks): the Nix flake, NixOS and Home Manager modules.
+- [@vishalnawal](https://github.com/vishalnawal): the dock's auto-hide, clearer alerts, and OpenCode's window kept away.
 
-And for reports and ideas that led to changes: [@danielopensource](https://github.com/danielopensource),
+And for reports and ideas that led to changes: [@Alcatraz2033](https://github.com/Alcatraz2033),
+[@AshishBevinakatti](https://github.com/AshishBevinakatti), [@balupton](https://github.com/balupton),
+[@chahalarsh](https://github.com/chahalarsh), [@danielopensource](https://github.com/danielopensource),
 [@Eisiem](https://github.com/Eisiem), [@Hazem-Samir](https://github.com/Hazem-Samir),
 [@KYawCharles](https://github.com/KYawCharles), [@manuel-rtsch](https://github.com/manuel-rtsch),
 [@nitro122](https://github.com/nitro122) and [@umbrellapeace](https://github.com/umbrellapeace).
@@ -472,6 +482,8 @@ Isle includes or takes from:
 - [Inter](https://rsms.me/inter/) (`data/fonts`), under the [SIL Open Font License 1.1](data/fonts/Inter-LICENSE.txt).
 - [Hairline Icons](https://hairlineui.com/icons) by Hairline UI, MIT ([notice](gnome-extension/NOTICE-hairline-icons.txt)),
   drawn as filled outlines. The volume levels, stop, record, Shelf and AI logos are Isle's own.
+- How the edge of the glass is lit on Windows from [rust-glass](https://github.com/MasterKPG/rust-glass), MIT,
+  Copyright © 2026 Mohammad Amara.
 - The calendar's and the assistant's sparkle's shapes from [Lucide](https://lucide.dev), ISC
   ([notice](gnome-extension/NOTICE-lucide.txt)).
 - The assistant's expressions from [bloub](https://github.com/jeremy-prt/bloub) by Jérémy Perret, MIT

@@ -121,6 +121,9 @@ pub enum Style {
     PeekButton,
     PeekAnswered,
     PeekCode,
+    /// The System page's figure ("42%"), and the name under a ring on its tiles (`.isle-home-tile-name`).
+    SystemFigure,
+    SystemTile,
 }
 
 /// The size (CSS px), weight and GNOME's letter-spacing (CSS px; drawn as `tracking` says) of `style`, at GNOME's
@@ -145,9 +148,9 @@ fn spec(style: Style) -> (f64, f32, f64) {
         Style::TrackTitle => (17.0, 600.0, -0.2),
         Style::TrackSubtitle => (13.0, 400.0, 0.0),
         Style::Time => (12.0, 500.0, 0.0),
-        // An alert's: 14 and 12.
+        // An alert's: 14 and 13.
         Style::PeekTitle => (14.0, 600.0, 0.0),
-        Style::PeekSubtitle => (12.0, 400.0, 0.0),
+        Style::PeekSubtitle => (13.0, 400.0, 0.0),
         Style::PeekValue => (18.0, 600.0, -0.4),
         Style::PeekLevel => (12.0, 600.0, 0.0),
         Style::TimerTime => (24.0, 600.0, -0.5),
@@ -201,6 +204,8 @@ fn spec(style: Style) -> (f64, f32, f64) {
         Style::PeekButton => (12.0, 600.0, 0.0),
         Style::PeekAnswered => (12.0, 600.0, 0.0),
         Style::PeekCode => (12.0, 400.0, 0.0),
+        Style::SystemFigure => (20.0, 600.0, -0.4),
+        Style::SystemTile => (10.0, 500.0, 0.0),
     }
 }
 

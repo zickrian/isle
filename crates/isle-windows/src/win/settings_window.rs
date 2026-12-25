@@ -2,6 +2,7 @@
 // Copyright (C) 2026 zickrian
 
 use std::cell::RefCell;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
@@ -39,9 +40,10 @@ use windows_numerics::Vector2;
 
 use super::graphics::Graphics;
 use super::icons::Icons;
-use super::pages::{Action, Cx, Rect};
+use super::pages::{Action, Cx, HOVER, Rect, mix};
 use super::paint::{self, Text, color};
 use super::text::Texts;
+use crate::motion::{Curve, Touches, press_dim};
 use crate::panel::{self, Control, Key, SECTIONS, Section, Tiles, Value};
 use crate::settings::{Look, Settings, Shape};
 
@@ -212,7 +214,7 @@ fn palette(dark: bool, accent: D2D1_COLOR_F) -> Palette {
 }
 
 /// What the pointer or the keyboard is on.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash)]
 enum Spot {
     Section(usize),
     Row(Key),
@@ -224,6 +226,22 @@ enum Spot {
     Link(usize),
     /// A question's buttons in its row (`asking`): the one that does it (true), or Cancel.
     Answer(Key, bool),
+}
+
+/// What the motions of `spot` are known by, wherever the page's scroll has it: its press and the pointer's light on it
+/// (`part` 0), and whether it is turned on or chosen (1).
+fn known(spot: Spot, part: i64) -> crate::motion::Spot {
+    let mut hasher = DefaultHasher::new();
+    spot.hash(&mut hasher);
+    (-1, part, hasher.finish() as i64, 0)
+}
+
+/// `color`, as much of it as `strength`.
+fn faint(color: D2D1_COLOR_F, strength: f64) -> D2D1_COLOR_F {
+    D2D1_COLOR_F {
+        a: color.a * strength as f32,
+        ..color
+    }
 }
 
 /// What a click or a key on Settings asks of Isle.
@@ -284,7 +302,9 @@ pub struct SettingsWindow {
     icons: Icons,
     texts: Texts,
     targets: RefCell<Vec<(Rect, Action)>>,
-    hovers: RefCell<crate::motion::Hovers>,
+    touches: RefCell<Touches>,
+    /// Whether Isle starts with Windows, as last drawn.
+    starts: bool,
 }
 
 /// Each section's icon in the list, in colour (Windows 11's Settings has one of its own for each); in high contrast,
@@ -363,6 +383,7 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         Key::AlertBluetoothBattery => symbolic("isle-battery-low-symbolic"),
         Key::Lyrics | Key::LyricsNetease => symbolic("isle-lyrics"),
         Key::UsageEnabled => symbolic("isle-gauge"),
+        Key::SystemPage | Key::SystemCardLook => symbolic("isle-laptop-symbolic"),
         Key::UsageWarn | Key::UsageCritical => symbolic("isle-warning-symbolic"),
         Key::ReplaceOsd => symbolic("isle-speaker-2-symbolic"),
         Key::AlertNetwork => symbolic("isle-wifi-symbolic"),
@@ -392,6 +413,7 @@ fn row_icon(key: Key) -> (&'static str, bool) {
             "apps" => "isle-apps",
             "devices" => "isle-headphones",
             "usage" => "isle-gauge",
+            "system" => "isle-laptop-symbolic",
             "home" => "isle-home",
             "music" => "isle-music",
             "notifications" => "isle-bell",
@@ -516,7 +538,8 @@ impl SettingsWindow {
             icons: Icons::default(),
             texts: Texts::new(1.0),
             targets: RefCell::default(),
-            hovers: RefCell::default(),
+            touches: RefCell::default(),
+            starts: false,
             mica: false,
         };
         window.theme();
@@ -686,13 +709,33 @@ impl SettingsWindow {
         x >= f64::from(self.size.0) - BAR_REACH * self.scale()
     }
 
-    /// Draws it all as it is now.
+    /// Whether something on it is still on its way: another frame is to follow (`frame`).
+    pub fn moving(&self) -> bool {
+        self.touches.borrow().moving()
+    }
+
+    /// The next frame of what moves on it.
+    pub fn frame(&mut self, graphics: &Graphics, settings: &Settings) -> Result<()> {
+        let still = self.touches.borrow().still();
+        self.draw(graphics, settings, self.starts, still)
+    }
+
+    /// Draws it all as it is now; `still`, with Windows' animation effects off.
     pub fn draw(
         &mut self,
         graphics: &Graphics,
         settings: &Settings,
         starts_with_windows: bool,
+        still: bool,
     ) -> Result<()> {
+        self.starts = starts_with_windows;
+        let now = std::time::Instant::now();
+        {
+            let held = self.pressed.map(|spot| known(spot, 0));
+            let mut touches = self.touches.borrow_mut();
+            touches.begin(now, still);
+            touches.hold(held, self.hover == self.pressed, now);
+        }
         let s = self.scale();
         // Rows come and go, and the window changes size: the page never scrolled past its end.
         let most = self.most_scroll(&self.layout(settings));
@@ -710,8 +753,8 @@ impl SettingsWindow {
             text(12.0, 400.0)?,
         );
         let (tile_font, tile_clock) = (text(12.0, 400.0)?, text(9.5, 600.0)?);
-        let (icons, texts, targets, hovers) =
-            (&self.icons, &self.texts, &self.targets, &self.hovers);
+        let (icons, texts, targets, touches) =
+            (&self.icons, &self.texts, &self.targets, &self.touches);
         let hover = self.hover;
         let selected = self.section;
         let focus = self.focus.filter(|_| self.ringed);
@@ -719,6 +762,30 @@ impl SettingsWindow {
         let bar = self.bar(most);
         let bar_wide = self.bar_hot || self.bar_held.is_some();
         graphics.draw(&self.surface, |context| {
+            let cx = &Cx {
+                context,
+                graphics,
+                icons,
+                texts,
+                scale: s,
+                glass: false,
+                alpha: 1.0,
+                pointer: None,
+                now,
+                targets,
+                live: false,
+                shift: 0.0,
+                touches,
+            };
+            // How lit `spot` is by the pointer.
+            let lit = |spot: Spot, on: bool| {
+                cx.light(
+                    known(spot, 0),
+                    on && hover == Some(spot),
+                    HOVER,
+                    Curve::InOutQuad,
+                )
+            };
             if !mica {
                 let _ = paint::pill(
                     context,
@@ -744,57 +811,66 @@ impl SettingsWindow {
                 }
             }
             // The sections, the chosen one lit with the accent's mark beside it.
-            for (i, (&(x, y), section)) in layout.sections.iter().zip(SECTIONS).enumerate() {
-                let w = (NAV_WIDTH - 16.0) * s;
-                let h = NAV_ITEM * s;
-                if i == selected || hover == Some(Spot::Section(i)) {
-                    let fill = if i == selected {
-                        ui.nav_on
-                    } else {
-                        ui.nav_hover
-                    };
+            // They slide from the one chosen before.
+            let (w, h) = ((NAV_WIDTH - 16.0) * s, NAV_ITEM * s);
+            for (i, &(x, y)) in layout.sections.iter().enumerate() {
+                let fill = faint(ui.nav_hover, lit(Spot::Section(i), i != selected));
+                if fill.a > 0.0 {
                     let _ = paint::pill(context, x, y, w, h, 4.0 * s, fill);
                 }
-                if i == selected {
-                    let _ = paint::pill(
-                        context,
-                        x,
-                        y + h / 2.0 - 8.0 * s,
-                        3.0 * s,
-                        16.0 * s,
-                        1.5 * s,
-                        ui.accent,
-                    );
-                }
+            }
+            let chosen = layout
+                .sections
+                .get(selected)
+                .map(|&(x, y)| (selected, Rect::new(x, y, w, h)));
+            if let Some((_, at)) = cx.ground((-2, 0, 0, 0), chosen) {
+                let _ = paint::pill(context, at.x, at.y, w, h, 4.0 * s, ui.nav_on);
+                let _ = paint::pill(
+                    context,
+                    at.x,
+                    at.y + h / 2.0 - 8.0 * s,
+                    3.0 * s,
+                    16.0 * s,
+                    1.5 * s,
+                    ui.accent,
+                );
+            }
+            for (i, (&(x, y), section)) in layout.sections.iter().zip(SECTIONS).enumerate() {
                 // Its icon in its own colour, then its name (Windows 11's Settings list).
                 let (colour, line) = section_icon(section);
                 let glyph = 20.0 * s;
                 let (gx, gy) = (x + 12.0 * s, y + (h - glyph) / 2.0);
-                if high_contrast() {
-                    icons.draw_colored(
-                        context,
-                        line,
-                        gx,
-                        gy,
-                        glyph,
-                        1.0,
-                        [
-                            f64::from(ui.text.r),
-                            f64::from(ui.text.g),
-                            f64::from(ui.text.b),
-                        ],
-                    );
-                } else {
-                    icons.draw(context, colour, gx, gy, glyph, 1.0);
-                }
-                if let Ok(label) = Text::new(graphics, section.name(), &nav_font, 0.0) {
-                    let ink = if high_contrast() && i == selected {
-                        ui.on_accent
+                let label = Text::new(graphics, section.name(), &nav_font, 0.0).ok();
+                let content = 32.0 * s + label.as_ref().map_or(0.0, |label| label.width);
+                let middle = (gx + content / 2.0, y + h / 2.0);
+                cx.pressed_by(known(Spot::Section(i), 0), middle, content, || {
+                    if high_contrast() {
+                        icons.draw_colored(
+                            context,
+                            line,
+                            gx,
+                            gy,
+                            glyph,
+                            1.0,
+                            [
+                                f64::from(ui.text.r),
+                                f64::from(ui.text.g),
+                                f64::from(ui.text.b),
+                            ],
+                        );
                     } else {
-                        ui.text
-                    };
-                    let _ = label.draw(context, x + 44.0 * s, y + (h - label.height) / 2.0, ink);
-                }
+                        icons.draw(context, colour, gx, gy, glyph, 1.0);
+                    }
+                    if let Some(label) = &label {
+                        let ink = if high_contrast() && i == selected {
+                            ui.on_accent
+                        } else {
+                            ui.text
+                        };
+                        let _ =
+                            label.draw(context, x + 44.0 * s, y + (h - label.height) / 2.0, ink);
+                    }
+                });
                 if focus == Some(Spot::Section(i)) {
                     ring(context, [x, y, w, h], 4.0 * s, &ui, s);
                 }
@@ -840,18 +916,15 @@ impl SettingsWindow {
                 for (row, y) in rows {
                     let enabled = panel::enabled(row.key, settings);
                     draw_row(
-                        context,
-                        graphics,
+                        cx,
                         row,
                         *y,
                         &layout,
-                        s,
                         &if enabled { ui } else { ui.greyed() },
-                        enabled && hover == Some(Spot::Row(row.key)),
+                        lit(Spot::Row(row.key), enabled),
                         panel::value(row.key, settings, starts_with_windows),
                         &row_font,
                         &sub_font,
-                        icons,
                         (self.recording == Some(row.key)).then(|| {
                             self.record_hint.unwrap_or(
                                 "Press the new keys \u{2022} Esc cancels \u{2022} Backspace clears",
@@ -860,7 +933,7 @@ impl SettingsWindow {
                     );
                     if let Control::Asking(action) = row.control {
                         let rects =
-                            draw_answers(context, graphics, action, &layout, *y, s, &ui, &row_font);
+                            draw_answers(cx, (row.key, action), &layout, *y, &ui, &row_font);
                         for (rect, does) in rects.iter().zip([true, false]) {
                             if focus == Some(Spot::Answer(row.key, does)) {
                                 ring(context, *rect, 4.0 * s, &ui, s);
@@ -874,8 +947,9 @@ impl SettingsWindow {
                         for (rect, is_up) in [(up, true), (down, false)] {
                             let step = if is_up { -1 } else { 1 };
                             let can = panel::tab_can_move(settings, row.key, step);
-                            let lit = can && hover == Some(Spot::Arrow(row.key, is_up));
-                            if lit {
+                            let spot = Spot::Arrow(row.key, is_up);
+                            let lit = lit(spot, can);
+                            if lit > 0.0 {
                                 let _ = paint::pill(
                                     context,
                                     rect[0],
@@ -883,7 +957,7 @@ impl SettingsWindow {
                                     rect[2],
                                     rect[3],
                                     rect[3] / 2.0,
-                                    ui.nav_hover,
+                                    faint(ui.nav_hover, lit),
                                 );
                             }
                             let ink = if can {
@@ -895,7 +969,7 @@ impl SettingsWindow {
                                 }
                             };
                             let (mx, my) = (rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0);
-                            unsafe {
+                            cx.pressed_by(known(spot, 0), (mx, my), 10.0 * s, || unsafe {
                                 use windows_numerics::Matrix3x2;
                                 let mut before = Matrix3x2::default();
                                 context.GetTransform(&mut before);
@@ -914,7 +988,7 @@ impl SettingsWindow {
                                 }
                                 let _ = paint::chevron(context, mx, my, 5.0 * s, ink, 1.5 * s);
                                 context.SetTransform(&before);
-                            }
+                            });
                         }
                     }
                     if let Control::Picker(names, tiles) = row.control {
@@ -925,32 +999,29 @@ impl SettingsWindow {
                         };
                         let rects =
                             tile_rects(tiles, names.len(), layout.left, layout.right, *y, s);
-                        let bot = Cx {
-                            context,
-                            graphics,
-                            icons,
-                            texts,
-                            scale: s,
-                            glass: false,
-                            alpha: 1.0,
-                            pointer: None,
-                            now: std::time::Instant::now(),
-                            targets,
-                            live: false,
-                            shift: 0.0,
-                            hovers,
-                        };
                         for (i, rect) in rects.iter().enumerate() {
+                            let spot = Spot::Tile(row.key, i);
+                            let turned = known(spot, 1);
                             draw_tile(
-                                &bot,
+                                cx,
                                 (tiles, i, names[i]),
                                 *rect,
                                 settings,
                                 &ui,
-                                (i == chosen, hover == Some(Spot::Tile(row.key, i))),
+                                (
+                                    cx.light(turned, i == chosen, HOVER, Curve::InOutQuad),
+                                    lit(spot, true),
+                                ),
                                 &tile_font,
                                 &tile_clock,
                             );
+                            // Pressed, its picture dims into the page.
+                            let down = touches.borrow_mut().pressed(known(spot, 0), now);
+                            if down > 0.0 {
+                                let veil = faint(ui.background, 1.0 - press_dim(down));
+                                let [x, y, w, h] = *rect;
+                                let _ = paint::pill(context, x, y, w, h, 6.0 * s, veil);
+                            }
                             if focus == Some(Spot::Row(row.key)) && i == chosen {
                                 ring(context, *rect, 6.0 * s, &ui, s);
                             }
@@ -979,7 +1050,7 @@ impl SettingsWindow {
                     &sub_font
                 };
                 if let Ok(text) = Text::new(graphics, words, font, 0.0) {
-                    let lit = target.is_some() && hover == Some(Spot::Link(link));
+                    let lit = lit(Spot::Link(link), target.is_some());
                     let ink = if target.is_some() {
                         ui.accent
                     } else if words.starts_with("Isle") {
@@ -996,7 +1067,7 @@ impl SettingsWindow {
                         }
                         widths[link] = text.width;
                     }
-                    if lit {
+                    if lit > 0.0 {
                         // A link's underline under the pointer, as Windows' hyperlinks have.
                         let _ = paint::pill(
                             context,
@@ -1005,7 +1076,7 @@ impl SettingsWindow {
                             text.width,
                             s,
                             0.0,
-                            ink,
+                            faint(ink, lit),
                         );
                     }
                     if target.is_some() && focus == Some(Spot::Link(link)) {
@@ -1030,7 +1101,8 @@ impl SettingsWindow {
             // The page's place along it, when it is longer than the window: Windows 11's scroll bar, thin at rest
             // and wider under the pointer or while dragged.
             if let Some(bar) = &bar {
-                let width = if bar_wide { BAR_WIDE } else { BAR_THIN } * s;
+                let wide = cx.light((-3, 0, 0, 0), bar_wide, HOVER, Curve::InOutQuad);
+                let width = (BAR_THIN + (BAR_WIDE - BAR_THIN) * wide) * s;
                 let _ = paint::pill(
                     context,
                     f64::from(size.0) - BAR_EDGE * s - width,
@@ -1453,11 +1525,11 @@ impl SettingsWindow {
     pub fn blur(&mut self) -> bool {
         self.dragging = None;
         self.bar_held = None;
-        self.pressed = None;
+        let pressed = self.pressed.take().is_some();
         let recorded = self.recording.take().is_some();
         // A question goes unanswered once another window is used, as Windows' own flyouts close.
         let asked = self.asking.take().is_some();
-        std::mem::take(&mut self.ringed) || recorded || asked
+        std::mem::take(&mut self.ringed) || pressed || recorded || asked
     }
 
     /// A key pressed while a row asks its question (`asking`): Tab and the arrows go between its two buttons, Space and
@@ -1815,17 +1887,15 @@ struct Layout {
 
 /// A question's buttons at the right of its row at `y` (Windows 11's own order: the one that does it, filled in
 /// the accent, then Cancel at the end); where each is, that one first.
-#[allow(clippy::too_many_arguments)]
 fn draw_answers(
-    context: &ID2D1DeviceContext5,
-    graphics: &Graphics,
-    action: &str,
+    cx: &Cx,
+    (key, action): (Key, &str),
     layout: &Layout,
     y: f64,
-    s: f64,
     ui: &Palette,
     font: &super::paint::Format,
 ) -> [[f64; 4]; 2] {
+    let (context, graphics, s) = (cx.context, cx.graphics, cx.scale);
     let (h, middle) = (BUTTON.1 * s, y + ROW * s / 2.0);
     let mut edge = layout.right - ROW_PADDING * s;
     let mut rects = [[0.0; 4]; 2];
@@ -1849,17 +1919,28 @@ fn draw_answers(
             let _ = paint::outline_pill(context, rect, 4.0 * s, ui.stroke, s);
         }
         if let Some(label) = label {
-            let _ = label.draw(
-                context,
-                rect[0] + (w - label.width) / 2.0,
-                middle - label.height / 2.0,
-                if does { ui.on_accent } else { ui.text },
-            );
+            let ink = if does { ui.on_accent } else { ui.text };
+            let spot = known(Spot::Answer(key, does), 0);
+            press_word(cx, spot, &label, (rect[0] + w / 2.0, middle), ink);
         }
         rects[place] = rect;
         edge -= w + ANSWER_GAP * s;
     }
     rects
+}
+
+/// `label` about its middle (`x`, `y`), drawn in while `spot` is pressed.
+fn press_word(
+    cx: &Cx,
+    spot: crate::motion::Spot,
+    label: &Text,
+    (x, y): (f64, f64),
+    ink: D2D1_COLOR_F,
+) {
+    cx.pressed_by(spot, (x, y), label.width, || {
+        let (left, top) = (x - label.width / 2.0, y - label.height / 2.0);
+        let _ = label.draw(cx.context, left, top, ink);
+    });
 }
 
 /// Windows 11's focus ring round `rect`: its outer line in the text's colour, its inner in the window's.
@@ -1890,23 +1971,25 @@ fn draw_tile(
     rect: [f64; 4],
     settings: &Settings,
     ui: &Palette,
-    (chosen, lit): (bool, bool),
+    (chosen, lit): (f64, f64),
     label_font: &super::paint::Format,
     clock_font: &super::paint::Format,
 ) {
     let (context, s) = (cx.context, cx.scale);
     let [x, y, w, h] = rect;
-    let fill = if lit { ui.card_hover } else { ui.control };
+    let fill = mix(ui.control, ui.card_hover, lit);
     let _ = paint::pill(context, x, y, w, h, 6.0 * s, fill);
-    if chosen {
+    if chosen < 1.0 {
+        let _ = paint::outline_pill(context, rect, 6.0 * s, faint(ui.stroke, 1.0 - chosen), s);
+    }
+    if chosen > 0.0 {
         let tint = D2D1_COLOR_F {
-            a: 0.12,
+            a: 0.12 * chosen as f32,
             ..ui.accent
         };
         let _ = paint::pill(context, x, y, w, h, 6.0 * s, tint);
-        let _ = paint::outline_pill(context, rect, 6.0 * s, ui.accent, 2.0 * s);
-    } else {
-        let _ = paint::outline_pill(context, rect, 6.0 * s, ui.stroke, s);
+        let ink = faint(ui.accent, chosen);
+        let _ = paint::outline_pill(context, rect, 6.0 * s, ink, 2.0 * s);
     }
     match tiles {
         Tiles::Look | Tiles::Shape => {
@@ -2292,26 +2375,25 @@ fn draw_island(
 /// One row: a card with its name and what it does on the left, its control on the right.
 #[allow(clippy::too_many_arguments)]
 fn draw_row(
-    context: &ID2D1DeviceContext5,
-    graphics: &Graphics,
+    cx: &Cx,
     row: &panel::Row,
     y: f64,
     layout: &Layout,
-    s: f64,
     ui: &Palette,
-    hovered: bool,
+    lit: f64,
     value: Value,
     row_font: &super::paint::Format,
     sub_font: &super::paint::Format,
-    icons: &Icons,
     recording: Option<&str>,
 ) {
+    let (context, graphics, icons, s) = (cx.context, cx.graphics, cx.icons, cx.scale);
+    let press = known(Spot::Row(row.key), 0);
     let (left, right) = (layout.left, layout.right);
     let height = ROW * s;
     let picker = matches!(row.control, Control::Picker(..));
     // Under the pointer, the row lit inside its card (a picker's tiles light themselves; a row that only says
     // something has nothing to press).
-    if hovered && !picker && !matches!(row.control, Control::Note | Control::Asking(_)) {
+    if lit > 0.0 && !picker && !matches!(row.control, Control::Note | Control::Asking(_)) {
         let _ = paint::pill(
             context,
             left + 3.0 * s,
@@ -2319,7 +2401,7 @@ fn draw_row(
             right - left - 6.0 * s,
             height - 6.0 * s,
             4.0 * s,
-            ui.card_hover,
+            faint(ui.card_hover, lit),
         );
     }
     let text_left = left + (ROW_PADDING + ROW_ICON + ROW_ICON_GAP) * s;
@@ -2414,31 +2496,26 @@ fn draw_row(
                     ui.text,
                 );
             }
-            if on {
-                let _ = paint::pill(context, x, top, w, h, h / 2.0, ui.accent);
-                let knob = 12.0 * s;
-                let _ = paint::pill(
-                    context,
-                    x + w - 4.0 * s - knob,
-                    middle - knob / 2.0,
-                    knob,
-                    knob,
-                    knob / 2.0,
-                    ui.on_accent,
-                );
-            } else {
-                let _ = paint::outline_pill(context, [x, top, w, h], h / 2.0, ui.secondary, s);
-                let knob = 12.0 * s;
-                let _ = paint::pill(
-                    context,
-                    x + 4.0 * s,
-                    middle - knob / 2.0,
-                    knob,
-                    knob,
-                    knob / 2.0,
-                    ui.secondary,
-                );
+            // The knob slides across as the track fills with the accent.
+            let turned = known(Spot::Row(row.key), 1);
+            let slid = cx.light(turned, on, HOVER, Curve::InOutQuad);
+            if slid < 1.0 {
+                let line = faint(ui.secondary, 1.0 - slid);
+                let _ = paint::outline_pill(context, [x, top, w, h], h / 2.0, line, s);
             }
+            if slid > 0.0 {
+                let _ = paint::pill(context, x, top, w, h, h / 2.0, faint(ui.accent, slid));
+            }
+            let knob = 12.0 * s;
+            let _ = paint::pill(
+                context,
+                x + 4.0 * s + (w - 8.0 * s - knob) * slid,
+                middle - knob / 2.0,
+                knob,
+                knob,
+                knob / 2.0,
+                mix(ui.secondary, ui.on_accent, slid),
+            );
         }
         (Control::Choice(names), Value::Chosen(i)) => {
             let name = names.get(i).copied().unwrap_or("");
@@ -2446,10 +2523,13 @@ fn draw_row(
             let (x, top) = (edge - w, middle - h / 2.0);
             let _ = paint::pill(context, x, top, w, h, 4.0 * s, ui.control);
             let _ = paint::outline_pill(context, [x, top, w, h], 4.0 * s, ui.stroke, s);
-            if let Ok(label) = Text::fitted(graphics, name, row_font, 0.0, w - 44.0 * s) {
-                let _ = label.draw(context, x + 12.0 * s, middle - label.height / 2.0, ui.text);
-            }
-            let _ = paint::chevron(context, x + w - 20.0 * s, middle, 4.0 * s, ui.secondary, s);
+            let label = Text::fitted(graphics, name, row_font, 0.0, w - 44.0 * s);
+            cx.pressed_by(press, (x + w / 2.0, middle), w - 28.0 * s, || {
+                if let Ok(label) = &label {
+                    let _ = label.draw(context, x + 12.0 * s, middle - label.height / 2.0, ui.text);
+                }
+                let _ = paint::chevron(context, x + w - 20.0 * s, middle, 4.0 * s, ui.secondary, s);
+            });
         }
         (Control::Button(word), _) => {
             let label = Text::new(graphics, word, row_font, 0.0).ok();
@@ -2461,12 +2541,7 @@ fn draw_row(
             let _ = paint::pill(context, x, top, w, h, 4.0 * s, ui.control);
             let _ = paint::outline_pill(context, [x, top, w, h], 4.0 * s, ui.stroke, s);
             if let Some(label) = label {
-                let _ = label.draw(
-                    context,
-                    x + (w - label.width) / 2.0,
-                    middle - label.height / 2.0,
-                    ui.text,
-                );
+                press_word(cx, press, &label, (x + w / 2.0, middle), ui.text);
             }
         }
         (Control::Recorder, Value::Shortcut(text)) => {
@@ -2495,12 +2570,7 @@ fn draw_row(
                     let btop = middle - bh / 2.0;
                     let _ = paint::pill(context, x, btop, w, bh, 4.0 * s, ui.control);
                     let _ = paint::outline_pill(context, [x, btop, w, bh], 4.0 * s, ui.stroke, s);
-                    let _ = label.draw(
-                        context,
-                        x + (w - label.width) / 2.0,
-                        middle - label.height / 2.0,
-                        ui.text,
-                    );
+                    press_word(cx, press, &label, (x + w / 2.0, middle), ui.text);
                 }
             } else {
                 // Each key in its cap, right to left from the edge.
@@ -2527,7 +2597,8 @@ fn draw_row(
         (Control::Slider(low, high), Value::Level(level)) => {
             let x1 = edge - 40.0 * s;
             let x0 = x1 - SLIDER_WIDTH * s;
-            let at = x0 + (x1 - x0) * f64::from(level) / 100.0;
+            let to = (x1 - x0) * f64::from(level) / 100.0;
+            let at = x0 + cx.touches.borrow_mut().glide(press, to, s, cx.now);
             let _ = paint::pill(
                 context,
                 x0,

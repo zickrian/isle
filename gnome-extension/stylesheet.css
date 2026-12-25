@@ -277,7 +277,7 @@
   border-radius: 999px;
 }
 .isle-peek-title { font-size: 14px; font-weight: 600; }
-.isle-peek-subtitle { font-size: 13px; color: rgba(255, 255, 255, 0.72); }
+.isle-peek-subtitle { font-size: 13px; color: rgba(255, 255, 255, 0.75); }
 .isle-peek-code {
     font-family: monospace;
     font-size: 12px;
@@ -486,7 +486,9 @@
 /* The open tab sits on a dark grey pill; no outlines. */
 .isle-tab:hover,
 .isle-tab:focus { background-color: rgba(255, 255, 255, 0.05); color: #ffffff; }
-.isle-tab:checked { background-color: rgba(255, 255, 255, 0.09); }
+.isle-tab-lit { border-radius: 999px; background-color: rgba(255, 255, 255, 0.09); }
+/* The chosen one's ground is a widget of its own, which slides (choices.js). */
+.isle-tab:checked, .isle-segment:checked { background-color: transparent !important; }
 .isle-tab-box { spacing: 0; min-height: 18px; }
 /* The gap from the icon is the name's own margin, so a closed name takes no room (expanded.js). Its 17 px
  * line plus 1: every tab an even 26 px, centred to the pixel in the bar, the name on the clock's line. */
@@ -748,7 +750,12 @@
 .isle-timer-more-title { font-size: 14px; font-weight: 600; }
 .isle-timer-small { padding: 4px 14px; font-size: 12px; font-weight: 600; }
 .isle-timer-presets { spacing: 6px; }
-.isle-timer-preset:checked, .isle-timer-preset:checked:hover { color: #000000; background-color: #ffffff; }
+/* Each one's grey is drawn under the lit ground, which slides over it (choices.js): these are only their words. */
+.isle-timer-preset { background-color: transparent !important; box-shadow: none !important; }
+.isle-timer-preset:hover { background-color: rgba(255, 255, 255, 0.066) !important; }
+.isle-timer-preset:active { background-color: rgba(255, 255, 255, 0.13) !important; }
+.isle-timer-preset:checked, .isle-timer-preset:checked:hover { color: #000000; background-color: transparent !important; }
+.isle-timer-preset-lit { border-radius: 999px; background-color: #ffffff; }
 .isle-timer-columns { spacing: 8px; }
 .isle-timer-more-side .isle-steppers { spacing: 6px; }
 /* A row pressed as a whole ("More ›", a switch's): as tall as a stepper, lighter under the pointer or the keys. */
@@ -792,7 +799,7 @@
 .isle-reminder-scroll { -st-vfade-offset: 14px; }
 .isle-reminder { min-height: 24px; spacing: 10px; }
 /* The ring by the first line; a wrapped title gets a little air above and below. */
-.isle-reminder .isle-reminder-check { margin-top: 3px; }
+.isle-reminder .isle-reminder-check { margin-top: 2px; }
 .isle-reminder-new .isle-reminder-check { margin-top: 0; }
 .isle-reminder-title-box { padding: 3px 0; }
 
@@ -1008,7 +1015,6 @@
 .isle-cal-now-dot { width: 5px; height: 5px; border-radius: 3px; background-color: #ff453a; }
 .isle-cal-now-rule { height: 1px; background-color: #ff453a; }
 .isle-cal-hidden { font-size: 10.5px; font-weight: 500; color: rgba(255, 255, 255, 0.45); }
-.isle-cal-empty-hint { font-size: 11.5px; color: rgba(255, 255, 255, 0.4); }
 .isle-cal-event-title { font-size: 13px; font-weight: 600; }
 .isle-cal-event-time { font-size: 11px; font-weight: 500; color: rgba(255, 255, 255, 0.65); }
 /* On now. */
@@ -1038,7 +1044,7 @@
 .isle-cal-world-chip { spacing: 5px; }
 .isle-cal-world-chip-city { font-size: 11px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
 .isle-cal-world-chip-time { font-size: 11px; font-weight: 600; font-feature-settings: "tnum"; }
-.isle-cal-empty { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.55); }
+.isle-cal-empty { font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
 .isle-cal-accounts { font-size: 12px; color: rgba(10, 132, 255, 1); padding: 4px 8px; border-radius: 8px; }
 .isle-cal-accounts:hover { background-color: rgba(255, 255, 255, 0.08); }
 .isle-cal-accounts:focus { color: #ffffff; }
@@ -1116,10 +1122,10 @@
  * lit from above with a soft shadow beneath (no outline). */
 .isle-segmented {
   padding: 3px;
-  spacing: 2px;
   border-radius: 999px;
   background-color: #1c1c1e;
 }
+.isle-segments { spacing: 2px; }
 
 .isle-segment {
   font-size: 12px;
@@ -1131,8 +1137,9 @@
 }
 
 .isle-segment:hover { color: #ffffff; background-color: rgba(255, 255, 255, 0.05); }
-.isle-segment:checked {
-  color: #ffffff;
+.isle-segment:checked { color: #ffffff; }
+.isle-segment-lit {
+  border-radius: 999px;
   background-gradient-direction: vertical;
   background-gradient-start: #4a4a4d;
   background-gradient-end: #3a3a3c;
@@ -1495,7 +1502,6 @@
 
 /* Reminders keep the Reminders page's 18 px ring and orange tick. */
 .isle-home-reminder { min-height: 20px; spacing: 6px; }
-.isle-home-reminder .isle-reminder-check { margin-top: 1px; }
 .isle-home-news { spacing: 6px; }
 .isle-home-news-rows { spacing: 2px; }
 
@@ -1509,6 +1515,14 @@
 .isle-home-apps { spacing: 2px; }
 .isle-home-app { spacing: 6px; }
 .isle-home-device { height: 20px; spacing: 6px; }
+
+/* The System card as tiles (Settings → Pages → Home): each a step lighter than its card, sharing the card's room
+ * (systemTiles.js, which lays them out); the name over its figure beside the ring. */
+.isle-home-tile { border-radius: 8px; background-color: rgba(255, 255, 255, 0.06); }
+.isle-home-tile-figure { font-size: 13px; font-weight: 700; color: #ffffff; font-feature-settings: "tnum"; }
+.isle-home-tile-name { font-size: 10px; font-weight: 500; color: rgba(255, 255, 255, 0.6); font-feature-settings: "tnum"; }
+.isle-home-tile-name.warm { color: #ffd60a; }
+.isle-home-tile-name.hot { color: #ff453a; }
 
 /* Large: a taller caption line for the larger type, the picture strip as much taller. */
 .isle-page.isle-large .isle-home-caption { height: 27px; }
@@ -1587,7 +1601,6 @@
 .isle-page.isle-large .isle-cal-event-at { font-size: 13.5px; }
 .isle-page.isle-large .isle-cal-now-time { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-hidden { font-size: 12px; }
-.isle-page.isle-large .isle-cal-empty-hint { font-size: 13px; }
 .isle-page.isle-large .isle-cal-event-title { font-size: 14.5px; }
 .isle-page.isle-large .isle-cal-event-time { font-size: 12.5px; }
 .isle-page.isle-large .isle-cal-world-city { font-size: 14.5px; }
@@ -1669,6 +1682,8 @@
 .isle-page.isle-large .isle-home-timer-time { font-size: 19px; }
 .isle-page.isle-large .isle-home-timer-label { font-size: 11px; }
 .isle-page.isle-large .isle-home-card-calendar .isle-cal-six-weeks .isle-cal-day { font-size: 11px; }
+.isle-page.isle-large .isle-home-tile-figure { font-size: 14.5px; }
+.isle-page.isle-large .isle-home-tile-name { font-size: 11px; }
 /* Large type: end */
 
 /* ── Glass theme ──────────────────────────────────────── */
@@ -1682,7 +1697,7 @@
 #isleIsland.isle-translucent .isle-empty-icon { color: rgba(255, 255, 255, 0.56); }
 #isleIsland.isle-translucent .isle-empty-hint,
 #isleIsland.isle-translucent .isle-voice-heard { color: rgba(255, 255, 255, 0.67); }
-#isleIsland.isle-translucent .isle-peek-subtitle { color: rgba(255, 255, 255, 0.81); }
+#isleIsland.isle-translucent .isle-peek-subtitle { color: rgba(255, 255, 255, 0.83); }
 #isleIsland.isle-translucent .isle-voice-text-dim { color: rgba(255, 255, 255, 0.73); }
 #isleIsland.isle-translucent .isle-voice-hint { color: rgba(255, 255, 255, 0.67); }
 #isleIsland.isle-translucent .isle-voice-step-tick { color: rgba(255, 255, 255, 0.63); }
@@ -1735,7 +1750,7 @@
 #isleIsland.isle-translucent .isle-cal-target-row-account { color: rgba(255, 255, 255, 0.64); }
 #isleIsland.isle-translucent .isle-cal-event-time, #isleIsland.isle-translucent .isle-cal-event-at { color: rgba(255, 255, 255, 0.77); }
 #isleIsland.isle-translucent .isle-cal-event-time.isle-cal-event-now { color: #30d158; }
-#isleIsland.isle-translucent .isle-cal-hidden, #isleIsland.isle-translucent .isle-cal-empty-hint { color: rgba(255, 255, 255, 0.62); }
+#isleIsland.isle-translucent .isle-cal-hidden { color: rgba(255, 255, 255, 0.62); }
 #isleIsland.isle-translucent .isle-compact-date { color: rgba(255, 255, 255, 0.8); }
 #isleIsland.isle-translucent .isle-cal-world-meta,
 #isleIsland.isle-translucent .isle-cal-world-chip-city,
@@ -1792,7 +1807,10 @@
 #isleIsland.isle-translucent .isle-home-quiet,
 #isleIsland.isle-translucent .isle-home-row-detail,
 #isleIsland.isle-translucent .isle-home-more,
+#isleIsland.isle-translucent .isle-home-tile-name,
 #isleIsland.isle-translucent .isle-home-timer-label { color: rgba(255, 255, 255, 0.7); }
+#isleIsland.isle-translucent .isle-home-tile-name.warm { color: #ffd60a; }
+#isleIsland.isle-translucent .isle-home-tile-name.hot { color: #ff968d; }
 #isleIsland.isle-translucent .isle-home-row-figure { color: rgba(255, 255, 255, 0.83); }
 #isleIsland.isle-translucent .isle-home-row-figure.critical { color: #ff968d; }
 #isleIsland.isle-translucent .isle-home-count-reminders { color: #ffffff; }
@@ -1831,8 +1849,8 @@
 #isleIsland.isle-translucent .isle-start-pill:active,
 #isleIsland.isle-translucent .isle-voice-action:active { background-color: rgba(255, 255, 255, 0.26); }
 /* Start is white on glass, as the timer's ring is; green on a break. */
-#isleIsland.isle-translucent .isle-start-pill.isle-timer-go,
-#isleIsland.isle-translucent .isle-timer-preset:checked { color: #000000; background-color: #ffffff; box-shadow: none; }
+#isleIsland.isle-translucent .isle-start-pill.isle-timer-go { color: #000000; background-color: #ffffff; box-shadow: none; }
+#isleIsland.isle-translucent .isle-timer-preset:checked { color: #000000; }
 #isleIsland.isle-translucent .isle-start-pill.isle-timer-go:hover { background-color: #e6e6e6; }
 #isleIsland.isle-translucent .isle-start-pill.isle-timer-go.break { background-color: #64dc82; }
 #isleIsland.isle-translucent .isle-start-pill.isle-timer-go.break:hover { background-color: #84e59c; }
@@ -1916,7 +1934,7 @@
 /* Tabs: the open one a frosted pill. */
 #isleIsland.isle-translucent .isle-tab:hover,
 #isleIsland.isle-translucent .isle-tab:focus { background-color: rgba(255, 255, 255, 0.08); }
-#isleIsland.isle-translucent .isle-tab:checked {
+#isleIsland.isle-translucent .isle-tab-lit {
   background-color: rgba(255, 255, 255, 0.16);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
@@ -1929,7 +1947,7 @@
 #isleIsland.isle-translucent .isle-switch { background-color: rgba(255, 255, 255, 0.22); }
 #isleIsland.isle-translucent .isle-timer-switch:checked .isle-switch { background-color: #30d158; }
 #isleIsland.isle-translucent .isle-segment:hover { background-color: rgba(255, 255, 255, 0.08); }
-#isleIsland.isle-translucent .isle-segment:checked {
+#isleIsland.isle-translucent .isle-segment-lit {
   background-gradient-direction: none;
   background-color: rgba(255, 255, 255, 0.24);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
@@ -2036,11 +2054,11 @@
 #isleIsland.isle-glass-mid .isle-cal-today:hover,
 #isleIsland.isle-glass-mid .isle-chat-new:hover,
 #isleIsland.isle-glass-mid .isle-voice-action:hover { background-color: rgba(255, 255, 255, 0.17); }
-#isleIsland.isle-glass-mid .isle-tab:checked {
+#isleIsland.isle-glass-mid .isle-tab-lit {
   background-color: rgba(255, 255, 255, 0.13);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
-#isleIsland.isle-glass-mid .isle-segment:checked { background-color: rgba(255, 255, 255, 0.19); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
+#isleIsland.isle-glass-mid .isle-segment-lit { background-color: rgba(255, 255, 255, 0.19); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
 
 #isleIsland.isle-glass-dark .isle-button:hover { background-color: rgba(255, 255, 255, 0.1); }
 #isleIsland.isle-glass-dark .isle-button-round,
@@ -2085,11 +2103,11 @@
 #isleIsland.isle-glass-dark .isle-shelf-preview.thumbnail.whole { background-color: transparent; }
 #isleIsland.isle-glass-dark .isle-tab:hover,
 #isleIsland.isle-glass-dark .isle-tab:focus { background-color: rgba(255, 255, 255, 0.06); }
-#isleIsland.isle-glass-dark .isle-tab:checked { background-color: rgba(255, 255, 255, 0.1); box-shadow: none; }
+#isleIsland.isle-glass-dark .isle-tab-lit { background-color: rgba(255, 255, 255, 0.1); box-shadow: none; }
 #isleIsland.isle-glass-dark .isle-segmented,
 #isleIsland.isle-glass-dark .isle-stepper { background-color: rgba(255, 255, 255, 0.07); }
 #isleIsland.isle-glass-dark .isle-segment:hover { background-color: rgba(255, 255, 255, 0.06); }
-#isleIsland.isle-glass-dark .isle-segment:checked { background-color: rgba(255, 255, 255, 0.16); box-shadow: none; }
+#isleIsland.isle-glass-dark .isle-segment-lit { background-color: rgba(255, 255, 255, 0.16); box-shadow: none; }
 #isleIsland.isle-glass-dark .isle-entry { background-color: rgba(255, 255, 255, 0.08) !important; }
 #isleIsland.isle-glass-dark .isle-entry:focus { background-color: rgba(255, 255, 255, 0.12) !important; }
 #isleIsland.isle-glass-dark .isle-voice-entry,
@@ -2208,7 +2226,7 @@
 #isleIsland.isle-crystal .isle-home-card { border-color: transparent; }
 #isleIsland.isle-crystal .isle-notification-row.critical { background-color: rgba(255, 69, 58, 0.26); }
 #isleIsland.isle-crystal .isle-notification-row.critical:hover { background-color: rgba(255, 69, 58, 0.32); }
-#isleIsland.isle-crystal .isle-tab:checked {
+#isleIsland.isle-crystal .isle-tab-lit {
   background-color: rgba(255, 255, 255, 0.18);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }

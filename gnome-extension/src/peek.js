@@ -78,8 +78,8 @@ function badgeStyle(rgb, neutral) {
         `background-gradient-end: ${css(base, bottom)};`;
 }
 
-/** Styles `actor` and everything in it now: St styles only what is on screen, and a button not yet shown
- * measures in the default font, wider than it will be. */
+/** Styles `actor` and everything in it now: St styles only what is on screen, and what is not yet shown measures in
+ * another font than it will have. */
 function styleNow(actor) {
     if (actor instanceof St.Widget)
         actor.ensure_style();
@@ -290,6 +290,9 @@ export const PeekView = GObject.registerClass({
 
         // The texts' widest: less where it is lit, with more room round it.
         const textWidth = decision ? DECISION_TEXT_WIDTH - (this._lit ? 2 * (GLOW_PADDING - PADDING) : 0) : TITLE_WRAP_WIDTH;
+        // Its type as it will show (Large is larger): what is not on screen keeps the style it had.
+        if (this.get_stage())
+            styleNow(this);
         // A few lines at most for a title that may run long (an answer, a reminder); the island widens and
         // grows by the line. Cut here: with wrapping, Pango's own … would keep the first line alone.
         let title = alert.title ?? '';

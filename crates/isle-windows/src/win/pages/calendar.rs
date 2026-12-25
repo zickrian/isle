@@ -131,6 +131,9 @@ const CHIP_SPACING: f64 = 5.0;
 const STRIP_CITIES: usize = 3;
 /// Where to add calendars: 4 px above and below its words, 8 at the sides, 8 px corners (`.isle-cal-accounts`).
 const ACCOUNTS_PADDING: (f64, f64) = (4.0, 8.0);
+/// An empty day's picture, and the room under it (`.isle-empty`).
+const EMPTY_ICON: f64 = 24.0;
+const EMPTY_GAP: f64 = 4.0;
 const ACCOUNTS_RADIUS: f64 = 8.0;
 /// An action button (Time, Add, Accounts, All day, Cancel): its words 4 px from its top and bottom, 8 at its
 /// sides, 8 px corners (`.isle-cal-action`); its icon 13 px, 5 px before its words (`.isle-cal-action-content`).
@@ -176,8 +179,7 @@ pub enum Type {
     DayName,
     Button,
     Field,
-    /// 13 px, 600: an event's title, a city and its time, "No events" (`.isle-cal-event-title`,
-    /// `-world-city`, `-world-time`, `-empty`).
+    /// 13 px, 600: an event's title, a city and its time (`.isle-cal-event-title`, `-world-city`, `-world-time`).
     Title,
     /// 11 px, 500: an event's time, a city's day and offset, a city in the strip (`.isle-cal-event-time`,
     /// `-world-meta`, `-world-chip-city`); and 600, its time there (`-world-chip-time`).
@@ -309,7 +311,7 @@ pub struct CalendarPage {
     title_used: Cell<f64>,
     /// The width its title was held to when last drawn with no time being set (CSS px; `calendar::title_fit`).
     title_narrow: Cell<f64>,
-    /// How much taller an empty day's words ("No events", its note) need the list than it is without growing, as last
+    /// How much taller an empty day's picture and words need the list than it is without growing, as last
     /// drawn, and how much of that `growth` last made room for (CSS px): measured, so nothing of them is cut.
     empty_need: Cell<f64>,
     empty_used: Cell<f64>,
@@ -648,18 +650,20 @@ impl CalendarPage {
             );
         }
         let red = if cx.glass { GLASS_RED } else { look::RED };
-        let _ = name.draw(
-            cx.context,
-            left,
-            top + (header - name.height) / 2.0,
-            cx.rgba(red, 1.0),
-        );
-        let _ = number.draw(
-            cx.context,
-            left + name.width + cx.px(TITLE_SPACING),
-            top + (header - number.height) / 2.0,
-            cx.white(if cx.glass { 0.67 } else { 0.5 }),
-        );
+        cx.pressed(title, title.w, || {
+            let _ = name.draw(
+                cx.context,
+                left,
+                top + (header - name.height) / 2.0,
+                cx.rgba(red, 1.0),
+            );
+            let _ = number.draw(
+                cx.context,
+                left + name.width + cx.px(TITLE_SPACING),
+                top + (header - number.height) / 2.0,
+                cx.white(if cx.glass { 0.67 } else { 0.5 }),
+            );
+        });
         cx.target(title, Action::Calendar(Ask::Today));
         // The two arrows 8 px apart, as every control.
         for (at, icon, step) in [
@@ -813,12 +817,7 @@ impl CalendarPage {
                 } else {
                     cx.white(1.0)
                 };
-                let _ = text.draw(
-                    cx.context,
-                    mx - text.width / 2.0,
-                    my - text.height / 2.0,
-                    ink,
-                );
+                cx.button_word(circle, &text, ink);
             }
             if busy & (1 << number) != 0 {
                 let ink = if is_today && !current {
@@ -903,12 +902,7 @@ impl CalendarPage {
                 cx.control_fill(lit, 1.0)
             };
             cx.pill(rect, rect.h / 2.0, flat);
-            let _ = word.draw(
-                cx.context,
-                rect.x + (rect.w - word.width) / 2.0,
-                middle - word.height / 2.0,
-                cx.white(1.0),
-            );
+            cx.button_word(rect, &word, cx.white(1.0));
             cx.target(rect, Action::Calendar(Ask::Today));
         }
         if cities {
@@ -922,28 +916,14 @@ impl CalendarPage {
             );
             // Lit under the pointer, eased (`.isle-cal-world-toggle`'s 120 ms).
             let lit = cx.hover(rect, super::HOVER);
-            if world && !cx.glass {
-                cx.pill(rect, rect.h / 2.0, cx.white(0.18));
-            } else {
-                let shade = |hover: bool| match (hover, world) {
-                    (true, _) if cx.glass => 0.16,
-                    (_, true) => 0.18,
-                    (true, false) => 0.1,
-                    (false, false) => 0.0,
-                };
-                let fill = shade(false) + (shade(true) - shade(false)) * lit;
-                if let Some(fill) = Some(fill).filter(|&fill| fill > 0.0) {
-                    cx.pill(rect, rect.h / 2.0, cx.white(fill));
-                }
+            let on = cx.turned(rect, world);
+            let under = if cx.glass { 0.16 } else { 0.1 + 0.08 * on };
+            let fill = 0.18 * on + (under - 0.18 * on) * lit;
+            if fill > 0.0 {
+                cx.pill(rect, rect.h / 2.0, cx.white(fill));
             }
-            let icon = cx.px(GLOBE_ICON);
-            cx.icon(
-                "isle-globe",
-                rect.x + (rect.w - icon) / 2.0,
-                rect.y + (rect.h - icon) / 2.0,
-                icon,
-                if world { 1.0 } else { GLOBE_OFF },
-            );
+            let ink = GLOBE_OFF + (1.0 - GLOBE_OFF) * on;
+            cx.button_icon(rect, "isle-globe", cx.px(GLOBE_ICON), ink);
             cx.target(rect, Action::Calendar(Ask::World));
         }
         if let Some((text, w, h)) = accounts {
@@ -1355,7 +1335,15 @@ impl CalendarPage {
         .into_iter()
         .flatten()
         .collect();
-        if cx.hovered(shown) {
+        // They come and go with the pointer (known by the event: a row moves as one above it goes).
+        let there = cx.light(
+            (-7, id as i64, 0, 0),
+            cx.hovered(shown),
+            super::HOVER,
+            crate::motion::Curve::OutQuad,
+        );
+        if there > 0.0 {
+            let fade = fade * there;
             for &(button, name) in &actions {
                 let lit = if within(button, list).is_some() {
                     cx.hover(button, super::HOVER)
@@ -1369,14 +1357,8 @@ impl CalendarPage {
                         cx.white(if cx.glass { 0.16 } else { 0.12 } * fade * lit),
                     );
                 }
-                let icon = cx.px(REMOVE_ICON);
-                cx.icon(
-                    name,
-                    button.x + (button.w - icon) / 2.0,
-                    button.y + (button.h - icon) / 2.0,
-                    icon,
-                    if cx.glass { 0.8 } else { 0.7 } * fade,
-                );
+                let ink = if cx.glass { 0.8 } else { 0.7 } * fade;
+                cx.button_icon(button, name, cx.px(REMOVE_ICON), ink);
             }
         }
         // The row round its actions lights them as parts of its own, so the pointer anywhere on the row shows
@@ -1468,42 +1450,36 @@ impl CalendarPage {
         primary: bool,
         action: Action,
     ) {
-        let lit = cx
-            .hover(rect, super::HOVER)
-            .max(if checked { 1.0 } else { 0.0 });
+        let on = cx.turned(rect, checked);
+        let lit = cx.hover(rect, super::HOVER).max(on);
         if primary {
-            cx.pill(
-                rect,
-                cx.px(ACTION_RADIUS),
-                cx.rgba(if lit > 0.0 { PRIMARY_HOVER } else { PRIMARY }, 1.0),
-            );
+            let fill = super::mix(cx.rgba(PRIMARY, 1.0), cx.rgba(PRIMARY_HOVER, 1.0), lit);
+            cx.pill(rect, cx.px(ACTION_RADIUS), fill);
         } else {
             cx.pill(rect, cx.px(ACTION_RADIUS), cx.white(0.09 + 0.09 * lit));
         }
         let icon_w = icon.map_or(0.0, |_| cx.px(ACTION_ICON + ACTION_GAP));
-        let mut x = rect.x + (rect.w - icon_w - text.width) / 2.0;
-        if let Some(name) = icon {
-            let side = cx.px(ACTION_ICON);
-            cx.icon(
-                name,
-                x,
-                rect.y + (rect.h - side) / 2.0,
-                side,
-                match (primary, checked, name) {
-                    (true, ..) | (false, true, _) => 1.0,
+        let content = icon_w + text.width;
+        let x = rect.x + (rect.w - content) / 2.0;
+        cx.pressed(rect, content, || {
+            if let Some(name) = icon {
+                let side = cx.px(ACTION_ICON);
+                let rest = match name {
+                    _ if primary => 1.0,
                     // A toggle's tick while off: faint.
-                    (false, false, "isle-check-symbolic") => 0.35,
+                    "isle-check-symbolic" => 0.35,
                     _ => 0.88,
-                },
+                };
+                let ink = rest + (1.0 - rest) * on;
+                cx.icon(name, x, rect.y + (rect.h - side) / 2.0, side, ink);
+            }
+            let _ = text.draw(
+                cx.context,
+                x + icon_w,
+                rect.y + (rect.h - text.height) / 2.0,
+                cx.white(if primary { 1.0 } else { 0.88 }),
             );
-            x += icon_w;
-        }
-        let _ = text.draw(
-            cx.context,
-            x,
-            rect.y + (rect.h - text.height) / 2.0,
-            cx.white(if primary { 1.0 } else { 0.88 }),
-        );
+        });
         cx.target(rect, action);
     }
 
@@ -1709,15 +1685,15 @@ impl CalendarPage {
         }
     }
 
-    /// No events (or its calendars can't be read): "No events" and why, where a click fixes it
-    /// (`.isle-empty`).
+    /// No events: a ticked calendar over "Nothing for today", and where calendars can't be read, why, where a click
+    /// fixes it (`_noEvents`).
     fn draw_empty(&self, cx: &Cx, list: Rect, today: bool) {
         let title = if today {
-            "No events today"
+            "Nothing for today"
         } else {
-            "No events"
+            "Nothing for this day"
         };
-        let Some(empty) = cx.line(title, style(Type::Title)) else {
+        let Some(empty) = cx.line(title, Style::Day) else {
             return;
         };
         let note = match self.access {
@@ -1730,13 +1706,16 @@ impl CalendarPage {
             Access::Unavailable => {
                 Some(("Windows\u{2019} calendars are not available here", false))
             }
-            // Nothing in the way: what to do next.
-            Access::Asking | Access::Read => Some(("Type a title above, then Add", false)),
+            Access::Asking | Access::Read => None,
         };
         let note =
             note.and_then(|(words, link)| cx.line(words, style(Type::Link)).map(|t| (t, link)));
         let padding = (cx.px(ACCOUNTS_PADDING.0), cx.px(ACCOUNTS_PADDING.1));
-        let height = line(cx, &empty)
+        let picture = cx.px(EMPTY_ICON);
+        let gap = cx.px(EMPTY_GAP);
+        let height = picture
+            + gap
+            + line(cx, &empty)
             + note
                 .as_ref()
                 .map_or(0.0, |(text, _)| line(cx, text) + 2.0 * padding.0);
@@ -1750,12 +1729,16 @@ impl CalendarPage {
             self.empty_need.set(need);
         }
         let mut y = list.y + ((list.h - height) / 2.0).max(0.0);
-        let _ = empty.draw(
-            cx.context,
-            middle - empty.width / 2.0,
+        let quiet = if cx.glass { 0.7 } else { 0.55 };
+        cx.icon(
+            "isle-calendar-check",
+            middle - picture / 2.0,
             y,
-            cx.white(if cx.glass { 0.7 } else { 0.55 }),
+            picture,
+            quiet,
         );
+        y += picture + gap;
+        let _ = empty.draw(cx.context, middle - empty.width / 2.0, y, cx.white(quiet));
         y += line(cx, &empty);
         let Some((text, link)) = note else {
             return;
@@ -1782,7 +1765,7 @@ impl CalendarPage {
             // Nothing to click: written as a hint (`.isle-empty-hint`).
             cx.white(if cx.glass { 0.67 } else { 0.5 })
         };
-        let _ = text.draw(cx.context, rect.x + padding.1, rect.y + padding.0, ink);
+        cx.button_word(rect, &text, ink);
     }
 
     /// The world clocks in full: a row per city, its sky, its name, its day when not today's and how far ahead,
@@ -1863,7 +1846,7 @@ impl CalendarPage {
     /// The cities at a glance, under a line: each with its time, three at most and the rest counted; a click
     /// shows them in full.
     fn draw_strip(&self, cx: &Cx, strip: Rect, twelve: bool) {
-        let hover = cx.hovered(strip);
+        let lit = cx.hover(strip, super::HOVER);
         cx.pill(
             Rect::new(strip.x, strip.y, strip.w, cx.px(STRIP_LINE)),
             0.0,
@@ -1871,11 +1854,8 @@ impl CalendarPage {
         );
         let top = strip.y + cx.px(STRIP_LINE + STRIP_PADDING.0);
         let height = strip.bottom() - top;
-        let city_ink = cx.white(match (cx.glass, hover) {
-            (true, _) => 0.7,
-            (false, true) => 0.8,
-            (false, false) => 0.55,
-        });
+        let cx = &cx.dimmed(strip);
+        let city_ink = cx.white(if cx.glass { 0.7 } else { 0.55 + 0.25 * lit });
         let inner = Rect::new(
             strip.x + cx.px(STRIP_PADDING.1),
             strip.y,
@@ -2082,9 +2062,7 @@ fn flat(cx: &Cx, rect: Rect, icon: &'static str, size: f64, opacity: f64, action
             cx.white(if cx.glass { 0.16 } else { 0.12 } * lit),
         );
     }
-    let side = cx.px(size);
-    let (mx, my) = rect.middle();
-    cx.icon(icon, mx - side / 2.0, my - side / 2.0, side, opacity);
+    cx.button_icon(rect, icon, cx.px(size), opacity);
     cx.target(rect, action);
 }
 

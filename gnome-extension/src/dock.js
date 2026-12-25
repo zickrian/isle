@@ -19,9 +19,10 @@ import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import * as Dialog from 'resource:///org/gnome/shell/ui/dialog.js';
 import * as IconGrid from 'resource:///org/gnome/shell/ui/iconGrid.js';
 
-import {uiScale} from './compat.js';
-import {colouredLook, LIFT_SCALE, LIFT_UP, lifted, OTHER_DOCKS, rectsOverlap, shouldHideDock} from './dockRules.js';
+import {cursorTracker, uiScale} from './compat.js';
+import {colouredLook, LIFT_SCALE, LIFT_UP, lifted, OTHER_DOCKS, DOCK_SHOWN, dockStep, gapBetween} from './dockRules.js';
 import {GlassBackdrop} from './glass.js';
+import {Spring, SpringDriver} from './spring.js';
 import * as Theme from './theme.js';
 
 /** An icon at rest, in CSS pixels: one of the sizes GNOME's dash draws its icons at. */
@@ -33,9 +34,12 @@ const DOT = 4;
 const RADIUS = 20;
 /** Growing under the pointer comes and goes in this long. */
 const GROW_MS = 140;
-/** Sliding away / back for dock-auto-hide, and the height of the bottom-edge reveal trigger (CSS px). */
-const HIDE_MS = 180;
-const EDGE_PX = 4;
+/** Away, how much of the screen's bottom edge under it the pointer rests on to bring it back (CSS px); more with a
+ * display below, where the pointer does not stop at the edge. */
+const EDGE = 2, OPEN_EDGE = 12;
+const BUTTONS = Clutter.ModifierType.BUTTON1_MASK | Clutter.ModifierType.BUTTON2_MASK | Clutter.ModifierType.BUTTON3_MASK;
+/** The windows that can be over the dock: an app's own, not menus, notifications or the desktop's icons. */
+const WINDOW_TYPES = [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.MODAL_DIALOG, Meta.WindowType.UTILITY];
 const ACTIVE = 1;
 /** Whether GNOME keeps a region of the stage that takes the pointer (X11's; gone with X11 in GNOME 50). */
 const HAS_INPUT_REGION = Number(Config.PACKAGE_VERSION.split('.')[0]) < 50;
@@ -279,10 +283,10 @@ export class Dock {
         this._style();
         if (!this._settings.get_boolean('dock-magnify'))
             this._rest();
-        if (this._actor) {
-            this._syncStrut();
-            this._syncHide();
-        }
+        this._syncStrut();
+        this._followWindows();
+        this._followPointer();
+        this._decide();
     }
 
     /** Turns the other docks off once GNOME is done with what it is doing: this may run while it turns Isle on, and
@@ -353,33 +357,38 @@ export class Dock {
         this._signals = [];
         this._dots = new WeakSet();
         // Holds everything, over the whole of what the grown icons may reach, and takes no pointer itself (`DockBox`): only
-        // `_hit` (and the dash on it) takes it from windows, and only `_strut` keeps them off the dock.
+        // `_hit` (and the dash on it) takes it from windows, and only `_strut` keeps them off the dock. It stays where it is:
+        // hidden, the dock slides within `_view`, cut at the screen's edge so nothing shows on a display below.
         this._actor = new DockBox({name: 'isleDock', style_class: 'isle-dock', layout_manager: new Clutter.FixedLayout(),
             reactive: true});
         this._glass = new GlassBackdrop();
         this._labelGlass = new GlassBackdrop();
         this._back = new St.Widget({style_class: 'isle-dock-back'});
         this._hit = new Clutter.Actor({reactive: true});
-        this._edge = new Clutter.Actor({reactive: false, opacity: 0});
+        this._view = new Clutter.Actor({layout_manager: new Clutter.FixedLayout(), clip_to_allocation: true});
         this._strut = new Clutter.Actor({opacity: 0});
         this._dash = new IsleDash();
         // Its icons grow past it: nothing of GNOME's dash is cut to its box here.
         this._dash.offscreen_redirect = Clutter.OffscreenRedirect.AUTOMATIC_FOR_OPACITY;
         this._dash._box.clip_to_allocation = false;
-        for (const child of [this._hit, this._glass, this._back, this._labelGlass, this._dash])
+        for (const child of [this._glass, this._back, this._dash])
+            this._view.add_child(child);
+        for (const child of [this._hit, this._view, this._labelGlass])
             this._actor.add_child(child);
         // GNOME 50 has no input region to keep out of (Wayland only: the pointer goes to what it is over).
         const out = HAS_INPUT_REGION ? {affectsInputRegion: false} : {};
         Main.layoutManager.addChrome(this._actor, {...out, trackFullscreen: true});
-        Main.layoutManager.addChrome(this._edge, {...(HAS_INPUT_REGION ? {affectsInputRegion: true} : {}), trackFullscreen: true});
         // The one part that takes the pointer from windows: on X11 (before GNOME 50) only in the input region.
         Main.layoutManager.trackChrome(this._hit, HAS_INPUT_REGION ? {affectsInputRegion: true} : {});
         Main.layoutManager.addChrome(this._strut, {...out, affectsStruts: true, trackFullscreen: true});
         this._over = false;
-        this._edgeOver = false;
-        this._hidden = false;
-        this._watchedWindow = null;
-        this._watchedWindowIds = [];
+        // Auto-hide: what it knows (dockRules.js `dockStep`), where across the pointer is on it, the nearest window,
+        // and how far down it is (px), on the island's own spring.
+        this._mind = DOCK_SHOWN;
+        this._at = null;
+        this._gap = Infinity;
+        this._down = new Spring(0);
+        this._slide = new SpringDriver(this._actor, [this._down], () => this._slid());
         this._amount = 0;
         this._pointer = 0;
 
@@ -406,53 +415,44 @@ export class Dock {
             const type = event.type();
             if (type === Clutter.EventType.MOTION || type === Clutter.EventType.ENTER) {
                 this._pointer = event.get_coords()[0];
-                this._over = true;
-                this._grow();
-                this._syncHide();
+                this._point(true);
             } else if (type === Clutter.EventType.LEAVE) {
                 // To something of the dock's own (an icon to the one beside it) is not leaving it.
                 const to = event.get_related();
-                this._over = Boolean(to) && this._actor.contains(to);
-                this._grow();
-                this._syncHide();
+                this._point(Boolean(to) && this._actor.contains(to));
+            } else if (type === Clutter.EventType.BUTTON_RELEASE && event.get_button() === Clutter.BUTTON_PRIMARY) {
+                this._decide(true);
             }
             return Clutter.EVENT_PROPAGATE;
         });
-        on(this._edge, 'enter-event', () => {
-            this._edgeOver = true;
-            this._syncHide();
-            return Clutter.EVENT_PROPAGATE;
+        // Gone from under the pointer (a window went full screen): nothing tells that the pointer left.
+        on(this._actor, 'notify::mapped', () => {
+            if (!this._actor.mapped)
+                this._point(false);
         });
-        on(this._edge, 'leave-event', () => {
-            this._edgeOver = false;
-            this._syncHide();
-            return Clutter.EVENT_PROPAGATE;
-        });
-        on(Main.overview, 'showing', () => this._syncHide());
+        // Up as the overview comes, and away again with it, not once it is gone.
+        on(Main.overview, 'showing', () => this._decide());
+        on(Main.overview, 'hiding', () => this._decide());
+        on(global.display, 'in-fullscreen-changed', () => this._decide());
+        on(global.stage, 'notify::key-focus', () => this._decide());
         on(Main.overview, 'hidden', () => {
             this._dash.showAppsButton.checked = false;
-            this._syncHide();
         });
-        on(global.display, 'notify::focus-window', () => {
-            this._watchFocusWindow();
-            this._syncHideLater();
-        });
-        on(global.workspace_manager, 'active-workspace-changed', () => this._syncHideLater());
-        for (const sig of ['map', 'destroy', 'minimize', 'unminimize', 'size-changed', 'switch-workspace'])
-            on(global.window_manager, sig, () => this._syncHideLater());
         on(Main.layoutManager, 'monitors-changed', () => this._fit());
         on(St.ThemeContext.get_for_stage(global.stage), 'notify::scale-factor', () => this._fit());
         this._adopt(this._dash._showAppsIcon);
         on(this._dash, 'trash-added', (_dash, item) => this._adopt(item));
         // A window opened by an app already in the dock changes nothing there: its place is told it all the same.
-        on(global.display, 'window-created', () => {
-            this._applyLater();
-            this._syncHideLater();
-        });
-        this._watchFocusWindow();
+        on(global.display, 'window-created', () => this._applyLater());
+        this._followWindows();
+        this._followPointer();
         this._fit();
         this._overview(true);
-        this._syncHide();
+    }
+
+    _point(over) {
+        this._over = over;
+        this._grow();
     }
 
     /** An item of the dash: its label goes above the icon as it is drawn, grown or not. */
@@ -528,106 +528,187 @@ export class Dock {
         this._actor.set_position(monitor.x + Math.round((monitor.width - width) / 2) - aside,
             monitor.y + monitor.height - height - up - margin);
         this._dash.set_position(aside, up);
-        const dockX = monitor.x + Math.round((monitor.width - width) / 2);
-        const dockY = monitor.y + monitor.height - height - margin;
-        this._dockRect = {x: dockX, y: dockY, width, height: height + margin};
-        const edgeH = Math.max(2, Math.round(EDGE_PX * uiScale()));
-        this._edge.set_size(width, edgeH);
-        this._edge.set_position(dockX, monitor.y + monitor.height - edgeH);
+        this._view.set_size(this._actor.width, this._actor.height);
+        this._rect = {x: monitor.x + Math.round((monitor.width - width) / 2), y: monitor.y + monitor.height - height - margin,
+            width, height: height + margin};
         this._syncStrut();
-        this._apply();
-        this._syncHide();
-    }
-
-    /** Reserves screen space at the bottom only when auto-hide is off, so maximized windows reclaim it otherwise. */
-    _syncStrut() {
-        const rect = this._dockRect;
-        if (!rect || !this._strut)
-            return;
-        const reserve = this._settings.get_string('dock-auto-hide') === 'off';
-        this._strut.set_position(rect.x, rect.y);
-        this._strut.set_size(reserve ? rect.width : 0, reserve ? rect.height : 0);
-    }
-
-    /** Follows the focused window's moves/resizes so dragging it over or away from the dock updates overlap at once. */
-    _watchFocusWindow() {
-        this._unwatchFocusWindow();
-        const win = global.display.focus_window;
-        if (!win)
-            return;
-        this._watchedWindow = win;
-        this._watchedWindowIds = [
-            win.connect('position-changed', () => this._syncHideLater()),
-            win.connect('size-changed', () => this._syncHideLater()),
-            win.connect('unmanaged', () => this._unwatchFocusWindow()),
-        ];
-    }
-
-    _unwatchFocusWindow() {
-        if (this._watchedWindow) {
-            for (const id of this._watchedWindowIds)
-                this._watchedWindow.disconnect(id);
+        if (!this._mind.shown) {
+            this._down.setTarget(this._rect.height);
+            if (!this._slide.running)
+                this._down.reset(this._rect.height);
         }
-        this._watchedWindow = null;
-        this._watchedWindowIds = [];
+        this._apply();
+        this._slid();
+        this._findGap();
     }
 
-    _syncHideLater() {
-        if (this._hideLater || !this._actor || this._settings.get_string('dock-auto-hide') !== 'overlap')
+    /** Windows keep clear of the dock, unless it hides: its room is then theirs. */
+    _syncStrut() {
+        const rect = this._rect;
+        if (!rect)
             return;
-        this._hideLater = global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
-            this._hideLater = 0;
-            this._syncHide();
+        const kept = this._settings.get_string('dock-auto-hide') === 'off';
+        this._strut.set_position(rect.x, rect.y);
+        this._strut.set_size(kept ? rect.width : 0, kept ? rect.height : 0);
+    }
+
+    /** While it hides only under windows, it follows them all: one moved, resized, opened or closed, in front or not. */
+    _followWindows() {
+        const on = this._settings.get_string('dock-auto-hide') === 'overlap';
+        if (on === Boolean(this._windows))
+            return;
+        const later = () => this._lookLater();
+        const follow = window => {
+            this._windows.add(window);
+            window.connectObject('position-changed', later, 'size-changed', later, 'notify::minimized', later,
+                'workspace-changed', later, 'notify::on-all-workspaces', later, 'unmanaged', () => {
+                    this._windows.delete(window);
+                    window.disconnectObject(this._actor);
+                    later();
+                }, this._actor);
+        };
+        if (on) {
+            this._windows = new Set();
+            global.display.list_all_windows().forEach(follow);
+            global.display.connectObject('window-created', (_display, window) => {
+                follow(window);
+                later();
+            }, this._actor);
+            global.workspace_manager.connectObject('active-workspace-changed', later, 'showing-desktop-changed', later, this._actor);
+        } else {
+            for (const source of [global.display, global.workspace_manager, ...this._windows])
+                source.disconnectObject(this._actor);
+            this._windows = null;
+        }
+        this._findGap();
+    }
+
+    /** Looks again before the next frame, however many windows changed. */
+    _lookLater() {
+        this._looking ||= global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+            this._looking = 0;
+            this._findGap();
             return GLib.SOURCE_REMOVE;
         });
     }
 
-    /** Whether any normal visible window on the active workspace overlaps the dock's resting area. */
-    _isOverlapped() {
-        const rect = this._dockRect;
-        if (!rect)
-            return false;
-        const workspace = global.workspace_manager.get_active_workspace();
-        if (!workspace)
-            return false;
-        const primary = Main.layoutManager.primaryIndex;
-        for (const win of workspace.list_windows()) {
-            if (win.minimized || win.skip_taskbar || win.get_monitor() !== primary)
-                continue;
-            const type = win.get_window_type();
-            if (type !== Meta.WindowType.NORMAL && type !== Meta.WindowType.DIALOG)
-                continue;
-            const frame = win.get_frame_rect();
-            if (rectsOverlap(rect, {x: frame.x, y: frame.y, width: frame.width, height: frame.height}))
-                return true;
-        }
-        return false;
+    /** How far the nearest window that shows is from the dock's place. Those kept off every window list are not an app's
+     * (the desktop's icons, a helper's), but for dialogs. */
+    _findGap() {
+        const windows = this._windows && this._rect ? global.workspace_manager.get_active_workspace().list_windows() : [];
+        this._gap = Math.min(Infinity, ...windows.filter(window =>
+            WINDOW_TYPES.includes(window.get_window_type()) && !window.customJS_ding &&
+            (!window.skip_taskbar || window.get_transient_for()) && window.showing_on_its_workspace())
+            .map(window => gapBetween(window.get_frame_rect(), this._rect))) / uiScale();
+        this._decide();
     }
 
-    /** Slides the dock away or back according to `dock-auto-hide`, overview, hover, holds and window overlap. */
-    _syncHide() {
-        if (!this._actor || !this._room)
+    /** While it hides, it follows the pointer, which nothing of Isle's takes at the edge: what is under it has every
+     * click there. */
+    _followPointer(on = this._settings.get_string('dock-auto-hide') !== 'off') {
+        if (on === Boolean(this._tracker))
             return;
-        const mode = this._settings.get_string('dock-auto-hide');
-        const holds = this._holds ?? new Set();
-        const hide = shouldHideDock({
-            mode,
-            overview: Main.overview.visible,
-            hovered: this._over || this._edgeOver,
-            held: holds.has('menu') || holds.has('drag'),
-            overlapped: mode === 'overlap' && this._isOverlapped(),
+        const dnd = global.backend.get_dnd();
+        if (on) {
+            this._tracker = cursorTracker();
+            // Before GNOME 50, told only while followed (see `EdgeReveal`).
+            this._tracker.track_position?.();
+            this._tracker.connectObject('position-invalidated', () => {
+                const was = this._at;
+                this._at = this._across();
+                // Moving about on the dock, or away from it and its edge, changes nothing.
+                if ((was === null) !== (this._at === null) || (this._at !== null && !this._mind.shown))
+                    this._decide();
+            }, this);
+            dnd.connectObject('dnd-enter', () => (this._dragging = true), 'dnd-leave', () => (this._dragging = false), this);
+        } else {
+            this._tracker.disconnectObject(this);
+            this._tracker.untrack_position?.();
+            dnd.disconnectObject(this);
+            this._tracker = this._at = null;
+            this._dragging = false;
+        }
+    }
+
+    /** Where across the screen the pointer is on the dock, with its grown icons and the name over one, or, away, on the
+     * screen's edge under it (or what still shows of the dock); else null. */
+    _across() {
+        const [x, y] = global.get_pointer(), rect = this._rect;
+        if (!rect)
+            return null;
+        const within = box => x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
+        let on;
+        if (this._mind.shown) {
+            const {x: ax, y: ay} = this._actor, hit = this._hit;
+            on = within({x: ax + hit.x, y: ay + hit.y, width: hit.width, height: hit.height}) ||
+                (this._labelled && within(this._labelled.label));
+        } else {
+            const bottom = rect.y + rect.height;
+            const open = Main.layoutManager.monitors.some(({x: left, y: top, width}) =>
+                top === bottom && left < rect.x + rect.width && left + width > rect.x);
+            const top = Math.min(bottom - Math.round((open ? OPEN_EDGE : EDGE) * uiScale()), rect.y + this._down.value);
+            on = within({...rect, y: top, height: bottom - top});
+        }
+        return on ? x / uiScale() : null;
+    }
+
+    /** Comes, goes or waits, as `dockStep` says; `used` as it is clicked. */
+    _decide(used = false) {
+        if (!this._rect)
+            return;
+        const was = this._mind.shown, focus = global.stage.key_focus;
+        this._mind = dockStep(this._mind, GLib.get_monotonic_time() / 1000, {
+            mode: this._settings.get_string('dock-auto-hide'),
+            overview: Main.overview.visibleTarget,
+            held: Boolean(this._holds?.size || (focus && this._dash.contains(focus))),
+            fullscreen: Boolean(Main.layoutManager.primaryMonitor?.inFullscreen),
+            busy: Main.modalCount > 0,
+            pressed: Boolean(global.get_pointer()[2] & BUTTONS),
+            dragging: this._dragging,
+            at: this._at,
+            used,
+            gap: this._gap,
         });
-        this._edge.reactive = hide;
-        if (hide === this._hidden)
-            return;
-        this._hidden = hide;
-        const targetY = hide ? this._room.height + this._room.margin + Math.round(uiScale()) : 0;
-        const duration = St.Settings.get().enable_animations ? HIDE_MS : 0;
-        this._actor.remove_transition('translation-y');
-        if (duration < 1)
-            this._actor.translation_y = targetY;
-        else
-            this._actor.ease({translation_y: targetY, duration, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        this._lookAt(this._mind.next);
+        if (this._mind.shown !== was)
+            this._slideAway(was);
+    }
+
+    /** Decides again at `time` (ms), or, for null, once something changes. */
+    _lookAt(time) {
+        if (this._timer)
+            GLib.source_remove(this._timer);
+        this._timer = time === null ? 0 : GLib.timeout_add(GLib.PRIORITY_DEFAULT,
+            Math.max(1, Math.ceil(time - GLib.get_monotonic_time() / 1000)), () => {
+                this._timer = 0;
+                this._decide();
+                return GLib.SOURCE_REMOVE;
+            });
+    }
+
+    /** Off the screen's edge, or back, from where it is and as fast as it goes there. */
+    _slideAway(away) {
+        this._syncHit(this._amount > 0 || this._wanted > 0);
+        this._at = this._across();
+        this._grow();
+        const down = away ? this._rect.height : 0;
+        if (this._actor.mapped && St.Settings.get().enable_animations) {
+            this._down.setTarget(down);
+            this._slide.start();
+        } else {
+            this._down.reset(down);
+            this._slid();
+        }
+    }
+
+    /** The dock as far down as it is now, and the name over an icon with it. Its glass goes along as it is, not blurred
+     * anew on the way. */
+    _slid() {
+        for (const part of this._view.get_children())
+            part.translation_y = this._down.value;
+        this._syncGlass();
+        if (this._labelled)
+            this._placeLabel(this._labelled);
     }
 
     /** The dash's items where they stand at rest, in the dock's own pixels. */
@@ -654,7 +735,7 @@ export class Dock {
         else
             this._holds.delete(what);
         this._grow();
-        this._syncHide();
+        this._decide();
     }
 
     /** Grows towards the pointer while it is over the dock, back when it leaves. */
@@ -662,7 +743,7 @@ export class Dock {
         if (!this._actor)
             return;
         const holds = this._holds ?? new Set();
-        const wanted = this._settings.get_boolean('dock-magnify') && !holds.has('drag') &&
+        const wanted = this._settings.get_boolean('dock-magnify') && this._mind.shown && !holds.has('drag') &&
             (this._over || holds.has('menu')) ? 1 : 0;
         if (wanted === this._wanted) {
             if (this._amount > 0 && !holds.has('menu'))
@@ -676,7 +757,7 @@ export class Dock {
             return;
         // Room for the grown icons taken from windows before they grow, given back once they are back.
         this._syncHit(true);
-        const duration = St.Settings.get().enable_animations ? Math.round(GROW_MS * Math.abs(wanted - from)) : 0;
+        const duration = this._actor.mapped && St.Settings.get().enable_animations ? Math.round(GROW_MS * Math.abs(wanted - from)) : 0;
         const done = () => {
             this._timeline = null;
             this._amount = wanted;
@@ -708,12 +789,15 @@ export class Dock {
         this._syncHit(false);
     }
 
-    /** What takes the pointer: the dock's shape, and while its icons are grown all the room they may reach. */
+    /** What takes the pointer: the dock's shape, and while its icons are grown all the room they may reach;
+     * nothing while it is away. */
     _syncHit(grown) {
         const room = this._room;
         if (!room)
             return;
-        if (grown) {
+        if (!this._mind.shown) {
+            this._hit.set_size(0, 0);
+        } else if (grown) {
             this._hit.set_position(0, 0);
             this._hit.set_size(room.width + 2 * room.aside, room.height + room.up + room.margin);
         } else {
@@ -845,6 +929,12 @@ export class Dock {
         }
     }
 
+    /** The glass in the dock's look; out of sight it lets go of the windows behind it. */
+    _syncGlass() {
+        this._glass.look = this._rect && this._down.value >= this._rect.height ? null : this._look?.blur ?? null;
+        this._placeGlass();
+    }
+
     _placeGlass() {
         const shape = this._shape;
         if (!shape || !this._look?.blur)
@@ -887,8 +977,7 @@ export class Dock {
         this._skin = `${skin} color: ${pale ? '#1c1c1e' : '#ffffff'}; box-shadow: none;`;
         if (!look.blur)
             this._labelGlass.look = null;
-        this._glass.look = look.blur;
-        this._placeGlass();
+        this._syncGlass();
     }
 
     /** The look changed elsewhere (Blur My Shell's, while followed). */
@@ -919,11 +1008,12 @@ export class Dock {
     _take() {
         if (!this._actor)
             return;
-        for (const later of [this._later, this._placing, this._hideLater].filter(Boolean))
+        for (const later of [this._later, this._placing, this._looking].filter(Boolean))
             global.compositor.get_laters().remove(later);
-        this._later = this._placing = this._hideLater = 0;
-        this._unwatchFocusWindow();
-        this._actor.remove_transition('translation-y');
+        this._later = this._placing = this._looking = 0;
+        this._followPointer(false);
+        this._lookAt(null);
+        this._slide.destroy();
         this._timeline?.stop();
         this._timeline = null;
         this._signals.splice(0).forEach(([source, id]) => source.disconnect(id));
@@ -931,19 +1021,15 @@ export class Dock {
         global.display.list_all_windows().forEach(window => window.set_icon_geometry(null));
         this._overview(false);
         Main.layoutManager.untrackChrome(this._hit);
-        Main.layoutManager.removeChrome(this._edge);
         Main.layoutManager.removeChrome(this._strut);
         Main.layoutManager.removeChrome(this._actor);
         this._glass.look = null;
         this._labelGlass.look = null;
-        this._edge.destroy();
         this._strut.destroy();
         this._actor.destroy();
-        this._actor = this._dash = this._glass = this._labelGlass = this._labelled = this._back = this._hit = this._edge = this._strut = null;
-        this._room = this._dockRect = this._shape = this._look = null;
-        this._holds = null;
-        this._hidden = false;
-        this._edgeOver = false;
+        this._actor = this._dash = this._glass = this._labelGlass = this._labelled = this._back = this._view = this._hit = this._strut = null;
+        this._room = this._rect = this._shape = this._look = null;
+        this._holds = this._windows = null;
         this._wanted = 0;
     }
 

@@ -11,7 +11,7 @@ const SAMPLE: Duration = Duration::from_millis(500);
 const MAX_LISTED: usize = 8;
 
 /// Where desktop entries live: the system's, the user's, Flatpak's and Snap's.
-fn app_dirs(home: &Path) -> Vec<PathBuf> {
+pub fn app_dirs(home: &Path) -> Vec<PathBuf> {
     vec![
         "/usr/share/applications".into(),
         "/usr/local/share/applications".into(),

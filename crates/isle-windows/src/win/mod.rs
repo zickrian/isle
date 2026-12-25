@@ -47,6 +47,7 @@ mod settings_window;
 mod shelf;
 mod shortcuts;
 mod space;
+mod system_monitor;
 mod text;
 mod theme;
 mod toasts;
@@ -244,6 +245,7 @@ struct App {
     apps: apps::Service,
     devices: devices::Service,
     usage: usage::Service,
+    system: system_monitor::Monitor,
     lyrics: lyrics::Service,
     /// The volume and brightness, the network, and Caps Lock as they change.
     osd: osd::Service,
@@ -573,6 +575,7 @@ unsafe fn start() -> windows::core::Result<App> {
         apps,
         devices,
         usage,
+        system: system_monitor::Monitor::new(hwnd),
         lyrics,
         osd,
         online,
@@ -630,6 +633,7 @@ unsafe fn start() -> windows::core::Result<App> {
     app.apps_settings();
     app.devices_settings();
     app.usage_settings();
+    app.system_settings();
     app.lyrics_settings();
     app.assistant_shortcut();
     // The assistant as it looks in Settings, beside an alert that asks too.
@@ -826,13 +830,8 @@ fn run_loop() {
     let mut msg = MSG::default();
     let mut was_moving = false;
     loop {
-        let (moving, removed) = with_app(|app| {
-            (
-                app.island.moving() || app.island.animating() || app.copies_moving(),
-                app.graphics.removed(),
-            )
-        })
-        .unwrap_or((false, None));
+        let (moving, removed) =
+            with_app(|app| (app.moving(), app.graphics.removed())).unwrap_or((false, None));
         // Come to rest: a while later, what drawing kept is given back.
         if was_moving && !moving {
             with_app(|app| unsafe {
@@ -887,7 +886,7 @@ fn run_loop() {
 /// loop waits for it, so the island's frames come on a timer meanwhile.
 fn nested<T>(run: impl FnOnce() -> T) -> T {
     let hwnd = with_app(|app| {
-        if app.island.moving() || app.island.animating() || app.copies_moving() {
+        if app.moving() {
             unsafe {
                 SetTimer(Some(app.island.hwnd), FRAME_TIMER, FRAME_MS, None);
             }
@@ -923,7 +922,9 @@ unsafe extern "system" fn window_proc(
     let handled = with_app(|app| {
         let handled = app.handle(message, wparam, lparam);
         app.settle();
+        app.island.hold(app.pressed.as_ref());
         app.follow_escape();
+        app.system_follow();
         app.sync_copies();
         // The island closed, or came back from behind a full-screen app: the alerts that waited, in turn.
         app.agents_resume();
@@ -1044,6 +1045,10 @@ impl App {
                 if !self.tracking {
                     self.tracking = true;
                     island::frames::event("pointer came");
+                }
+                // Let go off the island, where no message comes from: nothing is held any more.
+                if wparam.0 & field::LEFT_HELD == 0 {
+                    self.pressed = None;
                 }
                 // Onto the island itself, not the wider window it moves in: a pointer that came in beside the
                 // closing island and then reached it opens it too.
@@ -1181,6 +1186,7 @@ impl App {
                 self.shelf_press(x, y);
                 // A click is a press and its release on the same target, as Windows' own buttons have it.
                 self.pressed = self.island.target_at(x, y);
+                self.island.hold(self.pressed.as_ref());
                 // A card, or an alert that only passes, may be dragged aside from here.
                 let what = match &self.pressed {
                     Some((rect, Action::Notifications(pages::notifications::Ask::Open(id))))
@@ -1373,6 +1379,10 @@ impl App {
             }
             usage::MESSAGE => {
                 self.usage_message(wparam, lparam);
+                done
+            }
+            system_monitor::MESSAGE => {
+                self.system_message();
                 done
             }
             agents::MESSAGE => {
@@ -1586,7 +1596,7 @@ impl App {
             WM_RBUTTONUP => (Some(LRESULT(0)), Then::Menu(None)),
             WM_TIMER if wparam.0 == FRAME_TIMER => {
                 // A menu, a question or a drag runs its own loop: the island's frames from here meanwhile.
-                if self.island.moving() || self.island.animating() || self.copies_moving() {
+                if self.moving() {
                     self.frame_all();
                 } else {
                     unsafe {
@@ -2398,6 +2408,19 @@ impl App {
             let _ = self.island.frame(&self.graphics);
         }
         self.frame_copies();
+        if let Some(window) = self.settings_window.as_mut().filter(|w| w.moving()) {
+            let _ = window.frame(&self.graphics, &self.settings);
+        }
+        self.bar.frame(&self.graphics);
+    }
+
+    /// Whether anything Isle shows moves by itself now: frames are drawn until it rests.
+    fn moving(&self) -> bool {
+        self.island.moving()
+            || self.island.animating()
+            || self.copies_moving()
+            || self.settings_window.as_ref().is_some_and(|w| w.moving())
+            || self.bar.moving()
     }
 
     /// The top of the island's display kept for it while Settings asks, as tall as the closed island at its scale;
@@ -2645,6 +2668,7 @@ impl App {
         self.apps_settings();
         self.devices_settings();
         self.usage_settings();
+        self.system_settings();
         self.lyrics_settings();
         self.call_adopted();
         self.follow_ticks();
@@ -2782,7 +2806,8 @@ impl App {
         }
         let starts = tray::starts_with_windows();
         if let Some(window) = &mut self.settings_window {
-            let _ = window.draw(&self.graphics, &self.settings, starts);
+            let still = !self.island.animations;
+            let _ = window.draw(&self.graphics, &self.settings, starts, still);
         }
     }
 

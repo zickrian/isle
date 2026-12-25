@@ -315,15 +315,18 @@ impl UsagePage {
                 area.right() - card.right(),
                 h + cx.px(DOT_SPACING),
             );
-            let fill = if i == index {
-                cx.white(1.0)
-            } else {
-                // Brighter under the pointer, eased (`.isle-usage-dot`'s 200 ms).
-                let lit = cx.hover(target, std::time::Duration::from_millis(200));
-                let (rest, under) = if cx.glass { (0.3, 0.55) } else { (0.22, 0.45) };
-                cx.white(rest + (under - rest) * lit)
-            };
-            cx.pill(dot, cx.px(DOT / 2.0), fill);
+            // Brighter under the pointer, eased (`.isle-usage-dot`'s 200 ms), white as it grows to the one shown.
+            let lit = cx.light(
+                (-8, i as i64, 0, 0),
+                i != index && cx.hovered(target),
+                std::time::Duration::from_millis(200),
+                crate::motion::Curve::InOutQuad,
+            );
+            let (rest, under) = if cx.glass { (0.3, 0.55) } else { (0.22, 0.45) };
+            let idle = rest + (under - rest) * lit;
+            let grown = (h / cx.px(1.0) - DOT) / (DOT_SHOWN - DOT);
+            let fill = cx.white(idle + (1.0 - idle) * grown);
+            cx.dimmed(target).pill(dot, cx.px(DOT / 2.0), fill);
             if i != index {
                 cx.target(target, Action::Usage(Ask::Show(i)));
             }

@@ -9,10 +9,11 @@ export const SIZES = {
 };
 
 /** Each card's `[minimum, preferred]` widths in CSS px. The row fills all space after meeting preferences. None is
- * narrower than its ideal (its least): a card that doesn't fit goes to another row. */
+ * narrower than its ideal (its least): a card that doesn't fit goes to another row. System's is what its tiles need for
+ * their words whole (see systemTileRules.js). */
 export const WIDTHS = {
-    standard: {card: [152, 168], calendar: [164, 176], music: [224, 256]},
-    large: {card: [168, 188], calendar: [180, 196], music: [248, 288]},
+    standard: {card: [152, 168], calendar: [164, 176], system: [176, 188], music: [224, 256]},
+    large: {card: [168, 188], calendar: [180, 196], system: [200, 208], music: [248, 288]},
 };
 /** Between two cards, and the row's room from the island's sides (and bottom), as on every page. */
 export const GAP = 8;

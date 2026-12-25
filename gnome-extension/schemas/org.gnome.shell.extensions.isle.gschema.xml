@@ -180,8 +180,8 @@
         <choice value="always"/>
       </choices>
       <default>"off"</default>
-      <summary>Hide the dock automatically</summary>
-      <description>"off": always shown (reserving its room). "overlap": slides away when a window overlaps it, back when the pointer reaches the bottom edge. "always": stays hidden until the pointer reaches the bottom edge.</description>
+      <summary>When Isle's dock hides</summary>
+      <description>"off": never, and windows keep clear of it. "overlap": while a window lies over its place. "always": whenever the pointer is not on it. Hidden, it slides off the bottom of the screen, and a pointer resting on the edge there brings it back; it always shows in the overview.</description>
     </key>
     <key name="dock-hidden-docks" type="as">
       <default>[]</default>
@@ -430,6 +430,15 @@
       <default>['notifications', 'focus', 'reminders', 'calendar']</default>
       <summary>The cards Home shows</summary>
       <description>Page names (music, notifications, focus, reminders, calendar, apps, devices, usage, system) whose card Home shows, in the tabs' order whatever the order here. A card shows only while its page has a tab; Music's only with a track, so it is not picked at first: the cards picked at first always have something to show. With none, Home says where to pick some.</description>
+    </key>
+    <key name="system-card-look" type="s">
+      <choices>
+        <choice value="bars"/>
+        <choice value="tiles"/>
+      </choices>
+      <default>'tiles'</default>
+      <summary>How Home's System card looks</summary>
+      <description>"bars": CPU and memory, each a bar. "tiles": CPU with its temperature, GPU, memory and the disk, each a small ring, two by two in the same card; one this computer can't read is left out. The GPU, the temperature and the disk are read for the card only while it shows tiles.</description>
     </key>
     <key name="hidden-pages" type="as">
       <default>[]</default>

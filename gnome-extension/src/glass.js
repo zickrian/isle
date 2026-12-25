@@ -565,14 +565,14 @@ class GlassBackdrop extends St.Widget {
                 actor.connectObject(signal, () => this._reaches(actor) && this._unprune(), this);
         }
         const place = actor => ({actor, x: actor.x, y: actor.y, width: actor.width, height: actor.height});
-        // Without the clear margin an app draws its shadow in: reaching under the island, it would have a window that
-        // lies beside it blurred again on every frame the window draws.
-        const framePlace = actor => {
-            const {x, y, width, height} = actor.meta_window.get_frame_rect(), buffer = actor.meta_window.get_buffer_rect();
-            return {actor, x: actor.x + x - buffer.x, y: actor.y + y - buffer.y, width, height};
+        // A window by the part of it that is seen, not the clear margin its app draws the shadow in: with that alone
+        // under the island, a window beside it had the glass blurred again on every frame it drew.
+        const seen = actor => {
+            const frame = actor.meta_window.get_frame_rect(), buffer = actor.meta_window.get_buffer_rect();
+            return {actor, x: actor.x + frame.x - buffer.x, y: actor.y + frame.y - buffer.y, width: frame.width, height: frame.height};
         };
         const shown = actors.filter(actor => actor.visible);
-        this._places = shown.filter(actor => actor.meta_window && !actor.meta_window.is_override_redirect()).map(framePlace);
+        this._places = shown.filter(actor => actor.meta_window && !actor.meta_window.is_override_redirect()).map(seen);
         this._overrides = shown.filter(actor => actor.meta_window?.is_override_redirect()).map(place);
         return this._places;
     }

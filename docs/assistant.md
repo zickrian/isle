@@ -74,9 +74,9 @@ one you picked, Isle answers with the plan's default and says so once, then goes
 includes it again.
 
 - **Claude Code:** the Fable models are not offered. In the assistant they would use your usage credits without asking.
-- **opencode:** needs 1.4.8 or newer. It offers the models you used last in opencode, OpenCode's free models (no
-  sign-in needed), and your plan's: OpenCode Zen's, or OpenCode Go's (Go Plus and Go Teams show as Go, as they include
-  the same models). Isle uses only what you signed in to with `opencode auth login`. Custom providers in your own
+- **opencode:** needs the CLI, 1.4.8 or newer; OpenCode's desktop app alone is not enough. It offers the models you used
+  last in opencode, OpenCode's free models (no sign-in needed), and your plan's: OpenCode Zen's, or OpenCode Go's (Go
+  Plus and Go Teams show as Go, as they include the same models). Isle uses only what you signed in to with `opencode auth login`. Custom providers in your own
   `opencode.json` (a local Ollama, say) and API keys kept only in environment variables are not used.
 - **Pi:** signed in to ChatGPT in Pi, only the models that account can use are offered.
 

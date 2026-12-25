@@ -268,6 +268,53 @@ impl Outline {
         all
     }
 
+    /// How far inside its free edge (`x`, `y`) is, less than nothing outside (glass.js's `isleInner`). A notch's top
+    /// is the screen's edge, not its own. Of an outline as it can be drawn (`fitted`).
+    pub fn depth(&self, x: f64, y: f64) -> f64 {
+        // Not `hypot`, several times as slow: this is asked for every pixel of an edge, every frame.
+        let length = |x: f64, y: f64| (x * x + y * y).sqrt();
+        if let (Some((gap, _)), Some(split)) = (self.pill, self.split) {
+            let r = (self.bottom - gap) / 2.0;
+            // Joined as they part, by `goo` px.
+            return self
+                .pieces()
+                .map(|(left, right)| {
+                    let end = (right - r).max(left + r);
+                    r - length(x - x.clamp(left + r, end), y - gap - r)
+                })
+                .reduce(|a, b| {
+                    let near = (split.goo - (a - b).abs()).max(0.0);
+                    a.max(b) + near * near / split.goo.max(1e-6) * 0.25
+                })
+                .unwrap_or(f64::MIN);
+        }
+        let corner = |radius: f64, cy: f64| {
+            let cx = x.clamp(
+                self.left + radius,
+                (self.right - radius).max(self.left + radius),
+            );
+            radius - length(x - cx, y - cy)
+        };
+        let (mut left, mut right) = (x - self.left, self.right - x);
+        // Beside a shoulder the side is its arc.
+        if self.pill.is_none() && y < self.shoulder {
+            let arc = |cx: f64| length(x - cx, y - self.shoulder) - self.shoulder;
+            left = arc(self.left - self.shoulder);
+            right = arc(self.right + self.shoulder);
+        }
+        let mut depth = left.min(right).min(self.bottom - y);
+        if y > self.bottom - self.radius {
+            depth = depth.min(corner(self.radius, self.bottom - self.radius));
+        }
+        if let Some((gap, crown)) = self.pill {
+            depth = depth.min(y - gap);
+            if y < gap + crown {
+                depth = depth.min(corner(crown, gap + crown));
+            }
+        }
+        depth
+    }
+
     /// The box the outline takes: (left, top, right, bottom).
     pub fn bounds(&self) -> (f64, f64, f64, f64) {
         let o = self.fitted();
@@ -421,6 +468,28 @@ mod tests {
         assert!(area(&points) > 0.0);
         // No shoulders on a pill.
         assert_eq!(pill.fitted().shoulder, 0.0);
+    }
+
+    #[test]
+    fn how_deep_a_point_is_follows_the_outline() {
+        let pill = Outline {
+            pill: Some((8.0, 11.0)),
+            shoulder: 0.0,
+            radius: 11.0,
+            ..notch()
+        };
+        // Every point of an outline is on its edge (the notch's top is the screen's).
+        for outline in [notch(), pill] {
+            for (x, y) in outline.points(8) {
+                let on = outline.depth(x, y).abs() < 1e-9;
+                assert!(on || outline.pill.is_none() && y == 0.0, "{x}, {y}");
+            }
+        }
+        // Straight in from the side, the bottom and a pill's top; and outside.
+        assert_eq!(notch().depth(13.0, 12.0), 3.0);
+        assert_eq!(notch().depth(80.0, 26.0), 4.0);
+        assert_eq!(pill.depth(80.0, 10.0), 2.0);
+        assert!(notch().depth(10.5, 29.5) < 0.0 && notch().depth(80.0, 31.0) < 0.0);
     }
 
     #[test]

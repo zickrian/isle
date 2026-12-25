@@ -382,7 +382,7 @@ impl App {
                 }
                 self.shelf_redraw();
             }
-            // The card shrinks away first; its item goes once it has (`clips_removed`).
+            // The card fades away first; its item goes once it has (`clips_removed`).
             ClipAsk::Remove(id) => {
                 self.clips_removed();
                 self.island.shelf.clips.remove_later(id);

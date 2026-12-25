@@ -10,10 +10,12 @@ import {typeColor} from '../colors.js';
 import {HIDE_WHILE_SHARING, clipsVisibility} from '../clipRules.js';
 import {VERTICAL, iconSize, onUiScale} from '../compat.js';
 import {isShelfCopy} from '../downloads.js';
+import {Choices} from '../choices.js';
 import {DropLight} from '../dropLight.js';
 import {PAGE_HEIGHT} from '../expanded.js';
+import {TOUCH} from '../motion.js';
 import {Thumbnails} from '../thumbnails.js';
-import {icon, iconButton, label, pillButton, setEnabled, underGear} from '../widgets.js';
+import {easeTo, icon, iconButton, label, pillButton, pressable, setEnabled, underGear} from '../widgets.js';
 import {ClipsView} from './clips.js';
 import {FilesView, SHELF_CAPACITY} from './files.js';
 import {Page} from './page.js';
@@ -152,31 +154,33 @@ export const ShelfPage = GObject.registerClass({
     _buildBar() {
         const bar = new St.BoxLayout({style_class: 'isle-shelf-bar'});
 
-        const tabs = new St.BoxLayout({style_class: 'isle-segmented'});
+        const tabs = this._tabChoices = new Choices({style_class: 'isle-segmented', litClass: 'isle-segment-lit',
+            rowClass: 'isle-segments'});
         this._tabButtons = new Map();
         for (const {name, label: text} of TABS) {
-            const button = new St.Button({style_class: 'isle-segment', label: text, can_focus: true});
+            const button = pressable(new St.Button({style_class: 'isle-segment', label: text, can_focus: true}));
             button.connect('clicked', () => this.showTab(name));
             this._tabButtons.set(name, button);
-            tabs.add_child(button);
+            tabs.add(button);
         }
         bar.add_child(tabs);
 
         // Clipboard: type filters, search (a button that opens into a field)
         // and Clear all.
         this._clipboardControls = new St.BoxLayout({style_class: 'isle-shelf-controls', x_expand: true});
-        const filters = new St.BoxLayout({style_class: 'isle-segmented isle-segmented-icons'});
+        const filters = this._filterChoices = new Choices({style_class: 'isle-segmented isle-segmented-icons',
+            litClass: 'isle-segment-lit', rowClass: 'isle-segments'});
         this._filterButtons = new Map();
         for (const filter of FILTERS) {
-            const button = new St.Button({
+            const button = pressable(new St.Button({
                 style_class: 'isle-segment',
                 child: new St.Icon({gicon: icon(filter.icon), icon_size: iconSize(13)}),
                 accessible_name: `Only ${filter.name.toLowerCase()}`,
                 can_focus: true,
-            });
+            }));
             button.connect('clicked', () => this._setFilter(this._filter === filter.kind ? null : filter.kind));
             this._filterButtons.set(filter.kind, button);
-            filters.add_child(button);
+            filters.add(button);
         }
         this._clipboardControls.add_child(filters);
 
@@ -226,13 +230,13 @@ export const ShelfPage = GObject.registerClass({
         const phone = new St.BoxLayout({style_class: 'isle-shelf-phone-box'});
         phone.add_child(new St.Icon({gicon: icon('isle-smartphone-symbolic'), icon_size: iconSize(13), y_align: Clutter.ActorAlign.CENTER}));
         phone.add_child(label('Phone', 'isle-shelf-phone-label'));
-        this._phoneStart = new St.Button({
+        this._phoneStart = pressable(new St.Button({
             style_class: 'isle-pill isle-pill-small isle-shelf-phone',
             child: phone,
             can_focus: true,
             accessible_name: 'Share the Shelf with your phone',
             y_align: Clutter.ActorAlign.CENTER,
-        });
+        }));
         this._phoneStart.connect('clicked', () => this._startSharing());
         bar.add_child(this._phoneStart);
 
@@ -276,12 +280,7 @@ export const ShelfPage = GObject.registerClass({
             name = 'files';
         const changed = name !== this._tab;
         this._tab = name;
-        for (const [tab, button] of this._tabButtons) {
-            if (tab === name)
-                button.add_style_pseudo_class('checked');
-            else
-                button.remove_style_pseudo_class('checked');
-        }
+        this._tabChoices.choose(this._tabButtons.get(name));
         const views = {clipboard: this._clips, files: this._files, phone: this._phone};
         const shown = views[name];
         for (const view of Object.values(views)) {
@@ -618,14 +617,10 @@ export const ShelfPage = GObject.registerClass({
     /** Shows only one kind of item, or every kind for null; the chosen button stays lit. */
     _setFilter(kind) {
         this._filter = kind;
-        for (const [filterKind, button] of this._filterButtons) {
-            if (filterKind === kind)
-                button.add_style_pseudo_class('checked');
-            else
-                button.remove_style_pseudo_class('checked');
-            // The icons are drawn white; the ones not chosen are dimmed.
-            button.child.opacity = !kind || filterKind === kind ? 255 : 130;
-        }
+        this._filterChoices.choose(this._filterButtons.get(kind) ?? null);
+        // The icons are drawn white; the ones not chosen are dimmed.
+        for (const [filterKind, button] of this._filterButtons)
+            easeTo(button.child, {opacity: !kind || filterKind === kind ? 255 : 130}, TOUCH.appear.ms);
         this._clips.kind = kind;
     }
 

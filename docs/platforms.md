@@ -71,14 +71,17 @@ follows that system, so Isle is at home on it and not a copy set down there:
   once when the bar comes, goes or changes height, stays above an always-on-top bar, and opens down from where it
   is (`layout::below_bars`). With something full screen, the bars hide and the island is at the top again. With Its
   own space on, the pill stays centred in Isle's own strip, which Windows keeps below the other bar.
-- **Clock.** As Windows, the island's clock follows Windows' short time format (Settings → Time & language →
-  Language & region → Regional format), 12- or 24-hour and with AM/PM or not, as the taskbar's clock does; a
-  12-hour clock chosen in Isle has Show AM/PM.
+- **Clock.** 24-hour by default. As Windows (Settings → Island → Time format), it follows Windows' short
+  time format (Settings → Time & language → Language & region → Regional format), 12- or 24-hour and with AM/PM or
+  not, as the taskbar's clock does; a 12-hour clock chosen in Isle has Show AM/PM.
 - **One size, one height.** Windows has no Size and no Island height in Settings: the closed island is 30 px
   tall (a pill 28), Isle's own, at whatever scale Windows gives it.
 - **Two looks.** Windows has Black and Glass; Clear Glass is GNOME's. Glass is one look on Windows, clear glass
-  with what is behind it blurred, light along its rim and from its top, and a slider from dark to light. A settings
-  file that says Clear Glass (`"look": "clear"`) opens as Glass.
+  with what is behind it blurred, and a slider from dark to light. Its edge is a line of light about a pixel wide at any
+  scale, brightest at the upper left, softer at the lower right and all but gone down the sides, with the colour behind
+  the glass gathered inside it (`look.rs`, `rim.rs`, `win/glass.rs`). The edge does not bend what is behind it as
+  GNOME's Crystal does: Windows refuses to move or scale a window's backdrop, and gives it already blurred, so a true
+  bend would need a screen capture. A settings file that says Clear Glass (`"look": "clear"`) opens as Glass.
 - **Settings.** GNOME's libadwaita window there, Windows 11's list of sections on the left and settings on the
   right there.
 
@@ -88,6 +91,16 @@ slides (`motion.rs`). Settings → Open and close speed
   (`motion_ms`, GNOME's `island-motion-ms`) plays all of it faster or slower: the springs' stiffness goes with the
   square of the pace and their damping with the pace, so it never overshoots, and what is timed to the island's growth
   goes through `motion::paced`. Auto-hide, hover delays, alerts' lengths and song fades keep their own time.
+
+**What is touched answers.** The times are GNOME's (motion.js's `TOUCH`, here `motion.rs`'s `Touches`), the same at every
+open and close speed; each motion starts from wherever the last left off, never goes past its end, and is skipped with
+Windows' animation effects off. What a pressed button holds draws in by 4 px (an icon by a sixth at most) in 80 ms and
+comes back in 200 ms, all the way down first however short the click; the button's ground, and where it is hit, stay as
+they are. Cards, rows and files dim instead. An icon gives way to another in 70 + 170 ms, one at a time, so fast clicks
+end on the right one. The lit ground of a choice slides to the next in 220 ms, and a slider glides over a change of 4 px
+or more made elsewhere, never under the pointer. A page gets all of it from `Cx` (`button_icon`, `button_word`,
+`pressed`, `dimmed`, `sign`, `ground`, `glide`): each thing is known by where it is drawn, or by a name where it moves,
+and one first drawn is where it belongs already. The top bar, its menus and the Settings window draw with the same.
 
 **Opened from the keyboard, the island has the keys.** A page's shortcut opens the island holding the keyboard, as
 GNOME's does: Esc or a click elsewhere closes it and the keys go back to the window that had them; Ctrl+Tab, Ctrl+Page
@@ -265,10 +278,16 @@ The same pages, alerts and settings as GNOME's, drawn to GNOME's sizes: Music (w
 seekbar's wave), Notifications, Timer, Reminders, Shelf (files, clipboard history, sharing with
 a phone), Calendar (Windows' own calendars and Isle's events — a title, its time from the time row, edited with the
 pencil, and alerted of before and as they start), Apps, Devices, Usage (Claude, ChatGPT through
-Codex, and Antigravity), the Call tab during a call, the assistant (the bot, chat), answering Claude Code and Codex,
+Codex, and Antigravity), System (processor, graphics, memory, disk and network), the Call tab during a call, the assistant (the bot, chat), answering Claude Code and Codex,
 and the alerts for the volume and brightness, the battery, Bluetooth, the network and Caps Lock. Where Windows
 allows less, Isle does the nearest honest thing and says so in Settings:
 
+- The System page reads Windows' own counters every 2 seconds, only while the page or its card on Home is on screen, on
+  a thread that ends when they are not (`src/win/system_monitor.rs`, the sums in `isle-core`'s `system.rs`). The
+  graphics card is as busy as its busiest engine, as Task Manager has it, and a PC with only Windows' software
+  graphics has no GPU card. The network is every hardware adapter that is up, so a VPN's traffic counts once. Windows
+  tells an ordinary program no processor's own temperature; Isle shows the firmware's (the thermal zone counters)
+  only where it moves and is the processor's or the only one, and otherwise none.
 - Windows' own volume and brightness flyout can't be hidden by an app: Isle's shows beside it.
 - Windows' Do not disturb can't be switched by an app: during focus Isle holds back its own alerts instead. The
   first focus session that starts with Windows' own off says once that other apps can still show banners, with a

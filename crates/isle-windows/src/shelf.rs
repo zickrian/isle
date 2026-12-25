@@ -246,13 +246,14 @@ pub fn numbered(name: &str, n: usize) -> String {
     }
 }
 
-/// `name` for a tile's two lines: one too long for a line whose part before the extension fits breaks after the dot
-/// ("MuriSugi12." over "txt"), not inside the word (files.js's `splitAtExtension`).
+/// `name` for a tile's two lines: one whose last word is too long for a line, but not without its extension, breaks
+/// after the dot ("MuriSugi12." over "txt"), not inside the word (files.js's `splitAtExtension`).
 pub fn split_at_extension(name: &str, fits: impl Fn(&str) -> bool) -> String {
     let Some(dot) = name.rfind('.') else {
         return name.to_owned();
     };
-    if dot == 0 || dot == name.len() - 1 || fits(name) || !fits(&name[..=dot]) {
+    let last_word = name.rsplit(' ').next().unwrap_or(name);
+    if dot == 0 || dot == name.len() - 1 || fits(last_word) || !fits(&name[..=dot]) {
         return name.to_owned();
     }
     format!("{}\n{}", &name[..=dot], &name[dot + 1..])
@@ -575,6 +576,10 @@ mod tests {
             "MuriSugi12.\ntxt"
         );
         assert_eq!(split_at_extension("a.txt", fits), "a.txt");
+        assert_eq!(
+            split_at_extension("My plan.txt", |text| text.len() <= 8),
+            "My plan.txt"
+        );
         assert_eq!(
             split_at_extension("AVeryLongNameIndeed.txt", fits),
             "AVeryLongNameIndeed.txt"

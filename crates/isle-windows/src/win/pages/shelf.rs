@@ -32,6 +32,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 use super::{Action, Cx, Rect};
 use crate::drop_light::DropLight;
+use crate::motion::Reflow;
 use crate::shelf::{self as rules, HintState, Refusal};
 use crate::win::paint::{self, Format, Text, color};
 use crate::win::shelf::previews::{Look, Made, Pixels};
@@ -68,10 +69,8 @@ const FILE_SIGN_OPACITY: f64 = 160.0 / 255.0;
 const COPIED_ICON: f64 = 18.0;
 const COPIED: Duration = Duration::from_millis(1100);
 const COPIED_FADE: Duration = Duration::from_millis(200);
-/// A new file drops into place (style.css's `arrive`, 560 ms), the ↓ fades with the pointer (SAVE_FADE_MS), the views
-/// cross-fade (TAB_FADE_MS), a landing flashes the outline (LANDED_MS), the hint says a file was added (ADDED_MS).
+/// A new file drops into place (style.css's `arrive`, 560 ms), the views cross-fade (TAB_FADE_MS), a landing flashes the outline (LANDED_MS), the hint says a file was added (ADDED_MS).
 const ARRIVE: Duration = Duration::from_millis(560);
-const SAVE_FADE: Duration = Duration::from_millis(120);
 const TAB_FADE: Duration = Duration::from_millis(150);
 const LANDED: Duration = Duration::from_millis(650);
 const ADDED: Duration = Duration::from_millis(2200);
@@ -195,14 +194,6 @@ enum Shown {
     Nothing,
 }
 
-/// The tile under the pointer, the one before it, and since when: the ↓ fades in on one as it fades out on the other.
-#[derive(Default)]
-struct Hover {
-    now: Option<String>,
-    before: Option<String>,
-    since: Option<Instant>,
-}
-
 pub struct ShelfPage {
     /// Not left out in Settings (its tab shows).
     pub shown: bool,
@@ -230,7 +221,8 @@ pub struct ShelfPage {
     added_until: Option<Instant>,
     copied: Vec<(String, Instant)>,
     fresh: Vec<(String, Instant)>,
-    hover: RefCell<Hover>,
+    /// The tiles closing up after one that went, or making room for one that came.
+    reflow: Option<Reflow<String>>,
     /// Each file's name laid out in its two lines, and the type it is set in.
     names: RefCell<HashMap<(String, u64), Text>>,
     name_format: RefCell<Option<(u64, Format)>>,
@@ -258,7 +250,7 @@ impl Default for ShelfPage {
             added_until: None,
             copied: Vec::new(),
             fresh: Vec::new(),
-            hover: RefCell::default(),
+            reflow: None,
             names: RefCell::default(),
             name_format: RefCell::default(),
         }
@@ -384,6 +376,14 @@ impl ShelfPage {
             .then(|| new.or(moved).map(|item| item.uri.clone()))
             .flatten();
         if self.listed {
+            if !known
+                .iter()
+                .copied()
+                .eq(items.iter().map(|item| item.uri.as_str()))
+            {
+                let before = self.items.iter().map(|item| item.uri.clone()).collect();
+                self.reflow = Some(Reflow::new(before, self.reflow.as_ref(), now));
+            }
             for item in items.iter().filter(|i| !known.contains(&i.uri.as_str())) {
                 self.fresh.push((item.uri.clone(), now));
             }
@@ -567,7 +567,7 @@ impl ShelfPage {
             || within(self.tab_at, TAB_FADE)
             || (self.tab == Tab::Clipboard && self.clips.animating(now))
             || (self.tab == Tab::Phone && self.phone.animating(now))
-            || within(self.hover.borrow().since, SAVE_FADE)
+            || self.reflow.as_ref().is_some_and(|r| r.moving(now))
             || self.fresh.iter().any(|(_, at)| within(Some(*at), ARRIVE))
             || self.copied.iter().any(|(_, at)| {
                 let gone = now.saturating_duration_since(*at);
@@ -694,35 +694,27 @@ impl ShelfPage {
         cx.pill(control, height / 2.0, channel);
         let mut x = control.x + cx.px(SEGMENTED_PADDING);
         let y = control.y + cx.px(SEGMENTED_PADDING);
-        for ((tab, label), w) in tabs.iter().zip(labels).zip(widths) {
+        let mut at = Vec::with_capacity(tabs.len());
+        for (tab, w) in tabs.iter().zip(widths) {
             let rect = Rect::new(x, y, w, segment);
-            let checked = *tab == self.tab;
-            let hover = !checked && cx.hovered(rect);
-            let lit = cx.hover(rect, super::HOVER);
-            if checked {
-                segment_checked(cx, rect);
-            } else if lit > 0.0 {
-                cx.pill(
-                    rect,
-                    rect.h / 2.0,
-                    cx.white(if cx.glass { 0.08 } else { 0.05 } * lit),
-                );
-            }
-            if let Some(label) = label {
-                let ink = if checked || hover {
-                    cx.white(1.0)
-                } else {
-                    cx.white(if cx.glass { 0.73 } else { 0.6 })
-                };
-                let _ = label.draw(
-                    cx.context,
-                    rect.x + (rect.w - label.width) / 2.0,
-                    rect.y + (rect.h - label.height) / 2.0,
-                    ink,
-                );
+            if *tab != self.tab {
+                segment_hover(cx, rect);
             }
             cx.target(rect, Action::Shelf(Ask::Tab(*tab)));
+            at.push(rect);
             x += w + cx.px(SEGMENTED_SPACING);
+        }
+        // The chosen one's ground slides to the next, under their words.
+        let chosen = tabs.iter().position(|tab| *tab == self.tab);
+        let ground = cx.ground((-4, 0, 0, 0), chosen.map(|chosen| (chosen, at[chosen])));
+        if let Some((cx, ground)) = &ground {
+            segment_checked(cx, *ground);
+        }
+        let ground = ground.map(|(_, ground)| ground);
+        for (label, &rect) in labels.iter().zip(&at) {
+            if let Some(label) = label {
+                cx.segment_word(rect, label, if cx.glass { 0.73 } else { 0.6 }, ground);
+            }
         }
         // The tab's words at the right end.
         let left = control.right() + cx.px(BAR_SPACING);
@@ -771,19 +763,21 @@ impl ShelfPage {
             (false, true) => cx.rgba([0.227, 0.227, 0.235], 1.0),
         });
         cx.pill(rect, height / 2.0, fill);
-        cx.icon(
-            "isle-smartphone-symbolic",
-            rect.x + cx.px(10.0),
-            middle - icon / 2.0,
-            icon,
-            1.0,
-        );
-        let _ = label.draw(
-            cx.context,
-            rect.x + cx.px(10.0 + 13.0 + 5.0),
-            middle - label.height / 2.0,
-            cx.white(1.0),
-        );
+        cx.pressed(rect, width - cx.px(10.0 + 12.0), || {
+            cx.icon(
+                "isle-smartphone-symbolic",
+                rect.x + cx.px(10.0),
+                middle - icon / 2.0,
+                icon,
+                1.0,
+            );
+            let _ = label.draw(
+                cx.context,
+                rect.x + cx.px(10.0 + 13.0 + 5.0),
+                middle - label.height / 2.0,
+                cx.white(1.0),
+            );
+        });
         cx.target(rect, Action::Shelf(Ask::Phone(PhoneAsk::Start)));
         rect.x
     }
@@ -838,23 +832,13 @@ impl ShelfPage {
         let lines = NAME_LINES * name_size;
         let tile_height = 2.0 * TILE_PADDING + FRAME_HEIGHT + BOX_SPACING + lines;
         let top = view.y + (view.h - cx.px(tile_height)) / 2.0;
-        let mut x = view.x + cx.px(TILES_PADDING);
-        // The tile under the pointer, for the ↓'s fade.
-        let hovered = self.items.iter().enumerate().find_map(|(index, item)| {
-            let at =
-                view.x + cx.px(TILES_PADDING) + index as f64 * cx.px(TILE_WIDTH + TILE_SPACING);
-            cx.hovered(Rect::new(at, top, cx.px(TILE_WIDTH), cx.px(tile_height)))
-                .then(|| item.uri.clone())
-        });
-        {
-            let mut hover = self.hover.borrow_mut();
-            if hover.now != hovered {
-                hover.before = hover.now.take();
-                hover.now = hovered;
-                hover.since = Some(cx.now);
-            }
-        }
-        for item in &self.items {
+        for (index, item) in self.items.iter().enumerate() {
+            // Making room for one that came, or closing up after one that went.
+            let place = match &self.reflow {
+                Some(reflow) if !cx.still() => reflow.place(&item.uri, index, cx.now).0,
+                _ => index as f64,
+            };
+            let x = view.x + cx.px(TILES_PADDING) + place * cx.px(TILE_WIDTH + TILE_SPACING);
             let tile = Rect::new(x, top, cx.px(TILE_WIDTH), cx.px(tile_height));
             let arriving = self
                 .fresh
@@ -872,7 +856,6 @@ impl ShelfPage {
                 }
                 None => self.draw_tile(cx, tile, item, name_size),
             }
-            x += cx.px(TILE_WIDTH + TILE_SPACING);
         }
     }
 
@@ -885,6 +868,7 @@ impl ShelfPage {
             cx.pill(tile, cx.px(TILE_RADIUS), cx.white(0.1 * lit));
         }
         cx.target(tile, Action::Shelf(Ask::Copy(item.uri.clone())));
+        let content = &cx.dimmed(tile);
         let frame_top = tile.y + cx.px(TILE_PADDING);
         let preview = Rect::new(
             tile.x + cx.px((TILE_WIDTH - PREVIEW) / 2.0),
@@ -892,7 +876,7 @@ impl ShelfPage {
             cx.px(PREVIEW),
             cx.px(PREVIEW),
         );
-        self.draw_preview(cx, preview, &item.uri);
+        self.draw_preview(content, preview, &item.uri);
         // "Copied", for a moment.
         if let Some((_, at)) = self.copied.iter().find(|(uri, _)| *uri == item.uri) {
             let gone = cx.now.saturating_duration_since(*at);
@@ -937,20 +921,8 @@ impl ShelfPage {
                 cx.px(REMOVE),
                 cx.px(REMOVE),
             );
-            let opacity = {
-                let hover_state = self.hover.borrow();
-                let t = hover_state
-                    .since
-                    .map(|since| ease_out(progress(cx.now, since, SAVE_FADE)))
-                    .unwrap_or(1.0);
-                if hover_state.now.as_deref() == Some(item.uri.as_str()) {
-                    t
-                } else if hover_state.before.as_deref() == Some(item.uri.as_str()) {
-                    1.0 - t
-                } else {
-                    0.0
-                }
-            };
+            // It fades with the pointer.
+            let opacity = cx.turned(save, hover);
             if opacity > 0.0 {
                 disc_button(cx, save, "isle-save-symbolic", opacity);
             }
@@ -966,7 +938,7 @@ impl ShelfPage {
                 cx.context,
                 tile.x + cx.px((TILE_WIDTH - NAME_WIDTH) / 2.0),
                 lines_top + (lines - name.height) / 2.0,
-                cx.white(1.0),
+                content.white(1.0),
             );
         }
     }
@@ -1148,19 +1120,17 @@ impl ShelfPage {
 /// `cx` with everything it draws `fade` as strong.
 fn faded<'a>(cx: &Cx<'a>, fade: f64) -> Cx<'a> {
     Cx {
-        context: cx.context,
-        graphics: cx.graphics,
-        icons: cx.icons,
-        texts: cx.texts,
-        scale: cx.scale,
-        glass: cx.glass,
         alpha: cx.alpha * fade.clamp(0.0, 1.0),
-        pointer: cx.pointer,
-        now: cx.now,
-        targets: cx.targets,
-        live: cx.live,
-        shift: cx.shift,
-        hovers: cx.hovers,
+        ..*cx
+    }
+}
+
+/// The light under the pointer on a segment not chosen (`.isle-segment:hover`).
+fn segment_hover(cx: &Cx, rect: Rect) {
+    let lit = cx.hover(rect, super::HOVER);
+    if lit > 0.0 {
+        let soft = if cx.glass { 0.08 } else { 0.05 };
+        cx.pill(rect, rect.h / 2.0, cx.white(soft * lit));
     }
 }
 
@@ -1219,9 +1189,7 @@ fn disc_button(cx: &Cx, rect: Rect, icon: &'static str, opacity: f64) {
         )
     };
     cx.pill(rect, rect.h / 2.0, cx.hover_fill(rect, grey));
-    let size = cx.px(REMOVE_ICON);
-    let (mx, my) = rect.middle();
-    cx.icon(icon, mx - size / 2.0, my - size / 2.0, size, opacity);
+    cx.button_icon(rect, icon, cx.px(REMOVE_ICON), opacity);
 }
 
 /// `words` wrapped to `width` pixels in `format`, centred line by line, breaking inside a word only when it must.

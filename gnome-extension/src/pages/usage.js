@@ -255,8 +255,16 @@ class UsagePage extends Page {
 
     /** Each dot jumps to its provider. */
     _updateDots(count, index) {
-        this._dots.destroy_all_children();
         this._dots.visible = count > 1;
+        // The same ones: the lit one fades to its neighbour.
+        if (count > 1 && this._dots.get_n_children() === count) {
+            this._dots.get_children().forEach((dot, i) => {
+                dot.style_class = `isle-usage-dot${i === index ? ' shown' : ''}`;
+                dot.accessible_name = this._providers()[i].name;
+            });
+            return;
+        }
+        this._dots.destroy_all_children();
         if (count < 2)
             return;
         for (let i = 0; i < count; i++) {

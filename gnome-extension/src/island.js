@@ -380,9 +380,18 @@ export const Island = GObject.registerClass({
 
     // A finger is no pointer resting on it: a tap's own enter and leave are not hovers.
     vfunc_enter_event(event) {
-        if (!event.get_event_sequence())
+        if (!event.get_event_sequence() && !this._enteredFromAfar(event))
             this._setHovered(true);
         return super.vfunc_enter_event(event);
+    }
+
+    /** Shown before it was ever laid out, GNOME finds the pointer on it wherever the pointer is: the copy left on one
+     * display took the island back from the display just pointed at, whose own copy was gone from then on. */
+    _enteredFromAfar(event) {
+        if (!Number.isNaN(this.get_transformed_position()[0]))
+            return false;
+        const [x, y] = event.get_coords();
+        return x < this.x || x >= this.x + this.width || y < this.y || y >= this.y + this.height;
     }
 
     /** Leaving into one of its own children is no leave. */

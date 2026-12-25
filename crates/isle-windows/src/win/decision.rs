@@ -428,7 +428,7 @@ pub fn draw(cx: &Cx, alert: &Alert, body: Rect, badge: impl FnOnce(f64, f64)) ->
         ty += title.height;
     }
     if let Some(subtitle) = &at.subtitle {
-        let quiet = if cx.glass { 0.67 } else { 0.5 };
+        let quiet = if cx.glass { 0.83 } else { 0.75 };
         let _ = subtitle.draw(cx.context, left, ty, cx.white(quiet));
         ty += subtitle.height;
     }
@@ -640,13 +640,7 @@ fn button(cx: &Cx, view: &View, rect: Rect) -> f64 {
     let ink = rest.2;
     cx.pill(rect, rect.h / 2.0, cx.rgba(fill, alpha));
     if let Some(word) = cx.line(view.label, Style::PeekButton) {
-        let (mx, my) = rect.middle();
-        let _ = word.draw(
-            cx.context,
-            mx - word.width / 2.0,
-            my - word.height / 2.0,
-            cx.rgba(ink, 1.0),
-        );
+        cx.button_word(rect, &word, cx.rgba(ink, 1.0));
     }
     1.0 - alpha
 }

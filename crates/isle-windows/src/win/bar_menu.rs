@@ -36,7 +36,7 @@ use windows::core::{Interface, PCWSTR, Result, w};
 use super::connectivity::Network;
 use super::graphics::Graphics;
 use super::icons::Icons;
-use super::pages::{Cx, Rect};
+use super::pages::{Cx, HOVER, Rect, mix};
 use super::quick::{Found, Work};
 use super::text::{Style, Texts};
 use super::{App, paint};
@@ -44,8 +44,10 @@ use crate::bar::{self, Item};
 use crate::battery::Place;
 use crate::devices::Battery;
 use crate::look;
+use crate::motion::{Curve, Spot, Touches};
 use crate::quick::{self, Act, BatteryState, Control, Menu, NetworkState, Sign};
 use crate::settings::Look;
+use crate::shape::Outline;
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const CLASS: PCWSTR = w!("IsleBarMenu");
@@ -86,6 +88,8 @@ struct Open {
     /// The line under the pointer, and the one the keyboard is on.
     hover: Option<usize>,
     focus: Option<usize>,
+    /// The line pressed (the slider's by its speaker).
+    pressed: Option<usize>,
 }
 
 #[derive(Default)]
@@ -100,6 +104,8 @@ pub struct Popup {
     /// Its lines as last drawn (window px), and the slider's track (its left and right).
     rows: RefCell<Vec<Rect>>,
     track: (f64, f64),
+    /// How its lines answer the pointer, a sign gives way to another, the slider follows Windows.
+    touches: RefCell<Touches>,
     tracking: bool,
     /// The output's volume while the slider is held: set as it moves, with no look-up each time.
     sliding: Option<IAudioEndpointVolume>,
@@ -130,6 +136,20 @@ impl Popup {
             }
         }
         self.drawn = None;
+        *self.touches.borrow_mut() = Touches::default();
+    }
+
+    /// Whether something on it is still on its way: another frame is to follow (`frame`).
+    pub fn moving(&self) -> bool {
+        self.drawn.is_some() && self.touches.borrow().moving()
+    }
+
+    /// The next frame of what moves on it.
+    pub fn frame(&mut self, graphics: &Graphics) {
+        if self.moving() {
+            let still = self.touches.borrow().still();
+            let _ = self.paint(graphics, still);
+        }
     }
 
     /// What the device kept is gone with it: closed, made again when next opened.
@@ -146,8 +166,14 @@ impl Popup {
     }
 
     /// Under its button, `top` its top (screen px) within the display's `left`..`right`; made on first use, and
-    /// given the keyboard as it comes.
-    fn show(&mut self, graphics: &Graphics, (left, right): (i32, i32), top: i32) -> Result<()> {
+    /// given the keyboard as it comes; `still`, with Windows' animation effects off.
+    fn show(
+        &mut self,
+        graphics: &Graphics,
+        (left, right): (i32, i32),
+        top: i32,
+        still: bool,
+    ) -> Result<()> {
         let Some(open) = self.open.clone() else {
             return Ok(());
         };
@@ -209,22 +235,45 @@ impl Popup {
                 SetTimer(Some(window.hwnd), WATCH_TIMER, WATCH_MS, None);
             }
         }
-        let (look, light) = open.look;
-        let body = window.body(look);
-        let card = [0.0, 0.0, f64::from(size.0), f64::from(size.1)];
-        let radius = quick::RADIUS * scale;
+        let body = window.body(open.look.0);
+        let (card, radius) = card(size, scale);
         if let Some(glass) = &window.glass {
             glass.SetIsVisible(body == Body::Blur)?;
             if body == Body::Blur {
                 graphics.draw(&window.mask, |context| {
-                    let [x, y, wide, tall] = card;
-                    let _ = paint::pill(context, x, y, wide, tall, radius, paint::WHITE);
+                    let _ = paint::glass_mask(context, &outline(card, radius), scale);
                 })?;
             }
         }
         // The level's words change as the slider moves: none kept from the last.
         texts.trim();
-        let (targets, hovers) = Default::default();
+        self.track = quick::track(card[2], scale);
+        self.drawn = Some(open);
+        self.paint(graphics, still)
+    }
+
+    /// Draws the card as it is open.
+    fn paint(&self, graphics: &Graphics, still: bool) -> Result<()> {
+        let (Some(window), Some(texts), Some(open)) = (&self.window, &self.texts, &self.drawn)
+        else {
+            return Ok(());
+        };
+        let now = std::time::Instant::now();
+        {
+            let held = match open.pressed {
+                _ if self.sliding.is_some() => Some(SLIDER),
+                pressed => pressed.map(line_spot),
+            };
+            let mut touches = self.touches.borrow_mut();
+            touches.begin(now, still);
+            touches.hold(held, open.hover == open.pressed, now);
+        }
+        let scale = open.scale;
+        let (look, light) = open.look;
+        let body = window.body(look);
+        let (card, radius) = card(window.size, scale);
+        let targets = RefCell::default();
+        let touches = &self.touches;
         let (icons, rows, held) = (&self.icons, &self.rows, window.held);
         let (bitmaps, logos) = (&self.bitmaps, &self.logos);
         let surface = window.surface.clone();
@@ -238,20 +287,17 @@ impl Popup {
                 glass: look == Look::Glass,
                 alpha: 1.0,
                 pointer: None,
-                now: std::time::Instant::now(),
+                now,
                 targets: &targets,
                 live: false,
                 shift: 0.0,
-                hovers: &hovers,
+                touches,
             };
             draw_body(&cx, (look, light), (body, held), card, radius);
             let mut rows = rows.borrow_mut();
             rows.clear();
-            draw(&cx, &open, card[2], &mut rows, (bitmaps, logos));
-        })?;
-        self.track = quick::track(card[2], scale);
-        self.drawn = Some(open);
-        Ok(())
+            draw(&cx, open, card[2], &mut rows, (bitmaps, logos));
+        })
     }
 
     /// The line at (`x`, `y`) of the window.
@@ -267,6 +313,18 @@ impl Popup {
             .iter()
             .position(|control| matches!(control, Control::Slider { .. }))
     }
+}
+
+/// What the motions of the card's `line`th line are known by, and those of its slider.
+fn line_spot(line: usize) -> Spot {
+    (-1, line as i64, 0, 0)
+}
+const SLIDER: Spot = (-2, 0, 0, 0);
+
+/// The card in a window of `size`, and how round it is.
+fn card(size: (u32, u32), scale: f64) -> ([f64; 4], f64) {
+    let card = [0.0, 0.0, f64::from(size.0), f64::from(size.1)];
+    (card, quick::RADIUS * scale)
 }
 
 /// The card's head (the sign, what it is, its state), a line, then its lines.
@@ -286,15 +344,18 @@ fn draw(cx: &Cx, open: &Open, width: f64, rows: &mut Vec<Rect>, (bitmaps, logos)
             super::battery::draw(cx, place, battery.percent, charging, left, middle);
         }
         Head::Battery(None) => {}
-        Head::Volume(level, muted) => cx.icon(bar::speaker(*level, *muted), x, y, sign, bar::INK),
-        Head::Microphone(muted) => microphone_sign(cx, *muted, x, y, sign),
+        Head::Volume(level, muted) => {
+            let at = Rect::new(x, y, sign, sign);
+            cx.swapped(at, bar::speaker(*level, *muted), bar::INK);
+        }
+        Head::Microphone(muted) => microphone_sign(cx, *muted, Rect::new(x, y, sign, sign)),
         Head::Network(network) => super::bar::draw_network(cx, *network, x, y, sign),
     }
     let text_x = edge + room + cx.px(8.0);
     let fit = width - text_x - edge;
     if let (Some(title), Some(state)) = (
         cx.fitted(&open.menu.title, Style::PeekTitle, fit),
-        cx.fitted(&open.menu.state, Style::PeekSubtitle, fit),
+        cx.fitted(&open.menu.state, Style::SmallQuiet, fit),
     ) {
         let gap = cx.px(2.0);
         let top = (middle - (title.height + gap + state.height) / 2.0).round();
@@ -313,7 +374,7 @@ fn draw(cx: &Cx, open: &Open, width: f64, rows: &mut Vec<Rect>, (bitmaps, logos)
         cx.white(faint),
     );
     let inset = cx.px(quick::INSET);
-    let lit_fill = cx.white(if cx.glass { 0.16 } else { 0.1 });
+    let lit_most = if cx.glass { 0.16 } else { 0.1 };
     for (i, (control, (top, tall))) in open
         .menu
         .controls
@@ -324,9 +385,11 @@ fn draw(cx: &Cx, open: &Open, width: f64, rows: &mut Vec<Rect>, (bitmaps, logos)
         let (top, tall) = (cx.px(top), cx.px(tall));
         let row = Rect::new(pad, top, width - 2.0 * pad, tall);
         rows.push(row);
-        let lit = control.act().is_some() && open.hover == Some(i);
-        if lit {
-            cx.pill(row, cx.px(ROW_RADIUS), lit_fill);
+        let spot = line_spot(i);
+        let over = control.act().is_some() && open.hover == Some(i);
+        let lit = cx.light(spot, over, HOVER, Curve::InOutQuad);
+        if lit > 0.0 {
+            cx.pill(row, cx.px(ROW_RADIUS), cx.white(lit_most * lit));
         }
         if open.focus == Some(i) {
             let _ = paint::outline_pill(
@@ -338,6 +401,11 @@ fn draw(cx: &Cx, open: &Open, width: f64, rows: &mut Vec<Rect>, (bitmaps, logos)
             );
         }
         let middle = top + tall / 2.0;
+        // Pressed, what the line holds dims (the slider's speaker answers instead).
+        let cx = &match control {
+            Control::Slider { .. } => *cx,
+            _ => cx.dimmed_by(spot),
+        };
         let word = |words: &str, style: Style, x: f64, room: f64, ink: f64, y: Option<f64>| {
             if let Some(text) = cx.fitted(words, style, room) {
                 let y = y.unwrap_or((middle - text.height / 2.0).round());
@@ -350,12 +418,16 @@ fn draw(cx: &Cx, open: &Open, width: f64, rows: &mut Vec<Rect>, (bitmaps, logos)
         match control {
             Control::Slider { level, muted } => {
                 let speaker = bar::speaker(*level as f32, *muted);
-                cx.icon(speaker, row.x + inset, middle - sign / 2.0, sign, bar::INK);
+                let at = Rect::new(row.x + inset, middle - sign / 2.0, sign, sign);
+                cx.pressed_by(spot, at.middle(), sign, || {
+                    cx.swapped(at, speaker, bar::INK)
+                });
                 let (left, right) = quick::track(width, cx.scale);
                 let thick = cx.px(quick::TRACK);
                 let thumb = cx.px(quick::THUMB);
                 let shown = if *muted { 0.0 } else { *level };
-                let at = left + (right - left) * shown;
+                let to = (right - left) * shown;
+                let at = left + cx.touches.borrow_mut().glide(SLIDER, to, cx.scale, cx.now);
                 cx.pill(
                     Rect::new(left, middle - thick / 2.0, right - left, thick),
                     thick / 2.0,
@@ -377,39 +449,29 @@ fn draw(cx: &Cx, open: &Open, width: f64, rows: &mut Vec<Rect>, (bitmaps, logos)
                 let knob_x = row.right() - inset - knob_w;
                 word(
                     label,
-                    Style::PeekSubtitle,
+                    Style::SmallQuiet,
                     row.x + inset,
                     knob_x - row.x - 2.0 * inset,
                     bar::INK,
                     None,
                 );
                 let track = Rect::new(knob_x, middle - knob_h / 2.0, knob_w, knob_h);
-                cx.pill(
-                    track,
-                    knob_h / 2.0,
-                    cx.white(if *on { 0.9 } else { faint + 0.1 }),
-                );
+                // Its knob slides across as its track fills.
+                let slid = cx.turned(track, *on);
+                let rest = faint + 0.1;
+                cx.pill(track, knob_h / 2.0, cx.white(rest + (0.9 - rest) * slid));
                 let dot = knob_h - cx.px(6.0);
-                let dot_x = if *on {
-                    track.right() - cx.px(3.0) - dot
-                } else {
-                    knob_x + cx.px(3.0)
-                };
-                let dot_fill = if *on {
-                    cx.rgba([0.0; 3], 0.85)
-                } else {
-                    cx.white(0.9)
-                };
+                let dot_x = knob_x + cx.px(3.0) + (knob_w - cx.px(6.0) - dot) * slid;
                 cx.pill(
                     Rect::new(dot_x, middle - dot / 2.0, dot, dot),
                     dot / 2.0,
-                    dot_fill,
+                    mix(cx.white(0.9), cx.rgba([0.0; 3], 0.85), slid),
                 );
             }
             Control::Fact(words) => {
                 word(
                     words,
-                    Style::PeekSubtitle,
+                    Style::SmallQuiet,
                     row.x + inset,
                     row.w - 2.0 * inset,
                     soft,
@@ -452,7 +514,10 @@ fn draw(cx: &Cx, open: &Open, width: f64, rows: &mut Vec<Rect>, (bitmaps, logos)
                                     1.0,
                                 );
                             }
-                            None => microphone_sign(cx, false, row.x + inset, sign_y, sign),
+                            None => {
+                                let at = Rect::new(row.x + inset, sign_y, sign, sign);
+                                microphone_sign(cx, false, at);
+                            }
                         }
                     }
                 }
@@ -470,10 +535,10 @@ fn draw(cx: &Cx, open: &Open, width: f64, rows: &mut Vec<Rect>, (bitmaps, logos)
             Control::Open(label, _) => {
                 word(
                     label,
-                    Style::PeekSubtitle,
+                    Style::SmallQuiet,
                     row.x + inset,
                     row.w - 2.0 * inset,
-                    if lit { 1.0 } else { bar::INK },
+                    bar::INK + (1.0 - bar::INK) * lit,
                     None,
                 );
             }
@@ -481,22 +546,20 @@ fn draw(cx: &Cx, open: &Open, width: f64, rows: &mut Vec<Rect>, (bitmaps, logos)
     }
 }
 
-/// The microphone's sign: in the privacy dot's orange while heard, struck through while muted.
-pub(super) fn microphone_sign(cx: &Cx, muted: bool, x: f64, y: f64, size: f64) {
-    if muted {
-        cx.icon("isle-mic-off-symbolic", x, y, size, bar::INK);
-    } else {
-        cx.icons.draw_colored(
-            cx.context,
-            "isle-mic-symbolic",
-            x,
-            y,
-            size,
-            cx.alpha,
-            crate::privacy::rgb(crate::privacy::COLORS[1][usize::from(cx.glass)]),
-        );
-    }
+/// The microphone's sign in its square `at`: in the privacy dot's orange while heard, struck through while muted.
+pub(super) fn microphone_sign(cx: &Cx, muted: bool, at: Rect) {
+    let name = if muted { MIC_OFF } else { "isle-mic-symbolic" };
+    cx.sign(at, name, at.middle(), |name, shown| {
+        if name == MIC_OFF {
+            cx.icon(name, at.x, at.y, at.w, bar::INK * shown);
+            return;
+        }
+        let orange = crate::privacy::rgb(crate::privacy::COLORS[1][usize::from(cx.glass)]);
+        cx.icons
+            .draw_colored(cx.context, name, at.x, at.y, at.w, cx.alpha * shown, orange);
+    });
 }
+const MIC_OFF: &str = "isle-mic-off-symbolic";
 
 unsafe extern "system" fn menu_proc(
     hwnd: HWND,
@@ -532,6 +595,10 @@ unsafe extern "system" fn menu_proc(
                 let hover = popup.at(x, y);
                 if let Some(open) = &mut popup.open {
                     open.hover = hover;
+                    // Let go elsewhere, where no message comes from: nothing is held any more.
+                    if wparam.0 & super::field::LEFT_HELD == 0 {
+                        open.pressed = None;
+                    }
                 }
                 app.bar_menu_follow();
             });
@@ -549,11 +616,19 @@ unsafe extern "system" fn menu_proc(
             let (x, y) = at();
             super::with_app(|app| {
                 let popup = &mut app.bar.popup;
-                let Some(row) = popup.at(x, y).filter(|row| Some(*row) == popup.slider()) else {
+                let row = popup.at(x, y);
+                let on_track = row.is_some()
+                    && row == popup.slider()
+                    && x >= popup.track.0 - app.island.scale() * 6.0;
+                if let Some(open) = &mut popup.open {
+                    open.pressed = row.filter(|_| !on_track);
+                }
+                let Some(row) = row.filter(|row| Some(*row) == popup.slider()) else {
+                    app.bar_menu_follow();
                     return;
                 };
                 // On the speaker: muted, or heard again; on the track, held and moved with the pointer.
-                if x < popup.track.0 - app.island.scale() * 6.0 {
+                if !on_track {
                     let muted = matches!(
                         popup
                             .open
@@ -583,12 +658,16 @@ unsafe extern "system" fn menu_proc(
                     }
                     return;
                 }
-                let act = popup.at(x, y).and_then(|row| {
-                    let open = popup.open.as_ref()?;
+                // A click is a press and its release on the same line.
+                let row = popup.at(x, y);
+                let act = popup.open.as_mut().and_then(|open| {
+                    let pressed = open.pressed.take();
+                    let row = row.filter(|_| row == pressed)?;
                     open.menu.controls.get(row)?.act()
                 });
-                if let Some(act) = act {
-                    app.bar_menu_act(act);
+                match act {
+                    Some(act) => app.bar_menu_act(act),
+                    None => app.bar_menu_follow(),
                 }
             });
         }
@@ -656,6 +735,7 @@ impl App {
             look: (self.settings.look, self.settings.glass_light),
             hover: None,
             focus: None,
+            pressed: None,
         });
         self.bar_menu_refresh(true);
         self.bar_menu_follow();
@@ -776,10 +856,12 @@ impl App {
             open.scale = scale;
             open.look = (self.settings.look, self.settings.glass_light);
         }
-        let shown = self
-            .bar
-            .popup
-            .show(&self.graphics, (display.left, display.right), top);
+        let shown = self.bar.popup.show(
+            &self.graphics,
+            (display.left, display.right),
+            top,
+            !self.island.animations,
+        );
         if shown.is_err() {
             self.bar.popup.close();
         }
@@ -937,16 +1019,30 @@ impl Window {
     }
 }
 
+/// The card at `x`, `y`, `wide` × `tall`, as an outline.
+fn outline([x, y, wide, tall]: [f64; 4], radius: f64) -> Outline {
+    Outline {
+        left: x,
+        right: x + wide,
+        bottom: y + tall,
+        radius,
+        shoulder: 0.0,
+        pill: Some((y, radius)),
+        split: None,
+    }
+}
+
 /// The card's body: black, or glass as the island's (over Windows' blur, smoked without it, solid with
 /// transparency off), a line of light round it.
 fn draw_body(
     cx: &Cx,
     (look, light): (Look, u8),
     (body, held): (Body, bool),
-    [x, y, wide, tall]: [f64; 4],
+    card: [f64; 4],
     radius: f64,
 ) {
     let paint = look::paint_at(look, light);
+    let [x, y, wide, tall] = card;
     let rect = Rect::new(x, y, wide, tall);
     let [r, g, b] = paint.solid;
     match (body, paint.glass) {
@@ -962,16 +1058,11 @@ fn draw_body(
         (Body::Solid, _) => cx.pill(rect, radius, cx.rgba([r, g, b], 1.0)),
         _ => cx.pill(rect, radius, cx.rgba([0.0; 3], 1.0)),
     }
-    let edge = paint
-        .edge
-        .map_or(0.14, |edge| (edge.top + edge.bottom) / 2.0);
-    let _ = paint::outline_pill(
-        cx.context,
-        [x, y, wide, tall],
-        radius,
-        cx.rgba([1.0; 3], edge),
-        cx.scale,
-    );
+    let _ = if paint.light > 0.0 {
+        paint::glass_edge(cx.context, &outline(card, radius), paint.light, cx.scale)
+    } else {
+        paint::outline_pill(cx.context, card, radius, cx.rgba([1.0; 3], 0.14), cx.scale)
+    };
 }
 
 /// The menu's window: over other windows, no frame, never taking the keyboard, out of the taskbar and Alt+Tab,

@@ -121,6 +121,7 @@ Other extensions' items stay theirs. Those with no room beside the island wait b
 | Look | Black, Glass, Clear Glass, Crystal, or a colour of your own | Black |
 | Glass | With the Glass look: from Clear to Dark, apart from the island's | Clear |
 | Colour, Opacity | With a colour of your own: which, and how solid | `#1c1c1e`, 100% |
+| Auto-hide | The dock slides off the screen when a window covers it (and comes back once none does), or always, and windows get its place. Rest the pointer on the bottom edge under it to bring it up over them; it goes again as the pointer leaves, and always shows in the overview | Off |
 | Magnify under the pointer | Icons grow as the pointer passes; the dock keeps its length | On |
 | Trash | At the end of the dock | On |
 
@@ -158,6 +159,10 @@ island keeps at least one page.
 
 A switch for each page's card. Notifications, Timer, Reminders and Calendar are on; Music, Apps, Devices, AI Usage and
 System Monitor are off. A card needs its tab on, and Music's shows only with a song. Shelf has no card.
+
+| Setting | What it does | Default |
+|---|---|---|
+| System card | Bars: CPU and memory. Tiles: CPU with its temperature, GPU, memory and disk, each a small ring; one this computer can't read is left out | Tiles |
 
 ### Shortcuts
 
@@ -354,7 +359,7 @@ Isle for Windows has its own Settings window with eight sections. What it lacks 
 | Split pills | With the pill shape: each activity in its own pill, up to three | Off |
 | Capture button | A button in the open island that takes a screenshot | Off |
 | Icon-only tabs | Tabs without names | Off |
-| Time format | As Windows, 24-hour or 12-hour | As Windows |
+| Time format | As Windows, 24-hour or 12-hour | 24-hour |
 | Seconds | As Windows, shown or hidden | As Windows |
 | Show AM/PM | With the 12-hour format | On |
 | Clock in the island | The time on the closed island | On |
@@ -400,8 +405,9 @@ too. **Colour** goes from see-through glass (as it comes) to black. Each item ha
 | Calendar events | An alert before each event with a time, and as it starts | On |
 | Minutes before an event | At the start only, or 1 minute to 1 hour before | 5 minutes |
 | Show world clocks | Windows' additional clocks, under the day's events | On |
-| Tabs | As on GNOME, without System Monitor and the assistant's switch | All but Apps and Devices |
+| Tabs | As on GNOME, without the assistant's switch. System Monitor shows the disk too | All but Apps, Devices and System Monitor |
 | Home | A switch for each page's card, as on GNOME | Notifications, Timer, Reminders, Calendar |
+| System card | Bars: CPU and memory. Tiles: CPU with its temperature, GPU, memory and the disk, a small ring each | Tiles |
 | Keep clipboard history | What you copy, on this PC only | On |
 | Never keep copies from | Apps whose copies are never kept | KeePassXC, Bitwarden, 1Password, Proton Pass |
 | Shortcuts | One a page | None |

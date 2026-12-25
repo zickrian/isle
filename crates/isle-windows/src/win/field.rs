@@ -58,7 +58,7 @@ const RESULT_PARTS: u32 = 0x1E00;
 /// The most of the clipboard read for a paste, in UTF-16 units: more than any field holds.
 const PASTE_MAX: usize = 1 << 16;
 /// The left button is held (MK_LBUTTON, in a mouse message's wParam).
-const LEFT_HELD: usize = 0x0001;
+pub(super) const LEFT_HELD: usize = 0x0001;
 
 /// A field: the page it is on, and which of that page's fields.
 pub type Place = (Kind, u8);

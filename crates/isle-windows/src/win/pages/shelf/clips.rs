@@ -19,8 +19,9 @@ use windows::Win32::Graphics::DirectWrite::{
 use windows::core::{Interface, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
-use super::{Image, ease_out, faded, progress, segment_checked};
+use super::{Image, ease_out, faded, segment_checked, segment_hover};
 use crate::clips::{self as rules, ago, card_link, card_text, host_of, thumb_size, without_scheme};
+use crate::motion::{Curve, Reflow};
 use crate::win::pages::{Action, Cx, Rect};
 use crate::win::paint::{self, Format, Text};
 use crate::win::shelf::previews::{Look, Made};
@@ -58,10 +59,10 @@ const ACTIONS_FADE: Duration = Duration::from_millis(120);
 /// "Copied" and friends over a card: an 18 px icon over its word, 4 px apart, this long (FEEDBACK_MS), then fading.
 const FEEDBACK_ICON: f64 = 18.0;
 const FEEDBACK: Duration = Duration::from_millis(900);
-/// The flash comes in this fast (`_showFlash`'s 120 ms); a card removed shrinks to 90% and fades out this fast
-/// before the list goes on without it (clips.js's Remove: 150 ms).
+/// The flash comes in this fast (`_showFlash`'s 120 ms); a card removed fades out this fast
+/// before the list goes on without it (clips.js's Remove).
 const FEEDBACK_IN: Duration = Duration::from_millis(120);
-pub const REMOVE: Duration = Duration::from_millis(150);
+pub const REMOVE: Duration = Duration::from_millis(200);
 const FEEDBACK_FADE: Duration = Duration::from_millis(200);
 /// The strip fades out over 18 px at an end with more beyond it (`-st-hfade-offset`).
 const FADE: f64 = 18.0;
@@ -137,14 +138,6 @@ impl Need {
             Need::Thumb(hash) => format!("thumb:{hash}"),
         }
     }
-}
-
-/// The card under the pointer, the one before it, and since when (its buttons fade).
-#[derive(Default)]
-struct Hover {
-    now: Option<u64>,
-    before: Option<u64>,
-    since: Option<Instant>,
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -360,11 +353,12 @@ pub struct ClipsView {
     images: RefCell<HashMap<String, Image>>,
     /// The programs' names, by their files' paths.
     names: RefCell<HashMap<String, String>>,
-    hover: RefCell<Hover>,
     /// "Copied" (or another word) over a card: its item, icon, word and when.
     flash: Option<(u64, &'static str, &'static str, Instant)>,
-    /// A card removed, shrinking away until the list goes on without it: its item, since when.
+    /// A card removed, fading away until the list goes on without it: its item, since when.
     removing: Option<(u64, Instant)>,
+    /// The cards closing up after one that went, or making room for one that came.
+    reflow: Option<Reflow<u64>>,
     /// "Clear all" waits for its click until then.
     confirm_until: Option<Instant>,
     /// The time the cards' ages are told at: the page opening (format.js's `ago` as `refreshAges` sets it).
@@ -395,9 +389,9 @@ impl Default for ClipsView {
             shown: Cell::new((0, 0)),
             images: RefCell::default(),
             names: RefCell::default(),
-            hover: RefCell::default(),
             flash: None,
             removing: None,
+            reflow: None,
             confirm_until: None,
             ages_at: 0,
             search: crate::win::field::Field::new("Search", 200),
@@ -444,8 +438,16 @@ impl ClipsView {
         self.images
             .borrow_mut()
             .retain(|key, _| !key.starts_with("thumb:") || hashes.contains(key));
+        let before = self.shown_ids();
         self.items = items;
         self.off = off;
+        if !before.is_empty() && self.shown_ids() != before {
+            self.reflow = Some(Reflow::new(before, self.reflow.as_ref(), Instant::now()));
+        }
+    }
+
+    fn shown_ids(&self) -> Vec<u64> {
+        self.shown_items().iter().map(|item| item.id).collect()
     }
 
     /// The ages are told from `now` on (the page opened), with the clock `offset` ms ahead of UTC.
@@ -535,16 +537,23 @@ impl ClipsView {
 
     /// Shows only `kind`, or every kind; back to the start of the strip.
     pub fn set_filter(&mut self, kind: Option<&'static str>) {
+        // Scrolled, none stands where it stood: they all fade in.
+        let before = if self.scroll > 0.0 {
+            Vec::new()
+        } else {
+            self.shown_ids()
+        };
+        self.reflow = Some(Reflow::new(before, self.reflow.as_ref(), Instant::now()));
         self.filter = kind;
         self.scroll = 0.0;
     }
 
-    /// `id`'s card shrinks away (its item goes from the list once it has, `removing`).
+    /// `id`'s card fades away (its item goes from the list once it has, `removing`).
     pub fn remove_later(&mut self, id: u64) {
         self.removing = Some((id, Instant::now()));
     }
 
-    /// The card shrinking away, if any, gone from the list now.
+    /// The card fading away, if any, gone from the list now.
     pub fn take_removing(&mut self) -> Option<u64> {
         self.removing.take().map(|(id, _)| id)
     }
@@ -624,13 +633,8 @@ impl ClipsView {
         moved
     }
 
-    /// Whether something on it moves by itself now: a card's buttons fading, a flash fading.
+    /// Whether something on it moves by itself now: a flash fading, a card going, the others sliding.
     pub fn animating(&self, now: Instant) -> bool {
-        let fading_buttons = self
-            .hover
-            .borrow()
-            .since
-            .is_some_and(|since| now.saturating_duration_since(since) < ACTIONS_FADE);
         let fading_flash = self.flash.is_some_and(|(.., at)| {
             let gone = now.saturating_duration_since(at);
             gone < FEEDBACK_IN || (gone >= FEEDBACK && gone < FEEDBACK + FEEDBACK_FADE)
@@ -638,7 +642,8 @@ impl ClipsView {
         let leaving = self
             .removing
             .is_some_and(|(_, since)| now.saturating_duration_since(since) < REMOVE);
-        fading_buttons || fading_flash || leaving
+        let sliding = self.reflow.as_ref().is_some_and(|r| r.moving(now));
+        fading_flash || leaving || sliding
     }
 
     /// How long until something on it changes by itself: a flash begins to fade, "Clear all" gives way to the trash.
@@ -670,35 +675,36 @@ impl ClipsView {
             cx.rgba([0.11, 0.11, 0.118], 1.0)
         };
         cx.pill(control, height / 2.0, channel);
-        let mut x = control.x + padding;
-        for (kind, icon) in FILTERS {
-            let rect = Rect::new(x, middle - segment.1 / 2.0, segment.0, segment.1);
-            let checked = self.filter == Some(kind);
-            if checked {
-                segment_checked(cx, rect);
-            } else {
-                // Lit under the pointer, eased (`.isle-segment`'s 120 ms).
-                let lit = cx.hover(rect, crate::win::pages::HOVER);
-                if lit > 0.0 {
-                    cx.pill(
-                        rect,
-                        rect.h / 2.0,
-                        cx.white(if cx.glass { 0.08 } else { 0.05 } * lit),
-                    );
-                }
+        let place = |index: usize| {
+            let x = control.x + padding + index as f64 * (segment.0 + cx.px(2.0));
+            Rect::new(x, middle - segment.1 / 2.0, segment.0, segment.1)
+        };
+        for (index, (kind, _)) in FILTERS.into_iter().enumerate() {
+            if self.filter != Some(kind) {
+                segment_hover(cx, place(index));
             }
+        }
+        // The chosen one's ground slides to the next, and fades away with none chosen.
+        let chosen = FILTERS
+            .iter()
+            .position(|&(kind, _)| self.filter == Some(kind))
+            .map(|index| (index, place(index)));
+        if let Some((cx, ground)) = cx.ground((-5, 0, 0, 0), chosen) {
+            segment_checked(&cx, ground);
+        }
+        for (index, (kind, icon)) in FILTERS.into_iter().enumerate() {
+            let rect = place(index);
+            let checked = self.filter == Some(kind);
             // Drawn white; the ones not chosen dimmed while one is.
-            let opacity = if self.filter.is_none() || checked {
-                1.0
-            } else {
-                130.0 / 255.0
-            };
-            let size = cx.px(FILTER_ICON);
-            let (mx, my) = rect.middle();
-            cx.icon(icon, mx - size / 2.0, my - size / 2.0, size, opacity);
+            let dim = cx.turned(rect, self.filter.is_some() && !checked);
+            cx.button_icon(
+                rect,
+                icon,
+                cx.px(FILTER_ICON),
+                1.0 - (1.0 - 130.0 / 255.0) * dim,
+            );
             let next = if checked { None } else { Some(kind) };
             cx.target(rect, Action::Shelf(super::Ask::Clip(ClipAsk::Filter(next))));
-            x += segment.0 + cx.px(2.0);
         }
         let filters_right = control.right();
         // The trash, or "Clear all" while it waits for its click; the search before it.
@@ -735,9 +741,7 @@ impl ClipsView {
             let size = cx.px(SEARCH_BUTTON_ICON + 2.0 * SMALL_PADDING);
             let rect = Rect::new(end_left - gap - size, middle - size / 2.0, size, size);
             cx.pill(rect, size / 2.0, button_fill(cx, rect, true));
-            let icon = cx.px(SEARCH_BUTTON_ICON);
-            let (mx, my) = rect.middle();
-            cx.icon("isle-search", mx - icon / 2.0, my - icon / 2.0, icon, 1.0);
+            cx.button_icon(rect, "isle-search", cx.px(SEARCH_BUTTON_ICON), 1.0);
             cx.target(rect, Action::Shelf(super::Ask::Clip(ClipAsk::SearchOpen)));
         }
     }
@@ -753,12 +757,7 @@ impl ClipsView {
             let rect = Rect::new(right - w, middle - h / 2.0, w, h);
             let fill = button_fill(cx, rect, true);
             cx.pill(rect, h / 2.0, fill);
-            let _ = label.draw(
-                cx.context,
-                rect.x + (w - label.width) / 2.0,
-                middle - label.height / 2.0,
-                cx.white(1.0),
-            );
+            cx.button_word(rect, &label, cx.white(1.0));
             cx.target(rect, Action::Shelf(super::Ask::Clip(ClipAsk::ClearAll)));
             rect.x
         } else {
@@ -771,9 +770,7 @@ impl ClipsView {
                 faded(cx, DISABLED[usize::from(cx.glass)])
             };
             cx.pill(rect, size / 2.0, button_fill(&cx, rect, enabled));
-            let icon = cx.px(TRASH_ICON);
-            let (mx, my) = rect.middle();
-            cx.icon("isle-trash", mx - icon / 2.0, my - icon / 2.0, icon, 1.0);
+            cx.button_icon(rect, "isle-trash", cx.px(TRASH_ICON), 1.0);
             if enabled {
                 cx.target(rect, Action::Shelf(super::Ask::Clip(ClipAsk::Clear)));
             }
@@ -813,24 +810,6 @@ impl ClipsView {
                 .borrow_mut()
                 .retain(|key, _| !key.starts_with("thumb:") || near.contains(key));
         }
-        // The card under the pointer (its buttons fade in).
-        let hovered = (first..=last).find_map(|index| {
-            let rect = Rect::new(
-                view.x - scroll + index as f64 * pitch,
-                view.y,
-                card.0,
-                card.1,
-            );
-            cx.hovered(meet(rect, view)).then(|| shown[index].id)
-        });
-        {
-            let mut hover = self.hover.borrow_mut();
-            if hover.now != hovered {
-                hover.before = hover.now.take();
-                hover.now = hovered;
-                hover.since = Some(cx.now);
-            }
-        }
         unsafe {
             cx.context.PushAxisAlignedClip(
                 &D2D_RECT_F {
@@ -844,43 +823,22 @@ impl ClipsView {
         }
         let faded_ends = fade_layer(cx, view, scroll > 0.5, scroll < reach - 0.5);
         for (index, item) in shown.iter().enumerate().take(last + 1).skip(first) {
-            let rect = Rect::new(
-                view.x - scroll + index as f64 * pitch,
-                view.y,
-                card.0,
-                card.1,
-            );
+            // Closing up after a card that went, or making room for one that came, which fades in.
+            let (place, strength) = match &self.reflow {
+                Some(reflow) if !cx.still() => reflow.place(&item.id, index, cx.now),
+                _ => (index as f64, 1.0),
+            };
+            let cx = &faded(cx, strength);
+            let rect = Rect::new(view.x - scroll + place * pitch, view.y, card.0, card.1);
             match self.removing.filter(|(id, _)| *id == item.id) {
-                // Removed: shrinking about its middle and fading, nothing on it clickable.
+                // Removed: fading away, nothing on it clickable.
                 Some((_, since)) => {
-                    let t = (cx.now.saturating_duration_since(since).as_secs_f64()
-                        / REMOVE.as_secs_f64())
-                    .min(1.0);
-                    let eased = ease_out(t);
-                    let k = 1.0 - 0.1 * eased;
-                    let (mx, my) = rect.middle();
-                    let mut before = Matrix3x2::default();
-                    unsafe {
-                        cx.context.GetTransform(&mut before);
-                        cx.context.SetTransform(
-                            &(Matrix3x2 {
-                                m11: k as f32,
-                                m12: 0.0,
-                                m21: 0.0,
-                                m22: k as f32,
-                                m31: (mx - k * mx) as f32,
-                                m32: (my - k * my) as f32,
-                            } * before),
-                        );
-                    }
+                    let gone = cx.now.saturating_duration_since(since).as_secs_f64();
                     let ghost = Cx {
                         live: false,
-                        ..faded(cx, 1.0 - eased)
+                        ..faded(cx, 1.0 - ease_out(gone / REMOVE.as_secs_f64()))
                     };
                     self.draw_card(&ghost, rect, view, item);
-                    unsafe {
-                        cx.context.SetTransform(&before);
-                    }
                 }
                 None => self.draw_card(cx, rect, view, item),
             }
@@ -967,10 +925,19 @@ impl ClipsView {
             ),
         });
         cx.pill(card, cx.px(CARD_RADIUS), fill);
+        let seen = meet(card, view);
         cx.target(
-            meet(card, view),
+            seen,
             Action::Shelf(super::Ask::Clip(ClipAsk::Copy(item.id))),
         );
+        // Its buttons come with the pointer on it and go as it leaves.
+        let actions = cx.light(
+            (-6, item.id as i64, 0, 0),
+            cx.hovered(seen),
+            ACTIONS_FADE,
+            Curve::OutQuad,
+        );
+        let content = &cx.dimmed(seen);
         let inner = Rect::new(
             card.x + cx.px(BORDER),
             card.y + cx.px(BORDER),
@@ -983,13 +950,13 @@ impl ClipsView {
                 hash,
                 width,
                 height,
-            } => self.draw_picture(cx, inner, hash, *width, *height),
-            Clip::Files { uris } => self.draw_files(cx, inner, uris),
-            Clip::Link { text } => self.draw_link(cx, inner, text),
-            Clip::Text { .. } => self.draw_text(cx, inner, &item.clip.preview()),
+            } => self.draw_picture(content, inner, hash, *width, *height),
+            Clip::Files { uris } => self.draw_files(content, inner, uris),
+            Clip::Link { text } => self.draw_link(content, inner, text),
+            Clip::Text { .. } => self.draw_text(content, inner, &item.clip.preview()),
         }
-        self.draw_header(cx, inner, item, picture);
-        self.draw_actions(cx, inner, view, item);
+        self.draw_header(content, inner, item, picture, actions);
+        self.draw_actions(cx, inner, view, item, actions);
         self.draw_flash(cx, inner, item.id);
     }
 
@@ -1164,7 +1131,7 @@ impl ClipsView {
 
     /// Along the top: the pin, the icon and name of the program it was copied from, and the age at the card's end
     /// (giving way to the buttons under the pointer). On a picture, the icon and the age on a dark pill in the corner.
-    fn draw_header(&self, cx: &Cx, inner: Rect, item: &ClipItem, picture: bool) {
+    fn draw_header(&self, cx: &Cx, inner: Rect, item: &ClipItem, picture: bool, actions: f64) {
         let day = rules::civil(item.at_ms + self.offset);
         let age = ago(item.at_ms, self.ages_at.max(item.at_ms), day);
         let Some(age) = cx.line(&age, Style::SmallQuiet) else {
@@ -1231,13 +1198,12 @@ impl ClipsView {
             return;
         }
         // The name up to the age, or to the buttons while they show; the age fades as they come.
-        let shown = self.actions_shown(cx, item);
         let right = inner.right() - cx.px(HEADER.1);
         let buttons = 3.0 * cx.px(ACTION_ICON + 2.0 * ACTION_PADDING)
             + 2.0 * cx.px(ACTIONS_SPACING)
             + cx.px(ACTIONS_PADDING)
             - cx.px(HEADER.1);
-        let taken = if shown > 0.0 {
+        let taken = if actions > 0.0 {
             buttons.max(age.width)
         } else {
             age.width
@@ -1258,24 +1224,8 @@ impl ClipsView {
             cx.context,
             right - age.width,
             middle - age.height / 2.0,
-            cx.white(quiet * (1.0 - shown)),
+            cx.white(quiet * (1.0 - actions)),
         );
-    }
-
-    /// How much of a card's buttons shows: faded in with the pointer on it, out as it leaves.
-    fn actions_shown(&self, cx: &Cx, item: &ClipItem) -> f64 {
-        let hover = self.hover.borrow();
-        let t = hover
-            .since
-            .map(|since| ease_out(progress(cx.now, since, ACTIONS_FADE)))
-            .unwrap_or(1.0);
-        if hover.now == Some(item.id) {
-            t
-        } else if hover.before == Some(item.id) {
-            1.0 - t
-        } else {
-            0.0
-        }
     }
 
     /// The name of the program at `path`, as Windows describes it (else its file's name), looked up once.
@@ -1298,9 +1248,8 @@ impl ClipsView {
     }
 
     /// Pin, the hand-off to Files (a picture or files) or to Reminders (words, a link) and × at the top right,
-    /// faded in with the pointer.
-    fn draw_actions(&self, cx: &Cx, inner: Rect, view: Rect, item: &ClipItem) {
-        let opacity = self.actions_shown(cx, item);
+    /// at `opacity`.
+    fn draw_actions(&self, cx: &Cx, inner: Rect, view: Rect, item: &ClipItem, opacity: f64) {
         let mut buttons: Vec<(&'static str, ClipAsk)> = vec![(
             if item.pinned {
                 "isle-pin-fill"
@@ -1343,9 +1292,7 @@ impl ClipsView {
                     ),
                 });
                 cx.pill(rect, size / 2.0, fill);
-                let glyph = cx.px(ACTION_ICON);
-                let (mx, my) = rect.middle();
-                cx.icon(icon, mx - glyph / 2.0, my - glyph / 2.0, glyph, 1.0);
+                cx.button_icon(rect, icon, cx.px(ACTION_ICON), 1.0);
             }
             if view.contains(rect.x, rect.y)
                 && view.contains(rect.right() - 0.5, rect.bottom() - 0.5)

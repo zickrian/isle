@@ -22,8 +22,9 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic, IsWindow, IsWindowVisible};
 use windows::core::Interface;
 
-use super::{Action, Cx, Rect};
+use super::{Action, Cx, HOVER, Rect, mix};
 use crate::call::{PREVIEW_HEIGHT, cover, preview_width};
+use crate::motion::Curve;
 use crate::win::call::{Icon, Now};
 use crate::win::paint;
 use crate::win::text::Style;
@@ -38,7 +39,7 @@ const PLACEHOLDER_ICON: f64 = 40.0;
 /// (`.isle-call-preview-hover`).
 const HOVER_ICON: f64 = 16.0;
 const HOVER_PADDING: f64 = 9.0;
-const HOVER_SHOWS: u8 = 115;
+const HOVER_SHOWS: f64 = 115.0 / 255.0;
 /// The window drawn as its frame: a 16 px bar, three 5 px dots 4 apart from 9 px in (`.isle-call-frame-bar`, `-dot`).
 const FRAME_BAR: f64 = 16.0;
 const FRAME_DOT: f64 = 5.0;
@@ -179,7 +180,10 @@ impl CallPage {
             cx.px(tall).round(),
         );
         let reachable = exists(call.window);
-        let hovered = reachable && cx.hovered(preview);
+        // Under the pointer it darkens behind a sign that it opens; pressed, a little more.
+        let over = reachable && cx.hovered(preview);
+        let lit = cx.light(preview.spot(), over, HOVER, Curve::InOutQuad);
+        let content = &cx.dimmed(preview);
         let radius = cx.px(PREVIEW_RADIUS);
         let fill = if cx.glass {
             cx.rgba([0.0; 3], 0.3)
@@ -188,22 +192,20 @@ impl CallPage {
         };
         cx.pill(preview, radius, fill);
         // The live copy, once the page is settled; until then the window waits, dark.
-        let live = frame.is_some_and(|frame| cx.live && self.place(&frame, preview, hovered));
+        let live = frame.is_some_and(|frame| {
+            let shows = 1.0 - (1.0 - HOVER_SHOWS) * lit;
+            cx.live && self.place(&frame, preview, shows * content.alpha / cx.alpha.max(0.01))
+        });
         if frame.is_none() || (cx.live && !live) {
-            self.draw_frame(cx, call, preview, radius);
+            self.draw_frame(content, call, preview, radius);
         }
-        if hovered {
+        if lit > 0.0 {
             let (x, y) = preview.middle();
             let mark = cx.px(HOVER_ICON + 2.0 * HOVER_PADDING);
-            let _ = paint::circle(cx.context, x, y, mark / 2.0, cx.rgba([0.0; 3], 0.55));
+            let _ = paint::circle(cx.context, x, y, mark / 2.0, cx.rgba([0.0; 3], 0.55 * lit));
             let icon = cx.px(HOVER_ICON);
-            cx.icon(
-                "isle-open-symbolic",
-                x - icon / 2.0,
-                y - icon / 2.0,
-                icon,
-                1.0,
-            );
+            let (left, top) = (x - icon / 2.0, y - icon / 2.0);
+            content.icon("isle-open-symbolic", left, top, icon, lit);
         }
         let _ = paint::outline_pill(
             cx.context,
@@ -280,9 +282,10 @@ impl CallPage {
             ask: Ask::Open,
         };
         let top = y.round();
-        let wide = mute.width(cx);
+        // As wide muted as not: nothing of it moves as it is turned.
+        let wide = Control::width(cx, "Muted");
         mute.draw(cx, Rect::new(x, top, wide, control));
-        let wide = open.width(cx);
+        let wide = Control::width(cx, open.caption);
         open.draw(cx, Rect::new(area.right() - wide, top, wide, control));
     }
 
@@ -369,8 +372,8 @@ impl CallPage {
     }
 
     /// Windows' live copy of the call's window in `rect`, filling it from the window's middle; dimmed under the
-    /// pointer. Whether it is there.
-    fn place(&self, frame: &Frame, rect: Rect, hovered: bool) -> bool {
+    /// pointer to `shows` of itself. Whether it is there.
+    fn place(&self, frame: &Frame, rect: Rect, shows: f64) -> bool {
         let mut live = self.live.borrow_mut();
         if live.as_ref().is_some_and(|l| l.source != frame.window) {
             drop(live);
@@ -427,7 +430,7 @@ impl CallPage {
                 right: right.round() as i32,
                 bottom: bottom.round() as i32,
             },
-            opacity: if hovered { HOVER_SHOWS } else { 255 },
+            opacity: (255.0 * shows).round() as u8,
             fVisible: true.into(),
             fSourceClientAreaOnly: false.into(),
         };
@@ -462,9 +465,9 @@ struct Control {
 
 impl Control {
     /// As wide as its icon and caption with CONTROL_PADDING either side, whole pixels.
-    fn width(&self, cx: &Cx) -> f64 {
+    fn width(cx: &Cx, caption: &str) -> f64 {
         let caption = cx
-            .line(self.caption, Style::Small)
+            .line(caption, Style::Small)
             .map_or(0.0, |text| text.width);
         (cx.px(2.0 * CONTROL_PADDING + CONTROL_ICON + CONTROL_SPACING) + caption).ceil()
     }
@@ -474,7 +477,7 @@ impl Control {
         let enabled = self.enabled;
         // One that can't be used is grey, whatever it is while it can.
         let paint = if enabled { self.paint } else { Paint::Plain };
-        let fill = cx.hover_fill(rect, |hover| match (paint, glass, hover && enabled) {
+        let fill = |paint: Paint, hover: bool| match (paint, glass, hover && enabled) {
             (Paint::Checked, false, false) => cx.rgba([1.0; 3], 1.0),
             (Paint::Checked, false, true) => cx.rgba(CHECKED_HOVER, 1.0),
             (Paint::Checked, true, false) => cx.rgba(crate::look::accent(), 1.0),
@@ -487,8 +490,16 @@ impl Control {
             (Paint::Plain, true, true) => cx.white(0.2),
             (Paint::Plain, false, false) => cx.rgba([0.173, 0.173, 0.18], 1.0),
             (Paint::Plain, false, true) => cx.rgba([0.227, 0.227, 0.235], 1.0),
+        };
+        let own = match self.paint {
+            Paint::Plain => Paint::Checked,
+            on => on,
+        };
+        let turned = cx.turned(rect, paint != Paint::Plain);
+        let flat = cx.hover_fill(rect, |hover| {
+            mix(fill(Paint::Plain, hover), fill(own, hover), turned)
         });
-        cx.pill(rect, rect.h / 2.0, fill);
+        cx.pill(rect, rect.h / 2.0, flat);
         // What is written on it: black on white and on green, Windows' own on its accent, else white (faint while
         // it can't be used).
         let ink = match (paint, glass) {
@@ -505,24 +516,22 @@ impl Control {
         };
         let size = cx.px(CONTROL_ICON);
         let (_, middle) = rect.middle();
-        let x = rect.x + cx.px(CONTROL_PADDING);
-        cx.icons.draw_colored(
-            cx.context,
-            self.icon,
-            x,
-            middle - size / 2.0,
-            size,
-            cx.alpha * shows,
-            ink,
-        );
-        if let Some(caption) = cx.line(self.caption, Style::Small) {
-            let _ = caption.draw(
-                cx.context,
-                x + size + cx.px(CONTROL_SPACING),
-                middle - caption.height / 2.0,
-                cx.rgba(ink, shows),
-            );
-        }
+        let caption = cx.line(self.caption, Style::Small);
+        let lead = size + cx.px(CONTROL_SPACING);
+        let content = lead + caption.as_ref().map_or(0.0, |caption| caption.width);
+        let x = rect.x + (rect.w - content) / 2.0;
+        cx.pressed(rect, content, || {
+            cx.sign(rect, self.icon, (x + size / 2.0, middle), |icon, shown| {
+                let opacity = cx.alpha * shows * shown;
+                let top = middle - size / 2.0;
+                cx.icons
+                    .draw_colored(cx.context, icon, x, top, size, opacity, ink);
+            });
+            if let Some(caption) = &caption {
+                let top = middle - caption.height / 2.0;
+                let _ = caption.draw(cx.context, x + lead, top, cx.rgba(ink, shows));
+            }
+        });
         if enabled {
             cx.target(rect, Action::Call(self.ask.clone()));
         }

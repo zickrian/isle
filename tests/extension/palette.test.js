@@ -31,3 +31,12 @@ test('an AI colour stays itself on glass, where Isle\'s own signal colours are l
     }
     assert.deepEqual(Theme.toneColor('good', colors), Palette.GREEN);
 });
+
+test('black words have a light ground in their own rule', () => {
+    const css = readFileSync(new URL('../../gnome-extension/stylesheet.css', import.meta.url), 'utf8').replace(/\/\*[^]*?\*\//g, '');
+    const bare = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+        .filter(([, , body]) => /(^|[;\s])color: #000000/.test(body) && !/background-color: #/.test(body))
+        .flatMap(([, selectors]) => selectors.split(',').map(selector => selector.trim()));
+    // A chosen timer preset's ground is a widget of its own, which slides under it (choices.js).
+    assert.deepEqual(bare.filter(selector => !selector.includes('.isle-timer-preset:checked')), []);
+});

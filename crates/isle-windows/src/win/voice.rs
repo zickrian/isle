@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use crate::motion::Curve;
@@ -152,8 +152,9 @@ const CHAT_FADE_DELAY: Duration = Duration::from_millis(80);
 const CHAT_FADE: Duration = Duration::from_millis(260);
 const TEXT_FADE_DELAY: Duration = Duration::from_millis(40);
 const TEXT_FADE: Duration = Duration::from_millis(220);
-const SEND_FROM: f64 = 0.6;
-const SEND_POP: Duration = Duration::from_millis(200);
+/// The sign of the round button at the row's end, its two in turn.
+const KEYBOARD_ICON: f64 = 16.0;
+const STOP_ICON: f64 = 12.0;
 
 /// How far along `length` it is, `delay` after `since`, 0 to 1.
 fn along(since: Instant, delay: Duration, length: Duration) -> f64 {
@@ -209,11 +210,10 @@ pub struct VoiceView {
     pub twelve: bool,
     fonts: RefCell<Vec<((u64, u32), Format)>>,
     /// The first message new since the conversation was last shown, and since when they rise in; when the
-    /// conversation opened; when the answer last changed (its words fade in); and whether send is lit, and since when.
+    /// conversation opened; and when the answer last changed (its words fade in).
     rise: Option<(usize, Instant)>,
     chat_at: Option<Instant>,
     text_at: Option<Instant>,
-    send: Cell<Option<(bool, Option<Instant>)>>,
 }
 
 impl VoiceView {
@@ -259,7 +259,6 @@ impl VoiceView {
             rise: None,
             chat_at: None,
             text_at: None,
-            send: Cell::new(None),
         }
     }
 
@@ -308,6 +307,7 @@ impl VoiceView {
             if !self.last_phase.working() {
                 self.steps.clear();
                 self.working_at = now;
+                self.step_at = now;
             }
             let done = if step == "Asking to run it\u{2026}" {
                 "Asked to run it".to_owned()
@@ -930,7 +930,7 @@ impl VoiceView {
             row_y + px(ROW_TOP)
         };
         let face = Rect::new(left + px(ROW_SIDE), lead_y, px(FACE_SIZE), px(FACE_SIZE));
-        super::bot::draw(cx, face, &self.bot);
+        cx.pressed(face, face.w, || super::bot::draw(cx, face, &self.bot));
         cx.target(face, Action::Assistant(Ask::Face));
         // Over an answer, under the pointer, a × on the face's corner puts it away.
         if self.pointer_on && matches!(self.phase, Phase::Reply | Phase::Error) && !self.chat_open {
@@ -941,7 +941,6 @@ impl VoiceView {
                 size,
                 size,
             );
-            let hover = cx.hovered(close);
             let lit = cx.hover(close, super::pages::HOVER);
             let flat = if cx.glass {
                 cx.white(0.2 + 0.08 * lit)
@@ -956,15 +955,8 @@ impl VoiceView {
                 )
             };
             cx.pill(close, size / 2.0, flat);
-            let icon = px(CLOSE_ICON);
-            let (mx, my) = close.middle();
-            cx.icon(
-                "isle-close-symbolic",
-                mx - icon / 2.0,
-                my - icon / 2.0,
-                icon,
-                if hover { 1.0 } else { 0.8 },
-            );
+            let ink = 0.8 + 0.2 * lit;
+            cx.button_icon(close, "isle-close-symbolic", px(CLOSE_ICON), ink);
             cx.target(close, Action::Assistant(Ask::Close));
         }
         // The round button at the row's end: type instead, or stop.
@@ -976,7 +968,6 @@ impl VoiceView {
                 row_y + px(ROW_TOP)
             };
             let button = Rect::new(right - px(ROW_SIDE) - size, action_y, size, size);
-            let hover = cx.hovered(button);
             let working = self.phase.working();
             let lit = cx.hover(button, super::pages::HOVER);
             let flat = cx.white(match (cx.glass, working) {
@@ -986,20 +977,24 @@ impl VoiceView {
                 (false, false) => 0.08 + 0.07 * lit,
             });
             cx.pill(button, size / 2.0, flat);
-            let (icon, icon_size, opacity, ask) = if working {
-                ("isle-stop-symbolic", 12.0, 1.0, Ask::Stop)
+            const STOP: &str = "isle-stop-symbolic";
+            let (sign, ask) = if working {
+                (STOP, Ask::Stop)
             } else {
-                let rest = if cx.glass { 0.8 } else { 0.7 };
-                (
-                    "isle-keyboard-symbolic",
-                    16.0,
-                    if hover { 1.0 } else { rest },
-                    Ask::Type,
-                )
+                ("isle-keyboard-symbolic", Ask::Type)
             };
             let (mx, my) = button.middle();
-            let s = px(icon_size);
-            cx.icon(icon, mx - s / 2.0, my - s / 2.0, s, opacity);
+            cx.pressed(button, px(KEYBOARD_ICON), || {
+                cx.sign(button, sign, (mx, my), |sign, shown| {
+                    let rest = if cx.glass { 0.8 } else { 0.7 };
+                    let (s, ink) = if sign == STOP {
+                        (px(STOP_ICON), 1.0)
+                    } else {
+                        (px(KEYBOARD_ICON), rest + (1.0 - rest) * lit)
+                    };
+                    cx.icon(sign, mx - s / 2.0, my - s / 2.0, s, ink * shown);
+                });
+            });
             cx.target(button, Action::Assistant(ask));
         }
         let x = face.right() + px(ROW_SPACING);
@@ -1078,7 +1073,13 @@ impl VoiceView {
                     && !self.chat_open;
                 let mut tx = x;
                 let row = Rect::new(x, y, p.w + px(14.0), p.h);
-                let hover = earlier && cx.hovered(row);
+                let lit = cx.light(
+                    row.spot(),
+                    earlier && cx.hovered(row),
+                    super::pages::HOVER,
+                    Curve::InOutQuad,
+                );
+                let cx = &cx.dimmed(row);
                 if earlier {
                     let s = px(10.0);
                     cx.icon(
@@ -1091,12 +1092,12 @@ impl VoiceView {
                     tx += s + px(4.0);
                     cx.target(row, Action::Assistant(Ask::OpenChat));
                 }
-                let ink = if hover {
-                    quiet(0.75, 0.83)
+                let ink = if cx.glass {
+                    0.67 + 0.16 * lit
                 } else {
-                    quiet(0.5, 0.67)
+                    0.5 + 0.25 * lit
                 };
-                draw_para(cx.context, p, tx, y, ink);
+                draw_para(cx.context, p, tx, y, cx.white(ink));
             }
             Part::Entry => self.draw_entry(
                 cx,
@@ -1121,7 +1122,6 @@ impl VoiceView {
                         word.w + px(22.0 + 2.0),
                         word.h + px(8.0 + 2.0),
                     );
-                    let hover = cx.hovered(chip);
                     let lit = cx.hover(chip, super::pages::HOVER);
                     let flat = if cx.glass {
                         cx.white(0.1 + 0.06 * lit)
@@ -1129,12 +1129,11 @@ impl VoiceView {
                         cx.white(0.09 + 0.04 * lit)
                     };
                     cx.pill(chip, chip.h / 2.0, flat);
-                    let ink = if hover {
-                        cx.white(1.0)
-                    } else {
-                        quiet(0.8, 0.86)
-                    };
-                    draw_para(cx.context, &word, chip.x + px(12.0), chip.y + px(5.0), ink);
+                    let rest = if cx.glass { 0.86 } else { 0.8 };
+                    let ink = cx.white(rest + (1.0 - rest) * lit);
+                    cx.pressed(chip, word.w, || {
+                        draw_para(cx.context, &word, chip.x + px(12.0), chip.y + px(5.0), ink);
+                    });
                     cx.target(chip, Action::Assistant(Ask::Idea(index)));
                     cx_x += chip.w + px(6.0);
                 }
@@ -1232,13 +1231,15 @@ impl VoiceView {
             cx.control_fill(lit, 1.0)
         };
         cx.pill(button, button.h / 2.0, flat);
-        draw_para(
-            cx.context,
-            word,
-            button.x + (button.w - word.w) / 2.0,
-            button.y + (button.h - word.h) / 2.0,
-            cx.white(1.0),
-        );
+        cx.pressed(button, word.w, || {
+            draw_para(
+                cx.context,
+                word,
+                button.x + (button.w - word.w) / 2.0,
+                button.y + (button.h - word.h) / 2.0,
+                cx.white(1.0),
+            );
+        });
         cx.target(button, Action::Assistant(ask));
     }
 
@@ -1270,65 +1271,27 @@ impl VoiceView {
             send,
         );
         let words = !self.entry.text.trim().is_empty();
-        // Send pops as it lights and as it dims (not as the field first shows).
-        let popped = match self.send.get() {
-            Some((was, at)) if was == words => at,
-            Some(_) => Some(Instant::now()),
-            None => None,
-        };
-        self.send.set(Some((words, popped)));
-        let pop = popped.map_or(1.0, |at| {
-            SEND_FROM + (1.0 - SEND_FROM) * Curve::OutBack.at(along(at, Duration::ZERO, SEND_POP))
-        });
-        let mut before = windows_numerics::Matrix3x2::default();
-        if pop != 1.0 {
-            let (mx, my) = button.middle();
-            unsafe {
-                cx.context.GetTransform(&mut before);
-                cx.context.SetTransform(
-                    &(windows_numerics::Matrix3x2::scale_around(
-                        pop as f32,
-                        pop as f32,
-                        windows_numerics::Vector2 {
-                            x: mx as f32,
-                            y: my as f32,
-                        },
-                    ) * before),
-                );
-            }
-        }
-        if words {
-            cx.pill(
-                button,
-                send / 2.0,
-                crate::win::pages::mix(
-                    cx.white(1.0),
-                    cx.white(0.86),
-                    cx.hover(button, std::time::Duration::from_millis(150)),
-                ),
-            );
-            let s = px(SEND_ICON);
-            let (mx, my) = button.middle();
+        // The arrow is quiet until there is something to send: then dark, on white.
+        let on = cx.turned(button, words);
+        let quiet = cx.white(if cx.glass { 0.16 } else { 0.14 });
+        let under = cx.hover(button, Duration::from_millis(150));
+        let lit = cx.white(1.0 - 0.14 * under);
+        cx.pill(button, send / 2.0, crate::win::pages::mix(quiet, lit, on));
+        let s = px(SEND_ICON);
+        let (mx, my) = button.middle();
+        cx.pressed(button, s, || {
             cx.icons.draw_colored(
                 cx.context,
                 "isle-send-symbolic",
                 mx - s / 2.0,
                 my - s / 2.0,
                 s,
-                cx.alpha,
-                [0.0; 3],
+                cx.alpha * (0.55 + 0.45 * on),
+                [1.0 - on; 3],
             );
+        });
+        if words {
             cx.target(button, Action::Assistant(Ask::Send));
-        } else {
-            // Nothing to send yet: the same arrow, quiet.
-            let flat = cx.white(if cx.glass { 0.16 } else { 0.14 });
-            cx.pill(button, send / 2.0, flat);
-            let s = px(SEND_ICON);
-            let (mx, my) = button.middle();
-            cx.icon("isle-send-symbolic", mx - s / 2.0, my - s / 2.0, s, 0.55);
-        }
-        if pop != 1.0 {
-            unsafe { cx.context.SetTransform(&before) };
         }
         let room = button.x - px(4.0) - (field.x + px(ENTRY_PADDING.1));
         let text_x = field.x + px(ENTRY_PADDING.1);
@@ -1440,7 +1403,6 @@ impl VoiceView {
                 button,
                 button,
             );
-            let hover = cx.hovered(rect);
             let lit = cx.hover(rect, super::pages::HOVER);
             let flat = if cx.glass {
                 cx.white(0.14 + 0.06 * lit)
@@ -1448,16 +1410,8 @@ impl VoiceView {
                 cx.white(0.08 + 0.08 * lit)
             };
             cx.pill(rect, button / 2.0, flat);
-            let s = px(13.0);
-            let (mx, my) = rect.middle();
             let rest = if cx.glass { 0.83 } else { 0.75 };
-            cx.icon(
-                icon,
-                mx - s / 2.0,
-                my - s / 2.0,
-                s,
-                if hover { 1.0 } else { rest },
-            );
+            cx.button_icon(rect, icon, px(13.0), rest + (1.0 - rest) * lit);
             cx.target(rect, Action::Assistant(ask));
         }
         let list_top = header_y + button + px(8.0);

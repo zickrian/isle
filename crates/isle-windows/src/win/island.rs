@@ -40,9 +40,10 @@ use super::pages::call::{self, CallPage};
 use super::pages::devices::DevicesPage;
 use super::pages::home::{self, HomePage};
 use super::pages::music::{self, Music};
-use super::pages::notifications::NotificationsPage;
+use super::pages::notifications::{Ask, NotificationsPage, card_spot};
 use super::pages::reminders::RemindersPage;
 use super::pages::shelf::ShelfPage;
+use super::pages::system::SystemPage;
 use super::pages::timer::{self, TimerPage};
 use super::pages::usage::UsagePage;
 use super::pages::{Action, Cx, HOVER, HOVER_TAB, Kind, Rect};
@@ -53,7 +54,7 @@ use crate::clock::{self, Hours, Moment};
 use crate::header;
 use crate::layout::{self, HEADER, PAGE_INSET, PILL_GAP, PILL_HEADER_TOP, State, Target};
 use crate::look::{self, PILL_EDGE, Paint};
-use crate::motion::{Curve, Ease, Lift, Views, paced};
+use crate::motion::{APPEAR, Curve, Ease, Lift, Spot, Touches, Views, paced};
 use crate::privacy::{self, Dots};
 use crate::settings::{Look, Settings, Shape};
 use crate::spring::{GENTLE, Spring, gentle};
@@ -123,9 +124,6 @@ const RING_TRACK: f64 = 0.18;
 /// length at the left.
 const SIGN_GAP: f64 = 6.0;
 const CALL_LENGTH_GAP: f64 = 2.0;
-
-/// How much firmer the idle glass pill's edge is than the open island's (no shadow round it: clear glass).
-const PILL_FIRM: f64 = 0.35;
 
 /// The hand in the closed island's ring: this much of the ring's width long, from its middle.
 const RING_HAND: f64 = 0.24;
@@ -412,6 +410,7 @@ pub struct Island {
     pub apps: AppsPage,
     pub devices: DevicesPage,
     pub usage: UsagePage,
+    pub system: SystemPage,
     pub call: CallPage,
     /// The pages Settings leaves out (their names in `hidden-pages`).
     left_out: Vec<String>,
@@ -428,9 +427,13 @@ pub struct Island {
     pub dots: Dots,
     /// The pointer on the island, in the window's pixels.
     pointer: Option<(f64, f64)>,
-    /// What can be clicked, as last drawn; and the pointer's light on it.
+    /// What can be clicked, as last drawn; how it answers the pointer; and how far down the view it is in was drawn
+    /// (`Cx::shift`).
     targets: RefCell<Vec<(Rect, Action)>>,
-    hovers: RefCell<crate::motion::Hovers>,
+    touches: RefCell<Touches>,
+    shift: f64,
+    /// What the pointer holds: where it was pressed, and what it is known by.
+    holds: Option<(Rect, Spot)>,
     /// Where the open header's music bars go, as last drawn (their left and middle, in pixels): the closed
     /// island's own bars move there, the two never shown at once.
     header_bars_at: std::cell::Cell<Option<(f64, f64)>>,
@@ -611,6 +614,7 @@ impl Island {
             apps: AppsPage::default(),
             devices: DevicesPage::default(),
             usage: UsagePage::default(),
+            system: SystemPage::default(),
             call: CallPage::new(hwnd, settings.call_preview),
             left_out: settings.hidden_pages.clone(),
             voice: VoiceView::new(settings),
@@ -638,7 +642,9 @@ impl Island {
             dots: Dots::default(),
             pointer: None,
             targets: RefCell::default(),
-            hovers: RefCell::default(),
+            touches: RefCell::default(),
+            shift: 0.0,
+            holds: None,
             header_bars_at: std::cell::Cell::new(None),
             region: Vec::new(),
             last_frame: None,
@@ -1197,6 +1203,7 @@ impl Island {
                     && match self.page {
                         Kind::Music => self.music.moving(Instant::now()),
                         Kind::Usage => self.usage.moving(Instant::now()),
+                        Kind::System | Kind::Home => self.system.moving(Instant::now()),
                         Kind::Calendar => self.calendar.moving(Instant::now()),
                         Kind::Notifications => self.notifications.moving(Instant::now()),
                         _ => false,
@@ -1468,6 +1475,11 @@ impl Island {
             "music"
         } else if self.state == State::Open && self.page == Kind::Usage && self.usage.moving(now) {
             "usage"
+        } else if self.state == State::Open
+            && matches!(self.page, Kind::System | Kind::Home)
+            && self.system.moving(now)
+        {
+            "system"
         } else if self.state == State::Open
             && self.page == Kind::Calendar
             && self.calendar.moving(now)
@@ -1887,6 +1899,32 @@ impl Island {
         (changed || row) && self.state != State::Closed
     }
 
+    /// The pointer holds `pressed`, or nothing now: that goes down, and comes back once let go or the pointer is off
+    /// it. Told after every message, it draws only when that changed.
+    pub fn hold(&mut self, pressed: Option<&(Rect, Action)>) {
+        let holds = pressed.map(|(rect, action)| match self.holds {
+            Some((held, spot)) if held == *rect => (held, spot),
+            _ => {
+                let header = self.header_top() + HEADER * self.scale;
+                let spot = match action {
+                    // It widens as it opens (Home's cards, below it, open their pages too).
+                    Action::Tab(kind) if rect.y - self.shift < header => tab_spot(*kind, 0),
+                    Action::Notifications(Ask::Open(id)) => card_spot(*id),
+                    _ => Rect::new(rect.x, rect.y - self.shift, rect.w, rect.h).spot(),
+                };
+                (*rect, spot)
+            }
+        });
+        self.holds = holds;
+        let over =
+            holds.is_some_and(|(rect, _)| self.pointer.is_some_and(|(x, y)| rect.contains(x, y)));
+        let spot = holds.map(|(_, spot)| spot);
+        let changed = self.touches.borrow_mut().hold(spot, over, Instant::now());
+        if changed {
+            self.animate_for(LAST_FRAME);
+        }
+    }
+
     /// What a click at the window's point (`x`, `y`, pixels) lands on.
     /// The target under (`x`, `y`): where it is and what it does (a press notes it; its release must be on it).
     pub fn target_at(&self, x: i32, y: i32) -> Option<(Rect, Action)> {
@@ -2226,14 +2264,8 @@ impl Island {
         let held = self.held;
         let pill_on_black = !glass && self.shape == Shape::Pill;
         let scale = self.scale;
-        let (_, top, _, bottom) = outline.bounds();
+        let (.., bottom) = outline.bounds();
         let closed_height = self.closed_height();
-        // How much the glass pill is at rest: 1 closed, gone by twice its height on the way open.
-        let resting_glass = if glass && (backdrop || see_through) && self.shape == Shape::Pill {
-            (2.0 - (bottom - top) / closed_height.max(1.0)).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
         let mut views = std::mem::take(&mut self.views_scratch);
         self.views.each_into(now, &mut views);
         views.retain(|&(_, alpha, _, current)| current || alpha > 0.0);
@@ -2255,7 +2287,11 @@ impl Island {
         let now_ms = now_ms();
         let (lead, end, second) = self.closed_state();
         self.targets.borrow_mut().clear();
-        self.hovers.borrow_mut().begin(now);
+        self.touches.borrow_mut().begin(now, !self.animations);
+        self.shift = views
+            .iter()
+            .find(|&&(.., current)| current)
+            .map_or(0.0, |&(_, _, shift, _)| shift);
         self.header_bars_at.set(None);
         self.music.side_bars_at.set(None);
         let mut holes = None;
@@ -2311,18 +2347,18 @@ impl Island {
             if let Some(edge) = paint.edge.or(pill_on_black.then_some(PILL_EDGE)) {
                 let top = outline.pill.map(|(gap, _)| gap).unwrap_or(0.0);
                 let skip = if outline.pill.is_some() { 0.0 } else { scale };
-                // Firmer round the idle glass pill, where the edge is most of what is seen of it.
-                let firm = 1.0 + PILL_FIRM * resting_glass;
                 let rim = paint::Rim {
                     rgb: edge.color,
-                    top: (edge.top * firm).min(1.0),
-                    bottom: (edge.bottom * firm).min(1.0),
-                    glow: edge.glow,
+                    top: edge.top,
+                    bottom: edge.bottom,
                     from: top,
                     to: bottom,
                     skip,
                 };
                 let _ = paint::rim(context, &shape, &rim, scale);
+            }
+            if paint.light > 0.0 {
+                let _ = paint::glass_edge(context, &outline, paint.light, scale);
             }
             let cx = |alpha: f64, live: bool, shift: f64| Cx {
                 context,
@@ -2337,7 +2373,7 @@ impl Island {
                 targets: &self.targets,
                 live,
                 shift,
-                hovers: &self.hovers,
+                touches: &self.touches,
             };
             paint::within(context, &shape, 1.0, || {
                 // The Shelf's light while a file comes in: over the shape, under the page (island.js's `_glow`).
@@ -2492,21 +2528,16 @@ impl Island {
         self.call.settle();
         result?;
         self.drawn = Some(around);
-        // The pointer's light still easing on something: drawn on until it settles.
-        let lights = self.hovers.borrow().end(now);
-        if let Some(end) = lights {
+        // What answers a touch is still on its way: drawn on until it settles.
+        let settles = self.touches.borrow().end(now);
+        if let Some(end) = settles {
             self.animate_until(end);
         }
         // The shape as it was: the glass's mask too (a tick's strip changes nothing of it).
         if glass && backdrop && !(strip.is_some() && self.masked == Some(around)) {
             let part = self.part(around, self.masked);
             graphics.draw_part(&self.mask, Some(part), |context| {
-                if let Some(shape) = paint::geometry(context, &outline)
-                    .ok()
-                    .and_then(|g| g.cast().ok())
-                {
-                    let _ = paint::fill(context, &shape, WHITE);
-                }
+                let _ = paint::glass_mask(context, &outline, scale);
             })?;
             self.masked = Some(around);
         }
@@ -2797,6 +2828,7 @@ impl Island {
                     apps: &self.apps,
                     devices: &self.devices,
                     usage: &self.usage,
+                    system: &self.system,
                     now_ms,
                 },
             ),
@@ -2819,6 +2851,7 @@ impl Island {
             Kind::Apps => self.apps.draw(cx, area),
             Kind::Devices => self.devices.draw(cx, area),
             Kind::Usage => self.usage.draw(cx, area),
+            Kind::System => self.system.draw(cx, area),
             Kind::Call => self.call.draw(cx, area),
         }
     }
@@ -2842,6 +2875,7 @@ impl Island {
                 Kind::Apps => self.apps.available(),
                 Kind::Devices => self.devices.available(),
                 Kind::Usage => self.usage.available(),
+                Kind::System => self.system.available(),
                 Kind::Call => self.call.available(),
             })
             .collect();
@@ -2925,6 +2959,7 @@ impl Island {
             Kind::Apps => self.apps.ticks(),
             Kind::Devices => self.devices.ticks(),
             Kind::Usage => self.usage.ticks(),
+            Kind::System => self.system.ticks(),
             Kind::Call => self.call.ticks(),
         }
     }
@@ -4275,8 +4310,8 @@ impl Island {
             .as_ref()
             .map(|s| (s.from, s.share(Instant::now())));
         let mut x = left;
-        let tabs = self.available();
-        for kind in tabs {
+        let mut tabs = Vec::with_capacity(Kind::ALL.len());
+        for kind in self.available() {
             let open = kind == self.page;
             let (opened, named) = match t {
                 Some((_, t)) if open => (ease_out(t), Curve::OutQuad.at(t)),
@@ -4295,77 +4330,85 @@ impl Island {
                 * opened;
             let width = (2.0 * TAB_PADDING + TAB_ICON) * scale + name_width;
             let tab = Rect::new(x, middle - tab_height / 2.0, width, tab_height);
-            // Its background, the open one's or under the pointer, and its icon's brightness ease in and out
-            // over 150 ms (`.isle-tab`, `_syncTabIcon`), kept by the tab rather than where it is (it widens).
+            x += width + TAB_SPACING * scale;
+            // Its light under the pointer, and its icon's brightness, ease in and out over 150 ms (`.isle-tab`,
+            // `_syncTabIcon`), kept by the tab rather than where it is (it widens).
             let hover = !open && cx.hovered(tab);
-            let spot = |what: i64| {
-                (
-                    -1,
-                    what,
-                    Kind::ALL.iter().position(|&k| k == kind).unwrap_or(0) as i64,
-                    0,
-                )
-            };
-            let checked = cx.light(spot(0), open, HOVER_TAB, Curve::InOutQuad);
-            let under = cx.light(spot(1), hover, HOVER_TAB, Curve::InOutQuad);
-            let lit = if cx.glass { 0.16 } else { 0.09 };
-            let soft = if cx.glass { 0.08 } else { 0.05 };
-            let fill = (lit * checked).max(soft * under);
-            if fill > 0.0 {
-                cx.pill(tab, tab_height / 2.0, cx.white(fill));
+            let under = cx.light(tab_spot(kind, 1), hover, HOVER_TAB, Curve::InOutQuad);
+            if under > 0.0 {
+                let soft = if cx.glass { 0.08 } else { 0.05 };
+                cx.pill(tab, tab_height / 2.0, cx.white(soft * under));
             }
-            let icon_open = cx.light(spot(2), open, HOVER_TAB, Curve::OutQuad);
-            let icon_hover = cx.light(spot(3), hover, HOVER_TAB, Curve::OutQuad);
+            cx.target(tab, Action::Tab(kind));
+            tabs.push((kind, tab, name, named, hover));
+        }
+        // The open one's ground slides from tab to tab, under their icons.
+        let opened = tabs
+            .iter()
+            .position(|&(kind, ..)| kind == self.page)
+            .map(|at| (at, tabs[at].1));
+        if let Some((cx, ground)) = cx.ground((-1, -1, 0, 0), opened) {
+            let lit = if cx.glass { 0.16 } else { 0.09 };
+            cx.pill(ground, tab_height / 2.0, cx.white(lit));
+        }
+        for (kind, tab, name, named, hover) in tabs {
+            let open = kind == self.page;
+            let icon_open = cx.light(tab_spot(kind, 2), open, HOVER_TAB, Curve::OutQuad);
+            let icon_hover = cx.light(tab_spot(kind, 3), hover, HOVER_TAB, Curve::OutQuad);
             let resting = TAB_OPACITY[2] + (TAB_OPACITY[1] - TAB_OPACITY[2]) * icon_hover;
             let opacity = resting + (TAB_OPACITY[0] - resting) * icon_open;
-            let icon_x = x + TAB_PADDING * scale;
+            let news = cx.light(
+                tab_spot(kind, 4),
+                !open && self.has_news(kind),
+                APPEAR.length,
+                APPEAR.curve,
+            );
+            let icon_x = tab.x + TAB_PADDING * scale;
             let icon_y = middle - TAB_ICON * scale / 2.0;
-            if kind == Kind::Call {
-                // The Call tab's phone is green, like the call itself (`.isle-tab-call StIcon`).
-                cx.icons.draw_colored(
-                    cx.context,
-                    kind.icon(open),
-                    icon_x,
-                    icon_y,
-                    TAB_ICON * scale,
-                    cx.alpha * opacity,
-                    call::green(cx.glass),
-                );
-            } else {
-                // Do Not Disturb, seen from every page: the Notifications tab's bell crossed out.
-                let icon = match (kind == Kind::Notifications && self.notifications.dnd, open) {
-                    (true, false) => "isle-bell-off",
-                    (true, true) => "isle-bell-off-fill",
-                    (false, open) => kind.icon(open),
-                };
-                cx.icon(icon, icon_x, icon_y, TAB_ICON * scale, opacity);
-            }
-            if !open && self.has_news(kind) {
-                let _ = paint::circle(
-                    cx.context,
-                    icon_x + (TAB_ICON - TAB_BADGE / 2.0) * scale,
-                    icon_y + TAB_BADGE / 2.0 * scale,
-                    TAB_BADGE / 2.0 * scale,
-                    cx.rgba(look::RED, 1.0),
-                );
-            }
-            if let (Some(name), true) = (name, opened > 0.0) {
-                let label_x = icon_x + (TAB_ICON + TAB_LABEL_GAP) * scale;
-                clipped(
-                    cx.context,
-                    Rect::new(label_x, tab.y, name_width - TAB_LABEL_GAP * scale, tab.h),
-                    || {
+            let content = tab.w - 2.0 * TAB_PADDING * scale;
+            cx.pressed_by(tab_spot(kind, 0), tab.middle(), content, || {
+                if kind == Kind::Call {
+                    // The Call tab's phone is green, like the call itself (`.isle-tab-call StIcon`).
+                    cx.icons.draw_colored(
+                        cx.context,
+                        kind.icon(open),
+                        icon_x,
+                        icon_y,
+                        TAB_ICON * scale,
+                        cx.alpha * opacity,
+                        call::green(cx.glass),
+                    );
+                } else {
+                    // Do Not Disturb, seen from every page: the Notifications tab's bell crossed out.
+                    let icon = match (kind == Kind::Notifications && self.notifications.dnd, open) {
+                        (true, false) => "isle-bell-off",
+                        (true, true) => "isle-bell-off-fill",
+                        (false, open) => kind.icon(open),
+                    };
+                    cx.icon(icon, icon_x, icon_y, TAB_ICON * scale, opacity);
+                }
+                if news > 0.0 {
+                    let _ = paint::circle(
+                        cx.context,
+                        icon_x + (TAB_ICON - TAB_BADGE / 2.0) * scale,
+                        icon_y + TAB_BADGE / 2.0 * scale,
+                        TAB_BADGE / 2.0 * scale,
+                        cx.rgba(look::RED, news),
+                    );
+                }
+                if let Some(name) = name.filter(|_| named > 0.0) {
+                    let label_x = icon_x + (TAB_ICON + TAB_LABEL_GAP) * scale;
+                    let room = tab.right() - TAB_PADDING * scale - label_x;
+                    clipped(cx.context, Rect::new(label_x, tab.y, room, tab.h), || {
                         let _ = name.draw(
                             cx.context,
                             label_x,
                             middle - name.height / 2.0,
                             cx.white(named),
                         );
-                    },
-                );
-            }
-            cx.target(tab, Action::Tab(kind));
-            x += width + TAB_SPACING * scale;
+                    });
+                }
+            });
         }
         // The gear's icon ends on the page's edge; its button is 4 px round it.
         let gear_x = right - GEAR_ICON * scale;
@@ -4385,13 +4428,7 @@ impl Island {
             );
         }
         let bright = cx.light((-2, 0, 0, 0), cx.hovered(gear), HOVER, Curve::OutQuad);
-        cx.icon(
-            "isle-settings",
-            gear_x,
-            middle - GEAR_ICON * scale / 2.0,
-            GEAR_ICON * scale,
-            0.6 + 0.4 * bright,
-        );
+        cx.button_icon(gear, "isle-settings", GEAR_ICON * scale, 0.6 + 0.4 * bright);
         cx.target(gear, Action::Settings);
         let mut x = gear_x - (HEADER_SPACING + 4.0) * scale;
         let (time_text, meridiem_text) = self.hours.time(self.now);
@@ -4462,20 +4499,14 @@ impl Island {
                     cx.white(if cx.glass { 0.16 } else { 0.1 } * lit),
                 );
             }
-            let icon = GEAR_ICON * scale;
-            cx.icon(
-                "isle-capture",
-                capture.x + 4.0 * scale,
-                middle - icon / 2.0,
-                icon,
-                if cx.hovered(capture) {
-                    1.0
-                } else if cx.glass {
-                    0.73
-                } else {
-                    0.6
-                },
-            );
+            let ink = if cx.hovered(capture) {
+                1.0
+            } else if cx.glass {
+                0.73
+            } else {
+                0.6
+            };
+            cx.button_icon(capture, "isle-capture", GEAR_ICON * scale, ink);
             cx.target(capture, Action::Capture);
             gap = STATUS_SPACING;
         }
@@ -4526,6 +4557,7 @@ impl Island {
             Kind::Apps => self.apps.news(),
             Kind::Devices => self.devices.news(),
             Kind::Usage => self.usage.news(),
+            Kind::System => self.system.news(),
         }
     }
 
@@ -4547,12 +4579,18 @@ impl Island {
                 targets: &self.targets,
                 live: false,
                 shift: 0.0,
-                hovers: &self.hovers,
+                touches: &self.touches,
             };
             size = alert::size(&cx, shown);
         });
         size
     }
+}
+
+/// What `kind`'s tab is known by, which widens as it opens: its press (0) and its lights (`draw_header`).
+fn tab_spot(kind: Kind, what: i64) -> Spot {
+    let at = Kind::ALL.iter().position(|&k| k == kind).unwrap_or(0);
+    (-1, what, at as i64, 0)
 }
 
 /// The alert aside: `x` pixels from its place (either way), itself `width` wide; let go, gliding from there.

@@ -732,16 +732,16 @@ export default class IslePreferences extends ExtensionPreferences {
         dockOpacity.title = 'Opacity';
         dockOpacity.subtitle = 'Under 100% the dock blurs what is behind it';
         settings.bind('dock-opacity', dockOpacity, 'value', Gio.SettingsBindFlags.DEFAULT);
-        const magnify = switchRow(settings, 'dock-magnify', 'Magnify under the pointer',
-            'Icons grow from their foot as the pointer passes; the dock keeps its length');
-        const dockAutoHide = choiceRow(settings, 'dock-auto-hide', 'Hide automatically',
-            'Slide away to give windows the bottom of the screen; point at the bottom edge to bring it back', [
+        const autoHide = choiceRow(settings, 'dock-auto-hide', 'Auto-hide',
+            'Windows get its place; rest the pointer on the bottom edge to bring it up', [
                 ['off', 'Off'],
-                ['overlap', 'When a window overlaps'],
+                ['overlap', 'When a window covers it'],
                 ['always', 'Always'],
             ]);
+        const magnify = switchRow(settings, 'dock-magnify', 'Magnify under the pointer',
+            'Icons grow from their foot as the pointer passes; the dock keeps its length');
         const trash = switchRow(settings, 'dock-trash', 'Trash', 'At the end of the dock: a click opens it');
-        for (const row of [dockOn, dockLook, dockGlass, dockColor, dockOpacity, magnify, dockAutoHide, trash])
+        for (const row of [dockOn, dockLook, dockGlass, dockColor, dockOpacity, autoHide, magnify, trash])
             dock.add(row);
         controlledByBlur(settings, window, [dockLook, dockGlass, dockColor, dockOpacity], 'dock');
         // The colour and how solid it is: only with the look that uses them.
@@ -764,7 +764,7 @@ export default class IslePreferences extends ExtensionPreferences {
             both.sensitive = settings.get_string('top-bar-clock') !== 'off' && settings.get_boolean('island-clock');
             // Off for another extension's panel, the dock still takes the switch: it shows once that is gone.
             dockOn.subtitle = settings.get_string('dock-blocked') ? DOCK_BLOCKED : DOCK_ABOUT;
-            magnify.sensitive = dockAutoHide.sensitive = settings.get_boolean('dock');
+            autoHide.sensitive = magnify.sensitive = settings.get_boolean('dock');
         };
         const changed = ['standalone-island', 'top-bar-clock', 'island-clock', 'dock', 'dock-blocked'].map(key => settings.connect(`changed::${key}`, sync));
         window.connect('close-request', () => {
@@ -1614,7 +1614,8 @@ function pagesGroup(settings, window) {
 /** The pages whose tab has a switch of its own, by the key that turns it on (the others go by `hidden-pages`). */
 const TAB_KEYS = {apps: 'app-usage', devices: 'devices-page', usage: 'usage-enabled', system: 'system-enabled'};
 
-/** A switch per page that can have a card on Home (`home-cards`), grey while the page has no tab. */
+/** A switch per page that can have a card on Home (`home-cards`), grey while the page has no tab; then how the System
+ * card looks. */
 function homeCardsGroup(settings, window) {
     const group = new Adw.PreferencesGroup({title: 'Home', description: 'What Home shows. Pick fewer for a cleaner island.'});
     const rows = SHORTCUT_PAGES.filter(([name]) => CARD_PAGES.includes(name)).map(([name, title]) => {
@@ -1627,6 +1628,9 @@ function homeCardsGroup(settings, window) {
         group.add(row);
         return [name, row];
     });
+    const systemLook = choiceRow(settings, 'system-card-look', 'System card',
+        'CPU and memory as bars, or CPU, GPU, memory and disk as small rings', [['bars', 'Bars'], ['tiles', 'Tiles']]);
+    group.add(systemLook);
     const sync = () => {
         const cards = settings.get_strv('home-cards');
         const hidden = settings.get_strv('hidden-pages');
@@ -1634,6 +1638,7 @@ function homeCardsGroup(settings, window) {
             row.active = cards.includes(name);
             row.sensitive = TAB_KEYS[name] ? settings.get_boolean(TAB_KEYS[name]) : !hidden.includes(name);
         }
+        systemLook.sensitive = cards.includes('system') && settings.get_boolean(TAB_KEYS.system);
     };
     const changed = ['home-cards', 'hidden-pages', ...Object.values(TAB_KEYS)]
         .map(key => settings.connect(`changed::${key}`, sync));

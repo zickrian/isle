@@ -27,7 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetForegroundWindow, GetWindowThreadProcessId,
     HWND_TOP, IDC_ARROW, LoadCursorW, PostMessageW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE,
     SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindow, WM_APP,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WNDCLASSEXW, WS_EX_NOACTIVATE,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WNDCLASSEXW, WS_EX_NOACTIVATE,
     WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{HSTRING, Interface, Result, w};
@@ -41,6 +41,7 @@ use super::{App, paint};
 use crate::bar::{self, Item};
 use crate::battery::Place;
 use crate::devices::Battery;
+use crate::motion::{Curve, Touches};
 
 /// The app in front was looked up (its thread's answer is waiting): told at the island's window.
 pub const MESSAGE: u32 = WM_APP + 0x61;
@@ -71,6 +72,7 @@ struct Shown {
     battery: Option<Battery>,
     time: Option<String>,
     hover: Option<Item>,
+    pressed: Option<Item>,
 }
 
 /// What the parts at the right say now, before Settings' switches.
@@ -110,6 +112,9 @@ pub struct Bar {
     /// What can be clicked, as last drawn (window px).
     spots: RefCell<Vec<(Rect, Item)>>,
     hover: Option<Item>,
+    pressed: Option<Item>,
+    /// How its parts answer the pointer, and a sign gives way to another.
+    touches: RefCell<Touches>,
     tracking: bool,
     /// The default output's volume, whether it is muted, and its name ("Speakers"), as Windows last told
     /// (`osd.rs`); `None` until read, and again once the default output changed.
@@ -179,6 +184,7 @@ impl Bar {
         scale: f64,
         parts: bar::Parts,
         status: Status,
+        still: bool,
     ) -> Result<()> {
         if self.window.is_none() {
             self.window = Some(window(graphics, owner)?);
@@ -205,6 +211,7 @@ impl Bar {
             battery: status.battery.filter(|_| parts.battery),
             time: parts.clock.then_some(status.time),
             hover: self.hover,
+            pressed: self.pressed,
         };
         if self.shown.as_ref() == Some(&next) {
             return Ok(());
@@ -237,7 +244,44 @@ impl Bar {
         };
         // The clock's words change each minute: none kept from the last.
         texts.trim();
-        let (targets, hovers) = Default::default();
+        self.shown = Some(next);
+        self.paint(graphics, still)
+    }
+
+    /// Whether something on it, or on its menu, is still on its way: another frame is to follow (`frame`).
+    pub fn moving(&self) -> bool {
+        let own = self.shown.is_some() && self.touches.borrow().moving();
+        own || self.popup.moving()
+    }
+
+    /// The next frame of what moves on it and on its menu.
+    pub fn frame(&mut self, graphics: &Graphics) {
+        if self.shown.is_some() && self.touches.borrow().moving() {
+            let still = self.touches.borrow().still();
+            let _ = self.paint(graphics, still);
+        }
+        self.popup.frame(graphics);
+    }
+
+    /// Draws what it shows; `still`, with Windows' animation effects off.
+    fn paint(&self, graphics: &Graphics, still: bool) -> Result<()> {
+        let (Some(window), Some(texts), Some(shown)) = (&self.window, &self.texts, &self.shown)
+        else {
+            return Ok(());
+        };
+        let now = std::time::Instant::now();
+        {
+            let held = self
+                .spots
+                .borrow()
+                .iter()
+                .find_map(|(rect, item)| (shown.pressed == Some(*item)).then(|| rect.spot()));
+            let mut touches = self.touches.borrow_mut();
+            touches.begin(now, still);
+            touches.hold(held, shown.hover == shown.pressed, now);
+        }
+        let targets = RefCell::default();
+        let touches = &self.touches;
         let (icons, front, logo, spots) = (&self.icons, &self.front, &self.logo, &self.spots);
         let surface = window.surface.clone();
         graphics.draw(&surface, |context| {
@@ -246,22 +290,20 @@ impl Bar {
                 graphics,
                 icons,
                 texts,
-                scale,
+                scale: shown.scale,
                 glass: false,
                 alpha: 1.0,
                 pointer: None,
-                now: std::time::Instant::now(),
+                now,
                 targets: &targets,
                 live: false,
                 shift: 0.0,
-                hovers: &hovers,
+                touches,
             };
             let mut spots = spots.borrow_mut();
             spots.clear();
-            draw(&cx, &next, front.as_ref(), logo, &mut spots);
-        })?;
-        self.shown = Some(next);
-        Ok(())
+            draw(&cx, shown, front.as_ref(), logo, &mut spots);
+        })
     }
 
     fn at(&self, x: f64, y: f64) -> Option<Item> {
@@ -345,11 +387,14 @@ fn draw(
             wide + 2.0 * pad,
             cx.px(bar::SPOT_HEIGHT),
         );
-        if shown.hover == Some(item) {
-            cx.pill(rect, cx.px(bar::SPOT_RADIUS), cx.white(bar::HOVER));
+        let over = shown.hover == Some(item);
+        let lit = cx.light(rect.spot(), over, pages::HOVER, Curve::InOutQuad);
+        if lit > 0.0 {
+            cx.pill(rect, cx.px(bar::SPOT_RADIUS), cx.white(bar::HOVER * lit));
         }
         spots.push((rect, item));
-        match item {
+        let at = Rect::new(left, top, sign, sign);
+        cx.pressed(rect, wide, || match item {
             Item::Clock => {
                 if let Some(text) = &clock {
                     words(text, left);
@@ -369,17 +414,13 @@ fn draw(
             }
             Item::Volume => {
                 if let Some((level, muted)) = shown.volume {
-                    cx.icon(bar::speaker(level, muted), left, top, sign, bar::INK);
+                    cx.swapped(at, bar::speaker(level, muted), bar::INK);
                 }
             }
-            Item::Microphone => super::bar_menu::microphone_sign(
-                cx,
-                shown.microphone.unwrap_or(false),
-                left,
-                top,
-                sign,
-            ),
-        }
+            Item::Microphone => {
+                super::bar_menu::microphone_sign(cx, shown.microphone.unwrap_or(false), at);
+            }
+        });
     }
 }
 
@@ -558,8 +599,11 @@ unsafe extern "system" fn bar_proc(
                     }
                 }
                 let hover = app.bar.at(x, y);
-                if hover != app.bar.hover {
-                    app.bar.hover = hover;
+                // Let go elsewhere, where no message comes from: nothing is held any more.
+                let held = wparam.0 & super::field::LEFT_HELD != 0;
+                let pressed = app.bar.pressed.filter(|_| held);
+                if (hover, pressed) != (app.bar.hover, app.bar.pressed) {
+                    (app.bar.hover, app.bar.pressed) = (hover, pressed);
                     app.bar_follow();
                 }
             });
@@ -572,9 +616,19 @@ unsafe extern "system" fn bar_proc(
                 }
             });
         }
+        WM_LBUTTONDOWN => {
+            let (x, y) = at();
+            super::with_app(|app| {
+                app.bar.pressed = app.bar.at(x, y);
+                app.bar_follow();
+            });
+        }
         WM_LBUTTONUP => {
             let (x, y) = at();
             super::with_app(|app| {
+                if app.bar.pressed.take().is_some() {
+                    app.bar_follow();
+                }
                 if let Some(item) = app.bar.at(x, y) {
                     app.bar_press(item);
                 }
@@ -669,7 +723,14 @@ impl App {
         let scale = self.island.scale();
         if self
             .bar
-            .show(&self.graphics, strip, scale, parts, status)
+            .show(
+                &self.graphics,
+                strip,
+                scale,
+                parts,
+                status,
+                !self.island.animations,
+            )
             .is_err()
         {
             self.bar.hide();

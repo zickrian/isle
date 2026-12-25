@@ -77,6 +77,8 @@ mod reminders;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod report;
 #[cfg_attr(not(windows), allow(dead_code))]
+mod rim;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod settings;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod shape;

@@ -29,9 +29,11 @@ test('eligible Home cards follow tab order; music and the calendar are wider', (
     assert.deepEqual(CARD_PAGES, ALL);
     assert.deepEqual(cardWidths('music'), [224, 256]);
     assert.deepEqual(cardWidths('calendar'), [164, 176]);
+    assert.deepEqual(cardWidths('system'), [176, 188]);
     assert.deepEqual(cardWidths('focus'), [152, 168]);
     assert.deepEqual(cardWidths('music', true), [248, 288]);
     assert.deepEqual(cardWidths('calendar', true), [180, 196]);
+    assert.deepEqual(cardWidths('system', true), [200, 208]);
     assert.deepEqual(cardWidths('devices', true), [168, 188]);
     assert.equal(rowWidth(['music', 'focus', 'calendar']), 20 + 224 + 8 + 152 + 8 + 164 + 20);
 });
@@ -172,8 +174,8 @@ test('up to three cards one row, from four two, balanced by width (music counts 
 });
 
 test('the island is as wide as its row at the cards’ preferred widths, not the display', () => {
-    // All nine on a 3840 display, as wide as the wider row: the calendar 176, four of 168, four gaps.
-    assert.equal(homeLayout({pages: ALL, monitor: 3840}).width, 40 + 176 + 4 * 168 + 4 * 8);
+    // All nine on a 3840 display, as wide as the wider row: the calendar 176, three of 168, System 188, four gaps.
+    assert.equal(homeLayout({pages: ALL, monitor: 3840}).width, 40 + 176 + 3 * 168 + 188 + 4 * 8);
     // Never past the display: a row too wide for its room at preferred widths takes the room, the cards between their
     // least and preferred widths.
     const narrow = homeLayout({pages: ALL, monitor: 900, shoulder: SHOULDER});

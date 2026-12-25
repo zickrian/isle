@@ -442,7 +442,7 @@ pub fn draw(
     }
     if let Some(subtitle) = subtitle {
         // A step brighter on glass (`.isle-translucent .isle-peek-subtitle`).
-        let quiet = if cx.glass { 0.67 } else { 0.5 };
+        let quiet = if cx.glass { 0.83 } else { 0.75 };
         let _ = subtitle.draw(cx.context, texts_x, ty, cx.white(quiet));
     }
     if let (Some((word, action)), Some((w, h))) = (&alert.action, at.button) {
@@ -473,12 +473,7 @@ pub fn draw(
             } else {
                 cx.white(1.0)
             };
-            let _ = word.draw(
-                cx.context,
-                rect.x + (w - word.width) / 2.0,
-                middle - word.height / 2.0,
-                ink,
-            );
+            cx.button_word(rect, &word, ink);
         }
         cx.target(rect, action.clone());
     } else if let Some(value) = value(alert) {
