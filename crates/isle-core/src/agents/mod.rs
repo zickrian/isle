@@ -3,6 +3,8 @@
 
 pub mod hooks;
 pub mod payload;
+pub mod session;
+pub mod signal;
 
 use std::collections::HashMap;
 use std::path::Path;

@@ -1,0 +1,349 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 zickrian
+
+//! One step in an agent's session, in Isle's words. Each agent's hooks are read into these here, in the
+//! hook's own process, so what a tool is given or returns never leaves it: only a short label does.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::shows_whole;
+
+const MAX_ID: usize = 100;
+const MAX_LABEL: usize = 80;
+const MAX_NAME: usize = 40;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Signal {
+    Started,
+    Prompted,
+    Tool {
+        id: String,
+        label: String,
+    },
+    /// `call` tells which ask it was, if it was one (see `call`).
+    ToolDone {
+        id: String,
+        failed: bool,
+        call: u64,
+    },
+    Helper {
+        id: String,
+        name: String,
+    },
+    HelperDone {
+        id: String,
+    },
+    Task {
+        id: String,
+    },
+    TaskDone {
+        id: String,
+    },
+    Progress {
+        done: u16,
+        total: u16,
+    },
+    Compacting,
+    Compacted,
+    Stopped {
+        background: bool,
+    },
+    Failed {
+        why: String,
+    },
+    Interrupted,
+    Ended,
+}
+
+impl Signal {
+    /// Every text on one line and cut to size: any program of the session can send one.
+    pub fn checked(mut self) -> Self {
+        let tidy = |text: &mut String, max: usize| *text = short(text, max);
+        match &mut self {
+            Signal::Tool { id, label } => {
+                tidy(id, MAX_ID);
+                tidy(label, MAX_LABEL);
+            }
+            Signal::Helper { id, name } => {
+                tidy(id, MAX_ID);
+                tidy(name, MAX_NAME);
+            }
+            Signal::ToolDone { id, .. }
+            | Signal::HelperDone { id }
+            | Signal::Task { id }
+            | Signal::TaskDone { id } => tidy(id, MAX_ID),
+            Signal::Failed { why } => tidy(why, MAX_NAME),
+            _ => {}
+        }
+        self
+    }
+}
+
+/// `text` as it is, without what hides or reorders it, at most `max` characters.
+fn short(text: &str, max: usize) -> String {
+    text.chars()
+        .filter(|&c| shows_whole(c.encode_utf8(&mut [0; 4]), 1))
+        .take(max)
+        .collect()
+}
+
+fn file_name(value: &Value) -> String {
+    let path = value.as_str().unwrap_or_default();
+    short(
+        path.rsplit(['/', '\\']).next().unwrap_or_default(),
+        MAX_LABEL,
+    )
+}
+
+/// The site alone: no user, path or query, where secrets are.
+fn site(value: &Value) -> String {
+    let url = value.as_str().unwrap_or_default();
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    short(host.rsplit('@').next().unwrap_or_default(), MAX_LABEL)
+}
+
+/// The program alone, past any `NAME=value` before it: a command's arguments may hold secrets.
+fn program(value: &Value) -> String {
+    let words = value.as_str().unwrap_or_default().split_whitespace();
+    let program = words
+        .skip_while(|word| word.contains('='))
+        .map(|word| word.trim_matches(['(', '\'', '"']));
+    let name = program
+        .map(|word| word.rsplit('/').next().unwrap_or_default())
+        .next()
+        .unwrap_or_default();
+    let plain = name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '+'));
+    if plain {
+        short(name, 32)
+    } else {
+        String::new()
+    }
+}
+
+/// What a tool call does, for the island: a file's name, a program, a site; never contents or arguments.
+pub fn label(tool: &str, input: &Value) -> String {
+    let said = |verb: &str, what: String, alone: &str| {
+        if what.is_empty() {
+            alone.to_owned()
+        } else {
+            format!("{verb} {what}")
+        }
+    };
+    match tool {
+        "Edit" | "MultiEdit" | "NotebookEdit" => {
+            let path = if input["file_path"].is_string() {
+                &input["file_path"]
+            } else {
+                &input["notebook_path"]
+            };
+            said("Editing", file_name(path), "Editing a file")
+        }
+        "apply_patch" => "Editing files".into(),
+        "Write" => said("Writing", file_name(&input["file_path"]), "Writing a file"),
+        "Read" => said("Reading", file_name(&input["file_path"]), "Reading a file"),
+        "Bash" | "PowerShell" | "Monitor" => {
+            said("Running", program(&input["command"]), "Running a command")
+        }
+        "Grep" | "Glob" => "Searching the files".into(),
+        "WebFetch" => said("Reading", site(&input["url"]), "Reading a page"),
+        "WebSearch" => "Searching the web".into(),
+        "Agent" | "Task" | "spawn_agent" => "Starting a subagent".into(),
+        "AskUserQuestion" | "request_user_input" => "Asking you".into(),
+        "ExitPlanMode" => "Planning".into(),
+        _ => match tool
+            .strip_prefix("mcp__")
+            .and_then(|rest| rest.split_once("__"))
+        {
+            Some((server, _)) => format!("Using {}", short(server, 40)),
+            None => format!("Using {}", short(tool, 40)),
+        },
+    }
+}
+
+/// Tells a call from others in its session, without its contents: a permission's payload has no call id. A
+/// question comes back with its answers and a plan comes back empty, so those go by their tool alone: an
+/// agent has one of them on screen at a time. Never for security: a match only gives an ask back.
+pub fn call(tool: &str, input: &Value) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    tool.hash(&mut hasher);
+    if !matches!(tool, "AskUserQuestion" | "ExitPlanMode") {
+        input.to_string().hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// Reads one hook's payload, the same shape in Claude Code and Codex; `None` for one that says nothing new.
+pub fn read(payload: &Value) -> Option<Signal> {
+    let id = |field: &str| short(payload[field].as_str().unwrap_or_default(), MAX_ID);
+    let tool = payload["tool_name"].as_str().unwrap_or_default();
+    Some(match payload["hook_event_name"].as_str()? {
+        "SessionStart" => Signal::Started,
+        "UserPromptSubmit" => Signal::Prompted,
+        "PreToolUse" if tool == "update_plan" => progress(&payload["tool_input"]["plan"])?,
+        "PreToolUse" => Signal::Tool {
+            id: id("tool_use_id"),
+            label: label(tool, &payload["tool_input"]),
+        },
+        "PostToolUse" => Signal::ToolDone {
+            id: id("tool_use_id"),
+            failed: false,
+            call: call(tool, &payload["tool_input"]),
+        },
+        "PostToolUseFailure" => Signal::ToolDone {
+            id: id("tool_use_id"),
+            failed: true,
+            call: call(tool, &payload["tool_input"]),
+        },
+        "SubagentStart" => Signal::Helper {
+            id: id("agent_id"),
+            name: short(payload["agent_type"].as_str().unwrap_or_default(), MAX_NAME),
+        },
+        "SubagentStop" => Signal::HelperDone { id: id("agent_id") },
+        "TaskCreated" => Signal::Task { id: id("task_id") },
+        "TaskCompleted" => Signal::TaskDone { id: id("task_id") },
+        "PreCompact" => Signal::Compacting,
+        "PostCompact" => Signal::Compacted,
+        "Stop" => Signal::Stopped {
+            background: payload["background_tasks"]
+                .as_array()
+                .is_some_and(|t| !t.is_empty()),
+        },
+        "StopFailure" => Signal::Failed {
+            why: short(payload["error"].as_str().unwrap_or_default(), MAX_NAME),
+        },
+        "Interrupt" => Signal::Interrupted,
+        "SessionEnd" => Signal::Ended,
+        _ => return None,
+    })
+}
+
+fn progress(plan: &Value) -> Option<Signal> {
+    let steps = plan.as_array().filter(|steps| !steps.is_empty())?;
+    let done = steps
+        .iter()
+        .filter(|step| step["status"] == "completed")
+        .count();
+    Some(Signal::Progress {
+        done: done.min(999) as u16,
+        total: steps.len().min(999) as u16,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_label_never_tells_a_secret() {
+        for (tool, input, want) in [
+            (
+                "Bash",
+                json!({"command": "API_KEY=s3cret curl -H 'Authorization: s3cret' https://a.b"}),
+                "Running curl",
+            ),
+            (
+                "Bash",
+                json!({"command": "/usr/bin/cargo test -p isle-core"}),
+                "Running cargo",
+            ),
+            (
+                "Bash",
+                json!({"command": "$(cat s3cret)"}),
+                "Running a command",
+            ),
+            (
+                "Bash",
+                json!({"command": "echo${s3cret}"}),
+                "Running a command",
+            ),
+            ("Bash", json!({}), "Running a command"),
+            (
+                "WebFetch",
+                json!({"url": "https://me:s3cret@docs.rs/zbus?token=s3cret"}),
+                "Reading docs.rs",
+            ),
+            (
+                "Edit",
+                json!({"file_path": "/home/s3cret/api/store.rs", "new_string": "s3cret"}),
+                "Editing store.rs",
+            ),
+            (
+                "mcp__github__create_issue",
+                json!({"body": "s3cret"}),
+                "Using github",
+            ),
+        ] {
+            assert_eq!(label(tool, &input), want);
+        }
+    }
+
+    #[test]
+    fn a_finished_call_is_told_from_the_others() {
+        let bash = |command: &str| call("Bash", &json!({"command": command}));
+        assert_eq!(bash("ls"), bash("ls"));
+        assert_ne!(bash("ls"), bash("rm"));
+        assert_eq!(
+            call("ExitPlanMode", &json!({"plan": "# A"})),
+            call("ExitPlanMode", &json!({}))
+        );
+        let answered = json!({"questions": [], "answers": {"a": "b"}});
+        assert_eq!(
+            call("AskUserQuestion", &json!({"questions": []})),
+            call("AskUserQuestion", &answered)
+        );
+        assert_ne!(
+            call("AskUserQuestion", &json!({})),
+            call("ExitPlanMode", &json!({}))
+        );
+    }
+
+    #[test]
+    fn what_comes_over_the_bus_is_cut_and_shows_as_it_is() {
+        let sent = Signal::Tool {
+            id: "i".repeat(500),
+            label: format!("Safe\u{202e}\n{}", "x".repeat(500)),
+        };
+        let Signal::Tool { id, label } = sent.checked() else {
+            panic!("it stays what it was")
+        };
+        assert_eq!((id.len(), label.len()), (MAX_ID, MAX_LABEL));
+        assert!(label.starts_with("Safexx"));
+        let why = "y".repeat(500);
+        assert_eq!(
+            Signal::Failed { why }.checked(),
+            Signal::Failed {
+                why: "y".repeat(MAX_NAME)
+            }
+        );
+    }
+
+    #[test]
+    fn reads_each_event() {
+        let read = |value: Value| super::read(&value);
+        assert_eq!(
+            read(json!({"hook_event_name": "Stop"})),
+            Some(Signal::Stopped { background: false })
+        );
+        assert_eq!(
+            read(json!({"hook_event_name": "Stop", "background_tasks": [{"id": "1"}]})),
+            Some(Signal::Stopped { background: true })
+        );
+        assert_eq!(
+            read(
+                json!({"hook_event_name": "PreToolUse", "tool_name": "update_plan",
+            "tool_input": {"plan": [{"status": "completed"}, {"status": "pending"}]}})
+            ),
+            Some(Signal::Progress { done: 1, total: 2 })
+        );
+        assert_eq!(read(json!({"hook_event_name": "Later"})), None);
+        assert_eq!(read(json!([])), None);
+    }
+}
