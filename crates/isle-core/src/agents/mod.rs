@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
+pub mod ask;
 pub mod hooks;
 pub mod payload;
 pub mod session;
@@ -106,7 +107,10 @@ pub struct Request {
     pub always: bool,
     /// The hook's parent processes (see `Event::pids`).
     pub pids: Vec<u32>,
-    /// Which call of its session it is (see signal.rs `call`); isled's alone, never passed on.
+    /// The subagent that asks, if one does, and which call of its session it is (see signal.rs `call`): isled's
+    /// alone, never passed on.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub helper: String,
     #[serde(skip_serializing_if = "no_call")]
     pub call: u64,
 }
@@ -132,6 +136,7 @@ impl Request {
         self.cwd = event.cwd;
         self.session = event.session;
         self.pids = event.pids;
+        self.helper = cut(&self.helper, MAX_SESSION);
         self.tool = cut(&self.tool, MAX_TOOL);
         self.input = clip(&self.input, MAX_INPUT);
         Ok(self)
@@ -141,12 +146,14 @@ impl Request {
 /// Whether `text` shows as it is, whole, on one line of at most `max` characters: no line breaks,
 /// control characters, or characters that hide or reorder text (bidi controls, zero-width ones).
 pub fn shows_whole(text: &str, max: usize) -> bool {
-    let hidden = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}'
-                | '\u{061C}' | '\u{FEFF}' | '\u{00AD}')
-    };
-    text.chars().count() <= max && !text.chars().any(hidden)
+    text.chars().count() <= max && !text.chars().any(hides)
+}
+
+/// Whether `c` hides or reorders what is read: a control, a zero-width character or a tag, or one that sets direction.
+pub fn hides(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{AD}' | '\u{61C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}')
 }
 
 /// Why `name`'s alerts ("Claude Code", "Codex") couldn't be turned on or off, in a line for the island, from the
@@ -243,7 +250,22 @@ mod tests {
         assert!(shows_whole("sudo apt install -y vlc", 400));
         assert!(!shows_whole("echo ok\nrm -rf ~", 400));
         assert!(!shows_whole("ls \u{202E}fdp.exe", 400));
-        assert!(!shows_whole("ls\u{200B}", 400));
+        for c in [
+            '\u{200B}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{2029}',
+            '\u{206A}',
+            '\u{206F}',
+            '\u{E0041}',
+            '\u{E007F}',
+        ] {
+            assert!(!shows_whole(&format!("ls{c}"), 400), "{c:?}");
+        }
+        assert!(shows_whole(
+            "cat año-日本-👩‍.txt".replace('\u{200D}', "").as_str(),
+            400
+        ));
         assert!(!shows_whole("abc", 2));
     }
 

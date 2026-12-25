@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use super::ask::asks_itself;
 use super::{Event, Request, shows_whole, signal};
 
 /// All the hook may take to pass on an event, connecting included.
@@ -52,10 +53,11 @@ pub fn asks(payload: &Value) -> bool {
 /// What the island shows of a permission: the tool, and what it would run or touch; `pids` the hook's
 /// parent processes.
 pub fn request(ai: &str, payload: &Value, pids: impl FnOnce() -> Vec<u32>) -> Option<Request> {
-    if !matches!(ai, "claude" | "codex" | "grok") {
+    let text = |key: &str| payload[key].as_str().unwrap_or_default();
+    // A question or a plan is no permission (see ask.rs).
+    if !matches!(ai, "claude" | "codex" | "grok") || asks_itself(text("tool_name")) {
         return None;
     }
-    let text = |key: &str| payload[key].as_str().unwrap_or_default();
     let input = &payload["tool_input"];
     let line = ["command", "file_path", "path", "url", "pattern", "query"]
         .iter()
@@ -80,6 +82,7 @@ pub fn request(ai: &str, payload: &Value, pids: impl FnOnce() -> Vec<u32>) -> Op
         pids: pids(),
         session: text("session_id").into(),
         tool: text("tool_name").into(),
+        helper: text("agent_id").into(),
         call: signal::call(text("tool_name"), input),
         input: line,
         // Codex keeps no rule from its hook's answer: Always would only allow it this once.
@@ -413,6 +416,14 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_question_or_a_plan_is_no_permission() {
+        for tool in ["AskUserQuestion", "ExitPlanMode"] {
+            let payload = json!({"hook_event_name": "PermissionRequest", "tool_name": tool, "cwd": "/a", "tool_input": {"path": "a"}});
+            assert!(request("claude", &payload, parents).is_none());
+        }
+    }
 
     /// The hook's parents, as a test hands them.
     fn parents() -> Vec<u32> {

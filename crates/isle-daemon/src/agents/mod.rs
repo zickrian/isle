@@ -18,14 +18,13 @@ use anyhow::Context;
 use futures_util::StreamExt;
 use inotify::{EventMask, Inotify, WatchMask};
 use log::{debug, warn};
-use serde::Serialize;
-use tokio::sync::oneshot;
+use serde::{Deserialize, Serialize};
 use tokio::time::{Instant, sleep_until};
 use zbus::names::UniqueName;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::{fdo, interface};
 
-use self::asks::{Asks, Island, on_bus, screen_locked, wait_for_answer};
+use self::asks::{Asks, Island, Turn, on_bus, screen_locked, wait_for_answer};
 use self::live::Live;
 use crate::assistant::{Installed, Provider};
 
@@ -33,8 +32,10 @@ use crate::assistant::{Installed, Provider};
 const SETTLE: Duration = Duration::from_millis(250);
 
 // What a hook sends and how it is checked are every system's: isle-core's agents.
+use isle_core::agents::ask::Ask;
+use isle_core::agents::session::Origin;
 pub use isle_core::agents::{Event, Request};
-use isle_core::agents::{Limiter, cut};
+use isle_core::agents::{Limiter, cut, signal};
 
 /// The AIs whose alerts Isle can show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,12 +195,39 @@ fn refusal(ai: Ai, error: &str) -> String {
     isle_core::agents::refusal(ai.name(), error)
 }
 
+/// The longest question or plan a hook sends.
+const MAX_ASKED: usize = 256 * 1024;
+
+/// What `isled --agent-hook` sends of a question or a plan: whose it is, the subagent's name if one asks, and the
+/// tool call as the agent made it.
+#[derive(Debug, Serialize, Deserialize)]
+struct Asked {
+    from: Origin,
+    #[serde(default)]
+    name: String,
+    tool: String,
+    input: serde_json::Value,
+}
+
+impl Asked {
+    fn read(json: &str) -> Result<Self, String> {
+        if json.len() > MAX_ASKED {
+            return Err("too long".into());
+        }
+        let asked: Asked = serde_json::from_str(json).map_err(|err| err.to_string())?;
+        Ok(Self {
+            from: asked.from.checked()?,
+            name: cut(&asked.name, 40),
+            ..asked
+        })
+    }
+}
+
 /// Agent alerts and permission asks, between the hooks and the island.
 #[derive(Default)]
 pub struct AgentsService {
     limiter: std::sync::Mutex<Limiter>,
     asks: std::sync::Mutex<Asks>,
-    asked: std::sync::atomic::AtomicU64,
     live: Arc<Live>,
     /// Held while the AIs' configs are written, one change at a time.
     configs: tokio::sync::Mutex<()>,
@@ -211,6 +239,63 @@ impl AgentsService {
         self.asks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Has the island ask what `turn` does, told of it by `show` with its id, and waits for the answer; "" when
+    /// the island will not answer.
+    async fn put(
+        &self,
+        connection: &zbus::Connection,
+        header: &zbus::message::Header<'_>,
+        emitter: &SignalEmitter<'_>,
+        turn: Turn,
+        ask: Option<Ask>,
+        show: impl AsyncFnOnce(&SignalEmitter<'_>, String) -> zbus::Result<()>,
+    ) -> fdo::Result<String> {
+        // No island to show it (Isle off, the screen locked): the AI asks in its terminal at once.
+        let island = self.asks().island.clone();
+        if island == Island::Gone {
+            return Ok(String::new());
+        }
+        // Never told (isled restarted meanwhile): the screen locked has no island either.
+        if island == Island::Unknown && screen_locked(connection).await {
+            return Ok(String::new());
+        }
+        let dbus = zbus::fdo::DBusProxy::new(connection).await.ok();
+        // GNOME Shell gone from the bus (it stopped or restarted) took the island with it.
+        if let Some(shell) = island.shell()
+            && !on_bus(dbus.as_ref(), &shell).await
+        {
+            self.asks().left(&shell);
+        }
+        // What an agent asks may hold secrets: GNOME Shell's to hear, no other program's. With none on the
+        // bus nobody can answer.
+        let Some(emitter) = crate::caller::to_shell(emitter).await else {
+            return Ok(String::new());
+        };
+        let (id, answered, shell) = {
+            let mut asks = self.asks();
+            let Some((id, answered)) = asks.wait(turn.clone(), ask) else {
+                return Ok(String::new());
+            };
+            (id, answered, asks.island.shell())
+        };
+        if let Err(err) = show(&emitter, id.clone()).await {
+            self.asks().over(&id);
+            return Err(err.into());
+        }
+        let asker = header.sender().map(|name| name.to_owned());
+        let watched: Vec<UniqueName<'static>> = asker.into_iter().chain(shell).collect();
+        let answer = wait_for_answer(dbus.as_ref(), &watched, answered).await;
+        // Over, one way or another: the island lets it go.
+        let still = self.asks().over(&id);
+        if still || answer.is_empty() {
+            Self::withdrawn(&emitter, &id).await.ok();
+        }
+        if !answer.is_empty() {
+            self.live.answered(&turn.provider, &turn.session, turn.call);
+        }
+        Ok(answer)
     }
 
     /// Gives the AIs already hooked the hooks they should have now: the sessions wanted or not, or an AI
@@ -281,6 +366,7 @@ impl AgentsService {
     /// From `isled --agent-hook`: one step of a session, as JSON `{from, signal, agent}`.
     async fn signal(&self, json: &str) -> fdo::Result<()> {
         let sent = live::Sent::read(json).map_err(fdo::Error::InvalidArgs)?;
+        self.asks().passed(&sent);
         self.live.take(sent);
         Ok(())
     }
@@ -340,56 +426,89 @@ impl AgentsService {
         let request: Request =
             serde_json::from_str(json).map_err(|err| fdo::Error::InvalidArgs(err.to_string()))?;
         let mut request = request.checked().map_err(fdo::Error::InvalidArgs)?;
-        let number = self
-            .asked
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        request.id = format!("{}-{number}", request.provider);
-        let call = std::mem::take(&mut request.call);
-        // No island to show it (Isle off, the screen locked): the AI asks in its terminal at once.
-        let island = self.asks().island.clone();
-        if island == Island::Gone {
-            return Ok(String::new());
-        }
-        // Never told (isled restarted meanwhile): the screen locked has no island either.
-        if island == Island::Unknown && screen_locked(connection).await {
-            return Ok(String::new());
-        }
-        let dbus = zbus::fdo::DBusProxy::new(connection).await.ok();
-        // GNOME Shell gone from the bus (it stopped or restarted) took the island with it.
-        if let Some(shell) = island.shell()
-            && !on_bus(dbus.as_ref(), &shell).await
-        {
-            self.asks().left(&shell);
-        }
-        // What an agent asks may hold secrets: GNOME Shell's to hear, no other program's. With none on the
-        // bus nobody can answer.
-        let Some(emitter) = crate::caller::to_shell(&emitter).await else {
-            return Ok(String::new());
+        let turn = Turn {
+            provider: request.provider.clone(),
+            session: request.session.clone(),
+            helper: std::mem::take(&mut request.helper),
+            call: std::mem::take(&mut request.call),
+            at: live::now(),
         };
-        let (answer, answered) = oneshot::channel();
-        let shell = {
-            let mut asks = self.asks();
-            if !asks.wait(request.id.clone(), answer) {
-                return Ok(String::new());
-            }
-            asks.island.shell()
+        let show = async |emitter: &SignalEmitter<'_>, id: String| {
+            request.id = id;
+            let shown = serde_json::to_string(&request).unwrap_or_default();
+            Self::asking(emitter, &shown).await
         };
-        let shown = serde_json::to_string(&request).unwrap_or_default();
-        Self::asking(&emitter, &shown).await?;
-        let asker = header.sender().map(|name| name.to_owned());
-        let watched: Vec<UniqueName<'static>> = asker.into_iter().chain(shell).collect();
-        let decision = wait_for_answer(dbus.as_ref(), &watched, answered).await;
-        // Over, one way or another: the island lets it go.
-        let still = self.asks().waiting.remove(&request.id);
-        if still.is_some() {
-            Self::withdrawn(&emitter, &request.id).await.ok();
-        }
-        if !decision.is_empty() {
-            self.live
-                .answered(&request.provider, &request.session, call);
-        }
-        Ok(decision)
+        self.put(connection, &header, &emitter, turn, None, show)
+            .await
     }
+
+    /// From `isled --agent-hook`: a question or a plan, as JSON `{from, name, tool, input}`. Waits for the user's
+    /// reply, as JSON (see isle-core's `ask::Reply`); "" when the island will not answer: the terminal asks too.
+    async fn ask(
+        &self,
+        json: &str,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<String> {
+        if !self.asks().questions() {
+            return Ok(String::new());
+        }
+        let asked = Asked::read(json).map_err(fdo::Error::InvalidArgs)?;
+        // Read here, not in the hook: any program of the session can call this.
+        let ask = Ask::of(&asked.tool, &asked.input)
+            .ok_or_else(|| fdo::Error::InvalidArgs("nothing the island can show whole".into()))?;
+        let turn = Turn {
+            provider: asked.from.provider.clone(),
+            session: asked.from.session.clone(),
+            helper: asked.from.helper.clone(),
+            call: signal::call(&asked.tool, &asked.input),
+            at: asked.from.at,
+        };
+        let show = async |emitter: &SignalEmitter<'_>, id: String| {
+            let from = &asked.from;
+            let shown = serde_json::json!({
+                "id": id, "provider": from.provider, "account": from.account, "session": from.session,
+                "project": from.project, "pids": from.pids, "helper": asked.name, "ask": ask,
+            });
+            Self::questioned(emitter, &shown.to_string()).await
+        };
+        self.put(connection, &header, &emitter, turn, Some(ask.clone()), show)
+            .await
+    }
+
+    /// Whether the island takes the agents' questions and plans too; off, those waiting go back to their
+    /// terminals. GNOME Shell's only.
+    async fn set_questions(
+        &self,
+        on: bool,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> fdo::Result<()> {
+        crate::caller::shell_only(connection, &header).await?;
+        self.asks().set_questions(on);
+        Ok(())
+    }
+
+    /// The user's reply, as JSON, to question or plan `id`. Refused if it does not answer just what was asked, which
+    /// goes on waiting. GNOME Shell's only.
+    async fn answer(
+        &self,
+        id: &str,
+        reply: &str,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> fdo::Result<()> {
+        crate::caller::shell_only(connection, &header).await?;
+        self.asks()
+            .answer(id, reply)
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// To GNOME Shell alone: an agent has a question or a plan, as JSON `{id, provider, account, session, project,
+    /// pids, helper, ask}`, with its `id` for `Answer`.
+    #[zbus(signal)]
+    async fn questioned(emitter: &SignalEmitter<'_>, json: &str) -> zbus::Result<()>;
 
     /// Whether the island is there to answer asks: the extension says so as it starts, and not as it goes
     /// (Isle turned off, the screen locked). GNOME Shell's only.
@@ -423,10 +542,7 @@ impl AgentsService {
                 cut(decision, 20)
             )));
         }
-        let answer = self.asks().waiting.remove(id);
-        if let Some(answer) = answer {
-            answer.send(decision.to_owned()).ok();
-        }
+        self.asks().resolve(id, decision);
         Ok(())
     }
 

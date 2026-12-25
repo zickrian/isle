@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use isle_core::agents::ask::{self, Ask};
 use isle_core::agents::payload::{
     self, ANSWER, ANSWERED_EVERY, FIND_CALL_FOR, TIMEOUT, ai_of, decision, has_result,
     pending_call, read_on,
@@ -12,7 +13,7 @@ use isle_core::agents::{session::Origin, signal};
 use serde_json::Value;
 use zbus::proxy::{CacheProperties, MethodFlags};
 
-use super::Request;
+use super::Asked;
 use super::live::{Sent, now};
 
 /// A step of a session told later than this is let go.
@@ -34,16 +35,11 @@ pub async fn run(args: &[String]) {
         let _ = tokio::time::timeout(STEP_WITHIN, tell("Signal", &step)).await;
     }
     if payload::asks(&payload) {
-        let Some(request) = payload::request(ai.unwrap_or_default(), &payload, ancestors) else {
-            return;
-        };
         // Answered in its terminal first, the AI leaves its hook waiting: it ends itself, and with it the
         // island's alert.
         tokio::select! {
-            answer = tokio::time::timeout(ANSWER, decide(&request)) => {
-                if let Ok(Ok(answer)) = answer
-                    && let Some(output) = decision(ai.unwrap_or_default(), &answer, &payload)
-                {
+            answer = tokio::time::timeout(ANSWER, answer(ai.unwrap_or_default(), &payload, at)) => {
+                if let Ok(Some(output)) = answer {
                     println!("{output}");
                 }
             }
@@ -56,15 +52,9 @@ pub async fn run(args: &[String]) {
     }
 }
 
-/// The step of a session `payload` tells of, if any: whose it is and a short label, nothing else of it.
-fn step(ai: &str, payload: &Value, at: u64) -> Option<Sent> {
-    let signal = signal::read(payload)?;
+/// Whose session `payload` is from; `None` for one Isle does not follow.
+fn origin(ai: &str, payload: &Value, at: u64) -> Option<Origin> {
     let text = |field: &str| payload[field].as_str().unwrap_or_default().to_owned();
-    let pids = ancestors();
-    let agent = pids
-        .iter()
-        .copied()
-        .find(|&pid| process_name(pid).is_some_and(|name| !NOT_AGENTS.contains(&name.as_str())));
     // Where the session started, which it may have left since.
     let folder = std::env::var("CLAUDE_PROJECT_DIR").unwrap_or_else(|_| text("cwd"));
     let project = Path::new(&folder).file_name();
@@ -74,18 +64,54 @@ fn step(ai: &str, payload: &Value, at: u64) -> Option<Sent> {
         session: text("session_id"),
         helper: text("agent_id"),
         project: project.map_or(String::new(), |name| name.to_string_lossy().into_owned()),
-        pids,
+        pids: ancestors(),
         at,
     };
+    from.checked().ok()
+}
+
+/// The step of a session `payload` tells of, if any: whose it is and a short label, nothing else of it.
+fn step(ai: &str, payload: &Value, at: u64) -> Option<Sent> {
+    let signal = signal::read(payload)?;
+    let from = origin(ai, payload, at)?;
+    let agent =
+        from.pids.iter().copied().find(|&pid| {
+            process_name(pid).is_some_and(|name| !NOT_AGENTS.contains(&name.as_str()))
+        });
     Some(Sent {
-        from: from.checked().ok()?,
+        from,
         signal,
         agent,
     })
 }
 
+/// The question or plan in `payload`, if the island can show it whole. Claude Code alone takes its answer from a hook.
+fn question(ai: &str, payload: &Value, at: u64) -> Option<Asked> {
+    if ai != "claude" {
+        return None;
+    }
+    Ask::read(payload)?;
+    let text = |field: &str| payload[field].as_str().unwrap_or_default().to_owned();
+    Some(Asked {
+        from: origin(ai, payload, at)?,
+        name: text("agent_type"),
+        tool: text("tool_name"),
+        input: payload["tool_input"].clone(),
+    })
+}
+
+/// What the island answers to `payload`, as the hook prints it; `None` for no answer.
+async fn answer(ai: &str, payload: &Value, at: u64) -> Option<String> {
+    if let Some(asked) = question(ai, payload, at) {
+        let reply = wait("Ask", &asked).await.ok()?;
+        return ask::output(payload, &serde_json::from_str(&reply).ok()?);
+    }
+    let request = payload::request(ai, payload, ancestors)?;
+    decision(ai, &wait("Decide", &request).await.ok()?, payload)
+}
+
 /// Asks the island and waits; "" for no answer. Never starts isled.
-async fn decide(request: &Request) -> zbus::Result<String> {
+async fn wait(method: &str, what: &impl serde::Serialize) -> zbus::Result<String> {
     let bus = zbus::conn::Builder::session()
         .method_timeout(ANSWER)
         .build()
@@ -97,9 +123,9 @@ async fn decide(request: &Request) -> zbus::Result<String> {
         .cache_properties(CacheProperties::No)
         .build()
         .await?;
-    let json = serde_json::to_string(request).unwrap_or_default();
+    let json = serde_json::to_string(what).unwrap_or_default();
     proxy
-        .call_with_flags::<_, _, String>("Decide", MethodFlags::NO_AUTO_START, &(json,))
+        .call_with_flags::<_, _, String>(method, MethodFlags::NO_AUTO_START, &(json,))
         .await?
         .ok_or_else(|| zbus::Error::Failure("no answer".into()))
 }
