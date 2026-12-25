@@ -193,7 +193,10 @@ pub fn facts(graphics: (String, bool), blur: (bool, bool), update: String) -> Fa
         version: env!("CARGO_PKG_VERSION"),
         identity: Some(super::identity::status()),
         release: registry_text(HKEY_LOCAL_MACHINE, VERSION_KEY, w!("DisplayVersion"))
-            .map(|release| format!("11 {release}"))
+            .map(|release| {
+                let windows = if super::is_eleven() { "11" } else { "10" };
+                format!("{windows} {release}")
+            })
             .unwrap_or_default(),
         build: match (build, revision) {
             (Some(build), Some(revision)) => format!("{build}.{revision}"),

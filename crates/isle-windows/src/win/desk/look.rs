@@ -570,7 +570,8 @@ fn program_of(line: &str) -> String {
     let path = match line.strip_prefix('"') {
         Some(rest) => rest.split('"').next().unwrap_or(rest),
         None => {
-            let lower = line.to_lowercase();
+            // ASCII alone: other letters may change their length, and the place found would not be `line`'s.
+            let lower = line.to_ascii_lowercase();
             match lower.find(".exe") {
                 Some(end) => &line[..end + 4],
                 None => line.split(' ').next().unwrap_or(line),

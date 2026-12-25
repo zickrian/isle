@@ -113,7 +113,11 @@ pub fn publish(temp: &Path, dir: &Path, name: &str) -> io::Result<PathBuf> {
 /// then the part goes. A disk without links (FAT, exFAT) has it moved only where nothing is.
 fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     match std::fs::hard_link(from, to) {
-        Ok(()) => std::fs::remove_file(from),
+        // In place under its name: a part that can't be taken away (open in a virus scanner) undoes nothing.
+        Ok(()) => {
+            let _ = std::fs::remove_file(from);
+            Ok(())
+        }
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => Err(err),
         Err(_) if to.exists() => Err(io::ErrorKind::AlreadyExists.into()),
         Err(_) => std::fs::rename(from, to),
