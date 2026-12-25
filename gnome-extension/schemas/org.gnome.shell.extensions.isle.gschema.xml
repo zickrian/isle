@@ -406,6 +406,21 @@
       <default>true</default>
       <summary>Show Caps Lock alerts</summary>
     </key>
+    <key name="alert-face" type="b">
+      <default>true</default>
+      <summary>Show face checks</summary>
+      <description>When GNOME's "Authentication Required" dialog checks the user's face (with Gaze), the island shows a penguin that looks round, then whether it was recognized. It only shows how the dialog's check goes; the dialog and the system decide. Never on the lock screen.</description>
+    </key>
+    <key name="face-style" type="s">
+      <choices>
+        <choice value="face"/>
+        <choice value="light"/>
+        <choice value="icon"/>
+      </choices>
+      <default>'face'</default>
+      <summary>How a face check looks</summary>
+      <description>"face": a penguin that looks round, beside its words, then closes into a tick. "light": a light passes over a still penguin, beside its words. "icon": the penguin that looks round alone, in a small island, with no words.</description>
+    </key>
     <key name="event-alerts" type="b">
       <default>true</default>
       <summary>Alert for calendar events</summary>

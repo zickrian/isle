@@ -30,6 +30,7 @@ import {MirrorIsland} from './mirror.js';
 import {paced} from './motion.js';
 import {AudioOutputs} from './audio.js';
 import {CallMonitor} from './call.js';
+import {FacePrompts} from './faceAuth.js';
 import {FocusMode} from './focusMode.js';
 import * as Format from './format.js';
 import {refreshClocks} from './wallClock.js';
@@ -245,6 +246,8 @@ export class Controller {
         this._expandWanted = false;
         this._alert = null;
         this._queue = [];
+        /** The island and its copies while over GNOME's dialogs, each with what was over it (see `_syncLifted`). */
+        this._lifted = [];
         this._keyboardGrab = null;
         /** Esc taken from the compositor while the island is open (see `_syncEscape`). */
         this._escape = null;
@@ -466,6 +469,8 @@ export class Controller {
         this._keyboard = new KeyboardWatcher();
         this._keyboard.connect('caps-lock', (_watcher, on) => this._postSystemAlert(Alerts.capsLock(on), 'caps-lock'));
         this._extension.releaseLockLevel();
+        this._faces = new FacePrompts();
+        this._faces.connect('changed', (_prompts, state) => this._onFace(state));
         this._osd = new OsdHook((icon, label, level, maxLevel, displays) => this._showOsd(icon, label, level, maxLevel, displays));
         this._audio.connect('level-changed', () => this._onLevelChanged());
         this._watchIdle();
@@ -1097,6 +1102,8 @@ export class Controller {
     }
 
     _destroyMirrors() {
+        // Each back in its place while all are there.
+        this._dropLifted();
         this._mirrors.forEach(mirror => {
             this._cancel(mirror.autoHideKey);
             mirror.destroy();
@@ -1941,6 +1948,7 @@ export class Controller {
         this._syncClose();
         this._syncTint();
         this._renderMirrors();
+        this._syncLifted();
         if (presentation === 'compact' && this._pointedByTap && !this._island.hovered)
             this._leavePointed();
         // Closed again, it goes to the display in use if that changed meanwhile; or to a copy the pointer went to
@@ -2870,6 +2878,39 @@ export class Controller {
         if (this._notifications.dnd && !urgent)
             return;
         this._post(alert);
+    }
+
+    /** A face check in GNOME's own dialog moved on, or ended with nothing to say (null: cancelled, a password typed). */
+    _onFace(state) {
+        // Switched off or muted midway, the face it showed goes rather than stay on an old state.
+        if (state && this._settings.get_boolean('alert-face') && !this._notifications.dnd)
+            this._postSystemAlert(Alerts.face(state, this._settings.get_string('face-style')), 'face');
+        else
+            this._withdrawAlert('face');
+    }
+
+    /** GNOME dims the screen behind its dialogs, the island with it: while it shows the face one checks, it and its
+     * copies are lifted out of the dimming. The dialog keeps every key and click (its grab). */
+    _syncLifted() {
+        const lift = this._presentation === 'peek' && Boolean(this._alert?.face);
+        if (!lift)
+            this._dropLifted();
+        if (!lift || this._lifted.length)
+            return;
+        const {uiGroup, modalDialogGroup} = Main.layoutManager;
+        for (const actor of [this._island, ...this._mirrors.map(mirror => mirror.island)]) {
+            this._lifted.push([actor, actor.get_next_sibling()]);
+            uiGroup.set_child_above_sibling(actor, modalDialogGroup);
+        }
+    }
+
+    /** Puts what was lifted back in its place: under what was over it, or where GNOME adds its like if that went. */
+    _dropLifted() {
+        const {uiGroup} = Main.layoutManager;
+        // The last lifted first: it may be what was over the one before.
+        for (const [actor, over] of this._lifted.reverse())
+            uiGroup.set_child_below_sibling(actor, uiGroup.get_children().includes(over) ? over : global.top_window_group);
+        this._lifted = [];
     }
 
     /** Queues `alert`, replacing one with its key; past a few waiting notifications, they merge into a summary. */
@@ -4059,6 +4100,7 @@ export class Controller {
         this._releaseScanout();
         this._osd.destroy();
         this._keyboard.destroy();
+        this._faces.destroy();
         this._shelfHelper.destroy();
         this._reminders.destroy();
         // Ending focus mode can turn Do Not Disturb off, which the views
@@ -4145,7 +4187,7 @@ export class Controller {
         this._panelBoxesChanged?.forEach(([box, id]) => box.disconnect(id));
         this._leaveStandalone();
         this._releaseScanout();
-        for (const part of [this._osd, this._keyboard, this._reminders, this._installedApps])
+        for (const part of [this._osd, this._keyboard, this._faces, this._reminders, this._installedApps])
             part?.destroy();
         this._shelfHelper?.destroy();
         this._dock?.destroy(this._leaving());

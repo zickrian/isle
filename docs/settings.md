@@ -244,6 +244,8 @@ menu and the Clocks app.
 | Bluetooth | A device connecting, with its battery | On |
 | Bluetooth battery | A device's battery at 20, 10 and 5% | On |
 | Caps Lock | When it turns on or off | On |
+| Face recognition | GNOME only, with [Gaze](https://gaze.gundulabs.com): how the password dialog's face check goes | On |
+| Face recognition style | Penguin, Light line or Icon only | Penguin |
 
 These wait during Do Not Disturb, except the volume, the brightness and a low battery.
 

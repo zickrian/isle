@@ -384,6 +384,12 @@ export default class IslePreferences extends ExtensionPreferences {
         system.add(switchRow(settings, 'alert-bluetooth-battery', 'Bluetooth battery',
             'A device’s battery low, at 20, 10 and 5%'));
         system.add(switchRow(settings, 'alert-caps-lock', 'Caps Lock', 'When it turns on or off'));
+        system.add(switchRow(settings, 'alert-face', 'Face recognition',
+            'While an authentication dialog checks your face; needs Gaze'));
+        const faceStyle = choiceRow(settings, 'face-style', 'Face recognition style', 'How the island shows it',
+            [['face', 'Penguin'], ['light', 'Light line'], ['icon', 'Icon only']]);
+        settings.bind('alert-face', faceStyle, 'sensitive', Gio.SettingsBindFlags.GET);
+        system.add(faceStyle);
         page.add(system);
 
         const music = new Adw.PreferencesGroup({title: 'Music'});

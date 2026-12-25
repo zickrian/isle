@@ -10,6 +10,7 @@ import St from 'gi://St';
 import {BotIcon} from './botIcon.js';
 import {VERTICAL, iconSize, onUiScale, px} from './compat.js';
 import {paced} from './motion.js';
+import {FaceGlyph} from './faceGlyph.js';
 import * as Palette from './palette.js';
 import * as Theme from './theme.js';
 import {Art, LevelBar, VolumeGlyph, WrapLayout, cornerClose, icon, isSymbolic, ownIcon, pillButton, playMotion,
@@ -136,6 +137,8 @@ export const PeekView = GObject.registerClass({
         this._artBox.add_child(this._art);
         this._artBox.add_child(this._artBadge);
         this._volume = new VolumeGlyph();
+        // The face GNOME's dialog asks for, looked for, verified or not.
+        this._face = new FaceGlyph();
         // The assistant, for what it or an AI agent asks or has done.
         this._bot = new BotIcon(BOT_SIZE, {}, {room: true});
         // The badge, with a × on its corner under the pointer; a fixed-size box, so the × moves nothing.
@@ -213,7 +216,7 @@ export const PeekView = GObject.registerClass({
 
     /** What the alert shown last was, so one updating in place doesn't animate in again. */
     _forget() {
-        this._levelKey = this._volumeKey = this._motionKey = this._underKey = null;
+        this._levelKey = this._volumeKey = this._faceKey = this._motionKey = this._underKey = null;
     }
 
     /** Fills the view from an alert; `onDone` runs after its button did its job. `fresh`: shown anew under the
@@ -239,7 +242,11 @@ export const PeekView = GObject.registerClass({
         // One that asks reads from the left, like a dialog, the assistant level with its title.
         const decision = this._asks || Boolean(alert.code);
         this._lit = Boolean(alert.glow);
-        this._row.style_class = decision ? `isle-peek-row isle-peek-row-asks${this._lit ? ' isle-peek-row-glow' : ''}` : 'isle-peek-row';
+        this._row.style_class = decision ? `isle-peek-row isle-peek-row-asks${this._lit ? ' isle-peek-row-glow' : ''}`
+            : alert.iconOnly ? 'isle-peek-row isle-peek-row-icon' : 'isle-peek-row';
+        this._texts.visible = !alert.iconOnly;
+        // Its words for a screen reader, where they don't show.
+        this._lead.accessible_name = alert.iconOnly ? `${alert.title}. ${alert.subtitle}` : null;
         this._lead.y_align = this._texts.y_align = decision ? Clutter.ActorAlign.START : Clutter.ActorAlign.CENTER;
         // One that asks is answered with its own buttons; the volume and the like pass by themselves.
         // From what it is, not where its button went: one moved under its words keeps its ×.
@@ -262,6 +269,10 @@ export const PeekView = GObject.registerClass({
             this._syncArtBadge();
             this._setChild(this._badge, this._artBox);
             this._badge.style_class = '';
+        } else if (alert.face) {
+            this._face.setPhase(alert.face, rgb, {fresh: alert.key !== this._faceKey, swept: alert.faceSwept});
+            this._setChild(this._badge, this._face);
+            this._badge.style_class = '';
         } else if (alert.volume) {
             // A new volume alert brings its waves in; changes while shown add or take away one.
             this._volume.setLevel(alert.volume.level, alert.volume.muted, {fresh: alert.key !== this._volumeKey});
@@ -281,8 +292,9 @@ export const PeekView = GObject.registerClass({
             ? badgeStyle(rgb, greyBadge)
             : null;
         this._volumeKey = alert.volume ? alert.key : null;
+        this._faceKey = alert.face ? alert.key : null;
         // Its icon's motion plays once, for a new alert (not one updating in place), once the island made room.
-        const moving = alert.art === undefined && !alert.volume && !alert.bot ? this._icon : null;
+        const moving = alert.art === undefined && !alert.volume && !alert.face && !alert.bot ? this._icon : null;
         const motionKey = `${alert.key}:${alert.title}`;
         if (moving && motionKey !== this._motionKey)
             playMotion(moving, alert.motion, {delay: paced(MOTION_DELAY)});
@@ -561,7 +573,7 @@ export const PeekView = GObject.registerClass({
     _onDestroy() {
         this._clearAnswer();
         // Pieces not currently shown are not children and must be freed here.
-        for (const actor of [this._icon, this._artBox, this._volume, this._bot, this._value, this._status, this._levelBox]) {
+        for (const actor of [this._icon, this._artBox, this._volume, this._face, this._bot, this._value, this._status, this._levelBox]) {
             if (!actor.get_parent())
                 actor.destroy();
         }
