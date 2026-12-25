@@ -129,3 +129,44 @@ test('a path is cut only inside the agent\'s own folder', () => {
     assert.equal(Ask.pathIn('/home/a/site', '/home/a/site/../../b/.ssh/config'), '/home/a/site/../../b/.ssh/config');
     assert.equal(Ask.pathIn('', '/etc/hosts'), '/etc/hosts');
 });
+
+test('what Always keeps is said in words only when they say just that', () => {
+    assert.equal(Ask.alwaysKeeps('Bash(rm:*), in this project'), 'Always allows commands that start with `rm`, in this project');
+    assert.equal(Ask.alwaysKeeps('Bash(npm run *), for this session'), 'Always allows commands that start with `npm run`, for this session');
+    assert.equal(Ask.alwaysKeeps('Bash(cargo test), in every project'), 'Always allows `cargo test`, in every project');
+    for (const rule of ['Edit(/src/**), in this project', 'Bash(a:*), Bash(b:*), in this project', 'Bash(rm:*), in this project; the folder /etc, for this session',
+        'Bash(a `b` c:*), in this project', 'Bash, whatever it is asked, in this project', 'Bash(git * main), in this project', 'Bash(*), in this project', 'Bash(:*), in this project'])
+        assert.equal(Ask.alwaysKeeps(rule), `Always keeps: ${rule}`);
+});
+
+test('code within words is told apart, and nothing is left out', () => {
+    assert.deepEqual(Ask.inline('Run `a b` now'), [{text: 'Run ', code: false}, {text: 'a b', code: true}, {text: ' now', code: false}]);
+    // A mark with no other, two together or none within are words.
+    for (const text of ['one ` alone', 'a `` b', '``a``', '```x```', ''])
+        assert.equal(Ask.inline(text).map(part => part.text).join(''), text);
+    assert.equal(Ask.inline('x'.repeat(5) + '`'.repeat(30000)).map(part => part.text).join('').length, 30005);
+});
+
+test('says what is asked', () => {
+    const command = (tool, input) => ({kind: 'command', tool, input});
+    assert.equal(Ask.wants(command('Bash', 'rm -rf x')), 'Wants to run a command');
+    assert.equal(Ask.wants(command('Read', '/etc/hosts')), 'Wants to use Read');
+    assert.equal(Ask.wants(command('Edit', '/a/b.rs')), 'Wants to edit a file');
+    assert.equal(Ask.wants({kind: 'change', path: 'src/store.rs', change: {removed: 1, from: 4}}), 'Wants to edit `store.rs`');
+    assert.equal(Ask.wants({kind: 'change', path: 'new.rs', change: {removed: 0, from: 1}}), 'Wants to write `new.rs`');
+    assert.equal(Ask.wants({kind: 'plan'}), 'Has a plan');
+    // In a line of the list: the program alone, never what it is given.
+    assert.equal(Ask.brief(command('Bash', 'KEY=secret /usr/bin/rm -rf x')), 'Wants to run rm');
+    assert.equal(Ask.brief(command('Bash', '$(x) y')), 'Wants to run a command');
+    assert.equal(Ask.brief({kind: 'change', path: 'src/store.rs', change: {removed: 1, from: 4}}), 'Wants to edit store.rs');
+    assert.equal(Ask.brief({kind: 'questions', questions: [{text: 'Which?'}]}), 'Asks: Which?');
+});
+
+test('a letter answers only what has that button', () => {
+    assert.equal(Ask.letter({kind: 'command'}, 'a'), 'allow');
+    assert.equal(Ask.letter({kind: 'change'}, 'D'), 'deny');
+    assert.equal(Ask.letter({kind: 'plan'}, 'a'), 'approve');
+    assert.equal(Ask.letter({kind: 'plan'}, 'd'), null);
+    assert.equal(Ask.letter({kind: 'questions'}, 'a'), null);
+    assert.equal(Ask.letter({kind: 'command'}, 'l'), null);
+});

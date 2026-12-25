@@ -304,7 +304,9 @@ impl Asks {
             }
             Signal::HelperDone { id } => self.let_go(|w| its(&w.turn) && w.turn.helper == *id),
             Signal::Prompted
-            | Signal::Stopped { background: false }
+            | Signal::Stopped {
+                background: false, ..
+            }
             | Signal::Failed { .. }
             | Signal::Interrupted
             | Signal::Ended

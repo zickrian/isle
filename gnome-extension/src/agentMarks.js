@@ -24,7 +24,7 @@ const LINE = 2;
 
 const LOGOS = {claude: 'isle-claude', codex: 'isle-openai', grok: 'isle-grok', agy: 'isle-agy', opencode: 'isle-opencode',
     qwen: 'isle-qwen'};
-const COLOURS = {asking: Palette.ORANGE, waiting: Palette.ORANGE, working: Palette.GREEN, done: Palette.GREEN, failed: Palette.RED};
+const COLOURS = {asking: Palette.ORANGE, waiting: Palette.ORANGE, working: Palette.BLUE, done: Palette.GREEN, failed: Palette.RED};
 /** Those that wait for the user keep their sign where the others are dots: it is what matters most. */
 const NEEDS_USER = ['asking', 'waiting'];
 /** The marks that turn now, by one timer between them, which runs only while one does. */
@@ -116,9 +116,7 @@ class AgentMark extends St.DrawingArea {
     vfunc_repaint() {
         const cr = this.get_context();
         const [width] = this.get_surface_size();
-        // A dot has its colour alone: at work is not the green of done.
-        const working = this._dot && this._state === 'working';
-        const colour = Theme.semantic(working ? Palette.BLUE : COLOURS[this._state] ?? Palette.WHITE);
+        const colour = Theme.semantic(COLOURS[this._state] ?? Palette.WHITE);
         const paint = (alpha = 1) => cr.setSourceRGBA(...colour, alpha);
         // Drawn in a box of 12.
         cr.scale(width / MARK, width / MARK);

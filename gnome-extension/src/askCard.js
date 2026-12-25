@@ -11,14 +11,19 @@ import St from 'gi://St';
 import {agentLogo} from './agentMarks.js';
 import {appName} from './agentRules.js';
 import * as Rules from './askRules.js';
+import {BotIcon} from './botIcon.js';
 import {VERTICAL, px} from './compat.js';
-import {label, pillButton, pressable, walkByKeys, wrapLines} from './widgets.js';
+import * as Palette from './palette.js';
+import * as Theme from './theme.js';
+import {codeLabel, label, pillButton, playMotion, pressable, walkByKeys, wrapLines} from './widgets.js';
 
 /** The card's width, wider with something to read; how tall what scrolls in it gets (CSS px). */
 const WIDTH = 480;
 const WIDE = 540;
 const BODY_HEIGHT = 300;
 const TITLE_HEIGHT = 110;
+/** The bot, as large as on other alerts (peek.js). */
+const BOT_SIZE = 46;
 /** The choices' column beside a preview, and an item's step in, in CSS pixels. */
 const CHOICES_WIDTH = 210;
 const INDENT = 14;
@@ -32,19 +37,30 @@ function whole(text, styleClass, props = {}) {
     return words;
 }
 
-/** An agent's question, plan or edit, and the answer to it. `ask` is {question, reply(reply), hide(), show() or null,
- * resized()}; what is picked and typed is kept on `question`, so a card put away and shown again goes on from there, and
+/** An agent's question, plan or permission, and the answer to it. `ask` is {question, reply(reply), hide(), show() or null,
+ * resized(), keyboard()}; `look`, the bot's, for a permission; `bare`, on a page that says whose it is and has no need to
+ * put it away. What is picked and typed is kept on `question`, so a card put away and shown again goes on from there, and
  * those on every display show the same. */
 export const AskCard = GObject.registerClass(
 class AskCard extends St.BoxLayout {
     _init(ask) {
-        super._init({...VERTICAL, style_class: 'isle-ask', x_expand: true, y_align: Clutter.ActorAlign.START});
+        super._init({...VERTICAL, style_class: ask.bare ? 'isle-ask-bare' : 'isle-ask', x_expand: true,
+            y_align: ask.bare ? Clutter.ActorAlign.FILL : Clutter.ActorAlign.START});
         this.ask = ask;
         this._question = ask.question;
         this._question.cards ??= new Set();
         this._question.cards.add(this);
         this._sources = new Set();
         walkByKeys(this);
+        // Pressed beside its buttons, it takes the keyboard: only then do letters answer, and they show.
+        this.connect('button-press-event', () => {
+            if (this._question.ask.kind !== 'questions') {
+                this.ask.keyboard();
+                this.focus();
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
+        global.stage.connectObject('notify::key-focus', () => this._syncKeys(), this);
         this.connect('destroy', () => {
             this._question.cards.delete(this);
             this._sources.forEach(id => GLib.source_remove(id));
@@ -71,10 +87,30 @@ class AskCard extends St.BoxLayout {
         (this._choices?.[0] ?? this._scroll ?? this._field.clutter_text).grab_key_focus();
     }
 
-    /** A digit picks that choice, unless words are being typed; whether it did. */
-    key(event) {
+    /** Whether what is pressed is for the card: the keyboard is on it, and not in a field. */
+    get _hears() {
         const focus = global.stage.get_key_focus();
-        if (!this._choices || focus instanceof Clutter.Text || event.get_state() & (Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.MOD1_MASK))
+        return Boolean(focus) && this.contains(focus) && !(focus instanceof Clutter.Text);
+    }
+
+    /** The letters show while they work. */
+    _syncKeys() {
+        const hears = this._hears;
+        this._hints.forEach(hint => (hint.visible = hears));
+    }
+
+    /** A digit picks that choice, a letter presses the button that shows it, unless words are being typed; whether it did. */
+    key(event) {
+        if (!this._hears || event.get_state() & (Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK))
+            return false;
+        const lettered = this._lettered[Rules.letter(this._question.ask, event.get_key_unicode())];
+        if (lettered) {
+            // Not before its end was read, as a press.
+            if (lettered.button.reactive && this._settled)
+                lettered.action();
+            return true;
+        }
+        if (!this._choices)
             return false;
         const digit = Number.parseInt(event.get_key_unicode(), 10);
         if (!(digit >= 1 && digit <= this._choices.length))
@@ -86,11 +122,18 @@ class AskCard extends St.BoxLayout {
     /** Draws it anew: another question, or a plan's note in its place. */
     _draw() {
         this.destroy_all_children();
+        this._bot = null;
+        this._column = this;
+        if (this.ask.look && this._question.ask.kind === 'command')
+            this._addBot();
+        this._hints = [];
+        this._lettered = {};
         this._choices = this._scroll = this._field = this._send = this._showRead = null;
         // What just came takes no press meant for what was there.
         this._shownAt = GLib.get_monotonic_time() / 1000;
-        ({plan: () => this._drawPlan(), change: () => this._drawChange()}[this._question.ask.kind] ?? (() => this._drawQuestion()))();
+        ({plan: () => this._drawPlan(), change: () => this._drawChange(), command: () => this._drawCommand()}[this._question.ask.kind] ?? (() => this._drawQuestion()))();
         this._sync();
+        this._syncKeys();
     }
 
     _redraw() {
@@ -99,15 +142,69 @@ class AskCard extends St.BoxLayout {
         this.focus();
     }
 
-    _head(does, note = '') {
-        const {provider, account, project, helper} = this._question;
+    /** The assistant's bot on the left, as on every alert that asks for a yes; the rest beside it. */
+    _addBot() {
+        const row = new St.BoxLayout({style_class: 'isle-ask-with-bot', x_expand: true});
+        this._bot = new BotIcon(BOT_SIZE, this.ask.look, {room: true});
+        this._bot.y_align = Clutter.ActorAlign.START;
+        this._bot.badge = {color: Theme.semantic(Palette.ORANGE), glyph: '!'};
+        this._column = new St.BoxLayout({...VERTICAL, style_class: 'isle-ask-column', x_expand: true});
+        row.add_child(this._bot);
+        row.add_child(this._column);
+        this.add_child(row);
+    }
+
+    /** The `answer` given, a moment before the card goes; false when it has no bot to say it. */
+    showAnswer(answer) {
+        if (!this._bot)
+            return false;
+        const allowed = answer !== 'deny';
+        const color = Theme.semantic(allowed ? Palette.GREEN : Palette.RED);
+        this._bot.badge = {color, glyph: allowed ? 'check' : 'cross'};
+        this._bot.form = allowed ? 'success' : 'attentive';
+        this._bot.play(allowed ? 'hop' : 'shake');
+        if (!allowed)
+            playMotion(this._column, 'shake');
+        // In the buttons' place, and as tall: nothing moves.
+        this._lettered = {};
+        this._hints = [];
+        const height = this._footer.height;
+        this._footer.destroy_all_children();
+        this._footer.height = height;
+        this._footer.add_child(label({always: 'Always allowed here', deny: 'Denied'}[answer] ?? 'Allowed',
+            `isle-peek-answered-text ${allowed ? 'isle-peek-allowed' : 'isle-peek-denied'}`));
+        return true;
+    }
+
+    /** Whose it is, with a `note` at the right, and what it asks (`wants`) under it; on a page, the title beside the note. */
+    _head(note = '', wants = '') {
+        const {provider, account, project, helper, title} = this._question;
+        if (this.ask.bare) {
+            const line = new St.BoxLayout({style_class: 'isle-ask-head'});
+            const beside = label(note, 'isle-ask-note', {visible: Boolean(note)});
+            line.add_child(codeLabel(wants, 'isle-ask-title'));
+            line.add_child(beside);
+            this._column.add_child(line);
+            return beside;
+        }
+        if (this._bot) {
+            const line = new St.BoxLayout({style_class: 'isle-ask-head'});
+            const beside = label(note, 'isle-ask-note', {visible: Boolean(note)});
+            line.add_child(label(`${project || appName(provider)} needs permission`, 'isle-ask-title', {x_expand: true}));
+            line.add_child(beside);
+            this._column.add_child(line);
+            this._column.add_child(label([title, appName(provider), account, helper && `${helper} (subagent)`].filter(Boolean).join(' · '), 'isle-ask-note'));
+            return beside;
+        }
         const head = new St.BoxLayout({style_class: 'isle-ask-head'});
         head.add_child(agentLogo(provider, 16));
-        head.add_child(label(project || appName(provider), 'isle-ask-project'));
-        head.add_child(label([helper && `${helper} (subagent)`, does, account && `· ${account}`].filter(Boolean).join(' '), 'isle-ask-note', {x_expand: true}));
+        head.add_child(label(title || project || appName(provider), 'isle-ask-project'));
+        head.add_child(label([title && project, account, helper && `${helper} (subagent)`].filter(Boolean).join(' · '), 'isle-ask-note', {x_expand: true}));
         const right = label(note, 'isle-ask-note', {visible: Boolean(note)});
         head.add_child(right);
-        this.add_child(head);
+        this._column.add_child(head);
+        if (wants)
+            this._column.add_child(codeLabel(wants, 'isle-ask-title'));
         return right;
     }
 
@@ -122,17 +219,44 @@ class AskCard extends St.BoxLayout {
         return scroll;
     }
 
-    /** The way out on the left, then `buttons`: [label, action, white]. */
-    _foot(buttons, back = null) {
+    /** On the left `deny` if any and the way out, then `buttons`: [label, action, white, the answer its letter gives]. */
+    _foot(buttons, {back = null, deny = null} = {}) {
         const foot = new St.BoxLayout({style_class: 'isle-ask-foot'});
-        const out = back ?? (this.ask.show ? [`In ${this.ask.where ?? 'terminal'}`, this.ask.show] : ['Later', this.ask.hide]);
-        foot.add_child(pillButton(out[0], 'isle-pill-small', () => out[1]()));
+        const make = ([text, action, white, answer]) => {
+            const button = pillButton(text, `isle-pill-small${white ? ' isle-pill-white' : ''}`, () => this._settled && action());
+            if (answer) {
+                this._hint(button, text, {allow: 'A', approve: 'A', deny: 'D'}[answer], white);
+                this._lettered[answer] = {button, action};
+            }
+            return button;
+        };
+        if (deny)
+            foot.add_child(make(deny));
+        const {show, where = 'terminal', hide} = this.ask;
+        const out = back ?? (show ? [`In ${where}`, show] : hide && ['Later', hide]);
+        if (out) {
+            const button = pillButton(out[0], 'isle-pill-small', () => out[1]());
+            if (out[1] === hide)
+                this._hint(button, out[0], 'Esc');
+            foot.add_child(button);
+        }
         foot.add_child(new St.Widget({x_expand: true}));
-        const made = buttons.map(([text, action, white]) =>
-            pillButton(text, `isle-pill-small${white ? ' isle-pill-white' : ''}`, () => this._settled && action()));
+        const made = buttons.map(make);
         made.forEach(button => foot.add_child(button));
-        this.add_child(foot);
+        this._column.add_child(foot);
+        this._footer = foot;
         return made;
+    }
+
+    /** `button` says the `key` that presses it, while it does. */
+    _hint(button, text, key, white = false) {
+        const content = new St.BoxLayout({style_class: 'isle-ask-keyed'});
+        content.add_child(label(text, null));
+        const hint = label(key, `isle-ask-key${white ? ' on-white' : ''}`, {visible: false});
+        content.add_child(hint);
+        button.child = content;
+        button.accessible_name = text;
+        this._hints.push(hint);
     }
 
     get _settled() {
@@ -145,8 +269,8 @@ class AskCard extends St.BoxLayout {
         const {ask, draft} = this._question;
         const {text, choices, many} = this._asked;
         const count = ask.questions.length;
-        this._head(many ? 'asks · pick any' : 'asks', count > 1 ? `${draft.at + 1} of ${count}` : '');
-        this.add_child(this._scrolled(whole(text, 'isle-ask-title'), {style: `max-height: ${TITLE_HEIGHT}px;`}));
+        this._head([many && 'Pick any', count > 1 && `${draft.at + 1} of ${count}`].filter(Boolean).join(' · '));
+        this._column.add_child(this._scrolled(whole(text, 'isle-ask-title'), {style: `max-height: ${TITLE_HEIGHT}px;`}));
         const list = new St.BoxLayout({...VERTICAL, style_class: 'isle-ask-body', x_expand: true});
         this._choices = choices.map((choice, index) => this._choice(choice, index));
         this._choices.forEach(choice => list.add_child(choice));
@@ -158,15 +282,15 @@ class AskCard extends St.BoxLayout {
             const columns = new St.BoxLayout({style_class: 'isle-ask-columns'});
             columns.add_child(this._scrolled(list, {x_expand: false, style: `max-height: ${BODY_HEIGHT}px; width: ${CHOICES_WIDTH}px;`}));
             columns.add_child(this._scrolled(this._preview, {style_class: 'isle-ask-preview', hscrollbar_policy: St.PolicyType.EXTERNAL}));
-            this.add_child(columns);
+            this._column.add_child(columns);
         } else {
-            this.add_child(this._scrolled(list));
+            this._column.add_child(this._scrolled(list));
         }
         this._field = this._entry('Or type your own answer', draft.answers[draft.at].own ?? '', () => this._next());
-        this.add_child(this._field._view);
+        this._column.add_child(this._field._view);
         const last = draft.at === count - 1;
         [this._send] = this._foot([[last ? 'Send' : 'Next', () => this._next(), true]],
-            draft.at > 0 ? ['Back', () => this._move(-1)] : null);
+            {back: draft.at > 0 ? ['Back', () => this._move(-1)] : null});
         this._field.clutter_text.connect('text-changed', () => {
             this._question.draft = Rules.type(ask, this._question.draft, this._field.text);
             this._question.cards.forEach(card => card._sync());
@@ -280,11 +404,11 @@ class AskCard extends St.BoxLayout {
     _drawPlan() {
         const {ask} = this._question;
         if (this._question.changing) {
-            this._head('has a plan');
-            this.add_child(whole('What should change?', 'isle-ask-title'));
+            this._head();
+            this._column.add_child(whole('What should change?', 'isle-ask-title'));
             this._field = this._entry('Your words go back to the agent', this._question.note ?? '', () => this._change());
-            this.add_child(this._field._view);
-            [this._send] = this._foot([['Send', () => this._change(), true]], ['Back', () => this._write(false)]);
+            this._column.add_child(this._field._view);
+            [this._send] = this._foot([['Send', () => this._change(), true]], {back: ['Back', () => this._write(false)]});
             const typed = () => {
                 this._question.note = this._field.text;
                 this._enable(this._send, Boolean(this._field.text.trim()));
@@ -293,22 +417,49 @@ class AskCard extends St.BoxLayout {
             typed();
             return;
         }
-        const note = this._head('has a plan');
+        const note = this._head('', Rules.wants(ask));
         const text = new St.BoxLayout({...VERTICAL, style_class: 'isle-ask-body', x_expand: true});
         for (const block of Rules.planBlocks(ask.text))
             text.add_child(this._block(block));
         const scroll = this._reader(text);
-        const [, approve] = this._foot([['Ask for changes', () => this._write(true), false], ['Approve', () => this._finish({kind: 'approve'}), true]]);
+        const [, approve] = this._foot([['Ask for changes', () => this._write(true), false], ['Approve', () => this._finish({kind: 'approve'}), true, 'approve']]);
         this._onceRead(scroll, approve, note, 'Read to the end to approve', AFTER);
     }
 
-    // An edit
+    // A permission
+
+    /** What would run, or what a tool would be given: all of it, and apart from what Always would keep. */
+    _drawCommand() {
+        const {ask} = this._question;
+        const note = this._head('', Rules.wants(ask));
+        const line = new St.BoxLayout({style_class: 'isle-ask-command', x_expand: true});
+        if (Rules.isShell(ask))
+            line.add_child(new St.Label({text: '$', style_class: 'isle-ask-code isle-ask-gutter'}));
+        line.add_child(whole(ask.input || ask.tool, 'isle-ask-code'));
+        const body = new St.BoxLayout({...VERTICAL, style_class: 'isle-ask-body', x_expand: true});
+        body.add_child(line);
+        if (Rules.blind(ask))
+            body.add_child(whole('Its change can’t be shown here: see the terminal', 'isle-ask-note'));
+        if (ask.always)
+            body.add_child(codeLabel(Rules.alwaysKeeps(ask.rule), 'isle-ask-note'));
+        this._onceRead(this._reader(body), this._permissionFoot(), note, 'Read to the end to allow', '');
+    }
+
+    /** Its buttons; those that allow. */
+    _permissionFoot() {
+        return this._foot([
+            ...this._question.ask.always ? [['Always', () => this._finish('always')]] : [],
+            ['Allow', () => this._finish('allow'), true, 'allow'],
+        ], {deny: ['Deny', () => this._finish('deny'), false, 'deny']});
+    }
 
     _drawChange() {
         const {ask} = this._question;
         const {path, always, rule, change} = ask;
-        const note = this._head(change.removed || change.from !== 1 ? 'wants to edit' : 'wants to write');
-        this.add_child(whole(path, 'isle-ask-heading'));
+        const note = this._head('', Rules.wants(ask));
+        // Which file of that name.
+        if (path.includes('/'))
+            this._column.add_child(whole(path, 'isle-ask-note'));
         const lines = new St.BoxLayout({...VERTICAL, x_expand: true});
         const width = String((change.from ?? 0) + change.lines.length).length;
         for (const {number, sign, text, kind} of Rules.changeLines(change)) {
@@ -319,12 +470,8 @@ class AskCard extends St.BoxLayout {
         }
         const scroll = this._reader(lines);
         if (always)
-            this.add_child(whole(Rules.alwaysKeeps(rule), 'isle-ask-note'));
-        const [...buttons] = this._foot([
-            ...always ? [['Always', () => this._finish('always'), false]] : [],
-            ['Allow', () => this._finish('allow'), true],
-        ], ['Deny', () => this._settled && this._finish('deny')]);
-        this._onceRead(scroll, buttons, note, 'Read to the end to allow', Rules.changeSize(change));
+            this._column.add_child(codeLabel(Rules.alwaysKeeps(rule), 'isle-ask-note'));
+        this._onceRead(scroll, this._permissionFoot(), note, 'Read to the end to allow', Rules.changeSize(change));
     }
 
     /** `content` to read, with the pointer or the keys. */
@@ -332,7 +479,7 @@ class AskCard extends St.BoxLayout {
         const scroll = this._scrolled(content, {can_focus: true, reactive: true});
         scroll.connect('key-press-event', (_scroll, event) => this._turn(scroll.vadjustment, event.get_key_symbol()));
         this._scroll = scroll;
-        this.add_child(scroll);
+        this._column.add_child(scroll);
         return scroll;
     }
 
@@ -342,7 +489,7 @@ class AskCard extends St.BoxLayout {
         this._showRead = () => {
             const {read = false} = this._question;
             note.text = read ? after : before;
-            note.show();
+            note.visible = Boolean(note.text);
             [buttons].flat().forEach(button => this._enable(button, read));
         };
         const look = () => {
@@ -374,10 +521,10 @@ class AskCard extends St.BoxLayout {
 
     _block({kind, text, mark, depth}) {
         if (kind !== 'item')
-            return whole(text, {heading: 'isle-ask-heading', code: 'isle-ask-code', text: 'isle-ask-text'}[kind]);
+            return kind === 'code' ? whole(text, 'isle-ask-code') : codeLabel(text, kind === 'heading' ? 'isle-ask-heading' : 'isle-ask-text');
         const item = new St.BoxLayout({style_class: 'isle-ask-item', style: `padding-left: ${depth * INDENT}px;`});
         item.add_child(new St.Label({text: mark, style_class: 'isle-ask-mark'}));
-        item.add_child(whole(text, 'isle-ask-text'));
+        item.add_child(codeLabel(text, 'isle-ask-text'));
         return item;
     }
 

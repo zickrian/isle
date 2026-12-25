@@ -133,9 +133,58 @@ export function changeLines({from, lines}) {
     });
 }
 
-/** What Always would keep, as the agent words it. */
+/** What Always would keep: in words for a rule that is one command or how it starts, with the command as `code`; any other
+ * as the agent words it, as what it allows must never sound like less. */
 export function alwaysKeeps(rule) {
-    return `Always keeps: ${rule}`;
+    const [, command, starts, where] = /^Bash\(([^`()*]*[^`()*:\s])(:\*| \*)?\), (for this session|in this project|in every project)$/.exec(rule) ?? [];
+    if (!command)
+        return `Always keeps: ${rule}`;
+    return `Always allows ${starts ? 'commands that start with ' : ''}\`${command}\`, ${where}`;
+}
+
+/** `text` in parts, {text, code}: what is between two single marks is code, and any other mark is one of its characters. */
+export function inline(text) {
+    return text.split(/(?<!`)`([^`\n]+)`(?!`)/).map((part, at) => ({text: part, code: at % 2 === 1})).filter(part => part.text);
+}
+
+const EDITS = /^(Edit|MultiEdit|Write|NotebookEdit)$/;
+const SHELLS = /^(bash|shell|exec_command|local_shell)$/i;
+
+/** Whether a permission is for a file whose change could not be shown whole: Allow would be blind to it. */
+export function blind({kind, tool}) {
+    return kind === 'command' && EDITS.test(tool);
+}
+
+export function isShell({tool}) {
+    return SHELLS.test(tool);
+}
+
+/** What `ask` asks for, as its card's title; a file's name as `code`. */
+export function wants(ask) {
+    if (ask.kind === 'plan')
+        return 'Has a plan';
+    if (ask.kind === 'change')
+        return `Wants to ${ask.change.removed || ask.change.from !== 1 ? 'edit' : 'write'} \`${fileName(ask.path)}\``;
+    return isShell(ask) ? 'Wants to run a command' : blind(ask) ? 'Wants to edit a file' : `Wants to use ${ask.tool}`;
+}
+
+const fileName = path => path.split('/').at(-1);
+
+/** The same in a line of the sessions' list: a command by its program alone, as its steps say it, for what it is given may be secret. */
+export function brief(ask) {
+    if (ask.kind === 'questions')
+        return `Asks: ${ask.questions[0].text}`;
+    if (ask.kind === 'command' && isShell(ask)) {
+        const program = ask.input.trim().split(/\s+/).find(word => !word.includes('='))?.split('/').at(-1) ?? '';
+        return /^[\w.+-]{1,32}$/.test(program) ? `Wants to run ${program}` : wants(ask);
+    }
+    return wants(ask).replaceAll('`', '');
+}
+
+/** What the letter `key` answers to `ask`; null for none. Always has no letter: it is for more than this once. */
+export function letter({kind}, key) {
+    const letters = {command: {a: 'allow', d: 'deny'}, change: {a: 'allow', d: 'deny'}, plan: {a: 'approve'}}[kind];
+    return letters?.[key.toLowerCase()] ?? null;
 }
 
 /** How much an edit changes, in a few words. */

@@ -12,6 +12,7 @@ import Pango from 'gi://Pango';
 import PangoCairo from 'gi://PangoCairo';
 import St from 'gi://St';
 
+import {inline} from './askRules.js';
 import {cssLength, displayScale, eventActor, iconSize, onUiScale, px, uiScale} from './compat.js';
 import {BATTERY_COLORS, BATTERY_OUTLINE, batteryGeometry, batteryName, batteryState, boltPath, boltWidth, shownPercent}
     from './batteryRules.js';
@@ -241,6 +242,18 @@ export function wrapLines(label, ellipsize = Pango.EllipsizeMode.NONE) {
  * run on each. Setting `text` again would drop it. */
 export function wrapFixedLines(label, ellipsize = Pango.EllipsizeMode.NONE) {
     wrapText(label, ellipsize).set_markup(`<span insert_hyphens="false">${GLib.markup_escape_text(label.text, -1)}</span>`);
+}
+
+/** A label over as many lines as it takes, what is between two marks in `text` as code. Its words are escaped: they are
+ * another program's, and never markup. */
+export function codeLabel(text, styleClass, {ellipsize = Pango.EllipsizeMode.NONE, ...props} = {}) {
+    const made = new St.Label({text, style_class: styleClass, x_expand: true, ...props});
+    const words = inline(text).map(part => {
+        const escaped = GLib.markup_escape_text(part.text, -1);
+        return part.code ? `<tt>${escaped}</tt>` : escaped;
+    });
+    wrapText(made, ellipsize).set_markup(`<span insert_hyphens="false">${words.join('')}</span>`);
+    return made;
 }
 
 /** Wraps by word, breaking inside one too long for a line; returns the label's ClutterText. */

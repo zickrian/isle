@@ -324,6 +324,9 @@
 
 /* An agent's question or plan, in an alert (askCard.js). */
 .isle-ask { padding: 14px 18px 14px; spacing: 10px; }
+.isle-ask-bare { spacing: 7px; }
+.isle-ask-with-bot { spacing: 12px; }
+.isle-ask-column { spacing: 7px; }
 .isle-ask-head { spacing: 8px; }
 .isle-ask-project { font-size: 13px; font-weight: 600; }
 .isle-ask-note { font-size: 12.5px; color: rgba(255, 255, 255, 0.6); }
@@ -343,6 +346,12 @@
 .isle-ask-columns { spacing: 12px; }
 .isle-ask-preview { padding: 11px 13px; border-radius: 12px; background-color: rgba(255, 255, 255, 0.07); }
 .isle-ask-code { font-family: monospace; font-size: 12px; color: rgba(255, 255, 255, 0.85); }
+.isle-ask-command { spacing: 8px; padding: 8px 12px; border-radius: 10px; background-color: rgba(255, 255, 255, 0.08); }
+.isle-ask-command .isle-ask-code { font-size: 13px; color: #ffffff; }
+.isle-ask-command .isle-ask-gutter { color: rgba(255, 255, 255, 0.5); }
+.isle-ask-keyed { spacing: 7px; }
+.isle-ask-key { font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 4px; background-color: rgba(255, 255, 255, 0.16); }
+.isle-ask-key.on-white { background-color: rgba(0, 0, 0, 0.12); }
 .isle-ask-line { spacing: 8px; padding: 1px 8px; }
 .isle-ask-gutter { color: rgba(255, 255, 255, 0.5); }
 .isle-ask-line-removed { background-color: rgba(255, 69, 58, 0.16); }
@@ -1472,9 +1481,14 @@
 /* Agents: the sessions, and what the one picked is doing */
 
 .isle-agent-columns { spacing: 20px; }
-.isle-agent-list-scroll { width: 176px; }
+.isle-agent-list-scroll { width: 216px; }
 .isle-agent-list { spacing: 2px; }
-.isle-agent-row-content { spacing: 8px; }
+.isle-agent-row { height: 35px; border-radius: 10px; }
+.isle-page.isle-large .isle-agent-row { height: 40px; }
+.isle-agent-row-content { spacing: 9px; }
+.isle-agent-under { font-size: 11.5px; color: rgba(255, 255, 255, 0.62); }
+.isle-agent-under.needs-you { color: #ffb340; }
+.isle-agent-said { font-size: 13px; line-height: 1.4; padding-bottom: 5px; color: rgba(255, 255, 255, 0.92); }
 .isle-agent-head { spacing: 8px; padding: 3px 0 6px 0; }
 .isle-agent-title { font-size: 14px; font-weight: 600; letter-spacing: -0.1px; }
 .isle-agent-note { font-size: 12px; color: rgba(255, 255, 255, 0.6); }
@@ -1490,9 +1504,9 @@
 .isle-agent-stats { spacing: 18px; padding-right: 10px; }
 .isle-agent-stat { spacing: 4px; }
 .isle-agent-stat-line { spacing: 5px; }
+.isle-agent-stat .isle-usage-track, .isle-agent-stat .isle-usage-fill { height: 3px; border-radius: 2px; }
 .isle-agent-stat-name { font-size: 11px; font-feature-settings: "tnum"; color: rgba(255, 255, 255, 0.55); }
 .isle-agent-stat-value { font-size: 12px; font-weight: 600; font-feature-settings: "tnum"; }
-.isle-agent-stat .isle-usage-track, .isle-agent-stat .isle-usage-fill { height: 3px; border-radius: 2px; }
 
 /* Apps: time in each application, today or over the last seven days */
 
@@ -1810,6 +1824,8 @@
 .isle-page.isle-large .isle-usage-name.small { font-size: 14.5px; }
 .isle-page.isle-large .isle-usage-plan-plain { font-size: 12.5px; }
 .isle-page.isle-large .isle-usage-window.small, .isle-page.isle-large .isle-usage-percent.small { font-size: 13.5px; }
+.isle-page.isle-large .isle-agent-under { font-size: 13px; }
+.isle-page.isle-large .isle-agent-said { font-size: 14.5px; }
 .isle-page.isle-large .isle-agent-title { font-size: 15.5px; }
 .isle-page.isle-large .isle-agent-note { font-size: 13.5px; }
 .isle-page.isle-large .isle-agent-time { font-size: 13.5px; }

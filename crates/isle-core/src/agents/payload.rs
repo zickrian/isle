@@ -276,6 +276,31 @@ pub fn said(text: &str) -> String {
     first_line(trimmed).to_owned()
 }
 
+/// What was said, to be read in a few lines: its words without code blocks, tables, headings and rules, unless that is all
+/// there is.
+pub fn prose(text: &str) -> String {
+    let trimmed = text.trim();
+    let whole = spoken(trimmed).unwrap_or_else(|| trimmed.to_owned());
+    let mut code = false;
+    let mut words = Vec::new();
+    for line in whole.lines().map(str::trim) {
+        if line.starts_with("```") || line.starts_with("~~~") {
+            code = !code;
+            continue;
+        }
+        let rule = line.len() >= 3 && line.chars().all(|c| matches!(c, '-' | '*' | '_' | ' '));
+        if code || line.is_empty() || line.starts_with(['#', '|']) || rule {
+            continue;
+        }
+        let item = line.strip_prefix("- ").or_else(|| line.strip_prefix("* "));
+        words.push(item.map_or(line.to_owned(), |item| format!("• {item}")));
+    }
+    if words.is_empty() {
+        return whole;
+    }
+    words.join(" ")
+}
+
 /// The `say` of `{"say":"…"}`, also inside a ```json fence.
 pub fn spoken(text: &str) -> Option<String> {
     let fenced = text

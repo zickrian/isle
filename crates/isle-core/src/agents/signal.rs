@@ -9,7 +9,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::shows_whole;
+use super::{cut, payload, shows_whole};
 
 const MAX_ID: usize = 100;
 const MAX_LABEL: usize = 80;
@@ -18,6 +18,8 @@ const MAX_QUESTION: usize = 160;
 const MAX_CHOICE: usize = 40;
 const MAX_QUESTIONS: usize = 4;
 const MAX_CHOICES: usize = 4;
+/// The longest last words of a turn: what the Agents page has room for.
+const MAX_SAID: usize = 400;
 /// Codex's tool that asks the user.
 pub(super) const CODEX_ASKS: &str = "request_user_input";
 
@@ -73,8 +75,11 @@ pub enum Signal {
     },
     Compacting,
     Compacted,
+    /// `said`: its last words, short (see `payload::prose`).
     Stopped {
         background: bool,
+        #[serde(default)]
+        said: String,
     },
     Failed {
         why: String,
@@ -109,6 +114,7 @@ impl Signal {
             | Signal::Task { id }
             | Signal::TaskDone { id } => tidy(id, MAX_ID),
             Signal::Failed { why } => tidy(why, MAX_NAME),
+            Signal::Stopped { said, .. } => *said = cut(said, MAX_SAID),
             _ => {}
         }
         self
@@ -307,6 +313,14 @@ pub fn read(payload: &Value) -> Option<Signal> {
             background: payload["background_tasks"]
                 .as_array()
                 .is_some_and(|tasks| tasks.iter().any(is_work)),
+            said: cut(
+                &payload::prose(
+                    payload["last_assistant_message"]
+                        .as_str()
+                        .unwrap_or_default(),
+                ),
+                MAX_SAID,
+            ),
         },
         "StopFailure" => Signal::Failed {
             why: short(payload["error"].as_str().unwrap_or_default(), MAX_NAME),
@@ -464,23 +478,72 @@ mod tests {
     }
 
     #[test]
+    fn the_last_words_are_told_short_and_plain() {
+        let said = |text: &str| {
+            let stop = json!({"hook_event_name": "Stop", "last_assistant_message": text});
+            match read(&stop) {
+                Some(Signal::Stopped { said, .. }) => said,
+                other => panic!("{other:?}"),
+            }
+        };
+        let text = "## Summary\n\nFixed `store.rs`.\n```rs\nlet key = 1;\n```\n- One\n- Two\n\n| a | b |\n|---|---|\n---\nDone.";
+        assert_eq!(said(text), "Fixed `store.rs`. • One • Two Done.");
+        assert_eq!(said(r#"{"say": "All good.\nMore."}"#), "All good. More.");
+        // Nothing but a heading or code: that, rather than nothing.
+        assert_eq!(said("# Ready"), "# Ready");
+        assert_eq!(said(""), "");
+        assert_eq!(said("a\u{202e}b\u{200b}c"), "abc");
+        let long = said(&"é ".repeat(5000));
+        assert_eq!(long.chars().count(), MAX_SAID);
+        assert!(long.ends_with('…'));
+        // Another program's, sent to isled itself.
+        let sent = Signal::Stopped {
+            background: false,
+            said: "x\n".repeat(9000),
+        }
+        .checked();
+        assert!(
+            matches!(sent, Signal::Stopped { said, .. } if said.chars().count() <= MAX_SAID && !said.contains('\n'))
+        );
+        // One from before it tells no words.
+        let old: Signal =
+            serde_json::from_value(json!({"kind": "stopped", "background": false})).unwrap();
+        assert_eq!(
+            old,
+            Signal::Stopped {
+                background: false,
+                said: String::new()
+            }
+        );
+    }
+
+    #[test]
     fn reads_each_event() {
         let read = |value: Value| super::read(&value);
         assert_eq!(
             read(json!({"hook_event_name": "Stop"})),
-            Some(Signal::Stopped { background: false })
+            Some(Signal::Stopped {
+                background: false,
+                said: String::new()
+            })
         );
         assert_eq!(
             read(
                 json!({"hook_event_name": "Stop", "background_tasks": [{"id": "1", "type": "subagent"}]})
             ),
-            Some(Signal::Stopped { background: true })
+            Some(Signal::Stopped {
+                background: true,
+                said: String::new()
+            })
         );
         // A server left running is no work of the agent's.
         let left = json!([{"id": "1", "type": "shell"}, {"id": "2", "type": "monitor"}]);
         assert_eq!(
             read(json!({"hook_event_name": "Stop", "background_tasks": left})),
-            Some(Signal::Stopped { background: false })
+            Some(Signal::Stopped {
+                background: false,
+                said: String::new()
+            })
         );
         // Codex says why as it asks alone.
         let bash = |more: Value| call("Bash", &more);

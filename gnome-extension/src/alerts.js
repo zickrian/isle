@@ -4,7 +4,6 @@
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 
 import {appName} from './agentRules.js';
-import {alwaysKeeps} from './askRules.js';
 import * as Format from './format.js';
 import * as Playback from './playback.js';
 import {shownText} from './notificationRules.js';
@@ -507,16 +506,6 @@ const DONE_GLOW = [[0.19, 0.82, 0.35], [0.35, 0.88, 0.75], [0.7, 0.94, 0.35]];
 const GLASS_ASKING_GLOW = [[0.99, 0.48, 0.06], [0.93, 0.62, 0.07], [0.86, 0.75, 0.33]];
 const GLASS_DONE_GLOW = [[0.21, 0.64, 0.05], [0.07, 0.72, 0.45], [0.31, 0.86, 0.74]];
 
-/** What a tool call asks to do, on one line: a shell command as it is, else the tool and what it touches
- * (isled sends that as a line; see agents/hook.rs `request`). */
-function toolLine(tool, input) {
-    const line = String(typeof input === 'string' ? input
-        : input?.command ?? input?.file_path ?? input?.path ?? input?.url ?? input?.pattern ?? '').split('\n')[0];
-    if (/^(bash|shell|exec_command|local_shell)$/i.test(tool ?? '') && line)
-        return line;
-    return [tool, line].filter(Boolean).join(' ');
-}
-
 /** A Shelf file was saved into Downloads as `name`; `show` shows it in the file manager. */
 export function savedToDownloads(name, show) {
     return {
@@ -595,37 +584,7 @@ export function phoneReceived(names, onShown) {
     };
 }
 
-/** An AI agent asks to run something ({provider, project, tool, input, always, rule}), shown by the assistant;
- * `answer(choice)` sends allow, deny or always back. */
-export function agentAsks(request, look, answer) {
-    // Allow is the one to press; Always (Claude keeps a rule for next time) is offered, never pressed for you.
-    const actions = [
-        {label: 'Deny', answer: 'deny', callback: () => answer('deny')},
-        ...request.always ? [{label: 'Always', answer: 'allow', done: 'Always allowed here', callback: () => answer('always')}] : [],
-        {label: 'Allow', answer: 'allow', primary: true, callback: () => answer('allow')},
-    ];
-    return {
-        key: `agent-ask:${request.id}`,
-        bot: {look, glyph: '!'},
-        title: `${request.project || appName(request.provider)} needs permission`,
-        // An edit asked here had a change that could not be shown whole: Allow would be blind to it.
-        subtitle: /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(request.tool) ? 'Its change can’t be shown here: see the terminal'
-            : request.project || request.account ? [appName(request.provider), request.account].filter(Boolean).join(' · ') : '',
-        code: [toolLine(request.tool, request.input), request.always && alwaysKeeps(request.rule)].filter(Boolean).join('\n'),
-        tone: 'warn',
-        // Read as it is drawn: the theme may change while it shows.
-        get glow() {
-            return Theme.translucent() ? GLASS_ASKING_GLOW : ASKING_GLOW;
-        },
-        actions,
-        // It waits on the user: it stays until answered, or until the agent stops asking.
-        sticky: true,
-        duration: 600000,
-        priority: 'instant',
-    };
-}
-
-/** What an agent asks on a card of its own (a question, a plan, an edit); `card` is what askCard.js needs. */
+/** What an agent asks on a card of its own (a question, a plan, a permission); `card` is what askCard.js needs. */
 export function agentCard(key, card) {
     return {
         key,

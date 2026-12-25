@@ -21,6 +21,9 @@ All notable changes to Isle are listed here. The format follows
 - **Go to a session** (GNOME): its terminal, or that very session in Claude Desktop or Codex's app, from the Agents page and the alert when it is done.
 - **Write to your agents** (GNOME, Settings → AI Agents → Write to them): a field under each session on the Agents page, and **Reply** when one is
   done. Claude Code, Codex and OpenCode read it as if typed in their terminal, also when they are waiting for you.
+- **Answer a permission later** (GNOME): **Later** puts its card away, and it waits on the Agents page, with the whole command, **Deny**, **Always** and
+  **Allow**. With the keyboard on it, A allows, D denies and Esc is Later. **Always** says in words what it allows.
+- **What each agent said last** (GNOME), on the Agents page, and when a plan's limit that stopped one resets.
 - **See an edit before you allow it** (GNOME): the lines that go and those that come, on the island.
 - **OpenCode on the island** (GNOME): its permissions, questions, edits and sessions, as Claude Code's.
 - **Several Claude accounts** (GNOME): each folder Claude Code is signed in with (`CLAUDE_CONFIG_DIR=~/.claude-work`) has its

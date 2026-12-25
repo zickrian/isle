@@ -421,12 +421,12 @@ with the wheel or touchpad and never show a scrollbar.
   agent, two at most, and then it has one mark. Only the assistant at work, or isled down, takes the agents' place.
   Each of the user's accounts is an agent of its own, with the account's first letter beside the logo. Neither side
   is wider than the other, so the clock stays in the middle.
-  - A mark tells its state by its shape as well as its colour: a green ring that fills with the session's list of tasks (with no
+  - A mark tells its state by its shape as well as its colour: a blue ring that fills with the session's list of tasks (with no
     list, an arc that turns, still with animations off or nobody at the computer), an amber disc with "!" when it waits for
     the user, a green tick when it is done, a red cross when an error stopped it. The most pressing first: waiting,
     failed, working, done. Past three sessions, the first one's mark and how many there are. A tick or a cross goes once
     seen (the Agents page opened, or the agent's window in front), or after 5 minutes. A session at rest has none.
-  - *Sessions* (`agent-marks`): a plain dot each (default), blue at work so that it is not taken for done, one that
+  - *Sessions* (`agent-marks`): a plain dot each (default), one that
     needs the user keeping its sign ("?" for a question); a mark each; how many, amber when they wait; or nothing.
   - *Plan in the ring* (`agent-ring-account`), with several accounts: the session's own, one account's, or a ring for each
     (two at most, the session's own outside, the logo smaller within); with a logo for each account, each has its own.
@@ -1093,13 +1093,19 @@ access token pasted in Settings, which is kept in the keyring.
   one it no longer takes, the page says to paste it in Settings; with the keyring locked, to unlock it. Isle never has the
   system ask for that, or for a new keyring. One or two answers missed in a row change nothing on show.
 
-**Agents** (GNOME; there only while an agent has a session open, with Live sessions on). Left (176 px): the sessions, the
-most pressing first, each with its mark (as on the closed island), its project's folder, its account if not the main
-one, and the agent's logo; more than fit scroll. Right, the one picked, at first the first: the agent's logo, the
-project, the agent's name and for how long it has been in its state; its last steps, each with a mark and how long it
-took or has been taking ("Running cargo", "Editing store.rs": a program's or a file's name alone, never the command,
-what a file holds or what was said); a line for each subagent; what it is at when no step says it ("Thinking", "Waiting for you", why it stopped);
-and its tasks, as a bar and "3 of 7 tasks", with how many subagents. **Open terminal** brings its window forward (of several of one terminal, the one that names the project, else the last used), there only with one known; in its maker's app, **Open Claude** or **Open Codex** opens that very session. **Answer** (white), or a press on what it asks, brings back the card of a question or plan that waits.
+**Agents** (GNOME; there only while an agent has a session open, with Live sessions on). Left (216 px, only with two sessions or more), the
+most pressing first, two lines each: its mark (as on the closed island), its title or its project's folder, and the agent's logo; under
+it what it is at: "Running cargo · 3 of 7", in amber what it asks ("Wants to run rm": the program alone; "Asks: ‹question›"), the start of what it said
+last, "Its limit resets 16:20", or "Waiting for you". Five fit; more scroll. Right, the one picked, at first the first: the agent's logo, its title, the
+project, account and model, and for how long it has been in its state; its last steps, each with a mark and how long it
+took or has been taking ("Running cargo", "Editing store.rs": a program's or a file's name alone, never the command
+or what a file holds); a line for each subagent; what it is at when no step says it ("Thinking", "Waiting for you", why it stopped).
+Once done, what it said last (400 characters at most, without code blocks, headings and tables) and "2 steps · 40s" (nothing past 11 steps: the first are not kept). Stopped by its
+plan's limit, when that resets, if a limit of its plan is spent (99%) and its time is known. In the foot, with Numbers on the page on (Settings), its tasks ("3 of 7", green) and its plan's
+fullest limits, three together, each a name, a number and a thin bar; near its end a limit is amber, then red (the Usage page's marks), and the fullest then says when it resets.
+A command that waits for a permission is answered right there: what it is, all of it, what Always would keep, **Deny**, **Always** and **Allow**, in the place of the
+steps and of the field to write in (which stays while something is written in it). An edit, a plan or a question has **Review** or **Answer** (white), or a press on what it asks, which brings back its card.
+**Open terminal** brings its window forward (of several of one terminal, the one that names the project, else the last used), there only with one known; in its maker's app, **Open Claude** or **Open Codex** opens that very session.
 The times run while the page is on screen, and nothing polls.
 
 **Calendar** (title "Calendar"), as a calendar widget. Left: the
@@ -1382,32 +1388,33 @@ be added (the agent's settings file has a mistake, or can't be written),
 the switch stays as it was set: its row in Settings and one alert say why,
 and Isle connects by itself once the file changes.
 
-A question, a plan or an edit has a card (GNOME; 480 px, 540 px with something to read) in the alert's place, its light
-round it: the agent's logo, the project, "asks", "has a plan", "wants to edit" or "wants to write", and on the right
-"1 of 2", "Edits will still ask" or "+2 −1". Nothing on it takes a press in its first half second, and what does not fit scrolls (300 px).
-A question ("asks · pick any" when it takes several answers): its text, a numbered row for each choice (click, or its digit), what the choice looks like beside them when the
+A question, a plan or a permission has a card (GNOME; 480 px, 540 px with something to read) in the alert's place, its light
+round it: the agent's logo, the session's title, its project and account, and on the right
+"1 of 2", "Edits will still ask" or "+2 −1"; under them "Has a plan", "Wants to edit store.rs" or "Wants to write store.rs". Nothing on it takes a press in its first half second, and what does not fit scrolls (300 px).
+A question ("Pick any" when it takes several answers): its text, a numbered row for each choice (click, or its digit), what the choice looks like beside them when the
 agent gives a preview, a field for other words, and **Next** or **Send**; one question with one answer and no preview is sent by the
 press itself. A plan: its text, headings and lists told apart, **Ask for changes** (a field, then **Send**) and **Approve**. An
-edit: its path (from the project's folder), its lines numbered, those that go red with −, those that come green with +, then **Deny**, **Always** and **Allow**. Under an edit, "Always keeps: ‹rule›". Approve, Always
+edit: its path (from the project's folder), its lines numbered, those that go red with −, those that come green with +, then **Deny**, **Always** and **Allow**. Under it what Always would keep: for one command or how it starts, in words ("Always allows commands that start with `rm`, in this project"), else as the agent words it ("Always keeps: ‹rule›"), as it must never sound like less. Approve, Always
 and Allow are off until the end has been on screen ("Read to the end to approve"). On the left, **In terminal** (**In Claude**, **In Codex** for one in its app) goes there, or **Later**
-puts the card away; a question or plan then still waits, in the terminal and on the Agents page, with what was picked and typed kept, and the
-first answer counts. With Do Not Disturb, or the agent's window in front, no card comes. Codex waits for the island before it asks in its
-terminal: its card always has **In terminal**, and put away in any way, or with no card, its question goes there at once. Codex's own server takes the answer still: the Agents page can bring it back while its terminal asks; not taken, an alert says
+puts the card away; what it asks then still waits, in the terminal and on the Agents page, with what was picked and typed kept, and the
+first answer counts. With Do Not Disturb, or the agent's window in front, no card comes. Codex (and Grok) waits for the island before it asks in its
+terminal: its card always has **In terminal**, and put away in any way, or with no card, what it asks goes there at once. Codex's own server takes the answer to a question still: the Agents page can bring it back while its terminal asks; not taken, an alert says
 so ("Codex did not take your answer") and it can be answered again from there, with what was picked and typed kept. Opening the island only
 puts it behind, and **Answer** on the Agents page brings it back.
+Pressed beside its buttons, a plan's or a permission's card takes the keyboard: then **A** allows or approves, **D** denies and Esc is Later, each shown on its button only meanwhile, never while a field is written in; Always has no letter.
 Tab and the arrows go round the card's buttons; what is typed scrolls past 110 px; and while the card has the keyboard, every other alert waits
 behind it (volume and the like are let pass), so that no key meant for it answers another or reaches a window. Several questions come in the order they were asked, none over another, and one's answer lets go of no other. Settings → AI Agents → Questions and plans (on by default) turns
-questions and plans off; an edit that can't be shown whole asks as below.
+questions and plans off.
 
-A permission comes as an alert that stays until answered: the bot (46 px)
-with an amber "!" badge, "‹project› needs permission", the agent's name,
-the command or file in a code line, and Deny, Allow and (Claude Code)
-Always, the last a white pill, with what it would keep under the line ("Always keeps: ‹rule›"). Pressed, the badge turns into a green tick
+The card of a command, or of an edit that can't be shown whole, has the bot (46 px)
+with an amber "!" badge, "‹project› needs permission", the session's title and the agent's name,
+the whole command or file in a box, what Always would keep, and **Deny**, **Later**, **Always** (Claude Code and OpenCode) and
+**Allow**, the last a white pill. Answered, the badge turns into a green tick
 and the bot hops ("Allowed", "Always allowed here"), or a red cross and a
-shake ("Denied"), and the alert goes 0.85 s later. Hovering it never opens
-the island. Put away unanswered, with the agent's window in front (then or
-later), during Do Not Disturb, or with the island hidden, the agent asks in
-its own terminal instead; answered there first, the alert goes. A finished
+shake ("Denied"), and the card goes 0.85 s later. Hovering it never opens
+the island. Put away, with the agent's window in front (then or
+later), during Do Not Disturb, or with the island hidden, it waits in the agent's
+own terminal and on the Agents page; answered there first, it goes. A finished
 agent's alert has the bot with a green tick, the first sentence of what it
 said, and Open terminal, Open Claude or Open Codex (with a way there known), Reply (with the field below) and OK.
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
+import {brief, inline} from './askRules.js';
+
 /** What the island says of the agents' sessions, as isled's `Sessions` gives them. */
 
 export const PROVIDERS = {claude: 'Claude Code', codex: 'Codex', grok: 'Grok', opencode: 'OpenCode'};
@@ -87,6 +89,32 @@ export function doing(session) {
         return 'Tidying its memory';
     return session.steps.findLast(step => step.ended === null)?.label ??
         (session.helpers.length ? helpers(session.helpers.length) : 'Thinking');
+}
+
+/** `text` without the marks of its code and its bold. */
+export function plain(text) {
+    return inline(text.replace(/\*\*([^*]+)\*\*/g, '$1')).map(part => part.text).join('');
+}
+
+/** What it is at, under its title in the list; `ask`, what it asks if the island can answer it. */
+export function under(session, ask = null) {
+    if (session.state === 'waiting' && (ask || session.questions?.length))
+        return ask ? brief(ask) : `Asks: ${session.questions[0].text}`;
+    if (session.state === 'done' && session.said)
+        return plain(session.said);
+    const part = session.state === 'working' && session.total > 0 ? `${session.done} of ${session.total}` : '';
+    return [doing(session), part].filter(Boolean).join(' · ');
+}
+
+/** As many steps as isled keeps (`MAX_STEPS`): with these, there were more. */
+const STEPS_KEPT = 12;
+
+/** A turn that is over: "2 steps · 40s"; nothing when its first steps are not known. */
+export function turn({steps}) {
+    if (!steps.length || steps.length >= STEPS_KEPT)
+        return '';
+    const last = Math.max(...steps.map(({started, ended}) => ended ?? started));
+    return `${steps.length} ${steps.length === 1 ? 'step' : 'steps'} · ${lasted(last - steps[0].started)}`;
 }
 
 export function helpers(count) {
@@ -178,6 +206,24 @@ export function limits(usage, agent, now, {warn, critical}) {
             level: percent >= critical ? 'critical' : percent >= warn ? 'warn' : 'normal',
             resets: resets || 0,
         }));
+}
+
+/** A limit is spent from this share on: its service rounds what it tells. */
+const SPENT = 0.99;
+
+/** When `session`, stopped by its plan's limit, can go on (ms); 0 when that is not known. With several spent, the last. */
+export function backAt(session, usage, now) {
+    if (session.why !== 'rate_limit')
+        return 0;
+    const spent = limits(usage, agentOf(session), now, {warn: 101, critical: 101}).filter(limit => limit.share >= SPENT);
+    return spent.length && spent.every(({resets}) => resets) ? Math.max(...spent.map(({resets}) => resets)) : 0;
+}
+
+/** `plan` (see `limits`) in a line: `{name, value, share, level, resets}`, `resets` for the fullest alone, once near its end. */
+export function short(plan) {
+    const most = plan.reduce((a, b) => (a && a.share >= b.share ? a : b), null);
+    return plan.map(limit => ({name: limit.label.replace(/ limit$/, ''), value: `${Math.round(limit.share * 100)}%`, share: limit.share, level: limit.level,
+        resets: limit === most && limit.level !== 'normal' ? limit.resets : 0}));
 }
 
 /** The limit nearest to running out (see `limits`), which the ring shows; null with none. */

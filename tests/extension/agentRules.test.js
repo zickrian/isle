@@ -197,3 +197,44 @@ test('a button says where a session opens', () => {
     assert.deepEqual([opensIn('claude', true), opensIn('codex', true), opensIn('claude', false), opensIn('opencode', undefined)],
         ['Claude', 'Codex', 'terminal', 'terminal']);
 });
+
+test('a row says what its session is at', () => {
+    const under = (phase, more = {}, ask = null) => Agents.under(Agents.sorted([session('a', phase, more)])[0], ask);
+    assert.equal(under('working', {done: 3, total: 7, steps: [{label: 'Running cargo', ended: null}]}), 'Running cargo · 3 of 7');
+    assert.equal(under('working'), 'Thinking');
+    assert.equal(under('done', {said: 'Added `x` to **all**.'}), 'Added x to all.');
+    assert.equal(under('done'), 'Finished');
+    assert.equal(under('working', {waiting: true}, {kind: 'command', tool: 'Bash', input: 'rm x'}), 'Wants to run rm');
+    assert.equal(under('working', {waiting: true, asking: true, questions: [{text: 'Which?', choices: []}]}), 'Asks: Which?');
+    assert.equal(under('working', {waiting: true}), 'Waiting for you');
+    assert.equal(under('failed', {why: 'rate_limit'}), 'Reached its limit');
+});
+
+test('says when a limit reached comes back only when its plan does', () => {
+    const windows = (...all) => ({providers: [{id: 'claude', windows: all.map(([label, percent, resets_at_ms]) => ({label, percent, resets_at_ms}))}]});
+    const failed = session('a', 'failed', {why: 'rate_limit'});
+    const back = (usage, of = failed) => Agents.backAt(of, usage, 1000);
+    assert.equal(back(windows(['5 hours', 100, 5000], ['Week', 40, 9000])), 5000);
+    // Both are spent: the later one keeps it stopped.
+    assert.equal(back(windows(['5 hours', 100, 5000], ['Week', 99.5, 9000])), 9000);
+    assert.equal(back(windows(['5 hours', 90, 5000])), 0);
+    assert.equal(back(windows(['5 hours', 100, 500])), 0);
+    assert.equal(back(windows(['5 hours', 100, 0], ['Week', 100, 9000])), 0);
+    assert.equal(back(null), 0);
+    assert.equal(back(windows(['5 hours', 100, 5000]), session('a', 'failed', {why: 'overloaded'})), 0);
+});
+
+test('a turn over is told by its steps', () => {
+    const steps = (...all) => all.map(([started, ended]) => ({label: '', started, ended, failed: false}));
+    assert.equal(Agents.turn({steps: steps([0, 10000], [20000, 40000])}), '2 steps · 40s');
+    assert.equal(Agents.turn({steps: steps([0, 1000])}), '1 step · 1s');
+    assert.equal(Agents.turn({steps: []}), '');
+    // The first of many are not kept: neither how many nor how long is known.
+    assert.equal(Agents.turn({steps: steps(...Array.from({length: 12}, (_, at) => [at, at + 1]))}), '');
+});
+
+test('a plan is told short, and when it resets only near its end', () => {
+    const limit = (label, share, level) => ({label, share, level, resets: 5});
+    assert.deepEqual(Agents.short([limit('5-hour limit', 0.42, 'normal'), limit('Weekly limit', 0.86, 'warn'), limit('Opus', 0.97, 'critical')]),
+        [{name: '5-hour', value: '42%', share: 0.42, level: 'normal', resets: 0}, {name: 'Weekly', value: '86%', share: 0.86, level: 'warn', resets: 0}, {name: 'Opus', value: '97%', share: 0.97, level: 'critical', resets: 5}]);
+});

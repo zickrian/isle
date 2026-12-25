@@ -135,6 +135,8 @@ pub struct Session {
     /// Since when it is in this phase (ms).
     pub since: u64,
     pub why: String,
+    /// Its last words, once its turn is over; "" before, or when its agent does not say.
+    pub said: String,
     pub compacting: bool,
     /// Whether it waits for the user's answer.
     pub waiting: bool,
@@ -311,6 +313,7 @@ impl Session {
             phase: Phase::Idle,
             since: now,
             why: String::new(),
+            said: String::new(),
             compacting: false,
             waiting: false,
             asking: false,
@@ -350,6 +353,9 @@ impl Session {
         if phase != Phase::Failed {
             self.why.clear();
         }
+        if phase != Phase::Done {
+            self.said.clear();
+        }
     }
 
     /// Of two calls alike, the first asked is the first answered.
@@ -382,7 +388,9 @@ impl Session {
             }
             Signal::HelperDone { id } => self.asks.retain(|(_, by, _)| by != id),
             Signal::Prompted
-            | Signal::Stopped { background: false }
+            | Signal::Stopped {
+                background: false, ..
+            }
             | Signal::Failed { .. }
             | Signal::Interrupted
                 if helper.is_empty() =>
@@ -477,10 +485,16 @@ impl Session {
             Signal::Compacting => self.compacting = true,
             Signal::Compacted => self.compacting = false,
             // Still at work while a subagent or a command goes on behind it.
-            Signal::Stopped { background: true } => {}
-            Signal::Stopped { background: false } => {
+            Signal::Stopped {
+                background: true, ..
+            } => {}
+            Signal::Stopped {
+                background: false,
+                said,
+            } => {
                 self.helpers.clear();
                 self.enter(Phase::Done, now);
+                self.said = said;
             }
             Signal::Failed { why } => {
                 self.enter(Phase::Failed, now);
@@ -611,6 +625,40 @@ mod tests {
         }
     }
 
+    fn stopped(background: bool) -> Signal {
+        Signal::Stopped {
+            background,
+            said: "Done with `x`.".into(),
+        }
+    }
+
+    #[test]
+    fn what_it_said_last_stays_until_the_next_prompt() {
+        let mut all = Sessions::default();
+        all.apply(&from("a", ""), Signal::Prompted, 1);
+        // Still at work behind it: not its last words.
+        all.apply(&from("a", ""), stopped(true), 2);
+        assert_eq!(all.list()[0].said, "");
+        assert!(all.apply(&from("a", ""), stopped(false), 3));
+        assert_eq!(all.list()[0].said, "Done with `x`.");
+        all.apply(&from("a", ""), Signal::Prompted, 4);
+        assert_eq!(all.list()[0].said, "");
+        // A subagent's words are not the session's.
+        all.apply(&from("a", "helper"), stopped(false), 5);
+        assert_eq!(all.list()[0].said, "");
+        all.apply(&from("a", ""), stopped(false), 6);
+        all.apply(
+            &from("a", ""),
+            Signal::Tool {
+                id: "1".into(),
+                label: "x".into(),
+                asks: Vec::new(),
+            },
+            7,
+        );
+        assert_eq!(all.list()[0].said, "");
+    }
+
     #[test]
     fn a_turn_goes_from_working_to_done() {
         let mut all = Sessions::default();
@@ -624,7 +672,7 @@ mod tests {
             (Phase::Working, 2)
         );
         assert_eq!(all.list()[0].steps[0].ended, Some(9));
-        assert!(all.apply(&from("a", ""), Signal::Stopped { background: false }, 10));
+        assert!(all.apply(&from("a", ""), stopped(false), 10));
         assert_eq!(
             (all.list()[0].phase, all.list()[0].since),
             (Phase::Done, 10)
@@ -650,7 +698,7 @@ mod tests {
             Signal::Failed {
                 why: "rate_limit".into(),
             },
-            Signal::Stopped { background: false },
+            stopped(false),
             Signal::Interrupted,
             Signal::Ended,
         ] {
@@ -660,7 +708,7 @@ mod tests {
         assert_eq!((session.phase, session.steps.len()), (Phase::Working, 0));
         assert_eq!(session.helpers[0].doing, "Running x");
         // The turn ends with it still at work behind: so does the session.
-        all.apply(&from("a", ""), Signal::Stopped { background: true }, 5);
+        all.apply(&from("a", ""), stopped(true), 5);
         assert_eq!(all.list()[0].phase, Phase::Working);
     }
 
@@ -669,9 +717,9 @@ mod tests {
         let mut all = Sessions::default();
         all.apply(&from("a", ""), Signal::Prompted, 1);
         all.apply(&from("a", ""), tool("1"), 2);
-        all.apply(&from("a", ""), Signal::Stopped { background: false }, 3);
+        all.apply(&from("a", ""), stopped(false), 3);
         assert!(!all.apply(&from("a", ""), done("1"), 4));
-        assert!(!all.apply(&from("a", ""), Signal::Stopped { background: false }, 5));
+        assert!(!all.apply(&from("a", ""), stopped(false), 5));
         assert_eq!(all.list()[0].since, 3);
         assert!(!all.apply(&from("", ""), Signal::Prompted, 6));
     }
@@ -697,7 +745,7 @@ mod tests {
             50,
         );
         assert!(all.list()[0].helpers.is_empty());
-        all.apply(&sent(9), Signal::Stopped { background: false }, 50);
+        all.apply(&sent(9), stopped(false), 50);
         assert!(!all.apply(&sent(8), tool("2"), 51));
         assert!(!all.apply(&sent(2), Signal::Prompted, 51));
         assert_eq!((all.list()[0].phase, all.list()[0].since), (Phase::Done, 9));
@@ -831,11 +879,7 @@ mod tests {
         all.apply(&at("", 9001), tool(), 9001);
         assert!(!waiting(&all));
         // The turn over, however it ended.
-        for end in [
-            Signal::Interrupted,
-            Signal::Stopped { background: false },
-            Signal::Prompted,
-        ] {
+        for end in [Signal::Interrupted, stopped(false), Signal::Prompted] {
             all.apply(&at("", 9100), asked(4), 9100);
             assert!(waiting(&all));
             all.apply(&at("", 9200), end, 9200);

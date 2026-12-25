@@ -76,6 +76,8 @@ const TAB_REST_MS = 100;
 /** The views and pages are laid out ahead this long after starting, a step at a time (see `_warmUp`). */
 const WARM_START_MS = 3000;
 const WARM_STEP_MS = 60;
+/** How long a permission's card says its answer (as an alert's, peek.js). */
+const ANSWERED_MS = 850;
 const IDLE_GC_MS = 4000;
 // A ring alert's parts, the alert views' warm-up (see `_warmUp`).
 const WARM_ALERT = {key: 'warm', title: '\u2007'.repeat(8), subtitle: '\u2007'.repeat(4), icon: 'isle-bolt', ring: 0,
@@ -238,7 +240,7 @@ export class Controller {
         /** Why each AI's hook was last refused, said once on the island, and when its config had last changed then
          * (see `_setHooked`, `_hookNewAgents`). */
         this._agentRefusals = new Map();
-        /** The agents' questions and plans waiting, by id, each with the answer under way; see `_onAgentQuestion`. */
+        /** The agents' questions, plans and permissions waiting, by id, each with the answer under way; see `_onAgentQuestion`. */
         this._questions = new Map();
         this._presentation = 'compact';
         /** Whether auto-hide has faded the closed island away (see `_syncAutoHide`). */
@@ -550,8 +552,9 @@ export class Controller {
         expanded.pageNamed('music').connect('hold-changed', () => this._onLyricsHold());
         const agents = expanded.pageNamed('agents');
         agents.connect('seen', () => this._seeAgents(this._daemon.state.agentSessions ?? []));
-        agents.connect('answer-session', (_page, session) => {
-            const question = [...this._questions.values()].find(each => keyOf(each) === keyOf(session));
+        agents.connect('reply', (_page, question, reply) => this._answerQuestion(question, reply));
+        agents.connect('answer-session', (page, session) => {
+            const question = page.asks(session);
             const keyboard = Boolean(this._keyboardGrab);
             this.collapse();
             if (question)
@@ -846,7 +849,8 @@ export class Controller {
                 this.collapse();
                 return Clutter.EVENT_STOP;
             }
-            if (this._presentation === 'peek' && this._peek.card?.key(event))
+            if (this._presentation === 'peek' ? this._peek.card?.key(event)
+                : this._presentation === 'expanded' && this._expanded.page.key?.(event))
                 return Clutter.EVENT_STOP;
             // Open and holding the keyboard: Ctrl+Tab (Shift back) or Ctrl+PageDown/Up turns the tabs, Ctrl+1…9 picks one.
             if (this._presentation === 'expanded' && this._pageKey(event))
@@ -916,7 +920,6 @@ export class Controller {
             else if (name === 'agents') {
                 // Those a former isled had are lost to it: their agents ask in their terminals.
                 [...this._questions.keys()].forEach(id => this._dropQuestion(id));
-                this._takeBackAsks(({key}) => key?.startsWith('agent-ask:'));
                 this._syncLive();
                 this._syncQuestions();
                 this._syncMessages();
@@ -927,10 +930,7 @@ export class Controller {
         daemon.connect('phone-received', (_daemon, name) => this._onPhoneReceived(name));
         daemon.connect('agent-event', (_daemon, event) => this._onAgentEvent(event));
         daemon.connect('agent-asking', (_daemon, request) => this._onAgentAsking(request));
-        daemon.connect('agent-withdrawn', (_daemon, id) => {
-            this._withdrawAlert(`agent-ask:${id}`);
-            this._dropQuestion(id);
-        });
+        daemon.connect('agent-withdrawn', (_daemon, id) => this._dropQuestion(id));
         daemon.connect('agent-question', (_daemon, question) => this._onAgentQuestion(question));
         // A command that ended while nobody watched (isled restarted, or the user was logged out).
         daemon.connect('model-switched', (_daemon, provider, plan, picked, used) =>
@@ -1915,8 +1915,11 @@ export class Controller {
     _syncAccounts() {
         this._daemon.hiddenAccounts = this._settings.get_strv('agent-hidden-accounts');
         this._takeBackAsks(({asker, answered}) => asker && !answered && this._leftOut(asker));
-        for (const question of [...this._questions.values()].filter(from => this._leftOut(from)))
+        for (const question of [...this._questions.values()].filter(from => this._leftOut(from))) {
+            if (question.permission)
+                this._passQuestion(question);
             this._dropQuestion(question.id);
+        }
         this._syncUsage();
     }
 
@@ -2825,7 +2828,7 @@ export class Controller {
         if (target)
             this._expanded.showPage(target, {animate: this._expandWanted});
         // Opening the island takes over from the alert being shown; one asking for an answer waits its turn.
-        if (this._alert?.key?.startsWith('agent-ask:') || this._alert?.key?.startsWith('task-ask:') || (this._alert?.card && this._alert.onDismissed))
+        if (this._alert?.key?.startsWith('task-ask:') || (this._alert?.card && this._alert.onDismissed))
             this._shelveAlert();
         else
             this._dismissAlert(false);
@@ -3980,8 +3983,9 @@ export class Controller {
         this._post(Alerts.phoneReceived(this._phoneNames, () => this._shelf.showTab('files')));
     }
 
-    // Claude Code or Codex asks a permission: an alert to answer it, unless the user would not see it
-    // (its window in front, Do Not Disturb, alerts off); then it asks in its own terminal.
+    // An agent asks a permission: a card to answer it, as a question's. Claude Code and OpenCode ask in their terminals all
+    // along, so one the user does not see, or puts off, waits on the Agents page too. Codex and Grok wait for the island:
+    // with its window in front, Do Not Disturb or alerts off, they ask in their own terminals at once.
     _onAgentAsking(request) {
         const now = Date.now();
         for (const [key, at] of this._askedAt) {
@@ -3989,42 +3993,19 @@ export class Controller {
                 this._askedAt.delete(key);
         }
         this._askedAt.set(`${request.provider}:${request.session}`, now);
-        const pass = () => this._daemon.call('agents', 'Resolve', request.id, '');
         // Codex's own review may answer what it asks (its "Approve for me"): with its cards off it is never kept waiting
         // for the island (#151).
         const cards = request.provider !== 'codex' || this._settings.get_boolean('agent-asks-codex');
-        if (!this._alertsOn(request.provider) || this._leftOut(request) || !cards || this._notifications.dnd ||
-            !this._alertsAllowed)
-            return pass();
-        const window = this._agentWindow(request);
-        if (window && window === global.display.focus_window)
-            return pass();
-        const answer = choice => this._daemon.call('agents', 'Resolve', request.id, choice);
-        const alert = request.change ? this._changeAlert(request, answer) : Alerts.agentAsks(request, this._botLook, answer);
-        // Put away unanswered: the terminal asks instead.
-        alert.onDismissed = pass;
-        alert.agentWindow = window;
-        alert.agent = request.provider;
-        alert.asker = {provider: request.provider, account: request.account};
-        return this._post(alert);
-    }
-
-    /** An edit's alert, showing what would change; `answer` sends allow, always or deny, or "" to ask in the terminal. */
-    _changeAlert(request, answer) {
-        const key = `agent-ask:${request.id}`;
-        const done = choice => {
-            answer(choice);
-            this._setKeyboard(false);
-            this._withdrawAlert(key);
-        };
-        const {provider, account, project, cwd, input, always, rule, change} = request;
-        return Alerts.agentCard(key, {
-            question: {provider, account, project, ask: {kind: 'change', path: pathIn(cwd, input), always, rule, change}},
-            hide: () => done(''),
-            show: null,
-            resized: () => this._presentation === 'peek' && this._render(),
-            reply: done,
-        });
+        if (!this._alertsOn(request.provider) || this._leftOut(request) || !cards) {
+            this._daemon.attemptQuietly('agents', 'Resolve', request.id, '');
+            return;
+        }
+        const {id, provider, account, session, project, pids, cwd, tool, input, always, rule, change} = request;
+        const question = {id, provider, account, session, project, pids, helper: '', permission: true,
+            ask: change ? {kind: 'change', path: pathIn(cwd, input), always, rule, change} : {kind: 'command', tool, input, always, rule}};
+        this._questions.set(id, question);
+        this._syncAnswerable();
+        this._showUnlessSeen(question);
     }
 
     // Gone to the agent's own window while its ask waits here: it asks there instead (Codex shows its
@@ -4058,11 +4039,21 @@ export class Controller {
         this._questions.set(question.id, question);
         this._askedAt.set(`${question.provider}:${question.session}`, Date.now());
         this._syncAnswerable();
+        this._showUnlessSeen(question);
+    }
+
+    /** Whether the agent asks on the island alone until that lets go: its terminal does not show it meanwhile. */
+    _held({provider, passed}) {
+        return ['codex', 'grok'].includes(provider) && !passed;
+    }
+
+    /** Puts up the card of `question`, unless the user would not see it, or sees it in the agent's own window. */
+    _showUnlessSeen(question) {
         const window = this._agentWindow(question);
         if (this._alertsOn(question.provider) && !this._notifications.dnd && this._alertsAllowed &&
             !(window && window === global.display.focus_window))
             this._showQuestion(question);
-        else if (question.provider === 'codex')
+        else if (this._held(question))
             this._passQuestion(question);
     }
 
@@ -4087,10 +4078,12 @@ export class Controller {
             this._setKeyboard(false);
             this._withdrawAlert(key);
         };
+        // As its agent calls it now; one just asked for the first time may have no title yet.
+        question.title = this._sessionOf(question).title ?? '';
         const window = this._agentWindow(question);
         const open = this._wayTo(question);
         // Asked here alone, until it is let go.
-        const held = question.provider === 'codex' && !question.passed;
+        const held = this._held(question);
         const pass = () => this._passQuestion(question);
         const giveBack = () => {
             pass();
@@ -4105,27 +4098,9 @@ export class Controller {
             } : null,
             where: opensIn(this._sessionOf(question)),
             resized: () => this._presentation === 'peek' && this._render(),
-            reply: async reply => {
-                const {error} = await this._daemon.attemptQuietly('agents', 'Answer', question.id, JSON.stringify(reply));
-                // isled refused it: it still waits, in its terminal too, or there from now on.
-                if (error) {
-                    console.warn(`Isle: an answer was refused: ${error}`);
-                    if (held)
-                        pass();
-                }
-                if (this._destroying)
-                    return;
-                if (error && question.passed) {
-                    // Its terminal asks, and the Agents page can still answer it, with what was picked and typed; isled
-                    // says so (`Withdrawn`) if it can't.
-                    question.sent = false;
-                    hide();
-                } else {
-                    this._dropQuestion(question.id);
-                }
-                if (error)
-                    this._post(Alerts.agentNotAnswered(question.provider, open, opensIn(this._sessionOf(question))));
-            },
+            look: this._botLook,
+            keyboard: () => this._setKeyboard(true),
+            reply: reply => this._answerQuestion(question, reply),
         });
         alert.asker = {provider: question.provider, account: question.account};
         if (held)
@@ -4143,6 +4118,53 @@ export class Controller {
         }
     }
 
+    /** Hands isled the user's `reply` to `question`, from its card or the Agents page. */
+    async _answerQuestion(question, reply) {
+        if (question.permission) {
+            this._daemon.attemptQuietly('agents', 'Resolve', question.id, reply);
+            this._sayAnswered(question, reply);
+            return;
+        }
+        const held = this._held(question);
+        const {error} = await this._daemon.attemptQuietly('agents', 'Answer', question.id, JSON.stringify(reply));
+        // isled refused it: it still waits, in its terminal too, or there from now on.
+        if (error) {
+            console.warn(`Isle: an answer was refused: ${error}`);
+            if (held)
+                this._passQuestion(question);
+        }
+        if (this._destroying)
+            return;
+        if (error && question.passed) {
+            // Its terminal asks, and the Agents page can still answer it, with what was picked and typed; isled
+            // says so (`Withdrawn`) if it can't.
+            question.sent = false;
+            this._setKeyboard(false);
+            this._withdrawAlert(`agent-question:${question.id}`);
+        } else {
+            this._dropQuestion(question.id);
+        }
+        if (error)
+            this._post(Alerts.agentNotAnswered(question.provider, this._wayTo(question), opensIn(this._sessionOf(question))));
+    }
+
+    /** The permission `question` has its `reply`: its card says so a moment before it goes. */
+    _sayAnswered(question, reply) {
+        const {id, cards = []} = question;
+        const key = `agent-question:${id}`;
+        const shown = this._presentation === 'peek' && this._alert?.key === key &&
+            [...cards].filter(card => card.showAnswer(reply)).length > 0;
+        if (!shown) {
+            this._dropQuestion(id);
+            return;
+        }
+        this._questions.delete(id);
+        this._alert.answered = true;
+        this._setKeyboard(false);
+        this._syncAnswerable();
+        this._later('answered', ANSWERED_MS, () => this._alert?.key === key && this._dismissAlert(true));
+    }
+
     /** Question `id` is over. */
     _dropQuestion(id) {
         if (!this._questions.delete(id))
@@ -4155,7 +4177,8 @@ export class Controller {
 
     /** Tells the Agents page which sessions can be answered here. */
     _syncAnswerable() {
-        this._expanded.pageNamed('agents').answerable = new Set([...this._questions.values()].map(keyOf));
+        // Of several of one session, the first asked.
+        this._expanded.pageNamed('agents').answerable = new Map([...this._questions.values()].reverse().map(question => [keyOf(question), question]));
     }
 
     /** Hands the asks waiting that `matches` back to their agents. */
