@@ -173,6 +173,9 @@ const INTERFACES = {
             <method name="SetLive"><arg name="on" type="b" direction="in"/><arg name="changed" type="as" direction="out"/></method>
             <method name="Sessions"><arg name="sessions" type="s" direction="out"/></method>
             <signal name="SessionsChanged"/>
+            <method name="SetQuestions"><arg name="on" type="b" direction="in"/></method>
+            <method name="Answer"><arg name="id" type="s" direction="in"/><arg name="reply" type="s" direction="in"/></method>
+            <signal name="Questioned"><arg name="question" type="s"/></signal>
             <signal name="Event"><arg name="event" type="s"/></signal>
             <signal name="Asking"><arg name="request" type="s"/></signal>
             <signal name="Withdrawn"><arg name="id" type="s"/></signal>
@@ -409,6 +412,13 @@ export class Daemon extends Signals.EventEmitter {
                 this.emit('agent-asking', JSON.parse(args[0]));
             } catch (e) {
                 console.warn(`Isle: invalid permission request: ${e.message}`);
+            }
+            break;
+        case 'Questioned':
+            try {
+                this.emit('agent-question', JSON.parse(args[0]));
+            } catch (e) {
+                console.warn(`Isle: invalid question: ${e.message}`);
             }
             break;
         case 'Alert':

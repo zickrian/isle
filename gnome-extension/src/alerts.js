@@ -608,7 +608,9 @@ export function agentAsks(request, look, answer) {
         key: `agent-ask:${request.id}`,
         bot: {look, glyph: '!'},
         title: `${request.project || AGENT_APPS[request.provider]} needs permission`,
-        subtitle: request.project ? AGENT_APPS[request.provider] : '',
+        // An edit asked here had a change that could not be shown whole: Allow would be blind to it.
+        subtitle: /^(Edit|Write)$/.test(request.tool) ? 'Its change can’t be shown here: see the terminal'
+            : request.project ? AGENT_APPS[request.provider] : '',
         code: toolLine(request.tool, request.input),
         tone: 'warn',
         // Read as it is drawn: the theme may change while it shows.
@@ -617,6 +619,22 @@ export function agentAsks(request, look, answer) {
         },
         actions,
         // It waits on the user: it stays until answered, or until the agent stops asking.
+        sticky: true,
+        duration: 600000,
+        priority: 'instant',
+    };
+}
+
+/** What an agent asks on a card of its own (a question, a plan, an edit); `card` is what askCard.js needs. */
+export function agentCard(key, card) {
+    return {
+        key,
+        card,
+        agent: card.question.provider,
+        tone: 'warn',
+        get glow() {
+            return Theme.translucent() ? GLASS_ASKING_GLOW : ASKING_GLOW;
+        },
         sticky: true,
         duration: 600000,
         priority: 'instant',

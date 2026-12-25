@@ -2,6 +2,7 @@
 // Copyright (C) 2026 zickrian
 
 pub mod ask;
+pub mod change;
 pub mod hooks;
 pub mod payload;
 pub mod session;
@@ -105,6 +106,9 @@ pub struct Request {
     pub input: String,
     /// Whether the AI offers to keep it for next time (Claude's "always").
     pub always: bool,
+    /// What an edit would change, when all of it can be shown (see change.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub change: Option<change::Change>,
     /// The hook's parent processes (see `Event::pids`).
     pub pids: Vec<u32>,
     /// The subagent that asks, if one does, and which call of its session it is (see signal.rs `call`): isled's
@@ -139,6 +143,13 @@ impl Request {
         self.helper = cut(&self.helper, MAX_SESSION);
         self.tool = cut(&self.tool, MAX_TOOL);
         self.input = clip(&self.input, MAX_INPUT);
+        if let Some(change) = self.change.take() {
+            self.change = Some(
+                change
+                    .checked()
+                    .ok_or("a change that does not show whole")?,
+            );
+        }
         Ok(self)
     }
 }

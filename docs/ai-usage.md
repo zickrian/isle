@@ -1,7 +1,7 @@
 # AI usage and AI agents
 
 - [Plans' limits](#plans-limits) on the Usage page
-- [AI agents](#ai-agents): answering Claude Code and Codex from the island
+- [AI agents](#ai-agents): answering Claude Code and Codex from the island, their questions, plans and edits
 
 ## Plans' limits
 
@@ -57,6 +57,16 @@ tasks, or turns with no list, while it works; an amber "!" when it waits for you
 error stopped it. The ring round the agent's logo is how much of your plan is used. Only names show, of a file, a program or a site:
 never a command, what a file holds or what was said. **Settings → Alerts → AI Agents → Live sessions** turns it off, and Isle takes
 those hooks out.
+
+**Edits.** Before Claude Code changes a file, the island shows the lines that go and those that come. A long change is
+read to its end before **Allow** takes a press; one that can't be shown whole (over 200 lines, or with hidden characters)
+asks with the file's name alone, and says so: its terminal shows it.
+
+**Questions and plans.** Claude Code's questions come to the island (GNOME) with their choices: press one, or its number, or type
+your own answer. A plan comes whole: read it to the end, then **Approve**, or **Ask for changes** and say what. Once
+approved, Claude Code still asks before each edit. Its terminal asks at the same time, and the first answer counts: **Later**, or Esc,
+only puts the card away, and **Answer** on the Agents page brings it back. **Settings → Alerts → AI Agents → Questions and plans** turns it off. Codex
+takes no answer to its questions from a hook, so they stay in its terminal.
 
 **Answering.** Each hook runs `isled --agent-hook` (Isle itself on Windows), which asks the island and waits for your
 answer. With no answer (the alert put away, the agent's window in front, Do Not Disturb, Isle not running) it says

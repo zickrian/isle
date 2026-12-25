@@ -322,7 +322,45 @@
 .isle-peek-level-box { spacing: 8px; }
 .isle-peek-level-text { font-size: 12px; font-weight: 600; min-width: 30px; text-align: right; }
 
+/* An agent's question or plan, in an alert (askCard.js). */
+.isle-ask { padding: 14px 18px 14px; spacing: 10px; }
+.isle-ask-head { spacing: 8px; }
+.isle-ask-project { font-size: 13px; font-weight: 600; }
+.isle-ask-note { font-size: 12.5px; color: rgba(255, 255, 255, 0.6); }
+.isle-ask-title { font-size: 16px; font-weight: 600; letter-spacing: -0.2px; }
+.isle-ask-body { spacing: 5px; }
+.isle-ask-scroll { -st-vfade-offset: 14px; }
+.isle-ask-choice { padding: 7px 11px; border-radius: 12px; background-color: rgba(255, 255, 255, 0.07); }
+.isle-ask-choice:hover, .isle-ask-choice:focus { background-color: rgba(255, 255, 255, 0.12); }
+.isle-ask-choice:checked { background-color: rgba(255, 255, 255, 0.18); }
+.isle-ask-choice-content { spacing: 11px; }
+.isle-ask-number { width: 18px; height: 18px; border-radius: 99px; font-size: 11px; font-weight: 600; text-align: center;
+  color: rgba(255, 255, 255, 0.75); background-color: rgba(255, 255, 255, 0.12); }
+.isle-ask-choice:checked .isle-ask-number { color: #000000; background-color: #ffffff; }
+.isle-ask-label { font-size: 13px; font-weight: 600; }
+.isle-ask-description { font-size: 12px; color: rgba(255, 255, 255, 0.6); }
+#isleIsland .isle-ask-field { border-radius: 12px; padding: 9px 12px; }
+.isle-ask-columns { spacing: 12px; }
+.isle-ask-preview { padding: 11px 13px; border-radius: 12px; background-color: rgba(255, 255, 255, 0.07); }
+.isle-ask-code { font-family: monospace; font-size: 12px; color: rgba(255, 255, 255, 0.85); }
+.isle-ask-line { spacing: 8px; padding: 1px 8px; }
+.isle-ask-gutter { color: rgba(255, 255, 255, 0.5); }
+.isle-ask-line-removed { background-color: rgba(255, 69, 58, 0.16); }
+.isle-ask-line-removed .isle-ask-code { color: #ff8f88; }
+.isle-ask-line-added { background-color: rgba(48, 209, 88, 0.15); }
+.isle-ask-line-added .isle-ask-code { color: #6fe08c; }
+.isle-ask-heading { font-size: 14px; font-weight: 600; padding-top: 5px; }
+.isle-ask-text { font-size: 13px; color: rgba(255, 255, 255, 0.88); }
+.isle-ask-item { spacing: 8px; }
+.isle-ask-mark { font-size: 13px; font-feature-settings: "tnum"; color: rgba(255, 255, 255, 0.6); }
+.isle-ask-foot { spacing: 8px; }
+
 /* Settings → Size → Large: an alert's type 12% larger, in the same height. */
+.isle-peek-large .isle-ask-title { font-size: 18px; }
+.isle-peek-large .isle-ask-heading { font-size: 15.5px; }
+.isle-peek-large .isle-ask-project, .isle-peek-large .isle-ask-label, .isle-peek-large .isle-ask-text,
+.isle-peek-large .isle-ask-mark { font-size: 14.5px; }
+.isle-peek-large .isle-ask-note, .isle-peek-large .isle-ask-description, .isle-peek-large .isle-ask-code { font-size: 13.5px; }
 .isle-peek-large .isle-peek-title { font-size: 15.5px; }
 .isle-peek-large .isle-peek-subtitle { font-size: 14.5px; }
 .isle-peek-large .isle-peek-status,

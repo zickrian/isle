@@ -494,6 +494,11 @@
       <summary>Show what the AI agents are doing</summary>
       <description>When on, Isle adds hooks for each step of a session to the agents it is connected to, and shows their sessions on the closed island and the Agents page; off removes them.</description>
     </key>
+    <key name="agent-questions" type="b">
+      <default>true</default>
+      <summary>Answer the AI agents' questions and plans from the island</summary>
+      <description>Claude Code's questions and plans come to the island as well as its terminal; the first answer counts.</description>
+    </key>
     <key name="agent-marks" type="s">
       <choices>
         <choice value="marks"/>

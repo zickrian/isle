@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use isle_core::agents::ask::{self, Ask};
+use isle_core::agents::change::{self, Found};
 use isle_core::agents::payload::{
     self, ANSWER, ANSWERED_EVERY, FIND_CALL_FOR, TIMEOUT, ai_of, decision, has_result,
     pending_call, read_on,
@@ -18,6 +19,8 @@ use super::live::{Sent, now};
 
 /// A step of a session told later than this is let go.
 const STEP_WITHIN: Duration = Duration::from_millis(500);
+/// The biggest file read to show what would change in it.
+const MAX_COMPARED: u64 = 1024 * 1024;
 /// Between an agent and its hook, or what an orphan is left with: never the agent.
 const NOT_AGENTS: [&str; 7] = ["sh", "bash", "dash", "zsh", "fish", "systemd", "init"];
 
@@ -106,8 +109,22 @@ async fn answer(ai: &str, payload: &Value, at: u64) -> Option<String> {
         let reply = wait("Ask", &asked).await.ok()?;
         return ask::output(payload, &serde_json::from_str(&reply).ok()?);
     }
-    let request = payload::request(ai, payload, ancestors)?;
+    let mut request = payload::request(ai, payload, ancestors)?;
+    request.change = change::of(&request.tool, &payload["tool_input"], found);
     decision(ai, &wait("Decide", &request).await.ok()?, payload)
+}
+
+/// What is at `path`, for the island to show what a tool would change there. The agent's own user reads it.
+fn found(path: &Path) -> Found {
+    match std::fs::metadata(path) {
+        Ok(file) if file.is_file() && file.len() <= MAX_COMPARED => {
+            std::fs::read_to_string(path).map_or(Found::Unread, Found::Text)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound && path.is_absolute() => {
+            Found::Nothing
+        }
+        _ => Found::Unread,
+    }
 }
 
 /// Asks the island and waits; "" for no answer. Never starts isled.
@@ -263,6 +280,26 @@ mod tests {
             super::step("claude", &serde_json::json!({"hook_event_name": "Else"}), 7).is_none()
         );
         assert!(super::step("", &payload, 7).is_none());
+    }
+
+    #[test]
+    fn looks_at_text_files_alone() {
+        let dir = std::env::temp_dir().join(format!("isle-found-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let put = |name: &str, bytes: &[u8]| {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        assert!(matches!(found(&put("a", b"x\n")), Found::Text(text) if text == "x\n"));
+        assert!(matches!(found(&put("b", &[0xff, 0xfe])), Found::Unread));
+        let big = vec![b'a'; MAX_COMPARED as usize + 1];
+        assert!(matches!(found(&put("c", &big)), Found::Unread));
+        assert!(matches!(found(&dir), Found::Unread));
+        assert!(matches!(found(Path::new("/dev/zero")), Found::Unread));
+        assert!(matches!(found(&dir.join("none")), Found::Nothing));
+        assert!(matches!(found(Path::new("none")), Found::Unread));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

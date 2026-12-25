@@ -439,6 +439,12 @@ export default class IslePreferences extends ExtensionPreferences {
                     agentGroup.add(cards);
                 }
             }
+            if (agents.some(({provider}) => provider === 'claude')) {
+                const questions = switchRow(settings, 'agent-questions', 'Questions and plans',
+                    'Answer Claude Code’s questions and approve its plans from the island');
+                settings.bind('agent-alerts-claude', questions, 'visible', Gio.SettingsBindFlags.GET);
+                agentGroup.add(questions);
+            }
             const live = switchRow(settings, 'agent-sessions', 'Live sessions',
                 'What each session is doing, on the closed island and an Agents page');
             const marks = choiceRow(settings, 'agent-marks', 'Sessions when closed', 'How the closed island shows them',

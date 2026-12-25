@@ -19,11 +19,13 @@ const AROUND_LINES = 64;
 const GREEN = [48 / 255, 209 / 255, 88 / 255];
 
 /** The Agents page: the sessions at the left, and at the right what the one picked is doing. There only while an agent has
- * a session open. Signals: `seen`, what is over has been looked at; `open-session`, to go to the session's window. */
+ * a session open. Signals: `seen`, what is over has been looked at; `open-session`, to go to the session's window;
+ * `answer-session`, to answer what it asks. */
 export const AgentsPage = GObject.registerClass({
     Signals: {
         'seen': {},
         'open-session': {param_types: [GObject.TYPE_JSOBJECT]},
+        'answer-session': {param_types: [GObject.TYPE_JSOBJECT]},
     },
 }, class AgentsPage extends Page {
     /** `windowOf` gives a session's window, or null when not sure of it. */
@@ -38,6 +40,7 @@ export const AgentsPage = GObject.registerClass({
         this._sessions = [];
         this._picked = null;
         this._available = false;
+        this._answerable = new Set();
 
         const columns = new St.BoxLayout({style_class: 'isle-agent-columns', x_expand: true, y_expand: true});
         this.add_child(columns);
@@ -68,15 +71,25 @@ export const AgentsPage = GObject.registerClass({
         const foot = new St.BoxLayout({style_class: 'isle-agent-foot'});
         this._bar = new St.Bin({style_class: 'isle-agent-bar', y_align: Clutter.ActorAlign.CENTER});
         this._progress = label('', 'isle-agent-note', {x_expand: true});
-        this._open = new St.Button({style_class: 'isle-pill-small', label: 'Open', can_focus: true, track_hover: true,
+        this._open = new St.Button({style_class: 'isle-pill isle-pill-small', label: 'Open', can_focus: true, track_hover: true,
             y_align: Clutter.ActorAlign.CENTER});
         this._open.connect('clicked', () => this.emit('open-session', this._session));
-        for (const part of [this._bar, this._progress, this._open])
+        this._answer = new St.Button({style_class: 'isle-pill isle-pill-small isle-pill-white', label: 'Answer', can_focus: true, track_hover: true,
+            y_align: Clutter.ActorAlign.CENTER});
+        this._answer.connect('clicked', () => this.emit('answer-session', this._session));
+        for (const part of [this._bar, this._progress, this._open, this._answer])
             foot.add_child(part);
         this._detail.add_child(foot);
 
         this.watch(['agentSessions'], () => this._update());
         this._update();
+    }
+
+    /** The sessions (their keys) with a question or a plan the island can answer. */
+    set answerable(sessions) {
+        this._answerable = sessions;
+        if (this.active)
+            this._draw();
     }
 
     /** Only while an agent has a session open. */
@@ -194,6 +207,8 @@ export const AgentsPage = GObject.registerClass({
         this._title.text = session.project || PROVIDERS[session.provider];
         this._agent.text = this._agentName(session);
         this._open.visible = Boolean(this._windowOf(session));
+        this._answer.visible = this._answerable.has(keyOf(session));
+        this._answer.accessible_name = `Answer ${session.project || PROVIDERS[session.provider]}`;
         this._open.accessible_name = `Open ${this._title.text}`;
         const part = share(session);
         this._bar.visible = part !== null;

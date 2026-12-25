@@ -110,7 +110,15 @@ Codex's own logs on this computer, with no network at all.
   still watch the whole session bus, as it can read your files.) A
   command the island cannot show whole (over more lines, longer than 160
   characters, or with hidden characters) is never asked there: the agent
-  asks in its terminal. While **Live sessions** is on, each step of a
+  asks in its terminal. An edit's lines are passed with it, for you to see
+  them first: the hook reads the file they go in (text, up to 1 MiB) to
+  number and compare them. **Allow** takes a press only once you have seen
+  them to the end; a change too long, or with hidden characters, is asked
+  by its file's name alone. While **Questions and plans** is on, Claude
+  Code's questions and its plans are passed too, whole or not at all, and
+  your answer goes back the same way. A plan is approved only by you, once
+  read to its end, and approving it never lets edits through unasked.
+  While **Live sessions** is on, each step of a
   session is passed too, as a short label: a file's name, a command's
   program or a page's site, never a command's arguments, a file's contents,
   an address or what a tool returned. isled keeps the sessions in memory
@@ -339,7 +347,8 @@ Areas where a report is especially welcome:
   or did not see on the card, run a check that changes anything, read
   hidden or private files, or gain root without GNOME's password dialog.
 - The AI agents' hooks: a way for another program to answer an agent's
-  permission, or to read what the agents ask.
+  permission, question or plan, for a card to show less than what it
+  allows, or to read what the agents ask.
 - The AI usage page: a sign-in token (Claude Code's, Codex's, Grok's or an
   OpenCode Go key) sent anywhere but its own service, or written anywhere.
 - The calendar: an event sent to a calendar you didn't pick, or one you

@@ -406,7 +406,7 @@ with the wheel or touchpad and never show a scrollbar.
   three dots on the left and the total on the right. "99+" past 99, nothing with none left. Both sides hold something or neither
   does, each as wide as the wider, so the clock stays in the middle. With music alone, the total takes the place of the song's
   bars, over the dots of up to three lists, in a tile of the cover's size and corners, so both sides look alike; a click there opens Reminders.
-- *The AI agents at work* (GNOME; Settings → AI Usage → AI Agents → Live sessions, on by default), beside the clock while
+- *The AI agents at work* (GNOME; Settings → Alerts → AI Agents → Live sessions, on by default), beside the clock while
   nothing else has a side, over the unread dot and the tasks left. One agent: its logo in a ring on the left and a mark for
   each of its sessions on the right. Two: a side each, the logo outside; of more, those with the session that matters most.
   Each of the user's accounts is an agent of its own, with the account's first letter beside the logo. Neither side
@@ -1086,7 +1086,7 @@ one, and the agent's logo; more than fit scroll. Right, the one picked, at first
 project, the agent's name and for how long it has been in its state; its last steps, each with a mark and how long it
 took or has been taking ("Running cargo", "Editing store.rs": a program's or a file's name alone, never the command,
 what a file holds or what was said); a line for each subagent; what it is at when no step says it ("Thinking", "Waiting for you", why it stopped);
-and its tasks, as a bar and "3 of 7 tasks", with how many subagents. **Open** brings its window forward, there only when Isle is sure which it is.
+and its tasks, as a bar and "3 of 7 tasks", with how many subagents. **Open** brings its window forward, there only when Isle is sure which it is; **Answer** (white) brings back the card of a question or plan that waits.
 The times run while the page is on screen, and nothing polls.
 
 **Calendar** (title "Calendar"), as a calendar widget. Left: the
@@ -1365,6 +1365,18 @@ taken out and every session is forgotten. When the hooks can't
 be added (the agent's settings file has a mistake, or can't be written),
 the switch stays as it was set: its row in Settings and one alert say why,
 and Isle connects by itself once the file changes.
+
+A question, a plan or an edit has a card (GNOME; 480 px, 540 px with something to read) in the alert's place, its light
+round it: the agent's logo, the project, "asks", "has a plan", "wants to edit" or "wants to write", and on the right
+"1 of 2", "Edits will still ask" or "+2 −1". Nothing on it takes a press in its first half second, and what does not fit scrolls (300 px).
+A question: its text, a numbered row for each choice (click, or its digit), what the choice looks like beside them when the
+agent gives a preview, a field for other words, and **Next** or **Send**; one question with one answer and no preview is sent by the
+press itself. A plan: its text, headings and lists told apart, **Ask for changes** (a field, then **Send**) and **Approve**. An
+edit: its path (from the project's folder), its lines numbered, those that go red with −, those that come green with +, then **Deny**, **Always** and **Allow**. Approve, Always
+and Allow are off until the end has been on screen ("Read to the end to approve"). On the left, **In terminal** goes to the agent's window, or **Later**
+puts the card away; a question or plan then still waits, in the terminal and on the Agents page, with what was picked and typed kept, and the
+first answer counts. With Do Not Disturb, or the agent's window in front, no card comes. Settings → Alerts → AI Agents → Questions and plans (on by default) turns
+questions and plans off; an edit that can't be shown whole asks as below.
 
 A permission comes as an alert that stays until answered: the bot (46 px)
 with an amber "!" badge, "‹project› needs permission", the agent's name,
