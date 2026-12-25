@@ -616,7 +616,7 @@ fn top_level_model(config: &str) -> Option<String> {
                 .strip_prefix("model")?
                 .trim_start()
                 .strip_prefix('=')?;
-            Some(value.trim().trim_matches('"').to_owned())
+            Some(super::grok::toml_string(value).to_owned())
         })
 }
 
@@ -677,16 +677,17 @@ fn delete_thread(id: &str) -> anyhow::Result<()> {
             }
         }
     });
-    for message in [
+    let sent = [
         json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": {"name": "isle", "version": env!("CARGO_PKG_VERSION")}}}),
         json!({"jsonrpc": "2.0", "method": "initialized"}),
         json!({"jsonrpc": "2.0", "id": 2, "method": "thread/delete", "params": {"threadId": id}}),
-    ] {
-        writeln!(stdin, "{message}")?;
-    }
-    let result = answered.recv_timeout(std::time::Duration::from_secs(8));
+    ]
+    .iter()
+    .try_for_each(|message| writeln!(stdin, "{message}"));
+    let result = sent.map(|()| answered.recv_timeout(std::time::Duration::from_secs(8)));
+    // Also when it took no message: never left behind.
     child::wait_or_kill(&mut child, std::time::Duration::ZERO).ok();
-    match result {
+    match result? {
         Ok(None) => Ok(()),
         Ok(Some(error)) => bail!("{error}"),
         Err(_) => bail!("no answer"),
@@ -821,6 +822,9 @@ mod tests {
             Some("gpt-5.5")
         );
         assert_eq!(top_level_model("[profiles.fast]\nmodel = \"mini\"\n"), None);
+        for line in ["model = \"gpt-5.5\" # fast", "model = 'gpt-5.5'"] {
+            assert_eq!(top_level_model(line).as_deref(), Some("gpt-5.5"), "{line}");
+        }
     }
 
     #[test]

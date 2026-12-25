@@ -276,7 +276,7 @@ pub fn recent_files(home: &Path) -> String {
                 .split('"')
                 .next()?
                 .to_owned();
-            let path = crate::uri::to_path(&href.replace("&amp;", "&"))?;
+            let path = crate::uri::to_path(&unescape(href))?;
             Some((modified, path))
         })
         .filter(|(_, path)| path.exists())
@@ -297,6 +297,22 @@ pub fn recent_files(home: &Path) -> String {
     text
 }
 
+/// An XML attribute's value without its escapes; `&amp;` last, so what it escaped stays as it was.
+fn unescape(value: &str) -> String {
+    [
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&apos;", "'"),
+        ("&#39;", "'"),
+        ("&amp;", "&"),
+    ]
+    .iter()
+    .fold(value.to_owned(), |text, (escape, plain)| {
+        text.replace(escape, plain)
+    })
+}
+
 /// The start of a small text file, never one in a hidden folder (settings, keys).
 pub fn read_text(path: &Path, home: &Path) -> String {
     let shown = shorten(path, home);
@@ -314,6 +330,8 @@ pub fn read_text(path: &Path, home: &Path) -> String {
         );
     }
     match fs::metadata(path) {
+        // Opening a pipe would wait for its other end forever.
+        Ok(meta) if !meta.is_file() => format!("read_text {shown}: not a file."),
         Ok(meta) if meta.len() > MAX_TEXT_FILE => {
             format!(
                 "read_text {shown}: too big to read ({}).",
@@ -518,6 +536,23 @@ mod tests {
         assert!(read_text(&home.join(".ssh/ttd_key"), &home).contains("only plain text"));
         assert!(read_text(&home.join("Downloads/laporan.pdf"), &home).contains("only plain text"));
         fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn reads_only_files() {
+        let home = tree("pipe");
+        fs::create_dir_all(home.join("Documents/folder.txt")).unwrap();
+        assert!(read_text(&home.join("Documents/folder.txt"), &home).contains("not a file"));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn takes_xml_escapes_off() {
+        assert_eq!(
+            unescape("file:///a/Tom&apos;s%20&amp;%20co.txt"),
+            "file:///a/Tom's%20&%20co.txt"
+        );
+        assert_eq!(unescape("&amp;lt;"), "&lt;");
     }
 
     #[test]

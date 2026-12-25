@@ -6,6 +6,12 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Assistant**: API keys and private keys are masked in more places; an opencode sign-in is no longer lost when a
+  sync fails; a command confirmed late is no longer reported as not started; a hung GPU falls back to the processor;
+  and fixes to the refused commands, child processes, file reading and streamed emoji.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a

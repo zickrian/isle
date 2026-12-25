@@ -26,11 +26,18 @@ const SLOW_ACTIONS: &[(&str, Duration)] = &[
     ("open_app", Duration::from_secs(6)),
     ("close_app", Duration::from_secs(4)),
     ("play_music", Duration::from_secs(13)),
-    // The user is asked first (Run or Deny), and may take a while; unanswered, it denies itself.
-    ("run", APPROVAL),
+    // The user is asked first (Run or Deny), and may take a while; unanswered, it denies itself. As root, the
+    // password dialog comes after that.
+    (
+        "run",
+        Duration::from_secs(APPROVAL.as_secs() + PASSWORD.as_secs()),
+    ),
 ];
 /// A command waits this long for Run or Deny (the extension says Deny then).
 pub const APPROVAL: Duration = Duration::from_secs(10 * 60);
+/// Then a command as root waits this long for the password: given up on sooner, it would start with nobody
+/// following it.
+pub const PASSWORD: Duration = Duration::from_secs(5 * 60);
 /// Desktop actions that run once the island has closed (typing at the cursor, a screenshot, locking,
 /// the notifications page): left for the reply, unchecked.
 const AFTER_CLOSE: &[&str] = &["write", "screenshot", "lock", "notifications"];
@@ -496,6 +503,22 @@ pub async fn think_with_images(
     Ok(answer)
 }
 
+/// A command's log, deleted once it was told, or with its request (Cancel). Not once isled is to find the
+/// command again (`tasks::remember`): then it is `kept`.
+struct Log<'a> {
+    task: &'a tasks::Task,
+    kept: bool,
+}
+
+impl Drop for Log<'_> {
+    /// Deletes the log unless it is still needed.
+    fn drop(&mut self) {
+        if !self.kept {
+            tasks::clean(self.task);
+        }
+    }
+}
+
 /// Offers a command to the user (the card: Run or Deny) and, run, follows it to its end; what came of it,
 /// as text for the AI. `ran` keeps it for the conversation.
 async fn run_command(
@@ -544,6 +567,10 @@ async fn run_command(
         Ok(task) => task,
         Err(err) => return format!("run `{asked}` could not start: {err}."),
     };
+    let mut log = Log {
+        task: &task,
+        kept: false,
+    };
     let risks = tasks::risks(&command, root);
     let card = |status: &str, progress: Option<&tasks::Progress>| {
         tasks::card(&task, detail, &risks, status, progress)
@@ -572,7 +599,6 @@ async fn run_command(
             "failed"
         };
         out.cards.send(card(status, None)).ok();
-        tasks::clean(&task);
         ran.push((shown.clone(), status.into()));
         return if denied {
             format!("run `{shown}`: the user denied it. Do not run it; offer another way, or stop.")
@@ -596,6 +622,7 @@ async fn run_command(
         };
     }
     tasks::remember(&task);
+    log.kept = true;
     let (ended, output) = tasks::follow(&task, |progress| {
         let status = match progress.ended {
             None => "running",
@@ -607,7 +634,7 @@ async fn run_command(
     })
     .await;
     tasks::forget(&task);
-    tasks::clean(&task);
+    log.kept = false;
     let output = if output.is_empty() {
         "(no output)".to_owned()
     } else {
@@ -1191,6 +1218,21 @@ mod tests {
     }
 
     #[test]
+    fn a_cancelled_command_leaves_no_log() {
+        let task = tasks::prepare("true", "Test", Scope::User).unwrap();
+        drop(Log {
+            task: &task,
+            kept: true,
+        });
+        assert!(task.log.exists());
+        drop(Log {
+            task: &task,
+            kept: false,
+        });
+        assert!(!task.log.exists());
+    }
+
+    #[test]
     fn slow_actions_get_longer() {
         let actions = [
             json!({"type": "open_app"}),
@@ -1198,6 +1240,9 @@ mod tests {
             json!({"type": "volume"}),
         ];
         assert_eq!(act_timeout(&actions), Duration::from_secs(20 + 6 + 13));
+        // Run pressed at the last moment, there is still time for the password.
+        let run = act_timeout(&[json!({"type": "run"})]);
+        assert_eq!(run, ACT_TIMEOUT + APPROVAL + PASSWORD);
     }
 
     #[test]

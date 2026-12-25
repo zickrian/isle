@@ -517,7 +517,7 @@ fn model_in(config: &str) -> Option<String> {
 }
 
 /// A config value without its quotes, or the part before a `#` comment when it has none.
-fn toml_string(value: &str) -> &str {
+pub(super) fn toml_string(value: &str) -> &str {
     let value = value.trim();
     match value.chars().next() {
         Some(quote @ ('"' | '\'')) => value[1..].split(quote).next().unwrap_or_default(),

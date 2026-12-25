@@ -213,14 +213,11 @@ pub fn partial_say(json: &str) -> Option<String> {
             '\\' => match chars.next() {
                 Some('n') => say.push('\n'),
                 Some('t') => say.push('\t'),
-                Some('u') => {
-                    let code: String = chars.by_ref().take(4).collect();
-                    // Half a \u escape so far, or half a surrogate pair: shown once it is whole.
-                    match u32::from_str_radix(&code, 16).ok().and_then(char::from_u32) {
-                        Some(c) if code.len() == 4 => say.push(c),
-                        _ => break,
-                    }
-                }
+                // Half a \u escape so far, or half a surrogate pair: shown once it is whole.
+                Some('u') => match escaped(&mut chars) {
+                    Some(c) => say.push(c),
+                    None => break,
+                },
                 Some(other) => say.push(other),
                 None => break,
             },
@@ -228,6 +225,22 @@ pub fn partial_say(json: &str) -> Option<String> {
         }
     }
     Some(newlines(say))
+}
+
+/// The character of a `\u` escape, its `\u` read already: two of them for one beyond U+FFFF (an emoji).
+fn escaped(chars: &mut std::str::Chars) -> Option<char> {
+    let unit = |chars: &mut std::str::Chars| {
+        let code = chars.as_str().get(..4)?;
+        *chars = chars.as_str()[4..].chars();
+        u16::from_str_radix(code, 16).ok()
+    };
+    let first = unit(chars)?;
+    if !(0xD800..0xDC00).contains(&first) {
+        return char::from_u32(first.into());
+    }
+    *chars = chars.as_str().strip_prefix("\\u")?.chars();
+    let second = unit(chars)?;
+    char::decode_utf16([first, second]).next()?.ok()
 }
 
 #[cfg(test)]
@@ -266,6 +279,15 @@ mod tests {
             Some("café ")
         );
         assert_eq!(partial_say(r#"{"say":"end\"#).as_deref(), Some("end"));
+        // An emoji escaped as a surrogate pair, whole and half written.
+        assert_eq!(
+            partial_say(r#"{"say":"hi \ud83d\ude00 you"#).as_deref(),
+            Some("hi \u{1F600} you")
+        );
+        for half in [r"\ud83d", r"\ud83d\", r"\ud83d\ude"] {
+            let json = format!(r#"{{"say":"hi {half}"#);
+            assert_eq!(partial_say(&json).as_deref(), Some("hi "), "{half}");
+        }
     }
 
     #[test]
