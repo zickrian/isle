@@ -418,6 +418,7 @@ impl AgentsService {
             .asked
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         request.id = format!("{}-{number}", request.provider);
+        let call = std::mem::take(&mut request.call);
         // No island to show it (Isle off, the screen locked): the AI asks in its terminal at once.
         let island = self.asks().island.clone();
         if island == Island::Gone {
@@ -456,6 +457,10 @@ impl AgentsService {
         let still = self.asks().waiting.remove(&request.id);
         if still.is_some() {
             Self::withdrawn(&emitter, &request.id).await.ok();
+        }
+        if !decision.is_empty() {
+            self.live
+                .answered(&request.provider, &request.session, call);
         }
         Ok(decision)
     }

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::{Event, Request, shows_whole};
+use super::{Event, Request, shows_whole, signal};
 
 /// All the hook may take to pass on an event, connecting included.
 pub const TIMEOUT: Duration = Duration::from_secs(1);
@@ -80,6 +80,7 @@ pub fn request(ai: &str, payload: &Value, pids: impl FnOnce() -> Vec<u32>) -> Op
         pids: pids(),
         session: text("session_id").into(),
         tool: text("tool_name").into(),
+        call: signal::call(text("tool_name"), input),
         input: line,
         // Codex keeps no rule from its hook's answer: Always would only allow it this once.
         always: matches!(ai, "claude" | "grok") && !rule_suggestions(payload).is_empty(),

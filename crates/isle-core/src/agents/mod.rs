@@ -102,6 +102,8 @@ pub struct Request {
     pub always: bool,
     /// The hook's parent processes (see `Event::pids`).
     pub pids: Vec<u32>,
+    /// Which call of its session it is (see signal.rs `call`); isled's alone.
+    pub call: u64,
 }
 
 impl Request {

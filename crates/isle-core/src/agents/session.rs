@@ -16,6 +16,10 @@ const MAX_STEPS: usize = 12;
 const MAX_HELPERS: usize = 16;
 const MAX_TASKS: usize = 200;
 const MAX_ACCOUNT: usize = 40;
+const MAX_ASKS: usize = 8;
+/// Tools called together start within this (ms); one called later means what was asked before is over: a tool
+/// the user denied says nothing more.
+const TOGETHER: u64 = 1000;
 /// A session with nothing going on goes after this (ms).
 pub const IDLE_FOR: u64 = 30 * 60 * 1000;
 /// One at work but silent this long lost its agent, or word of its end never came (ms).
@@ -97,12 +101,17 @@ pub struct Session {
     pub since: u64,
     pub why: String,
     pub compacting: bool,
+    /// Whether it waits for the user's answer.
+    pub waiting: bool,
     pub steps: VecDeque<Step>,
     pub helpers: Vec<Helper>,
     pub done: u16,
     pub total: u16,
     #[serde(skip)]
     tasks: Vec<(String, bool)>,
+    /// What it waits on the user for: the call, the subagent that asks and since when.
+    #[serde(skip)]
+    asks: Vec<(u64, String, u64)>,
     /// What was over before word of its start came.
     #[serde(skip)]
     early: VecDeque<String>,
@@ -170,10 +179,23 @@ impl Sessions {
         if !from.project.is_empty() && from.helper.is_empty() {
             session.project.clone_from(&from.project);
         }
+        session.asked(&from.helper, &signal, when);
         session.take(&from.helper, signal, when);
         let mut shown = session.clone();
         shown.seen = before.seen;
         fresh || shown != before
+    }
+
+    /// The user answered `call` on the island: it goes on, though the tool may take long to be done.
+    pub fn answered(&mut self, provider: &str, session: &str, call: u64) -> bool {
+        let mut list = self.list.iter_mut();
+        let Some(session) = list.find(|s| s.provider == provider && s.session == session) else {
+            return false;
+        };
+        let waited = session.waiting;
+        session.asks.retain(|(asked, ..)| *asked != call);
+        session.waiting = !session.asks.is_empty();
+        session.waiting != waited
     }
 
     /// The agent's process is gone, whatever its hooks said.
@@ -205,11 +227,13 @@ impl Session {
             since: now,
             why: String::new(),
             compacting: false,
+            waiting: false,
             steps: VecDeque::new(),
             helpers: Vec::new(),
             done: 0,
             total: 0,
             tasks: Vec::new(),
+            asks: Vec::new(),
             early: VecDeque::new(),
             seen: now,
         }
@@ -239,6 +263,36 @@ impl Session {
         if phase != Phase::Failed {
             self.why.clear();
         }
+    }
+
+    /// Keeps whether it waits for the user.
+    fn asked(&mut self, helper: &str, signal: &Signal, now: u64) {
+        match signal {
+            Signal::Asked { call } => {
+                if self.asks.len() < MAX_ASKS {
+                    self.asks.push((*call, helper.to_owned(), now));
+                }
+            }
+            Signal::ToolDone { call, .. } => {
+                if let Some(at) = self.asks.iter().position(|(asked, ..)| asked == call) {
+                    self.asks.remove(at);
+                }
+            }
+            Signal::Tool { .. } => self
+                .asks
+                .retain(|(_, by, at)| by != helper || now < at + TOGETHER),
+            Signal::HelperDone { id } => self.asks.retain(|(_, by, _)| by != id),
+            Signal::Prompted
+            | Signal::Stopped { background: false }
+            | Signal::Failed { .. }
+            | Signal::Interrupted
+                if helper.is_empty() =>
+            {
+                self.asks.retain(|(.., at)| now < *at);
+            }
+            _ => {}
+        }
+        self.waiting = !self.asks.is_empty();
     }
 
     fn take(&mut self, helper: &str, signal: Signal, now: u64) {
@@ -323,7 +377,7 @@ impl Session {
                 self.helpers.clear();
                 self.enter(Phase::Idle, now);
             }
-            Signal::Ended => {}
+            Signal::Asked { .. } | Signal::Ended => {}
         }
     }
 
@@ -593,6 +647,57 @@ mod tests {
         assert_eq!(origin.account.chars().count(), MAX_ACCOUNT);
         assert!(origin.project.starts_with("a x") && origin.project.chars().count() == MAX_PROJECT);
         assert_eq!((origin.pids.len(), origin.pids[0]), (MAX_PIDS, 2));
+    }
+
+    #[test]
+    fn one_waits_until_its_ask_is_over() {
+        let mut all = Sessions::default();
+        let waiting = |all: &Sessions| all.list()[0].waiting;
+        let asked = |call| Signal::Asked { call };
+        let done = |call| Signal::ToolDone {
+            id: "t".into(),
+            failed: false,
+            call,
+        };
+        let tool = || Signal::Tool {
+            id: "n".into(),
+            label: "Running ls".into(),
+        };
+        let at = |helper, at| Origin {
+            at,
+            ..from("a", helper)
+        };
+        all.apply(&at("", 10), Signal::Prompted, 10);
+        // Asked, and done in the terminal; another tool that ends meanwhile changes nothing.
+        assert!(all.apply(&at("", 20), asked(1), 20) && waiting(&all));
+        assert_eq!(all.list()[0].phase, Phase::Working);
+        all.apply(&at("", 30), done(2), 30);
+        assert!(waiting(&all));
+        assert!(all.apply(&at("", 40), done(1), 40) && !waiting(&all));
+        // Two at once; answered on the island one by one.
+        all.apply(&at("", 50), asked(1), 50);
+        all.apply(&at("h", 51), asked(2), 51);
+        assert!(!all.answered("claude", "a", 1) && waiting(&all));
+        assert!(all.answered("claude", "a", 2) && !waiting(&all));
+        assert!(!all.answered("claude", "b", 2));
+        // Denied: its next tool says so, one called along with it does not, nor another agent's.
+        all.apply(&at("", 60), asked(3), 60);
+        all.apply(&at("", 61), tool(), 61);
+        all.apply(&at("h", 9000), tool(), 9000);
+        assert!(waiting(&all));
+        all.apply(&at("", 9001), tool(), 9001);
+        assert!(!waiting(&all));
+        // The turn over, however it ended.
+        for end in [
+            Signal::Interrupted,
+            Signal::Stopped { background: false },
+            Signal::Prompted,
+        ] {
+            all.apply(&at("", 9100), asked(4), 9100);
+            assert!(waiting(&all));
+            all.apply(&at("", 9200), end, 9200);
+            assert!(!waiting(&all));
+        }
     }
 
     #[test]

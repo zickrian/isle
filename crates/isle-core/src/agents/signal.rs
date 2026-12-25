@@ -30,6 +30,10 @@ pub enum Signal {
         failed: bool,
         call: u64,
     },
+    /// It waits for the user to answer `call`, on the island or in its terminal.
+    Asked {
+        call: u64,
+    },
     Helper {
         id: String,
         name: String,
@@ -190,6 +194,9 @@ pub fn read(payload: &Value) -> Option<Signal> {
         "PreToolUse" => Signal::Tool {
             id: id("tool_use_id"),
             label: label(tool, &payload["tool_input"]),
+        },
+        "PermissionRequest" => Signal::Asked {
+            call: call(tool, &payload["tool_input"]),
         },
         "PostToolUse" => Signal::ToolDone {
             id: id("tool_use_id"),

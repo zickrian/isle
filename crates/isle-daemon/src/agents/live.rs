@@ -137,6 +137,13 @@ impl Live {
         }
     }
 
+    /// The user answered what `session` asked in `call` on the island.
+    pub fn answered(&self, provider: &str, session: &str, call: u64) {
+        if self.state().sessions.answered(provider, session, call) {
+            self.changed.notify_one();
+        }
+    }
+
     /// Has the session go when process `pid` ends: an agent killed says nothing.
     fn watch(self: &Arc<Self>, state: &mut State, from: &Origin, pid: u32) {
         let same =
