@@ -95,14 +95,11 @@ impl CalendarService {
     ) -> fdo::Result<u64> {
         let id = {
             let mut calendar = self.calendar();
-            let id = calendar
-                .add_parsed(date, parsed)
-                .map_err(|error| invalid_event(error, date))?;
-            if send.is_some() {
-                calendar.set_send(id, send);
+            let waits = send.is_some();
+            let id = add_kept(&mut calendar, date, parsed, send, &today())?;
+            if waits {
                 self.waiting.notify_one();
             }
-            calendar.forget_old(&today());
             id
         };
         self.changed(emitter).await?;
@@ -189,6 +186,28 @@ impl CalendarService {
         self.keep(date, parsed, send, emitter).await?;
         Ok(String::new())
     }
+}
+
+/// Adds an event to Isle's own, and forgets the old ones; an error when that takes the new one too, rather than an
+/// id of nothing.
+fn add_kept(
+    calendar: &mut Calendar,
+    date: &str,
+    parsed: Parsed,
+    send: Option<Send>,
+    today: &str,
+) -> fdo::Result<u64> {
+    let id = calendar
+        .add_parsed(date, parsed)
+        .map_err(|error| invalid_event(error, date))?;
+    calendar.set_send(id, send);
+    calendar.forget_old(today);
+    if !calendar.events().iter().any(|event| event.id == id) {
+        return Err(fdo::Error::InvalidArgs(format!(
+            "`{date}` is too long ago to keep an event"
+        )));
+    }
+    Ok(id)
 }
 
 /// Why an event's details were turned down, in isled's words.
@@ -694,11 +713,21 @@ fn validate_removal(object: &str) -> zbus::Result<()> {
         .replace("\n\t", "");
     let mut starts = 0;
     let mut ends = 0;
+    // The parts the line is in, innermost last: only the event's own properties say it repeats (its time zone's
+    // rules for summer time have an RRULE too).
+    let mut parts: Vec<String> = Vec::new();
     for line in unfolded.lines() {
-        let property = line.split([':', ';']).next().unwrap_or("");
-        if REPEATS
-            .iter()
-            .any(|name| property.eq_ignore_ascii_case(name))
+        let (name, value) = line.split_once(':').unwrap_or((line, ""));
+        let property = name.split(';').next().unwrap_or_default();
+        if property.eq_ignore_ascii_case("BEGIN") {
+            parts.push(value.trim().to_ascii_uppercase());
+        } else if property.eq_ignore_ascii_case("END") {
+            parts.pop();
+        }
+        if parts.last().is_some_and(|part| part == "VEVENT")
+            && REPEATS
+                .iter()
+                .any(|name| property.eq_ignore_ascii_case(name))
         {
             return Err(zbus::Error::Failure(
                 "delete a repeating event in your calendar app".into(),
@@ -890,6 +919,26 @@ mod tests {
             let repeating = single.replace("UID:test", &format!("UID:test\r\n{property}"));
             assert!(validate_removal(&repeating).is_err());
         }
+        // Its time zone changes to summer time every year; the event is once.
+        let zoned = format!(
+            "BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nBEGIN:DAYLIGHT\r\nRRULE:FREQ=YEARLY\r\n\
+             END:DAYLIGHT\r\nEND:VTIMEZONE\r\n{single}END:VCALENDAR\r\n"
+        );
+        assert!(validate_removal(&zoned).is_ok());
+        let repeating = zoned.replace("UID:test", "UID:test\r\nRRULE:FREQ=DAILY");
+        assert!(validate_removal(&repeating).is_err());
+    }
+
+    #[test]
+    fn an_event_too_old_to_keep_is_an_error() {
+        let mut calendar = Calendar::default();
+        let mut add = |date| {
+            let parsed = parse("Lunch 12:30").unwrap();
+            add_kept(&mut calendar, date, parsed, None, "2026-12-25")
+        };
+        assert!(add("2026-12-24").is_ok());
+        assert!(add("2016-12-24").is_err());
+        assert_eq!(calendar.events().len(), 1);
     }
 
     fn event(text: &str) -> String {

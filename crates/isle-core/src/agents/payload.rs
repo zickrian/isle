@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -392,8 +392,16 @@ pub fn read_on(path: &Path, read: &mut u64) -> Option<String> {
         return None;
     }
     file.seek(SeekFrom::Start(*read)).ok()?;
+    let mut file = BufReader::new(file);
     let mut bytes = Vec::new();
-    file.take(TRANSCRIPT_TAIL).read_to_end(&mut bytes).ok()?;
+    file.by_ref()
+        .take(TRANSCRIPT_TAIL)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    // A line longer than that (a big file read) is taken to its end, or it would never be passed.
+    if !bytes.contains(&b'\n') {
+        file.read_until(b'\n', &mut bytes).ok()?;
+    }
     let whole = bytes.iter().rposition(|&b| b == b'\n')? + 1;
     bytes.truncate(whole);
     *read += whole as u64;
@@ -457,6 +465,23 @@ mod tests {
         );
         assert!(payload_of(Some("claude"), &none, || b"not json".to_vec()).is_none());
         assert_eq!(read_payload(&b"abc"[..]), b"abc");
+    }
+
+    #[test]
+    fn a_very_long_line_is_read_past() {
+        let dir = scratch("long-line");
+        let path = dir.join("transcript.jsonl");
+        let long = "x".repeat(TRANSCRIPT_TAIL as usize + 10);
+        std::fs::write(&path, &long).unwrap();
+        let mut read = 0;
+        // Not all written yet.
+        assert!(read_on(&path, &mut read).is_none());
+        assert_eq!(read, 0);
+        let result = r#"{"type": "tool_result", "tool_use_id": "toolu_1"}"#;
+        std::fs::write(&path, format!("{long}\n{result}\n")).unwrap();
+        assert_eq!(read_on(&path, &mut read).unwrap().len(), long.len() + 1);
+        assert!(has_result(&read_on(&path, &mut read).unwrap(), "toolu_1"));
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

@@ -993,13 +993,14 @@ impl Watcher {
         if self.downloading_art.as_ref() == Some(&url) {
             self.downloading_art = None;
         }
+        // Read before the expired go: after the longest wait, this one's own has.
+        let times = self.failed_art.get(&url).map_or(0, |(_, times)| *times) + 1;
         // Expired entries go here, which keeps the map from growing.
         self.failed_art
             .retain(|_, (failed, _)| failed.elapsed() < ART_RETRY);
         if ok {
             self.failed_art.remove(&url);
         } else {
-            let times = self.failed_art.get(&url).map_or(0, |(_, times)| *times) + 1;
             self.failed_art.insert(url, (Instant::now(), times));
             // Publishing again then starts the download anew, if that song is still the one shown.
             let events = self.events.clone();

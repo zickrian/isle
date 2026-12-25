@@ -130,8 +130,8 @@ read only for now).
 `DESCRIPTION`, in that order, for the first `https://` link to Google Meet
 (`meet.google.com`), Zoom (`zoom.us` or `*.zoom.us`, `/j/`, `/my/` or `/w/`),
 Microsoft Teams (`teams.microsoft.com/l/meetup-join/` or `/meet/`,
-`teams.live.com`) or Webex (`*.webex.com`). Answers are kept for six hours (at
-most 256 events). Without EDS (not installed, masked or not answering within
+`teams.live.com`) or Webex (`*.webex.com`). Links found are kept for six hours
+(at most 256 events). Without EDS (not installed, masked or not answering within
 five seconds) it is `""`; empty or over-long ids are refused with
 `InvalidArgs`.
 

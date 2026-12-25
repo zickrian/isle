@@ -403,7 +403,11 @@ impl ClipboardService {
                 )));
             }
         }
-        Ok(self.changed(&emitter).await?)
+        // Unpinned, it is one of the unpinned again, of which only so many are kept.
+        let unreferenced = self.history.prune();
+        self.changed(&emitter).await?;
+        self.clips.remove(&unreferenced);
+        Ok(())
     }
 
     /// Removes one item, and its image files if nothing else uses them.

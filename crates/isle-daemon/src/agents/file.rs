@@ -33,12 +33,27 @@ pub fn backup_once(path: &Path) -> io::Result<()> {
     fs::copy(path, backup).map(drop)
 }
 
+/// The file `path` leads to through its links, there or not yet.
+fn followed(path: &Path) -> io::Result<PathBuf> {
+    match fs::canonicalize(path) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        found => return found,
+    }
+    // Links that go round were an error of their own above, so this ends.
+    let mut target = path.to_path_buf();
+    while let Ok(next) = fs::read_link(&target) {
+        target = target.with_file_name(next);
+    }
+    Ok(target)
+}
+
 /// Replaces the file with `text` all at once. A link is followed, so a dotfile kept elsewhere stays one.
 pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
-    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    if let Some(dir) = target.parent() {
+    // Its own folder only: where a link leads may be a disk not there now, which is no place to make one.
+    if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
+    let target = followed(path)?;
     let mode = fs::metadata(&target).map_or(0o600, |meta| meta.permissions().mode() & 0o7777);
     let temp = sibling(&target, ".isle-tmp");
     let _ = fs::remove_file(&temp);
@@ -69,6 +84,22 @@ pub mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_link_to_nothing_stays_a_link() {
+        let dir = scratch("dangling");
+        let link = dir.join("settings.json");
+        std::os::unix::fs::symlink("dotfiles/settings.json", &link).unwrap();
+        // The folder it leads to isn't there: nothing is written, the link stays.
+        assert!(write_atomic(&link, "new").is_err());
+        assert!(link.is_symlink());
+        fs::create_dir(dir.join("dotfiles")).unwrap();
+        write_atomic(&link, "new").unwrap();
+        assert!(link.is_symlink());
+        let real = dir.join("dotfiles/settings.json");
+        assert_eq!(fs::read_to_string(real).unwrap(), "new");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

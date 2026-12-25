@@ -21,6 +21,7 @@ const CREDIT_NAME: usize = 20;
 
 #[derive(Deserialize)]
 struct Search {
+    code: Option<i64>,
     result: Option<Found>,
 }
 
@@ -47,6 +48,7 @@ struct Artist {
 
 #[derive(Deserialize)]
 struct Answer {
+    code: Option<i64>,
     /// "Pure music": a song without words.
     nolyric: Option<bool>,
     lrc: Option<Words>,
@@ -74,6 +76,7 @@ pub(super) fn lookup(
             ("limit", "10"),
         ],
     )?;
+    accepted("search/get", search.code)?;
     let songs = search.result.map(|found| found.songs).unwrap_or_default();
     let Some(song) = pick(&songs, title, artist, query.length_s) else {
         return Ok(None);
@@ -83,7 +86,17 @@ pub(super) fn lookup(
         "song/lyric",
         &[("id", &id), ("lv", "-1"), ("kv", "-1"), ("tv", "-1")],
     )?;
+    accepted("song/lyric", answer.code)?;
     Ok(read(&answer))
+}
+
+/// An error when NetEase's own `code` turns the request down (too many of them, say), its HTTP status 200 all the
+/// same: that is not a song without lyrics.
+fn accepted(endpoint: &str, code: Option<i64>) -> Result<(), String> {
+    match code {
+        None | Some(200) => Ok(()),
+        Some(code) => Err(format!("NetEase {endpoint} answered code {code}")),
+    }
 }
 
 /// GETs `{API}/{endpoint}` and reads at most [`MAX_ANSWER`] of its JSON.
@@ -245,10 +258,14 @@ mod tests {
         .unwrap();
         assert_eq!(search.result.unwrap().songs[0].id, 7);
         let none: Search = serde_json::from_str(r#"{"result":{},"code":200}"#).unwrap();
-        assert!(none.result.unwrap().songs.is_empty());
+        assert!(none.result.as_ref().unwrap().songs.is_empty());
+        assert!(accepted("search/get", none.code).is_ok());
+        // Turned down: an error, never "no lyrics".
+        let other: Search = serde_json::from_str(r#"{"code":-460,"msg":"Cheating"}"#).unwrap();
+        assert!(accepted("search/get", other.code).is_err());
         // What a changed API might send instead of songs: read as none, not as an error.
-        let other: Result<Search, _> = serde_json::from_str(r#"{"code":-460,"msg":"Cheating"}"#);
-        assert!(other.unwrap().result.is_none());
+        let other: Search = serde_json::from_str("{}").unwrap();
+        assert!(accepted("search/get", other.code).is_ok() && other.result.is_none());
     }
 
     #[test]

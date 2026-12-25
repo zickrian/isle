@@ -369,6 +369,8 @@ fn best_match(results: Vec<Record>, length_s: f64, artist: &str, strict: bool) -
         .into_iter()
         .filter(has_lyrics)
         .filter(|record| !strict || fits(record))
+        // Of equals, `max_by_key` takes the last; the service lists its best first.
+        .rev()
         .max_by_key(score)
 }
 
@@ -437,6 +439,16 @@ mod tests {
         ];
         let best = best_match(results, 216.0, "Lumen Coast", false).unwrap();
         assert_eq!(best.artist_name.as_deref(), Some("Lumen Coast"));
+    }
+
+    #[test]
+    fn of_equals_the_first_is_picked() {
+        let results = vec![
+            record("Lumen Coast", Some(216.0), true),
+            record("Lumen Coast", Some(217.0), true),
+        ];
+        let best = best_match(results, 216.0, "Lumen Coast", false).unwrap();
+        assert_eq!(best.duration, Some(216.0));
     }
 
     #[test]

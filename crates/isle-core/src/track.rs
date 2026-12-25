@@ -36,9 +36,8 @@ pub fn search_terms(title: &str, artist: &str) -> (String, String) {
 
     // "Song ft. Someone": the featured artist is rarely part of the stored title.
     for marker in [" ft. ", " feat. ", " ft ", " feat "] {
-        let index = title.to_lowercase().find(marker);
-        // Lowercasing can change byte lengths outside ASCII; only cut on a boundary.
-        if let Some(index) = index.filter(|&i| title.is_char_boundary(i)) {
+        // Only ASCII is lowered: the rest can change length ("İ"), and the index would be another place's.
+        if let Some(index) = title.to_ascii_lowercase().find(marker) {
             title.truncate(index);
         }
     }
@@ -107,6 +106,14 @@ mod tests {
         assert_eq!(
             search_terms("Paper Sky", "Lumen Coast"),
             ("Paper Sky".into(), "Lumen Coast".into())
+        );
+    }
+
+    #[test]
+    fn featured_artists_go_after_letters_that_lowercase_longer() {
+        assert_eq!(
+            search_terms("İİ İstanbul ft. Someone", "A").0,
+            "İİ İstanbul"
         );
     }
 

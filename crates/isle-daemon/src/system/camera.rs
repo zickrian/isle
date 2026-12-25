@@ -22,6 +22,9 @@ struct Camera {
     path: PathBuf,
     /// Handles currently held on it.
     open: usize,
+    /// `open` came from [`holders`], which counts a handle shared by several processes once for each, though it
+    /// closes once.
+    counted: bool,
 }
 
 /// Keeps `camera_in_use` up to date for as long as isled runs.
@@ -39,6 +42,9 @@ pub async fn watch(iface: InterfaceRef<SystemService>) -> anyhow::Result<()> {
     // may be a stale "in use" that needs clearing.
     let mut published = iface.get().await.state.camera_in_use;
     let mut settle_at = (in_use(&cameras) != published).then(|| Instant::now() + SETTLE);
+
+    // A count that may be too high is taken again once things settle.
+    let mut recount = false;
 
     let mut events = inotify.into_event_stream([0u8; 1024])?;
     loop {
@@ -66,17 +72,22 @@ pub async fn watch(iface: InterfaceRef<SystemService>) -> anyhow::Result<()> {
                         camera.open += 1;
                     } else if event.mask.intersects(EventMask::CLOSE_WRITE | EventMask::CLOSE_NOWRITE) {
                         camera.open = camera.open.saturating_sub(1);
+                        camera.counted &= camera.open > 0;
+                        recount |= camera.counted;
                     } else if event.mask.contains(EventMask::IGNORED) {
                         // The device went away; its watch is gone with it.
                         cameras.remove(&event.wd);
                     }
                 }
-                if in_use(&cameras) != published {
+                if recount || in_use(&cameras) != published {
                     settle_at = Some(Instant::now() + SETTLE);
                 }
             }
             () = sleep_until(settle_at.unwrap_or_else(Instant::now)), if settle_at.is_some() => {
                 settle_at = None;
+                if std::mem::take(&mut recount) {
+                    count_holders(&mut cameras).await;
+                }
                 let in_use = in_use(&cameras);
                 if in_use != published {
                     published = in_use;
@@ -100,6 +111,11 @@ async fn rescan(watches: &mut Watches, cameras: &mut HashMap<WatchDescriptor, Ca
     for path in camera_paths() {
         add_camera(watches, cameras, path);
     }
+    count_holders(cameras).await;
+}
+
+/// Counts every camera's handles afresh.
+async fn count_holders(cameras: &mut HashMap<WatchDescriptor, Camera>) {
     // Every process's handles are looked at: file work, off the runtime's thread.
     let devices: Vec<PathBuf> = cameras.values().map(|camera| camera.path.clone()).collect();
     let open = tokio::task::spawn_blocking(move || holders(&devices))
@@ -107,6 +123,7 @@ async fn rescan(watches: &mut Watches, cameras: &mut HashMap<WatchDescriptor, Ca
         .unwrap_or_default();
     for camera in cameras.values_mut() {
         camera.open = open.get(&camera.path).copied().unwrap_or(0);
+        camera.counted = camera.open > 0;
     }
 }
 
@@ -137,16 +154,19 @@ fn add_camera(
         // Adding a node that is already watched returns its existing
         // descriptor; keep the count it has.
         Ok(descriptor) => {
-            cameras
-                .entry(descriptor)
-                .or_insert(Camera { path, open: 0 });
+            cameras.entry(descriptor).or_insert(Camera {
+                path,
+                open: 0,
+                counted: false,
+            });
         }
         Err(err) => debug!("cannot watch {}: {err}", path.display()),
     }
 }
 
 /// Open handles on each of `devices` from our own processes' `/proc/*/fd` (others' are unreadable),
-/// in one pass. Only used when inotify counts are not trustworthy: at start-up and after lost events.
+/// in one pass. Only used when inotify counts are not trustworthy: at start-up, after lost events, and as one
+/// counted here closes with others left.
 fn holders(devices: &[PathBuf]) -> HashMap<PathBuf, usize> {
     let mut open = HashMap::new();
     let Ok(processes) = fs::read_dir("/proc") else {

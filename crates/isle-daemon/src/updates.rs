@@ -32,6 +32,14 @@ struct Checked {
     by: String,
 }
 
+impl Checked {
+    /// Whether the last look still counts: this Isle's, and not from a clock that was ahead then (none would be
+    /// due until that time came).
+    fn stands(&self, now: i64) -> bool {
+        self.by == env!("CARGO_PKG_VERSION") && self.at_ms <= now
+    }
+}
+
 /// The Updates1 D-Bus object: the switch from Settings and the newer version found.
 pub struct UpdatesService {
     enabled: bool,
@@ -72,7 +80,7 @@ impl UpdatesService {
 pub async fn run(iface: InterfaceRef<UpdatesService>, wake: Arc<Notify>) {
     let mut store: Store<Checked> = Store::new("updates");
     let mut checked = store.load();
-    if checked.by != env!("CARGO_PKG_VERSION") {
+    if !checked.stands(now_ms()) {
         checked.at_ms = 0;
     }
     loop {
@@ -155,6 +163,19 @@ mod tests {
             THIS_SYSTEM.package("1.8.0"),
             format!("isle-1.8.0-{}-linux.tar.gz", std::env::consts::ARCH)
         );
+    }
+
+    #[test]
+    fn a_look_from_the_future_or_an_older_isle_is_done_again() {
+        let looked = |by: &str, at_ms| Checked {
+            at_ms,
+            latest: String::new(),
+            by: by.into(),
+        };
+        let this = env!("CARGO_PKG_VERSION");
+        assert!(looked(this, 10).stands(10));
+        assert!(!looked(this, 11).stands(10));
+        assert!(!looked("0.1.0", 10).stands(10));
     }
 
     /// One real HTTPS request through isled's own agent (its TLS too):

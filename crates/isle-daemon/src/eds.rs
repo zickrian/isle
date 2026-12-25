@@ -175,6 +175,14 @@ pub async fn create_event(
         Ok(opened) => opened,
         Err(err) => return Created::No(err),
     };
+    let mut hold = Hold {
+        bus,
+        path: &path,
+        name: &name,
+        source,
+        sent: false,
+        held: true,
+    };
     let (path, name) = (path.as_str(), name.as_str());
     let created = match timed(bus.call_method(Some(name), path, Some(CALENDAR), "Open", &())).await
     {
@@ -189,6 +197,7 @@ pub async fn create_event(
         }
         Ok(_) => {
             sending();
+            hold.sent = true;
             let objects = (vec![ical], 0u32);
             let create =
                 bus.call_method(Some(name), path, Some(CALENDAR), "CreateObjects", &objects);
@@ -201,8 +210,40 @@ pub async fn create_event(
             }
         }
     };
+    hold.held = false;
     close_calendar(bus, path, name, source).await;
     created
+}
+
+/// `create_event`'s hold on its calendar, let go of even when time runs out on the adding midway.
+struct Hold<'a> {
+    bus: &'a Connection,
+    path: &'a str,
+    name: &'a str,
+    source: &'a str,
+    /// The event was handed over: its answer may still be on its way.
+    sent: bool,
+    held: bool,
+}
+
+impl Drop for Hold<'_> {
+    fn drop(&mut self) {
+        if !self.held {
+            return;
+        }
+        let bus = self.bus.clone();
+        let [path, name, source] = [self.path, self.name, self.source].map(str::to_owned);
+        // An event on its way to the server is not cut short.
+        let wait = if self.sent {
+            CREATE_TIMEOUT
+        } else {
+            Duration::ZERO
+        };
+        tokio::spawn(async move {
+            tokio::time::sleep(wait).await;
+            close_calendar(&bus, &path, &name, &source).await;
+        });
+    }
 }
 
 /// Takes event `uid` out of calendar `source`, if it is there: one sent while it was deleted in Isle.
@@ -239,7 +280,7 @@ pub async fn change_event(
     let calendar = Some(CALENDAR);
     let result = async {
         timed(bus.call_method(Some(name), path, calendar, "Open", &())).await?;
-        if !flag(bus, name, path, "Writable").await? {
+        if !settled_writable(bus, name, path).await? {
             return Err(zbus::Error::Failure("this calendar is read only".into()));
         }
         let object: String =
@@ -307,6 +348,18 @@ async fn flag(bus: &Connection, name: &str, path: &str, property: &str) -> zbus:
         timed(bus.call_method(Some(name), path, properties, "Get", &(CALENDAR, property))).await?;
     let value: OwnedValue = reply.body().deserialize()?;
     Ok(bool::try_from(&*value)?)
+}
+
+/// Whether the calendar just opened at `path` takes changes: read only is believed only once it has held for
+/// `SETTLE_TRIES`.
+async fn settled_writable(bus: &Connection, name: &str, path: &str) -> zbus::Result<bool> {
+    for _ in 0..SETTLE_TRIES {
+        if flag(bus, name, path, "Writable").await? {
+            return Ok(true);
+        }
+        tokio::time::sleep(SETTLE_STEP).await;
+    }
+    Ok(false)
 }
 
 /// The desktop's calendars a new event can go to, to choose from, by account and name: read only ones
@@ -387,13 +440,7 @@ async fn writable(bus: &Connection, target: &Target) -> bool {
         );
         answer = None;
         if reachable(target).await && timed(open).await.is_ok() {
-            for _ in 0..SETTLE_TRIES {
-                answer = flag(bus, &name, &path, "Writable").await.ok();
-                if answer != Some(false) {
-                    break;
-                }
-                tokio::time::sleep(SETTLE_STEP).await;
-            }
+            answer = settled_writable(bus, &name, &path).await.ok();
         }
     }
     close_calendar(bus, &path, &name, uid).await;

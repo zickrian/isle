@@ -6,6 +6,12 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Calendar**: events in time zones with daylight saving can be deleted, and "from 7 to 9pm" reads as the evening.
+- **Services**: fixes to lyrics, covers, usage cards, network, camera and Bluetooth states, agent alerts and hooks,
+  clipboard unpinning, update checks and Pomodoro rounds.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a

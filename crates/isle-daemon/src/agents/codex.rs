@@ -62,8 +62,10 @@ pub fn install(path: &Path, isled: &str, command: &str) -> anyhow::Result<()> {
 
 /// Takes Isle's hooks and `notify` out; whether there were any.
 pub fn remove(path: &Path) -> anyhow::Result<bool> {
-    let hooks = json_hooks::remove(&hooks_path(), &SPEC)?;
-    let notify = remove_notify(path)?;
+    // Both, whatever the first says: a mistake in one file leaves nothing of Isle's in the other.
+    let hooks = json_hooks::remove(&hooks_path(), &SPEC);
+    let notify = remove_notify(path);
+    let (hooks, notify) = (hooks?, notify?);
     Ok(hooks || notify)
 }
 

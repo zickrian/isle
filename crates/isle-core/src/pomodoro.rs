@@ -243,6 +243,10 @@ impl Pomodoro {
         if phase == Phase::Idle {
             self.stop();
         } else {
+            // The long break ended the round, cut short or not.
+            if phase == Phase::Focus && self.phase == Phase::LongBreak {
+                self.completed_sessions = 0;
+            }
             self.enter(phase, now, true);
         }
     }
@@ -457,6 +461,20 @@ mod tests {
         // The next focus session uses the new length.
         timer.start_phase(Phase::Focus, 0);
         assert_eq!(timer.view(0).duration_ms, 50 * MINUTE_MS);
+    }
+
+    #[test]
+    fn focus_started_from_a_long_break_begins_a_new_round() {
+        let mut timer = quick();
+        timer.start(0);
+        let mut now = 0;
+        while timer.view(now).phase != Phase::LongBreak {
+            now = timer.deadline().unwrap();
+            timer.tick(now);
+        }
+        assert!(timer.view(now).completed_sessions > 0);
+        timer.start_phase(Phase::Focus, now);
+        assert_eq!(timer.view(now).completed_sessions, 0);
     }
 
     #[test]
