@@ -18,7 +18,7 @@ import * as Cava from './cava.js';
 import {listener} from './cavaCore.js';
 import * as Playback from './playback.js';
 import * as Theme from './theme.js';
-import {agentOf, closed, nextGone, planUsed, ringPlans, said, tasksDone} from './agentRules.js';
+import {agentOf, closed, foremost, nextGone, planUsed, ringPlans, said, tasksDone} from './agentRules.js';
 import {AgentSide} from './agentMarks.js';
 import {closedCount, countTotal, spentNow, timedParts, titleRoom} from './taskRules.js';
 import {TaskStore, today} from './taskStore.js';
@@ -222,8 +222,14 @@ export const CompactView = GObject.registerClass({
         // Each side's padding is its gap to the centre; `_fit` makes both as wide as the wider side. A sign sits
         // centred in a square as big as the cover at the island's end, so a round one is concentric with it.
         this._left = new St.Bin({style_class: 'isle-compact-slot isle-compact-start', x_expand: false, y_align: Clutter.ActorAlign.CENTER});
-        this._lead = new St.Bin({x_expand: true, x_align: Clutter.ActorAlign.START, y_align: Clutter.ActorAlign.CENTER});
-        this._left.child = this._lead;
+        this._lead = new St.Bin({x_expand: false, y_align: Clutter.ActorAlign.CENTER});
+        // What goes with the first activity, beside it while an agent has the right side: a song's bars, the timer's time.
+        this._beside = new St.Bin({x_expand: false, y_align: Clutter.ActorAlign.CENTER, visible: false});
+        this._start = new St.BoxLayout({style_class: 'isle-compact-trail', x_expand: true, x_align: Clutter.ActorAlign.START,
+            y_align: Clutter.ActorAlign.CENTER});
+        this._start.add_child(this._lead);
+        this._start.add_child(this._beside);
+        this._left.child = this._start;
         // The timer: a ring running down with its phase, the time left opposite it, or the privacy dots.
         this._ring = new Ring({size: 20, lineWidth: 2.5, hand: true});
         this._art = new Art({size: 24, radius: 6});
@@ -430,7 +436,7 @@ export const CompactView = GObject.registerClass({
 
     /** The theme changed (the island asks, see its `refreshTheme`): the timer's colours follow it. */
     syncTheme() {
-        this._agentsKey = null;
+        this._agentsKey = this._agentsDrawn = null;
         this._syncAgents();
         this._refresh();
     }
@@ -587,7 +593,12 @@ export const CompactView = GObject.registerClass({
         setWidth(this._lead, lead);
         // The dots alone sit in the end's square, as a sign would.
         this._trail.x_align = right ? Clutter.ActorAlign.END : Clutter.ActorAlign.CENTER;
-        const leftSide = this._lead.visible ? lead : 0;
+        let leftSide = this._lead.visible ? lead : 0;
+        if (this._beside.visible) {
+            const width = widthOf(this._beside.child);
+            setWidth(this._beside, width);
+            leftSide += between + width;
+        }
         // Both sides as wide as the wider, so the time is in the island's middle.
         const side = Math.max(leftSide, rightSide);
         // Only the second and third activities cross the gap, each into a round capsule as wide as the pill is tall,
@@ -888,6 +899,8 @@ export const CompactView = GObject.registerClass({
         // Left: the activity's sign, else the agents', else the unread dot.
         let left = {recording: this._recordingDot, call: this._callSign, task: this._trackStart, music: this._art, timer: this._ring}[primary] ?? null;
         const agents = !activities.length && this._agents.length > 0;
+        // Beside an activity, one agent: the right side's last sign, at the island's end.
+        const beside = activities.length && !this._assistantBusy && !this._isServiceDown ? foremost(this._agents) : null;
         if (agents)
             left = this._agentsLeft;
         if (!left && this._unseen)
@@ -916,6 +929,17 @@ export const CompactView = GObject.registerClass({
             right = [this._micOff, ...right.filter(sign => sign !== own)];
         if (primary === 'call' && !right.length)
             right = [this._callTime];
+        // What goes with the activity moves to its side, so both hold as much; the timed task's time stays by its title's
+        // other end.
+        let paired = null;
+        if (beside) {
+            if (own && primary !== 'task') {
+                paired = own;
+                right = right.filter(sign => sign !== own);
+            }
+            right = [...right.filter(sign => sign !== this._callTime).slice(0, this._rightSlots.length - 1), this._agentsRight];
+        }
+        this._drawAgents(beside, right.length > 1);
         if (this._assistantBusy)
             right = [this._assistant];
         this._assistant.alive = right[0] === this._assistant;
@@ -942,6 +966,8 @@ export const CompactView = GObject.registerClass({
         this._putIn(this._secondary, secondary);
         this._putIn(this._tertiary, tertiary);
         // Out of the slots they leave first: a sign may move from one to the next.
+        if (this._beside.child && this._beside.child !== paired)
+            this._beside.child = null;
         this._rightSlots.forEach((slot, at) => {
             if (slot.child && slot.child !== right[at])
                 slot.child = null;
@@ -959,6 +985,9 @@ export const CompactView = GObject.registerClass({
             // Hidden when empty: then it is not measured (see `_fit`).
             slot.visible = Boolean(sign);
         });
+        if (this._beside.child !== paired)
+            this._swap(this._beside, paired);
+        this._beside.visible = Boolean(paired);
         this._tickCall();
         // Paused: the bars rest, dimmed, and the timer's ring, all of it. Eased only to a change: each refresh ran two
         // 200 ms eases to nothing.
@@ -1125,7 +1154,7 @@ export const CompactView = GObject.registerClass({
         ring.accessible_name = `${Format.phaseName(pomodoro.phase)}, ${Format.duration(remaining)} left${pomodoro.running ? '' : ', paused'}`;
         // To the second, rounded up: "0:01" in the last one. Its figures are all as wide, so only another length
         // (10:00 to 9:59) is measured again.
-        const shown = this._right.child === this._minutes;
+        const shown = [this._right, this._beside].some(slot => slot.child === this._minutes);
         const left = Format.duration(Math.ceil(remaining / 1000) * 1000);
         if (this._countdown.text !== left) {
             const length = this._countdown.text.length;
@@ -1278,15 +1307,30 @@ export const CompactView = GObject.registerClass({
             return false;
         this._agentsKey = key;
         this._agents = agents;
-        const [first, second] = agents;
-        if (first) {
-            const words = agent => said(agent, fills === 'usage' ? agent.rings : []);
+        return true;
+    }
+
+    /** Draws the agents' sides: two agents a side each, or one's logo and its marks; or, on the right beside an activity,
+     * `beside` alone, `tight` with only its first mark. */
+    _drawAgents(beside, tight) {
+        const key = JSON.stringify([this._agentsKey, beside, tight]);
+        if (key === this._agentsDrawn)
+            return;
+        this._agentsDrawn = key;
+        const style = this._settings.get_string('agent-marks');
+        const usage = this._settings.get_string('agent-ring') === 'usage';
+        const words = agent => said(agent, usage ? agent.rings : []);
+        const [first, second] = this._agents;
+        if (beside) {
+            const one = tight && style !== 'numbers' ? {marks: beside.marks.slice(0, 1), count: 1} : beside;
+            this._agentsRight.update({logo: beside, rings: beside.rings, sessions: one, style});
+            this._agentsRight.accessible_name = words(beside);
+        } else if (first) {
             this._agentsLeft.update({logo: first, rings: first.rings, sessions: second ? first : null, style});
             this._agentsRight.update({logo: second, rings: second?.rings, sessions: second ?? first, style});
             this._agentsLeft.accessible_name = words(first);
             this._agentsRight.accessible_name = second ? words(second) : '';
         }
-        return true;
     }
 
     /** The tile with how many tasks are left, to go in place of the song's bars; null with the count off

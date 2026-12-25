@@ -110,6 +110,12 @@ export function closed(sessions, seen, now, numbers = false) {
         });
 }
 
+/** Of `closed`'s agents, the one to show where there is room for one: the one that needs the user, else the first at work. */
+export function foremost(agents) {
+    const place = ({marks: [{state}]}) => ORDER.indexOf(state === 'asking' ? 'waiting' : state);
+    return agents.reduce((most, agent) => (most && place(most) <= place(agent) ? most : agent), null);
+}
+
 /** When `closed` may next say less with no news (ms): one that is over goes by itself; null if none will. */
 export function nextGone(sessions, seen, now) {
     const over = sorted(sessions).filter(session => ['failed', 'done'].includes(session.state) && told(session, seen, now));

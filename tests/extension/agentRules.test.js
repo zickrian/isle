@@ -152,3 +152,14 @@ test('the ring is of the account picked, or one for each', () => {
         [{of: 'claude:pro', share: 0.4}, {of: 'claude', share: 0.9}]);
     assert.equal(said, 'Claude Code (pro), 1 session, working, 40% of the plan used, 90% of the usual account’s plan used');
 });
+
+test('beside an activity goes the agent that needs the user, else the first at work', () => {
+    const agent = (provider, state) => ({provider, marks: [{state}]});
+    const first = (...states) => Agents.foremost(states.map((state, at) => agent(at ? 'codex' : 'claude', state)))?.provider;
+    assert.equal(first('working', 'asking'), 'codex');
+    assert.equal(first('working', 'waiting'), 'codex');
+    assert.equal(first('done', 'working'), 'codex');
+    assert.equal(first('working', 'working'), 'claude');
+    assert.equal(first('asking', 'waiting'), 'claude');
+    assert.equal(Agents.foremost([]), null);
+});

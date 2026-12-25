@@ -406,9 +406,13 @@ with the wheel or touchpad and never show a scrollbar.
   three dots on the left and the total on the right. "99+" past 99, nothing with none left. Both sides hold something or neither
   does, each as wide as the wider, so the clock stays in the middle. With music alone, the total takes the place of the song's
   bars, over the dots of up to three lists, in a tile of the cover's size and corners, so both sides look alike; a click there opens Reminders.
-- *The AI agents at work* (GNOME; Settings → AI Agents → Live sessions, on by default), beside the clock while
-  nothing else has a side, over the unread dot and the tasks left. One agent: its logo in a ring on the left and a mark for
+- *The AI agents at work* (GNOME; Settings → AI Agents → Live sessions, on by default), beside the clock,
+  over the unread dot and the tasks left. With nothing else on the island, one agent: its logo in a ring on the left and a mark for
   each of its sessions on the right. Two: a side each, the logo outside; of more, those with the session that matters most.
+  Beside an activity (a recording, a call, music, the timer, a timed task) one agent stays, at the island's right end: the one that
+  needs the user, else the first at work. What goes with the activity moves to its own side (the cover and its bars, the ring and the
+  time left, the phone and the call's length), so both sides hold as much; other activities' signs and a muted microphone come before the
+  agent, two at most, and then it has one mark. Only the assistant at work, or isled down, takes its place.
   Each of the user's accounts is an agent of its own, with the account's first letter beside the logo. Neither side
   is wider than the other, so the clock stays in the middle.
   - A mark tells its state by its shape as well as its colour: a green ring that fills with the session's list of tasks (with no

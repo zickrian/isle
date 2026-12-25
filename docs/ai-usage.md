@@ -62,7 +62,7 @@ terminal alone. **Plan in the ring** picks one account's plan for it, or draws a
 beside the agent, which never waits for them, in Claude Code 2.1.335 or later and Codex 0.177 or later; an older one, or
 one whose version Isle can't tell, keeps only those above. Codex asks once more to trust the new ones.
 
-They show beside the closed island's clock, a dot each: blue at work, green when done, red when an error stopped it; an
+They show beside the closed island's clock, also while music, a call or the timer shows (then the one agent that needs you most), a dot each: blue at work, green when done, red when an error stopped it; an
 amber "?" when it asks you something, and "!" when it waits for your OK. The Agents page (GNOME) calls each by its title,
 as its agent keeps it, else by its project, and says the model it runs on, with a ring that fills with its tasks, or turns with no list. Below what it is
 doing, the numbers: its tasks, and how much of each of your plan's limits is used, the most used of which is the ring
