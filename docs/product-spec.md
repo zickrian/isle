@@ -416,7 +416,8 @@ with the wheel or touchpad and never show a scrollbar.
     the user, a green tick when it is done, a red cross when an error stopped it. The most pressing first: waiting,
     failed, working, done. Past three sessions, the first one's mark and how many there are. A tick or a cross goes once
     seen (the Agents page opened, or the agent's window in front), or after 5 minutes. A session at rest has none.
-  - *Sessions when closed* (`agent-marks`): a mark each (default); how many, amber when they wait; or a plain dot each.
+  - *Sessions when closed* (`agent-marks`): a mark each (default); how many, amber when they wait; or a plain dot each,
+    blue at work so that it is not taken for done.
   - *Ring when closed* (`agent-ring`): how much of the plan is used, of its fullest limit, amber and red from the
     Usage page's own marks (default; no ring while AI usage is off or not read yet); the tasks done, of all its sessions
     at work; or none.
@@ -1371,19 +1372,21 @@ and Isle connects by itself once the file changes.
 A question, a plan or an edit has a card (GNOME; 480 px, 540 px with something to read) in the alert's place, its light
 round it: the agent's logo, the project, "asks", "has a plan", "wants to edit" or "wants to write", and on the right
 "1 of 2", "Edits will still ask" or "+2 −1". Nothing on it takes a press in its first half second, and what does not fit scrolls (300 px).
-A question: its text, a numbered row for each choice (click, or its digit), what the choice looks like beside them when the
+A question ("asks · pick any" when it takes several answers): its text, a numbered row for each choice (click, or its digit), what the choice looks like beside them when the
 agent gives a preview, a field for other words, and **Next** or **Send**; one question with one answer and no preview is sent by the
 press itself. A plan: its text, headings and lists told apart, **Ask for changes** (a field, then **Send**) and **Approve**. An
-edit: its path (from the project's folder), its lines numbered, those that go red with −, those that come green with +, then **Deny**, **Always** and **Allow**. Approve, Always
+edit: its path (from the project's folder), its lines numbered, those that go red with −, those that come green with +, then **Deny**, **Always** and **Allow**. Under an edit, "Always keeps: ‹rule›". Approve, Always
 and Allow are off until the end has been on screen ("Read to the end to approve"). On the left, **In terminal** goes to the agent's window, or **Later**
 puts the card away; a question or plan then still waits, in the terminal and on the Agents page, with what was picked and typed kept, and the
-first answer counts. With Do Not Disturb, or the agent's window in front, no card comes. Settings → Alerts → AI Agents → Questions and plans (on by default) turns
+first answer counts. With Do Not Disturb, or the agent's window in front, no card comes.
+Tab and the arrows go round the card's buttons; what is typed scrolls past 110 px; and while the card has the keyboard, every other alert waits
+behind it (volume and the like are let pass), so that no key meant for it answers another or reaches a window. Settings → Alerts → AI Agents → Questions and plans (on by default) turns
 questions and plans off; an edit that can't be shown whole asks as below.
 
 A permission comes as an alert that stays until answered: the bot (46 px)
 with an amber "!" badge, "‹project› needs permission", the agent's name,
 the command or file in a code line, and Deny, Allow and (Claude Code)
-Always, the last a white pill. Pressed, the badge turns into a green tick
+Always, the last a white pill, with what it would keep under the line ("Always keeps: ‹rule›"). Pressed, the badge turns into a green tick
 and the bot hops ("Allowed", "Always allowed here"), or a red cross and a
 shake ("Denied"), and the alert goes 0.85 s later. Hovering it never opens
 the island. Put away unanswered, with the agent's window in front (then or

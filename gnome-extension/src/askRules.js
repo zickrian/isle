@@ -81,24 +81,30 @@ export function planBlocks(text, most = 120) {
         else
             blocks.push({kind, text: line, ...more});
     };
-    const lines = text.replace(/\s+$/, '').split('\n');
-    let code = false;
-    for (const [at, line] of lines.entries()) {
+    const lines = text.trimEnd().split('\n');
+    let code = null; // the marks that end it
+    for (const [at, raw] of lines.entries()) {
+        const line = raw.trimEnd();
         if (blocks.length >= most) {
             for (let row = at; row < lines.length; row += ROWS)
                 blocks.push({kind: 'code', text: lines.slice(row, row + ROWS).join('\n')});
             break;
         }
-        if (/^\s*(```|~~~)/.test(line)) {
-            code = !code;
+        const [, marks, after] = /^\s*(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+        // What ends code has nothing after it, and a line with marks on both sides is text.
+        if (marks && (code ? !after && marks.startsWith(code) : !after.includes('`'))) {
+            code = code ? null : marks;
             // Between two pieces of code, or after one: the next text starts anew.
             blocks.push({kind: 'end'});
+            // A word there is the code's language; more is for the reader to see.
+            if (!/^\s*[\w+#.-]*$/.test(after))
+                add('code', line);
             continue;
         }
-        const heading = !code && /^#{1,6}\s+(.*\S)/.exec(line);
-        const item = !code && /^(\s*)([-*+]|\d{1,4}[.)])\s+(.*\S)/.exec(line);
+        const heading = !code && /^#{1,6}\s+(\S.*)/.exec(line);
+        const item = !code && /^(\s*)([-*+]|\d{1,4}[.)])\s+(\S.*)/.exec(line);
         if (code)
-            add('code', line);
+            add('code', raw);
         else if (heading)
             add('heading', heading[1]);
         else if (item)
@@ -123,6 +129,11 @@ export function changeLines({from, lines}) {
         }
         return {kind, number, sign: {added: '+', removed: '−'}[kind] ?? ' ', text};
     });
+}
+
+/** What Always would keep, as the agent words it. */
+export function alwaysKeeps(rule) {
+    return `Always keeps: ${rule}`;
 }
 
 /** How much an edit changes, in a few words. */

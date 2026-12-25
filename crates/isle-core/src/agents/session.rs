@@ -149,11 +149,7 @@ impl Sessions {
         }
         let at = self.list.iter().position(|s| same(&s.provider, &s.session));
         if signal == Signal::Ended && from.helper.is_empty() {
-            if self.ended.len() == MAX_SESSIONS {
-                self.ended.pop_front();
-            }
-            self.ended
-                .push_back((from.provider.clone(), from.session.clone(), when));
+            self.over(&from.provider, &from.session, when);
             return at.map(|at| self.list.remove(at)).is_some();
         }
         let fresh = at.is_none();
@@ -187,22 +183,39 @@ impl Sessions {
     }
 
     /// The user answered `call` on the island: it goes on, though the tool may take long to be done.
-    pub fn answered(&mut self, provider: &str, session: &str, call: u64) -> bool {
+    pub fn answered(&mut self, provider: &str, session: &str, helper: &str, call: u64) -> bool {
         let mut list = self.list.iter_mut();
         let Some(session) = list.find(|s| s.provider == provider && s.session == session) else {
             return false;
         };
         let waited = session.waiting;
-        session.asks.retain(|(asked, ..)| *asked != call);
+        session.answered(helper, call);
         session.waiting = !session.asks.is_empty();
         session.waiting != waited
     }
 
+    /// A step of `session` from up to `when`, told late, does not bring it back.
+    fn over(&mut self, provider: &str, session: &str, when: u64) {
+        if self.ended.len() == MAX_SESSIONS {
+            self.ended.pop_front();
+        }
+        self.ended
+            .push_back((provider.to_owned(), session.to_owned(), when));
+    }
+
     /// The agent's process is gone, whatever its hooks said.
-    pub fn gone(&mut self, provider: &str, session: &str) -> bool {
+    pub fn gone(&mut self, provider: &str, session: &str, now: u64) -> bool {
+        self.over(provider, session, now);
         let had = self.list.len();
         self.list
             .retain(|s| s.provider != provider || s.session != session);
+        self.list.len() != had
+    }
+
+    /// Drops `provider`'s sessions; whether it had any.
+    pub fn forget(&mut self, provider: &str) -> bool {
+        let had = self.list.len();
+        self.list.retain(|s| s.provider != provider);
         self.list.len() != had
     }
 
@@ -265,6 +278,14 @@ impl Session {
         }
     }
 
+    /// Of two calls alike, the first asked is the first answered.
+    fn answered(&mut self, helper: &str, call: u64) {
+        let its = |(asked, by, _): &(u64, String, u64)| *asked == call && by == helper;
+        if let Some(at) = self.asks.iter().position(its) {
+            self.asks.remove(at);
+        }
+    }
+
     /// Keeps whether it waits for the user.
     fn asked(&mut self, helper: &str, signal: &Signal, now: u64) {
         match signal {
@@ -273,10 +294,8 @@ impl Session {
                     self.asks.push((*call, helper.to_owned(), now));
                 }
             }
-            Signal::ToolDone { call, .. } => {
-                if let Some(at) = self.asks.iter().position(|(asked, ..)| asked == call) {
-                    self.asks.remove(at);
-                }
+            Signal::ToolDone { call, .. } | Signal::Answered { call } => {
+                self.answered(helper, *call);
             }
             Signal::Tool { .. } => self
                 .asks
@@ -377,7 +396,7 @@ impl Session {
                 self.helpers.clear();
                 self.enter(Phase::Idle, now);
             }
-            Signal::Asked { .. } | Signal::Ended => {}
+            Signal::Asked { .. } | Signal::Answered { .. } | Signal::Ended => {}
         }
     }
 
@@ -677,9 +696,10 @@ mod tests {
         // Two at once; answered on the island one by one.
         all.apply(&at("", 50), asked(1), 50);
         all.apply(&at("h", 51), asked(2), 51);
-        assert!(!all.answered("claude", "a", 1) && waiting(&all));
-        assert!(all.answered("claude", "a", 2) && !waiting(&all));
-        assert!(!all.answered("claude", "b", 2));
+        assert!(!all.answered("claude", "a", "", 1) && waiting(&all));
+        assert!(!all.answered("claude", "a", "", 2) && waiting(&all));
+        assert!(all.answered("claude", "a", "h", 2) && !waiting(&all));
+        assert!(!all.answered("claude", "b", "h", 2));
         // Denied: its next tool says so, one called along with it does not, nor another agent's.
         all.apply(&at("", 60), asked(3), 60);
         all.apply(&at("", 61), tool(), 61);
@@ -709,7 +729,29 @@ mod tests {
         assert_eq!(all.sweep(IDLE_FOR), (true, Some(SILENT_FOR)));
         assert_eq!(all.list()[0].session, "busy");
         assert!(!all.sweep(SILENT_FOR - 1).0);
-        assert!(all.gone("claude", "busy"));
-        assert!(!all.gone("claude", "busy"));
+        assert!(all.gone("claude", "busy", 100));
+        assert!(!all.gone("claude", "busy", 100));
+        // What it said last comes late: it stays gone, unless it starts anew.
+        let late = |at| Origin {
+            at,
+            ..from("busy", "")
+        };
+        assert!(!all.apply(&late(90), Signal::Prompted, 110) && all.list().is_empty());
+        assert!(all.apply(&late(120), Signal::Started, 120));
+    }
+
+    #[test]
+    fn answered_in_the_terminal_one_at_a_time() {
+        let mut all = Sessions::default();
+        let at = |at| Origin {
+            at,
+            ..from("a", "")
+        };
+        all.apply(&at(1), Signal::Asked { call: 7 }, 1);
+        all.apply(&at(2), Signal::Asked { call: 7 }, 2);
+        all.apply(&at(3), Signal::Answered { call: 7 }, 3);
+        assert!(all.list()[0].waiting);
+        all.apply(&at(4), Signal::Answered { call: 7 }, 4);
+        assert!(!all.list()[0].waiting);
     }
 }

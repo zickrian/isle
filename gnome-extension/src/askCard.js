@@ -12,7 +12,7 @@ import {agentLogo} from './agentMarks.js';
 import {appName} from './agentRules.js';
 import * as Rules from './askRules.js';
 import {VERTICAL, px} from './compat.js';
-import {label, pillButton, wrapLines} from './widgets.js';
+import {label, pillButton, walkByKeys, wrapLines} from './widgets.js';
 
 /** The card's width, wider with something to read; how tall what scrolls in it gets (CSS px). */
 const WIDTH = 480;
@@ -44,6 +44,7 @@ class AskCard extends St.BoxLayout {
         this._question.cards ??= new Set();
         this._question.cards.add(this);
         this._sources = new Set();
+        walkByKeys(this);
         this.connect('destroy', () => {
             this._question.cards.delete(this);
             this._sources.forEach(id => GLib.source_remove(id));
@@ -85,7 +86,7 @@ class AskCard extends St.BoxLayout {
     /** Draws it anew: another question, or a plan's note in its place. */
     _draw() {
         this.destroy_all_children();
-        this._choices = this._scroll = this._field = this._send = null;
+        this._choices = this._scroll = this._field = this._send = this._showRead = null;
         // What just came takes no press meant for what was there.
         this._shownAt = GLib.get_monotonic_time() / 1000;
         ({plan: () => this._drawPlan(), change: () => this._drawChange()}[this._question.ask.kind] ?? (() => this._drawQuestion()))();
@@ -142,9 +143,9 @@ class AskCard extends St.BoxLayout {
 
     _drawQuestion() {
         const {ask, draft} = this._question;
-        const {text, choices} = this._asked;
+        const {text, choices, many} = this._asked;
         const count = ask.questions.length;
-        this._head('asks', count > 1 ? `${draft.at + 1} of ${count}` : '');
+        this._head(many ? 'asks · pick any' : 'asks', count > 1 ? `${draft.at + 1} of ${count}` : '');
         this.add_child(this._scrolled(whole(text, 'isle-ask-title'), {style: `max-height: ${TITLE_HEIGHT}px;`}));
         const list = new St.BoxLayout({...VERTICAL, style_class: 'isle-ask-body', x_expand: true});
         this._choices = choices.map((choice, index) => this._choice(choice, index));
@@ -162,7 +163,7 @@ class AskCard extends St.BoxLayout {
             this.add_child(this._scrolled(list));
         }
         this._field = this._entry('Or type your own answer', draft.answers[draft.at].own ?? '', () => this._next());
-        this.add_child(this._field);
+        this.add_child(this._field._view);
         const last = draft.at === count - 1;
         [this._send] = this._foot([[last ? 'Send' : 'Next', () => this._next(), true]],
             draft.at > 0 ? ['Back', () => this._move(-1)] : null);
@@ -198,6 +199,15 @@ class AskCard extends St.BoxLayout {
             if (next !== height)
                 this.ask.resized();
             height = next;
+        }));
+        // Much of it scrolls, along with the cursor.
+        field._view = this._scrolled(field, {style: `max-height: ${TITLE_HEIGHT}px;`});
+        typed.connect('cursor-changed', () => this._soon(() => {
+            const {vadjustment} = field._view;
+            const {origin, size} = typed.get_cursor_rect();
+            const y = origin.y + typed.y;
+            const page = vadjustment.page_size;
+            vadjustment.value = Math.min(Math.max(vadjustment.value, y + size.height * 2 - page), Math.max(0, y - size.height));
         }));
         return field;
     }
@@ -273,7 +283,7 @@ class AskCard extends St.BoxLayout {
             this._head('has a plan');
             this.add_child(whole('What should change?', 'isle-ask-title'));
             this._field = this._entry('Your words go back to the agent', this._question.note ?? '', () => this._change());
-            this.add_child(this._field);
+            this.add_child(this._field._view);
             [this._send] = this._foot([['Send', () => this._change(), true]], ['Back', () => this._write(false)]);
             const typed = () => {
                 this._question.note = this._field.text;
@@ -296,7 +306,7 @@ class AskCard extends St.BoxLayout {
 
     _drawChange() {
         const {ask} = this._question;
-        const {path, always, change} = ask;
+        const {path, always, rule, change} = ask;
         const note = this._head(change.removed || change.from !== 1 ? 'wants to edit' : 'wants to write');
         this.add_child(whole(path, 'isle-ask-heading'));
         const lines = new St.BoxLayout({...VERTICAL, x_expand: true});
@@ -308,6 +318,8 @@ class AskCard extends St.BoxLayout {
             lines.add_child(row);
         }
         const scroll = this._reader(lines);
+        if (always)
+            this.add_child(whole(Rules.alwaysKeeps(rule), 'isle-ask-note'));
         const [...buttons] = this._foot([
             ...always ? [['Always', () => this._finish('always'), false]] : [],
             ['Allow', () => this._finish('allow'), true],
@@ -327,7 +339,7 @@ class AskCard extends St.BoxLayout {
     /** `buttons` take a press once the end of `scroll` has been on screen; `note` says `before`, then `after`. */
     _onceRead(scroll, buttons, note, before, after) {
         const adjustment = scroll.vadjustment;
-        const show = () => {
+        this._showRead = () => {
             const {read = false} = this._question;
             note.text = read ? after : before;
             note.show();
@@ -341,9 +353,10 @@ class AskCard extends St.BoxLayout {
             if (!scroll.mapped || !Rules.readWhole({value, page, upper}))
                 return;
             this._question.read = true;
-            show();
+            // On every display: read on one, it can be answered on any.
+            this._question.cards.forEach(card => card._showRead?.());
         };
-        show();
+        this._showRead();
         // Not while it is laid out: what it changes needs laying out again.
         adjustment.connect('changed', () => this._soon(look));
         adjustment.connect('notify::value', look);

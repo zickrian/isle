@@ -5,6 +5,7 @@ import GLib from 'gi://GLib';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 
 import {appName} from './agentRules.js';
+import {alwaysKeeps} from './askRules.js';
 import * as Format from './format.js';
 import * as Playback from './playback.js';
 import {shownText} from './notificationRules.js';
@@ -595,7 +596,7 @@ export function phoneReceived(names, onShown) {
     };
 }
 
-/** An AI agent asks to run something ({provider, project, tool, input, always}), shown by the assistant;
+/** An AI agent asks to run something ({provider, project, tool, input, always, rule}), shown by the assistant;
  * `answer(choice)` sends allow, deny or always back. */
 export function agentAsks(request, look, answer) {
     // Allow is the one to press; Always (Claude keeps a rule for next time) is offered, never pressed for you.
@@ -609,9 +610,9 @@ export function agentAsks(request, look, answer) {
         bot: {look, glyph: '!'},
         title: `${request.project || appName(request.provider)} needs permission`,
         // An edit asked here had a change that could not be shown whole: Allow would be blind to it.
-        subtitle: /^(Edit|Write)$/.test(request.tool) ? 'Its change can’t be shown here: see the terminal'
+        subtitle: /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(request.tool) ? 'Its change can’t be shown here: see the terminal'
             : request.project || request.account ? [appName(request.provider), request.account].filter(Boolean).join(' · ') : '',
-        code: toolLine(request.tool, request.input),
+        code: [toolLine(request.tool, request.input), request.always && alwaysKeeps(request.rule)].filter(Boolean).join('\n'),
         tone: 'warn',
         // Read as it is drawn: the theme may change while it shows.
         get glow() {

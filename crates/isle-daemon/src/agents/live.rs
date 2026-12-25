@@ -100,12 +100,24 @@ impl Live {
         self.state().on
     }
 
-    /// Off, nothing is kept.
+    /// Off, nothing is kept. On, the island hears of those there are: it may have only just come.
     pub fn set(&self, on: bool) {
         let mut state = self.state();
         state.on = on;
-        if !on && !state.sessions.list().is_empty() {
+        if state.sessions.list().is_empty() {
+            return;
+        }
+        if !on {
             state.sessions = Sessions::default();
+            state.tidy();
+        }
+        self.changed.notify_one();
+    }
+
+    /// `provider`'s hooks were taken out: nothing would tell how its sessions go on.
+    pub fn forget(&self, provider: &str) {
+        let mut state = self.state();
+        if state.sessions.forget(provider) {
             state.tidy();
             self.changed.notify_one();
         }
@@ -138,8 +150,12 @@ impl Live {
     }
 
     /// The user answered what `session` asked in `call` on the island.
-    pub fn answered(&self, provider: &str, session: &str, call: u64) {
-        if self.state().sessions.answered(provider, session, call) {
+    pub fn answered(&self, provider: &str, session: &str, helper: &str, call: u64) {
+        if self
+            .state()
+            .sessions
+            .answered(provider, session, helper, call)
+        {
             self.changed.notify_one();
         }
     }
@@ -184,7 +200,7 @@ impl Live {
         let mut state = self.state();
         let its = |w: &Watch| w.provider == provider && w.session == session && w.pid == pid;
         // Resumed in another process just now: that one is watched instead.
-        if state.watches.iter().any(its) && state.sessions.gone(provider, session) {
+        if state.watches.iter().any(its) && state.sessions.gone(provider, session, now()) {
             state.tidy();
             self.changed.notify_one();
         }
@@ -225,7 +241,7 @@ impl Live {
 
 /// Resolves when process `pid` ends, without looking again and again; an error if it can't be told, as for one
 /// already gone or in a container of its own.
-async fn ended(pid: u32) -> std::io::Result<()> {
+pub async fn ended(pid: u32) -> std::io::Result<()> {
     let pid = libc::pid_t::try_from(pid).map_err(std::io::Error::other)?;
     // SAFETY: takes two integers and returns a new descriptor (closed on exec), or -1.
     let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
@@ -274,6 +290,32 @@ mod tests {
         assert!(live.json().contains(r#""phase":"working""#));
         assert_eq!(live.state().watches.len(), 1);
         live.set(false);
+        assert_eq!(live.json(), "[]");
+        assert!(live.state().watches.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_island_back_hears_of_the_sessions_there_are() {
+        let live = on();
+        let told = async || {
+            tokio::time::timeout(Duration::from_millis(300), live.next_change())
+                .await
+                .is_ok()
+        };
+        assert!(!told().await);
+        live.take(sent("a", Signal::Prompted, None));
+        assert!(told().await && !told().await);
+        live.set(true);
+        assert!(told().await);
+    }
+
+    #[tokio::test]
+    async fn sessions_go_with_their_hooks() {
+        let live = on();
+        live.take(sent("a", Signal::Prompted, Some(std::process::id())));
+        live.forget("codex");
+        assert_ne!(live.json(), "[]");
+        live.forget("claude");
         assert_eq!(live.json(), "[]");
         assert!(live.state().watches.is_empty());
     }

@@ -147,10 +147,13 @@ impl Ai {
         match self {
             Ai::Claude => {
                 let command = claude::command(isled, "claude");
-                let spec = claude::spec(live);
-                let mut changed = claude::install(&self.config(), &command, spec)?;
+                // Asked once for all the accounts: one slow to say it holds this up once.
+                let found = live.then(claude::version).flatten();
+                let install =
+                    |path: &Path| claude::install(path, &command, claude::spec(live, found, path));
+                let mut changed = install(&self.config())?;
                 for path in others {
-                    changed |= claude::install(path, &command, spec).unwrap_or_else(|err| {
+                    changed |= install(path).unwrap_or_else(|err| {
                         warn!("could not add the hooks of another account: {err:#}");
                         false
                     });
@@ -172,7 +175,7 @@ impl Ai {
         match self {
             Ai::Claude => {
                 // Each on its own: one that can't be read keeps no other from being cleaned.
-                let files = std::iter::once(self.config()).chain(self.others());
+                let files = std::iter::once(self.config()).chain(claude::any_settings());
                 let done: Vec<_> = files.map(|path| claude::remove(&path)).collect();
                 done.into_iter().try_fold(false, |any, one| Ok(any | one?))
             }
@@ -238,6 +241,15 @@ fn refusal(ai: Ai, error: &str) -> String {
 
 /// The longest question or plan a hook sends.
 const MAX_ASKED: usize = 256 * 1024;
+/// The longest permission or event it sends, an edit's change in it: any program can send one.
+const MAX_SENT: usize = 1024 * 1024;
+
+fn read_sent<T: serde::de::DeserializeOwned>(json: &str) -> fdo::Result<T> {
+    if json.len() > MAX_SENT {
+        return Err(fdo::Error::InvalidArgs("too long".into()));
+    }
+    serde_json::from_str(json).map_err(|err| fdo::Error::InvalidArgs(err.to_string()))
+}
 
 /// What `isled --agent-hook` sends of a question or a plan: whose it is, the subagent's name if one asks, and the
 /// tool call as the agent made it.
@@ -335,7 +347,8 @@ impl AgentsService {
             Self::withdrawn(&emitter, &id).await.ok();
         }
         if !answer.is_empty() {
-            self.live.answered(&turn.provider, &turn.session, turn.call);
+            self.live
+                .answered(&turn.provider, &turn.session, &turn.helper, turn.call);
         }
         Ok(answer)
     }
@@ -408,6 +421,9 @@ impl AgentsService {
             .await
             .map_err(|err| fdo::Error::Failed(err.to_string()))?
         };
+        if !on && done.is_ok() {
+            self.live.forget(ai.id());
+        }
         if let Err(err) = self.agents_changed(&emitter).await {
             warn!("could not publish the AI alerts: {err}");
         }
@@ -459,8 +475,7 @@ impl AgentsService {
         json: &str,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> fdo::Result<()> {
-        let event: Event =
-            serde_json::from_str(json).map_err(|err| fdo::Error::InvalidArgs(err.to_string()))?;
+        let event: Event = read_sent(json)?;
         let event = event.checked().map_err(fdo::Error::InvalidArgs)?;
         let allowed = self
             .limiter
@@ -491,8 +506,7 @@ impl AgentsService {
         #[zbus(header)] header: zbus::message::Header<'_>,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> fdo::Result<String> {
-        let request: Request =
-            serde_json::from_str(json).map_err(|err| fdo::Error::InvalidArgs(err.to_string()))?;
+        let request: Request = read_sent(json)?;
         let mut request = request.checked().map_err(fdo::Error::InvalidArgs)?;
         let turn = Turn {
             provider: request.provider.clone(),

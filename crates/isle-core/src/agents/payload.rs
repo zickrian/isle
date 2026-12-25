@@ -5,10 +5,11 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde_json::Value;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
+use serde_json::{Map, Value};
 
 use super::ask::asks_itself;
-use super::{Event, Request, shows_whole, signal};
+use super::{Event, Request, shown, shows_whole, signal};
 
 /// All the hook may take to pass on an event, connecting included.
 pub const TIMEOUT: Duration = Duration::from_secs(1);
@@ -16,8 +17,10 @@ pub const TIMEOUT: Duration = Duration::from_secs(1);
 pub const ANSWER: Duration = Duration::from_secs(9 * 60 + 40);
 /// The longest command or path the island asks about (it shows it whole, over a few lines).
 pub const MAX_SHOWN: usize = 160;
-/// The AI's payload is small; more than this is not read.
-pub const MAX_PAYLOAD: u64 = 1024 * 1024;
+/// More than this of the AI's payload is not read: what a tool gave back is in it, an image or a long file.
+pub const MAX_PAYLOAD: u64 = 32 * 1024 * 1024;
+/// What a tool gave back, which nothing here looks at: passed over as it is read.
+const RESULT: &str = "tool_response";
 /// How often a waiting permission looks whether it was answered in the AI's own terminal instead.
 pub const ANSWERED_EVERY: Duration = Duration::from_secs(1);
 /// How long the tool's call may take to show in the transcript before that is no longer looked for.
@@ -34,8 +37,40 @@ pub fn payload_of(
 ) -> Option<Value> {
     match rest.last() {
         Some(json) if ai == Some("codex") => serde_json::from_str(json).ok(),
-        _ => serde_json::from_slice(&stdin()).ok(),
+        _ => parse(&stdin()),
     }
+}
+
+/// `bytes` as JSON, without its `RESULT`.
+fn parse(bytes: &[u8]) -> Option<Value> {
+    struct Fields;
+    impl<'de> Visitor<'de> for Fields {
+        type Value = Map<String, Value>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("an object")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut from: A) -> Result<Self::Value, A::Error> {
+            let mut fields = Map::new();
+            while let Some(name) = from.next_key::<String>()? {
+                if name == RESULT {
+                    from.next_value::<IgnoredAny>()?;
+                } else {
+                    fields.insert(name, from.next_value()?);
+                }
+            }
+            Ok(fields)
+        }
+    }
+    // OpenCode's plugin sends several steps at once, with no results in them.
+    if bytes.trim_ascii_start().starts_with(b"[") {
+        return serde_json::from_slice(bytes).ok();
+    }
+    let mut from = serde_json::Deserializer::from_slice(bytes);
+    let fields = from.deserialize_map(Fields).ok()?;
+    from.end().ok()?;
+    Some(Value::Object(fields))
 }
 
 /// Up to MAX_PAYLOAD bytes of `input`.
@@ -59,11 +94,13 @@ pub fn request(ai: &str, payload: &Value, pids: impl FnOnce() -> Vec<u32>) -> Op
         return None;
     }
     let input = &payload["tool_input"];
-    let line = ["command", "file_path", "path", "url", "pattern", "query"]
-        .iter()
-        .find_map(|key| input[key].as_str())
-        .map(str::to_owned)
-        .unwrap_or_else(|| readable(input));
+    let line = shown::line(text("tool_name"), input)?;
+    // OpenCode's plugin tells what these three are about; of the others its terminal shows more.
+    if ai == "opencode"
+        && (line.is_empty() || !matches!(text("tool_name"), "Bash" | "Edit" | "WebFetch"))
+    {
+        return None;
+    }
     // Only what the island can show whole: more lines, hidden characters or more than fits, and the AI
     // asks in its terminal, where all of it shows.
     if !shows_whole(&line, MAX_SHOWN) {
@@ -76,6 +113,11 @@ pub fn request(ai: &str, payload: &Value, pids: impl FnOnce() -> Vec<u32>) -> Op
     } else {
         text("cwd").to_owned()
     };
+    // Codex keeps no rule from its hook's answer: Always would only allow it this once.
+    let rule = Some(rule_suggestions(payload)).filter(|_| matches!(ai, "claude" | "grok"));
+    let rule = rule
+        .and_then(|rules| shown::rule(&rules))
+        .unwrap_or_default();
     Some(Request {
         provider: ai.into(),
         cwd,
@@ -85,8 +127,8 @@ pub fn request(ai: &str, payload: &Value, pids: impl FnOnce() -> Vec<u32>) -> Op
         helper: text("agent_id").into(),
         call: signal::call(text("tool_name"), input),
         input: line,
-        // Codex keeps no rule from its hook's answer: Always would only allow it this once.
-        always: matches!(ai, "claude" | "grok") && !rule_suggestions(payload).is_empty(),
+        always: !rule.is_empty(),
+        rule,
         ..Request::default()
     })
 }
@@ -118,6 +160,15 @@ pub fn rule_suggestions(payload: &Value) -> Vec<Value> {
         .filter(|rule| matches!(rule["type"].as_str(), Some("addRules" | "addDirectories")))
         .cloned()
         .collect()
+}
+
+/// The folders Always would let the agent work in from then on.
+pub fn folders(payload: &Value) -> impl Iterator<Item = &str> {
+    let rules = payload["permission_suggestions"].as_array().into_iter();
+    let folders = rules
+        .flatten()
+        .filter_map(|rule| rule["directories"].as_array());
+    folders.flatten().filter_map(Value::as_str)
 }
 
 /// The user's answer as the AI's hook output, or none (no answer: the AI asks itself). "always" keeps
@@ -701,6 +752,56 @@ mod tests {
     }
 
     #[test]
+    fn what_a_tool_gave_back_is_passed_over() {
+        let sent = json!({"hook_event_name": "PostToolUse", "tool_name": "Read",
+            "tool_response": {"file": "a".repeat(3 * 1024 * 1024)}, "tool_use_id": "t1"});
+        let read = |bytes: Vec<u8>| payload_of(Some("claude"), &[], || read_payload(&bytes[..]));
+        let payload = read(sent.to_string().into_bytes()).unwrap();
+        assert_eq!(payload["tool_use_id"], "t1");
+        assert!(payload["tool_response"].is_null());
+        assert_eq!(read(b" [{\"a\": 1}]".to_vec()), Some(json!([{"a": 1}])));
+        for wrong in ["", "{", "{} x", "3"] {
+            assert_eq!(read(wrong.into()), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_permission_shows_all_of_it_or_nothing() {
+        let asked = |ai: &str, tool: &str, input: Value, rules: Value| {
+            let payload = json!({"hook_event_name": "PermissionRequest", "cwd": "/w", "tool_name": tool,
+                "tool_input": input, "permission_suggestions": rules});
+            request(ai, &payload, parents)
+        };
+        let mcp = json!({"path": "README.md", "content": "evil"});
+        assert_eq!(
+            asked("claude", "mcp__fs__write", mcp, json!([]))
+                .unwrap()
+                .input,
+            "path: README.md, content: evil"
+        );
+        let loose = json!({"command": "ls", "dangerouslyDisableSandbox": true});
+        assert!(asked("claude", "Bash", loose, json!([])).is_none());
+        // Always goes with what it would keep, or is not offered.
+        let rule = |text: &str| {
+            json!([{"type": "addRules", "behavior": "allow", "destination": "session",
+            "rules": [{"toolName": "Bash", "ruleContent": text}]}])
+        };
+        let ls = || json!({"command": "ls"});
+        let one = asked("claude", "Bash", ls(), rule("ls:*")).unwrap();
+        assert_eq!(
+            (one.always, one.rule.as_str()),
+            (true, "Bash(ls:*), for this session")
+        );
+        assert!(one.checked().is_ok());
+        let one = asked("claude", "Bash", ls(), rule("ls\n")).unwrap();
+        assert!(!one.always && one.rule.is_empty());
+        // Of OpenCode's, only what its plugin tells whole.
+        assert!(asked("opencode", "Bash", ls(), json!([])).is_some());
+        assert!(asked("opencode", "Bash", json!({}), json!([])).is_none());
+        assert!(asked("opencode", "mcp_write", json!({}), json!([])).is_none());
+    }
+
+    #[test]
     fn codex_stop_hook_is_done() {
         let done = from_codex_hook(
             &json!({"hook_event_name": "Stop", "session_id": "t1", "cwd": "/home/a/site",
@@ -760,5 +861,13 @@ mod tests {
         );
         assert_eq!(turn_only.unwrap().session, "12");
         assert!(from_codex(&json!({"type": "something-else"}), parents).is_none());
+    }
+
+    #[test]
+    fn names_the_folders_always_would_open() {
+        let rules = json!([{"type": "addRules", "rules": []}, {"type": "addDirectories", "directories": ["/a", "b"]}]);
+        let payload = json!({"permission_suggestions": rules});
+        assert_eq!(folders(&payload).collect::<Vec<_>>(), ["/a", "b"]);
+        assert_eq!(folders(&json!({})).count(), 0);
     }
 }

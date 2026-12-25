@@ -160,14 +160,15 @@ pub fn hooked_in(text: Option<&str>, spec: &Spec) -> bool {
         .is_some_and(|settings| has_hooks(&settings, spec))
 }
 
-/// Isle's hooks carry its mark in the command, or in their arguments (exec form).
+/// Isle's hooks end in its mark, or have just that as their arguments (exec form); one of the user's that only
+/// mentions it is theirs.
 pub fn is_ours(hook: &Value, spec: &Spec) -> bool {
     let in_command = hook["command"]
         .as_str()
-        .is_some_and(|c| c.contains(spec.mark));
+        .is_some_and(|c| c.trim_end().ends_with(spec.mark));
     let in_args = hook["args"].as_array().is_some_and(|args| {
         let words: Vec<&str> = args.iter().filter_map(Value::as_str).collect();
-        words.join(" ").contains(spec.mark)
+        words.join(" ") == spec.mark
     });
     in_command || in_args
 }
@@ -409,6 +410,8 @@ mod tests {
             json!({"type": "command", "command": exe, "args": ["--agent-hook", "claude"], "timeout": 600})
         );
         assert!(is_ours(entry, &CLAUDE) && !is_ours(entry, &CODEX));
+        let theirs = json!({"type": "command", "command": "log 'ran --agent-hook claude' >> ~/a"});
+        assert!(!is_ours(&theirs, &CLAUDE));
         assert_eq!(program(entry), exe);
         assert!(!add_hooks(&mut settings, &hook, &CLAUDE).unwrap());
         // The same program moved to a shell's command line: pointed at it again.

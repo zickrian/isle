@@ -24,6 +24,8 @@ pub fn hooks_path() -> PathBuf {
     config_path().with_file_name("hooks.json")
 }
 
+const LIVE: Spec = isle_core::agents::hooks::CODEX_LIVE;
+
 /// Whether the installed Codex has hooks; unknown counts as yes (a current one).
 fn has_hooks() -> bool {
     version::of(Provider::Codex).is_none_or(|found| found >= HOOKS_SINCE)
@@ -31,9 +33,9 @@ fn has_hooks() -> bool {
 
 /// The hooks to put in: with each step of the sessions if `live`, in a Codex known to have them all.
 fn spec(live: bool) -> &'static Spec {
-    let knows = || version::of(Provider::Codex).is_some_and(|found| found >= LIVE_SINCE);
-    if live && knows() {
-        &isle_core::agents::hooks::CODEX_LIVE
+    let found = || version::of(Provider::Codex);
+    if live && json_hooks::knows(found(), LIVE_SINCE, &hooks_path(), &LIVE) {
+        &LIVE
     } else {
         &SPEC
     }

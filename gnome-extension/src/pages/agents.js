@@ -154,7 +154,7 @@ export const AgentsPage = GObject.registerClass({
     _drawList() {
         const picked = this._session && keyOf(this._session);
         const key = JSON.stringify([picked, this._sessions.map(session =>
-            [keyOf(session), session.account, session.project, session.state, session.done, session.total])]);
+            [keyOf(session), session.account, session.project, session.state, session.done, session.total, doing(session)])]);
         if (key === this._listKey)
             return;
         this._listKey = key;
@@ -188,6 +188,12 @@ export const AgentsPage = GObject.registerClass({
         if (session.account)
             content.add_child(label(session.account, 'isle-agent-note'));
         content.add_child(agentLogo(session.provider, 12));
+        // Reached with the keys past the edge, it comes on screen.
+        row.connect('key-focus-in', () => {
+            const {vadjustment} = this._scroll;
+            const {y1, y2} = row.get_allocation_box();
+            vadjustment.value = Math.max(y2 - vadjustment.page_size, Math.min(vadjustment.value, y1));
+        });
         row.connect('clicked', () => {
             this._picked = row._key;
             this._draw();

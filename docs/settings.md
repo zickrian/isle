@@ -288,9 +288,9 @@ Shown only for the agents found on this computer. See [AI agents](ai-usage.md#ai
 | Claude Code | Allow, deny or always allow from the island, and an alert when it is done | On |
 | Codex | Allow or deny from the island, and an alert when it is done | On |
 | Codex permission cards | Off, what Codex asks goes straight back to it, so it asks or approves by itself. Its alert when it is done stays | On |
-| Questions and plans | Answer Claude Code's questions and approve its plans from the island (GNOME) | On |
+| Questions and plans | Answer Claude Code's and OpenCode's questions and approve Claude Code's plans from the island (GNOME) | On |
 | Live sessions | What each session is doing, on the closed island and an Agents page (GNOME) | On |
-| Sessions when closed | A mark each, how many, or a dot each | A mark each |
+| Sessions when closed | A mark each, how many, or a dot each (blue at work, amber when it waits, green when done, red on an error) | A mark each |
 | Ring when closed | Round the agent's logo: the plan used, the tasks done, or no ring | Plan used |
 
 ## Assistant

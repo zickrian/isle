@@ -8,7 +8,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::hides;
+use super::hidden;
 
 const MAX_LINES: usize = 200;
 const MAX_LINE: usize = 400;
@@ -49,27 +49,50 @@ pub enum Found {
     Unread,
 }
 
-/// What Claude Code's `Edit` or `Write`, given `input`, would change, or the `diff` OpenCode sends of an edit; `at` looks
-/// at a path. `None` when it cannot be
+/// What Claude Code's `Edit` or `Write`, given `input`, would change; `at` looks at a path. `None` when it cannot be
 /// shown whole, or for another tool.
 pub fn of(tool: &str, input: &Value, at: impl FnOnce(&Path) -> Found) -> Option<Change> {
     let text = |key: &str| input[key].as_str();
     let path = Path::new(text("file_path")?);
     match tool {
-        "Edit" if input["diff"].is_string() => from_diff(text("diff")?),
         "Edit" => {
             let (old, new) = (text("old_string")?, text("new_string")?);
             let every = input["replace_all"] == true;
-            let first = match at(path) {
-                // Several places have no one line number.
-                Found::Text(file) if !every => line_of(&file, old),
-                _ => None,
+            let file = match at(path) {
+                Found::Text(file) => file,
+                // A new file.
+                Found::Nothing if old.is_empty() => return change(None, new, Some(1)),
+                _ => return None,
             };
-            // Nothing before: a new file, or text put in an empty one.
-            let old = Some(old).filter(|old| !old.is_empty());
+            if old.is_empty() {
+                return file.trim().is_empty().then(|| change(None, new, Some(1)))?;
+            }
+            // Read as Claude Code does: a Windows file's lines as any other's.
+            let file = file.replace("\r\n", "\n");
+            let mut found = file.match_indices(old).map(|(at, _)| at).peekable();
+            let first = found.next()?;
+            if every && found.peek().is_some() {
+                // Several places have no one line number; of a part of a line, the rest would go unsaid.
+                let whole = |at| {
+                    lines_at(&file, at, old, new).is_some_and(|(b, a, _)| b == old && a == new)
+                };
+                let all = std::iter::once(first).chain(found).all(whole);
+                return all.then(|| {
+                    Some(Change {
+                        every,
+                        ..change(Some(old), new, None)?
+                    })
+                })?;
+            }
+            // Claude Code itself refuses one of several.
+            if found.next().is_some() {
+                return None;
+            }
+            let (before, after, line) = lines_at(&file, first, old, new)?;
+            // Asked for every match, it changes any other that comes before it is allowed.
             Some(Change {
                 every,
-                ..change(old, new, first)?
+                ..change(Some(&before), &after, Some(line))?
             })
         }
         "Write" => {
@@ -87,7 +110,7 @@ pub fn of(tool: &str, input: &Value, at: impl FnOnce(&Path) -> Found) -> Option<
 /// Whether `line` can be shown as it is. One that ends in a carriage return is a Windows file's: the same to read.
 fn shows(line: &str) -> bool {
     let line = line.strip_suffix('\r').unwrap_or(line);
-    line.chars().count() <= MAX_LINE && !line.chars().any(|c| c != '\t' && hides(c))
+    line.chars().count() <= MAX_LINE && !line.split('\t').any(hidden)
 }
 
 impl Change {
@@ -152,7 +175,7 @@ fn change(old: Option<&str>, new: &str, first: Option<usize>) -> Option<Change> 
 }
 
 /// A unified diff of one file with one block of changes, whole: every line its header counts is there and no other.
-fn from_diff(diff: &str) -> Option<Change> {
+pub fn from_diff(diff: &str) -> Option<Change> {
     let at = diff.find("@@ ")?;
     let (head, block) = diff[at..].split_once('\n')?;
     let named = |mark| diff[..at].lines().filter(|l| l.starts_with(mark)).count();
@@ -195,14 +218,23 @@ fn from_diff(diff: &str) -> Option<Change> {
         .checked()
 }
 
-/// The number of the line where `part` starts in `file`; `None` unless it is there exactly once.
-fn line_of(file: &str, part: &str) -> Option<usize> {
-    let mut found = file.match_indices(part);
-    let (at, _) = found.next().filter(|_| !part.is_empty())?;
-    found
-        .next()
-        .is_none()
-        .then(|| file[..at].matches('\n').count() + 1)
+/// The whole lines `old`, at byte `at` of `file`, is in: as they are, as they would be with `new` in its place, and the
+/// first one's number.
+fn lines_at(file: &str, at: usize, old: &str, new: &str) -> Option<(String, String, usize)> {
+    let start = file[..at].rfind('\n').map_or(0, |n| n + 1);
+    let mut end = at + old.len();
+    // With nothing in its place, Claude Code takes the line's end too.
+    if new.is_empty() && !old.ends_with('\n') && file[end..].starts_with('\n') {
+        end += 1;
+    }
+    let stop = file[end..].find('\n').map_or(file.len(), |n| end + n);
+    let (head, tail) = (&file[start..at], &file[end..stop]);
+    let line = file[..start].matches('\n').count() + 1;
+    Some((
+        file.get(start..stop)?.to_owned(),
+        format!("{head}{new}{tail}"),
+        line,
+    ))
 }
 
 #[cfg(test)]
@@ -290,11 +322,29 @@ mod tests {
     }
 
     #[test]
-    fn a_line_is_numbered_only_when_there_is_no_doubt() {
-        assert_eq!(line_of("a\nb\nc", "b\nc"), Some(2));
-        assert_eq!(line_of("a\nb\nb", "b"), None);
-        assert_eq!(line_of("a", ""), None);
-        assert_eq!(line_of("a", "z"), None);
+    fn a_part_of_a_line_shows_the_whole_line() {
+        let edit = |file: &str, old: &str, new: &str| {
+            let input = json!({"file_path": "/a", "old_string": old, "new_string": new});
+            let change = of("Edit", &input, |_| Found::Text(file.into()))?;
+            let lines = change.lines.iter().filter(|line| line.kind != Kind::Same);
+            let lines: Vec<&str> = lines.map(|line| line.text.as_str()).collect();
+            Some((change.from.unwrap(), lines.join("|")))
+        };
+        let is = |line, text: &str| Some((line, text.to_owned()));
+        // What is left of the line once its comment mark goes is what will run.
+        assert_eq!(
+            edit("a\n# rm -rf /data\nb", "# ", "").map(|c| c.1),
+            is(0, "# rm -rf /data|rm -rf /data").map(|c| c.1)
+        );
+        assert_eq!(edit("let a = 1;", "1", "2"), is(1, "let a = 1;|let a = 2;"));
+        assert_eq!(edit("ab\ncd\nef", "b\nc", "X"), is(1, "ab|cd|aXd"));
+        // A line that goes takes its end with it.
+        assert_eq!(edit("a\ngone\nb", "gone", "").unwrap().1, "gone");
+        assert_eq!(edit("a\ngone", "gone", "").unwrap().1, "gone|");
+        assert_eq!(edit("ñ1\r\nñ2", "2", "3").unwrap().1, "ñ2|ñ3");
+        for (file, old) in [("a\nb\nb", "b"), ("a", "z")] {
+            assert_eq!(edit(file, old, "new"), None);
+        }
     }
 
     #[test]
@@ -314,24 +364,17 @@ mod tests {
             (one.from, one.added, one.removed, one.every),
             (Some(3), 1, 1, false)
         );
-        // Found twice, or in no file that can be read: no number, the change all the same.
-        assert_eq!(
-            of("Edit", &edit(json!({})), |_| file("x\nold\nx\nold"))
-                .unwrap()
-                .from,
-            None
-        );
-        assert_eq!(
-            of("Edit", &edit(json!({})), |_| Found::Unread)
-                .unwrap()
-                .from,
-            None
-        );
-        let all = of("Edit", &edit(json!({"replace_all": true})), |_| {
-            file("x\nold")
-        })
-        .unwrap();
+        // In no file that can be read, what is around it is not known.
+        assert!(of("Edit", &edit(json!({})), |_| Found::Unread).is_none());
+        let every = |text: &str| of("Edit", &edit(json!({"replace_all": true})), |_| file(text));
+        let all = every("x\nold\nx\nold").unwrap();
         assert_eq!((all.every, all.from), (true, None));
+        // One place alone has its number; a part of a line in several would hide the rest of each.
+        let one = every("0\nx\nold").unwrap();
+        assert_eq!((one.every, one.from), (true, Some(2)));
+        assert!(every("x\nold\nx\nolder").is_none());
+        // Text put in a file that has some: refused.
+        assert!(of("Edit", &edit(json!({"old_string": ""})), |_| file("a")).is_none());
         let new = of("Edit", &edit(json!({"old_string": ""})), |_| Found::Nothing).unwrap();
         assert_eq!((new.added, new.removed), (2, 0));
 
@@ -377,10 +420,7 @@ mod tests {
 
     #[test]
     fn a_diff_shows_whole_or_not_at_all() {
-        let of = |diff: &str| {
-            let input = json!({"file_path": "/p/a.txt", "diff": diff});
-            super::of("Edit", &input, |_| Found::Unread)
-        };
+        let of = |diff: &str| from_diff(diff);
         let head = "Index: /p/a.txt\n=====\n--- /p/a.txt\n+++ /p/a.txt\n";
         let one = of(&format!(
             "{head}@@ -3,3 +3,4 @@\n one\n-two\n+2\n+2b\n three\n"

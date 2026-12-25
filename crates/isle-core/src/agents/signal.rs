@@ -34,6 +34,10 @@ pub enum Signal {
     Asked {
         call: u64,
     },
+    /// The user answered `call` in the agent's terminal: it goes on.
+    Answered {
+        call: u64,
+    },
     Helper {
         id: String,
         name: String,
@@ -178,6 +182,11 @@ pub fn call(tool: &str, input: &Value) -> u64 {
     let mut hasher = DefaultHasher::new();
     tool.hash(&mut hasher);
     if !matches!(tool, "AskUserQuestion" | "ExitPlanMode") {
+        // Codex says why only as it asks, not when the call is done.
+        let mut input = input.clone();
+        if let Some(fields) = input.as_object_mut() {
+            fields.shift_remove("description");
+        }
         input.to_string().hash(&mut hasher);
     }
     hasher.finish()
@@ -196,6 +205,10 @@ pub fn read(payload: &Value) -> Option<Signal> {
             label: label(tool, &payload["tool_input"]),
         },
         "PermissionRequest" => Signal::Asked {
+            call: call(tool, &payload["tool_input"]),
+        },
+        // OpenCode's alone (see isled's opencode.js).
+        "PermissionReplied" => Signal::Answered {
             call: call(tool, &payload["tool_input"]),
         },
         "PostToolUse" => Signal::ToolDone {
@@ -220,7 +233,7 @@ pub fn read(payload: &Value) -> Option<Signal> {
         "Stop" => Signal::Stopped {
             background: payload["background_tasks"]
                 .as_array()
-                .is_some_and(|t| !t.is_empty()),
+                .is_some_and(|tasks| tasks.iter().any(is_work)),
         },
         "StopFailure" => Signal::Failed {
             why: short(payload["error"].as_str().unwrap_or_default(), MAX_NAME),
@@ -229,6 +242,12 @@ pub fn read(payload: &Value) -> Option<Signal> {
         "SessionEnd" => Signal::Ended,
         _ => return None,
     })
+}
+
+/// Whether a task left running is work of the agent's own: a command it left on (a server, a log it watches) may never
+/// end, and the agent is done with its turn.
+fn is_work(task: &Value) -> bool {
+    !matches!(task["type"].as_str(), Some("shell" | "monitor"))
 }
 
 fn progress(plan: &Value) -> Option<Signal> {
@@ -340,8 +359,22 @@ mod tests {
             Some(Signal::Stopped { background: false })
         );
         assert_eq!(
-            read(json!({"hook_event_name": "Stop", "background_tasks": [{"id": "1"}]})),
+            read(
+                json!({"hook_event_name": "Stop", "background_tasks": [{"id": "1", "type": "subagent"}]})
+            ),
             Some(Signal::Stopped { background: true })
+        );
+        // A server left running is no work of the agent's.
+        let left = json!([{"id": "1", "type": "shell"}, {"id": "2", "type": "monitor"}]);
+        assert_eq!(
+            read(json!({"hook_event_name": "Stop", "background_tasks": left})),
+            Some(Signal::Stopped { background: false })
+        );
+        // Codex says why as it asks alone.
+        let bash = |more: Value| call("Bash", &more);
+        assert_eq!(
+            bash(json!({"command": "ls", "description": "Test it?"})),
+            bash(json!({"command": "ls"}))
         );
         assert_eq!(
             read(

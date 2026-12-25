@@ -129,7 +129,10 @@ Codex's own logs on this computer, with no network at all.
   program or a page's site, never a command's arguments, a file's contents,
   an address or what a tool returned. isled keeps the sessions in memory
   only, for GNOME Shell alone, and forgets each as it ends. **Always** keeps only the rule the agent suggests
-  for that command or folder, never a change of its permission mode. Turning
+  for that command or folder, shown to you first, never a change of its
+  permission mode. A command that asks to run outside the agent's sandbox,
+  or (on GNOME) a file reached through a link (other than your home or the
+  project's own folder being one), is asked in its terminal alone; Windows shows the path as the agent names it. Turning
   the switch off, or uninstalling Isle, removes Isle's entries and leaves
   the rest of the file as it is.
 

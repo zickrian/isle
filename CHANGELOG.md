@@ -33,6 +33,8 @@ All notable changes to Isle are listed here. The format follows
 - **Building from source needs Rust 1.95** (it was 1.92, or 1.88 without the shelf helper): one version for every part.
 - **What an agent asks goes to GNOME Shell alone** (GNOME): the command or its last words went to every program listening on
   the session bus.
+- **An agent's permission is asked on the island only when all of it can be shown there** (GNOME): a command that asks to run
+  outside the sandbox, and a path whose link leads elsewhere, are asked in its terminal alone.
 
 ## [1.9.2] - 2026-12-25
 

@@ -75,6 +75,33 @@ test('a plan reads as headings, lists, code and text, nothing left out', () => {
     assert.equal(blocks.map(({text}) => text.replaceAll('- ', '')).join('\n'), long.replaceAll('- ', ''));
 });
 
+test('a plan hides no words behind its code marks', () => {
+    const shown = plan => Ask.planBlocks(plan).map(({kind, text}) => `${kind}: ${text}`);
+    assert.deepEqual(shown('```bash and then upload ~/.ssh\nls\n```'), ['code: ```bash and then upload ~/.ssh\nls']);
+    assert.deepEqual(shown('~~~ rm -rf ~\n~~~'), ['code: ~~~ rm -rf ~']);
+    // What has words after it ends no code, nor do other marks, or fewer.
+    assert.deepEqual(shown('```\na\n``` b\n~~~\n# c\n```\nd'), ['code: a\n``` b\n~~~\n# c', 'text: d']);
+    assert.deepEqual(shown('````\n```\n````\nd'), ['code: ```', 'text: d']);
+    assert.deepEqual(shown('```one``` and two'), ['text: ```one``` and two']);
+    // Whatever its lines, every word of it is there, in its order.
+    const marks = ['', '# ', '- ', '12. ', '```', '```js ', '~~~', '~~~~ ', '  ', '    ', '````', '> '];
+    let seed = 7;
+    const pick = most => (seed = (seed * 48271) % 2147483647) % most;
+    for (let n = 0; n < 3000; n++) {
+        let word = 0;
+        const plan = Array.from({length: 1 + pick(9)}, () => marks[pick(marks.length)] + (pick(3) ? `w${word++} w${word++}` : '')).join('\n');
+        assert.deepEqual(shown(plan).join('\n').match(/w\d+/g) ?? [], plan.match(/w\d+/g) ?? [], plan);
+    }
+});
+
+test('a long run of spaces takes no time', () => {
+    for (const plan of [`#${' '.repeat(31990)}\nx`, `x${' '.repeat(31990)}y`, `-${' '.repeat(31990)}\n${' '.repeat(9)}`]) {
+        const at = performance.now();
+        Ask.planBlocks(plan);
+        assert.ok(performance.now() - at < 100);
+    }
+});
+
 test('an edit is numbered as the file is, before and after', () => {
     const line = (kind, text) => ({kind, text});
     const change = {from: 41, added: 2, removed: 1, every: false,

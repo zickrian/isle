@@ -11,7 +11,7 @@ use crate::assistant::{Installed, Provider};
 pub type Version = (u32, u32, u32);
 
 /// An AI slower than this to say its version is left without an answer.
-const TIMEOUT: Duration = Duration::from_secs(2);
+const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A program asked: where it is, when it last changed, and what it said.
 type Asked = (PathBuf, Option<SystemTime>, Version);

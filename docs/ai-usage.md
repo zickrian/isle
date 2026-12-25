@@ -70,17 +70,24 @@ those hooks out.
 read to its end before **Allow** takes a press; one that can't be shown whole (over 200 lines, or with hidden characters; in OpenCode, also in several places at once)
 asks with the file's name alone, and says so: its terminal shows it.
 
+**Left to the terminal.** What the island could not show for what it is never comes to it, and the agent asks in its terminal alone: a
+command with line breaks or hidden characters, one that asks to run outside Claude Code's sandbox, a file reached through a link (GNOME), and in
+OpenCode a patch that moves files and any tool but its commands, edits and pages.
+
 **Questions and plans.** Claude Code's questions come to the island (GNOME) with their choices: press one, or its number, or type
 your own answer. A plan comes whole: read it to the end, then **Approve**, or **Ask for changes** and say what. Once
 approved, Claude Code still asks before each edit. Its terminal asks at the same time, and the first answer counts: **Later**, or Esc,
-only puts the card away, and **Answer** on the Agents page brings it back. **Settings → Alerts → AI Agents → Questions and plans** turns it off. Codex
+only puts the card away, and **Answer** on the Agents page brings it back (with **Live sessions** off there is no such page: answer in the
+terminal). A subagent's question shows in the terminal only once the island lets it go. While you type in a card, every other alert
+waits behind it. **Settings → Alerts → AI Agents → Questions and plans** turns it off. Codex
 takes no answer to its questions from a hook, so they stay in its terminal. OpenCode's questions work the same way as Claude Code's.
 
 **Answering.** Each hook runs `isled --agent-hook` (Isle itself on Windows), which asks the island and waits for your
 answer. With no answer (the alert put away, the agent's window in front, Do Not Disturb, Isle not running) it says
 nothing, and the agent asks in its terminal as it would without Isle. Answering in Claude Code's or OpenCode's terminal first
-takes the alert away. **Deny** in OpenCode ends its turn, as **Reject** there does. **Always** keeps the rule Claude Code itself suggests, usually in the project's
-`.claude/settings.local.json`.
+takes the alert away; Claude Code says so only once the command has ended, so a long one keeps its alert until then, and pressing it does
+nothing any more. **Deny** in OpenCode ends its turn, as **Reject** there does. **Always** keeps the rule Claude Code itself suggests, usually in the project's
+`.claude/settings.local.json`; the alert says which ("Always keeps: …"), and one that can't be shown whole is not offered.
 
 **Codex approving by itself.** Turn off **Settings → Alerts → AI Agents → Codex permission cards**, and what Codex asks
 goes straight back to it, so its own approval is not kept waiting. Its alert when it is done stays.

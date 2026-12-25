@@ -2,6 +2,7 @@
 // Copyright (C) 2026 zickrian
 
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
@@ -15,13 +16,31 @@ import {Ring, icon} from './widgets.js';
 /** A session's mark, and the dot in its place (Settings), in CSS pixels. */
 const MARK = 12;
 const DOT = 7;
-/** One turn of the mark of a session at work with no list of tasks (ms). */
-const TURN_MS = 1100;
+/** The mark of a session at work with no list of tasks turns by this much each so often (ms): on a timer, as an
+ * animation would have the shell draw every frame of the display for as long as the agent works. */
+const TURN_BY = 36;
+const TURN_STEP_MS = 110;
 const LINE = 2;
 
 const LOGOS = {claude: 'isle-claude', codex: 'isle-openai', grok: 'isle-grok', agy: 'isle-agy', opencode: 'isle-opencode',
     qwen: 'isle-qwen'};
 const COLOURS = {waiting: Palette.ORANGE, working: Palette.GREEN, done: Palette.GREEN, failed: Palette.RED};
+/** The marks that turn now, by one timer between them, which runs only while one does. */
+const turning = new Set();
+let turnTimer = 0;
+
+function syncTurnTimer() {
+    if (turning.size && !turnTimer) {
+        turnTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TURN_STEP_MS, () => {
+            for (const mark of turning)
+                mark.rotation_angle_z = (mark.rotation_angle_z + TURN_BY) % 360;
+            return GLib.SOURCE_CONTINUE;
+        });
+    } else if (!turning.size && turnTimer) {
+        GLib.source_remove(turnTimer);
+        turnTimer = 0;
+    }
+}
 const LEVELS = {normal: Palette.WHITE, warn: Palette.ORANGE, critical: Palette.RED};
 
 /** An agent's logo, `size` CSS px. */
@@ -43,6 +62,11 @@ class AgentMark extends St.DrawingArea {
         this._still = false;
         onUiScale(this, () => this._resize());
         this.connect('notify::mapped', () => this._sync());
+        St.Settings.get().connectObject('notify::enable-animations', () => this._sync(), this);
+        this.connect('destroy', () => {
+            turning.delete(this);
+            syncTurnTimer();
+        });
         // What draws it is let go of with it.
         this.connect('destroy', () => this.remove_all_transitions());
     }
@@ -77,18 +101,22 @@ class AgentMark extends St.DrawingArea {
     _sync() {
         const turns = this.mapped && !this._still && !this._dot && this._state === 'working' && this._share === null &&
             St.Settings.get().enable_animations;
-        if (turns === Boolean(this.get_transition('rotation-angle-z')))
+        if (turns === turning.has(this))
             return;
-        this.remove_transition('rotation-angle-z');
         this.rotation_angle_z = 0;
         if (turns)
-            this.ease({rotation_angle_z: 360, duration: TURN_MS, mode: Clutter.AnimationMode.LINEAR, repeatCount: -1});
+            turning.add(this);
+        else
+            turning.delete(this);
+        syncTurnTimer();
     }
 
     vfunc_repaint() {
         const cr = this.get_context();
         const [width] = this.get_surface_size();
-        const colour = Theme.semantic(COLOURS[this._state] ?? Palette.WHITE);
+        // A dot has its colour alone: at work is not the green of done.
+        const working = this._dot && this._state === 'working';
+        const colour = Theme.semantic(working ? Palette.BLUE : COLOURS[this._state] ?? Palette.WHITE);
         const paint = (alpha = 1) => cr.setSourceRGBA(...colour, alpha);
         // Drawn in a box of 12.
         cr.scale(width / MARK, width / MARK);

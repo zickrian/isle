@@ -12,6 +12,8 @@ const TOOLS = {
     bash: 'Bash', edit: 'Edit', write: 'Write', read: 'Read', grep: 'Grep', glob: 'Glob', webfetch: 'WebFetch',
     websearch: 'WebSearch', task: 'Task', apply_patch: 'apply_patch', question: 'AskUserQuestion', plan_exit: 'ExitPlanMode',
 };
+/** How long steps wait for others, to go to one isled (ms). */
+const TOGETHER = 50;
 const heard = ({command, filePath, url} = {}) => ({command, file_path: filePath, url});
 
 /** Tells isled each step of OpenCode's sessions, and hands OpenCode what the user answers on the island. OpenCode
@@ -32,19 +34,48 @@ export const Isle = async ({client, directory}) => {
         return {session_id: session, cwd: directory, ...session === id ? {} : {agent_id: id}};
     };
 
-    /** Runs isled with `payload`; `answered` gets what it prints. */
-    const tell = (id, name, payload = {}, answered = null) => {
+    /** Runs isled with what it is told; `answered` gets what it prints. */
+    const run = (told, answered = null) => {
         const child = spawn(ISLED, ['--agent-hook', 'opencode'], {stdio: ['pipe', answered ? 'pipe' : 'ignore', 'ignore']});
         let said = '';
         child.stdout?.on('data', data => (said += data));
         child.on('error', () => {});
         child.on('close', () => answered?.(said));
         child.stdin.on('error', () => {});
-        last = Math.max(last + 1, Date.now());
-        child.stdin.end(JSON.stringify({hook_event_name: name, at: last, ...from(id), ...payload}));
+        child.stdin.end(JSON.stringify(told));
         return child;
     };
-    const step = (...args) => LIVE && tell(...args);
+    const told = (id, name, payload = {}) => {
+        last = Math.max(last + 1, Date.now());
+        return {hook_event_name: name, at: last, ...from(id), ...payload};
+    };
+
+    // Many tools at once are many steps, and an isled each would hold OpenCode up: those that come close together share one.
+    let waiting = [];
+    let timer = null;
+    const flush = () => {
+        clearTimeout(timer);
+        timer = null;
+        const steps = waiting;
+        waiting = [];
+        try {
+            if (steps.length)
+                run(steps);
+        } catch {
+            // Too many files or programs open: Isle misses these, OpenCode goes on.
+        }
+    };
+    const step = (...args) => {
+        if (!LIVE)
+            return;
+        waiting.push(told(...args));
+        timer ??= setTimeout(flush, TOGETHER);
+    };
+    /** Tells at once, as what the user should hear of must be told before OpenCode ends. */
+    const tell = (...args) => {
+        waiting.push(told(...args));
+        flush();
+    };
 
     const begin = (id, call, tool_name, tool_input) => {
         if (!call || calls.has(call))
@@ -60,7 +91,8 @@ export const Isle = async ({client, directory}) => {
         // The call ends as the one that was asked about.
         if (calls.has(tool?.callID))
             Object.assign(calls.get(tool.callID), {tool_name, tool_input});
-        asking.set(id, tell(sessionID, 'PermissionRequest', {tool_name, tool_input}, said => {
+        flush();
+        const child = run(told(sessionID, 'PermissionRequest', {tool_name, tool_input}), said => {
             if (!asking.delete(id))
                 return;
             let decision = null;
@@ -73,28 +105,33 @@ export const Isle = async ({client, directory}) => {
                 Promise.resolve(reply(decision)).catch(() => {});
             else
                 tell(sessionID, 'Notification', {notification_type: 'permission_prompt', message: 'OpenCode needs you'});
-        }));
+        });
+        asking.set(id, {child, tool_name, tool_input});
     };
     const settled = ({sessionID, requestID}, stopped) => {
-        const child = asking.get(requestID);
+        const asked = asking.get(requestID);
         asking.delete(requestID);
-        child?.kill();
+        asked?.child.kill();
         if (stopped)
             over.add(sessionID);
+        // In the terminal: what it allowed may take long to be done.
+        else if (asked)
+            step(sessionID, 'PermissionReplied', {tool_name: asked.tool_name, tool_input: asked.tool_input});
     };
 
     const permission = request => {
-        const {id, sessionID, permission: kind, metadata = {}, patterns} = request;
-        let name = kind, input = {patterns};
+        const {id, sessionID, permission: kind, metadata = {}} = request;
+        // Of any other, OpenCode tells its plugins less than its terminal shows: isled leaves it to that.
+        let name = kind, input = {};
         if (kind === 'bash')
             [name, input] = ['Bash', {command: metadata.command}];
-        else if (kind === 'edit')
+        // A patch may move a file elsewhere, which its diff does not say.
+        else if (kind === 'edit' && !metadata.files?.some(({type, movePath}) => type === 'move' || movePath))
             [name, input] = ['Edit', {file_path: metadata.filepath, diff: metadata.diff}];
         else if (kind === 'webfetch')
             [name, input] = ['WebFetch', {url: metadata.url}];
-        // Not told what it is about, it is for the terminal, which may show more.
-        if (Object.values(input).some(value => value === undefined || value.length === 0))
-            return;
+        if (Object.values(input).some(value => typeof value !== 'string' || !value))
+            input = {};
         ask(request, name, input, ({behavior}) => client.postSessionIdPermissionsPermissionId({
             path: {id: sessionID, permissionID: id}, body: {response: behavior === 'allow' ? 'once' : 'reject'},
         }));

@@ -88,14 +88,13 @@ fn once(accounts: Vec<Account>) -> Vec<Account> {
         .collect()
 }
 
-/// The folders in `home` that Claude Code itself was run with, other than `usual`: its state is in them, which a copy
-/// of `~/.claude` does not have. Links and other users' folders are left alone.
-fn others_in(home: &Path, usual: &Path) -> Vec<Account> {
+/// The user's own folders in `home` that are named as an account's, and that name. Links and other users' folders are
+/// left alone.
+fn named_in(home: &Path) -> Vec<(String, PathBuf)> {
     let Ok(owner) = fs::metadata(home).map(|home| home.uid()) else {
         return Vec::new();
     };
-    let usual = fs::canonicalize(usual).unwrap_or_else(|_| usual.to_owned());
-    let mut found: Vec<Account> = fs::read_dir(home)
+    fs::read_dir(home)
         .into_iter()
         .flatten()
         .flatten()
@@ -106,9 +105,26 @@ fn others_in(home: &Path, usual: &Path) -> Vec<Account> {
             let own = entry
                 .metadata()
                 .is_ok_and(|dir| dir.is_dir() && dir.uid() == owner);
-            let dir = entry.path();
+            own.then(|| (name, entry.path()))
+        })
+        .collect()
+}
+
+/// All of them, signed out or left behind too.
+pub fn any_folders() -> Vec<PathBuf> {
+    let home = dirs::home_dir().unwrap_or_default();
+    named_in(&home).into_iter().map(|(_, dir)| dir).collect()
+}
+
+/// The folders in `home` that Claude Code itself was run with, other than `usual`: its state is in them, which a copy
+/// of `~/.claude` does not have.
+fn others_in(home: &Path, usual: &Path) -> Vec<Account> {
+    let usual = fs::canonicalize(usual).unwrap_or_else(|_| usual.to_owned());
+    let mut found: Vec<Account> = named_in(home)
+        .into_iter()
+        .filter_map(|(name, dir)| {
             let state = dir.join(".claude.json");
-            (own && state.is_file() && fs::canonicalize(&dir).is_ok_and(|dir| dir != usual))
+            (state.is_file() && fs::canonicalize(&dir).is_ok_and(|dir| dir != usual))
                 .then_some(Account { name, dir, state })
         })
         .collect();

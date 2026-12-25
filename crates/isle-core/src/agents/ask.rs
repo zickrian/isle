@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::hides;
+use super::{hidden, shows_whole};
 
 const MAX_QUESTIONS: usize = 4;
 const MAX_CHOICES: usize = 8;
@@ -64,13 +64,12 @@ pub enum Reply {
 
 fn line(value: &Value, max: usize) -> Option<String> {
     let text = value.as_str()?;
-    (text.chars().count() <= max && !text.chars().any(hides)).then(|| text.to_owned())
+    shows_whole(text, max).then(|| text.to_owned())
 }
 
 fn lines(value: &Value, max: usize) -> Option<String> {
     let text = value.as_str()?;
-    let whole =
-        text.chars().count() <= max && !text.chars().any(|c| hides(c) && !matches!(c, '\n' | '\t'));
+    let whole = text.chars().count() <= max && !text.split(['\n', '\t']).any(hidden);
     whole.then(|| text.to_owned())
 }
 

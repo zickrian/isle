@@ -7,18 +7,17 @@ use std::time::Duration;
 use isle_core::agents::ask::{self, Ask};
 use isle_core::agents::change::{self, Found};
 use isle_core::agents::payload::{
-    self, ANSWER, ANSWERED_EVERY, FIND_CALL_FOR, TIMEOUT, ai_of, decision, has_result,
-    pending_call, read_on,
+    self, ANSWER, ANSWERED_EVERY, FIND_CALL_FOR, ai_of, decision, has_result, pending_call, read_on,
 };
-use isle_core::agents::{session::Origin, signal};
+use isle_core::agents::{session::Origin, shown, signal};
 use serde_json::Value;
 use zbus::proxy::{CacheProperties, MethodFlags};
 
 use super::Asked;
-use super::live::{Sent, now};
+use super::live::{Sent, ended, now};
 
-/// A step of a session told later than this is let go.
-const STEP_WITHIN: Duration = Duration::from_millis(500);
+/// All a hook may take to tell of something, connecting included: the agent may wait for it.
+const TELL_WITHIN: Duration = Duration::from_millis(700);
 /// The biggest file read to show what would change in it.
 const MAX_COMPARED: u64 = 1024 * 1024;
 /// Between an agent and its hook, or what an orphan is left with: never the agent.
@@ -34,25 +33,74 @@ pub async fn run(args: &[String]) {
     let rest = args.get(1..).unwrap_or_default();
     let payload = payload::payload_of(ai, rest, || payload::read_payload(std::io::stdin()));
     let Some(payload) = payload else { return };
-    let at = told_at(ai, &payload, at);
-    if let Some(step) = step(ai.unwrap_or_default(), &payload, at) {
-        let _ = tokio::time::timeout(STEP_WITHIN, tell("Signal", &step)).await;
+    let payloads = match payload {
+        // OpenCode's plugin sends the steps of an instant at once.
+        Value::Array(several) if ai == Some("opencode") => several,
+        one => vec![one],
+    };
+    let told = tokio::time::timeout(TELL_WITHIN, tell_all(ai, &payloads, at)).await;
+    let [payload] = payloads.as_slice() else {
+        return;
+    };
+    // Nobody there, or no answer in time: nor would there be one to a permission.
+    if !matches!(told, Ok(Ok(()))) {
+        return;
     }
-    if payload::asks(&payload) {
+    let at = told_at(ai, payload, at);
+    if payload::asks(payload) {
         // Answered in its terminal first, the AI leaves its hook waiting: it ends itself, and with it the
         // island's alert.
         tokio::select! {
-            answer = tokio::time::timeout(ANSWER, answer(ai.unwrap_or_default(), &payload, at)) => {
+            answer = tokio::time::timeout(ANSWER, answer(ai.unwrap_or_default(), payload, at)) => {
                 if let Ok(Some(output)) = answer {
                     println!("{output}");
                 }
             }
-            () = answered_elsewhere(&payload), if payload::watches_transcript(ai) => {}
+            () = answered_elsewhere(payload), if payload::watches_transcript(ai) => {}
+            () = gone(agent(&ancestors())) => {}
         }
-        return;
     }
-    if let Some(event) = payload::event_of(ai, &payload, ancestors) {
-        let _ = tokio::time::timeout(TIMEOUT, tell("Report", &event)).await;
+}
+
+/// Tells isled what `payloads` say, in their order, over one connection: each step, then what the user should hear of.
+async fn tell_all(ai: Option<&str>, payloads: &[Value], at: u64) -> zbus::Result<()> {
+    let mut proxy = None;
+    for payload in payloads {
+        let step = step(ai.unwrap_or_default(), payload, told_at(ai, payload, at));
+        let event = Some(payload)
+            .filter(|payload| !payload::asks(payload))
+            .and_then(|payload| payload::event_of(ai, payload, ancestors));
+        if step.is_none() && event.is_none() {
+            continue;
+        }
+        let proxy = match &proxy {
+            Some(proxy) => proxy,
+            None => proxy.insert(connect(zbus::conn::Builder::session()).await?),
+        };
+        if let Some(step) = step {
+            heard(tell(proxy, "Signal", &step).await)?;
+        }
+        if let Some(event) = event {
+            heard(tell(proxy, "Report", &event).await)?;
+        }
+    }
+    Ok(())
+}
+
+/// Fails only with nobody there: an isled that takes no such step (an older one, still running) may take what follows.
+fn heard(told: zbus::Result<()>) -> zbus::Result<()> {
+    match told {
+        Err(zbus::Error::MethodError(name, ..))
+            if !matches!(
+                name.as_str(),
+                "org.freedesktop.DBus.Error.ServiceUnknown"
+                    | "org.freedesktop.DBus.Error.NameHasNoOwner"
+                    | "org.freedesktop.DBus.Error.NoReply"
+            ) =>
+        {
+            Ok(())
+        }
+        told => told,
     }
 }
 
@@ -98,15 +146,28 @@ fn origin(ai: &str, payload: &Value, at: u64) -> Option<Origin> {
 fn step(ai: &str, payload: &Value, at: u64) -> Option<Sent> {
     let signal = signal::read(payload)?;
     let from = origin(ai, payload, at)?;
-    let agent =
-        from.pids.iter().copied().find(|&pid| {
-            process_name(pid).is_some_and(|name| !NOT_AGENTS.contains(&name.as_str()))
-        });
+    let agent = agent(&from.pids);
     Some(Sent {
         from,
         signal,
         agent,
     })
+}
+
+/// The agent's own process among a hook's parents.
+fn agent(pids: &[u32]) -> Option<u32> {
+    pids.iter()
+        .copied()
+        .find(|&pid| process_name(pid).is_some_and(|name| !NOT_AGENTS.contains(&name.as_str())))
+}
+
+/// Resolves once the `agent` that waits for this hook has ended, killed perhaps: nobody is left to hear an answer.
+/// Never, when that can't be told.
+async fn gone(agent: Option<u32>) {
+    match agent {
+        Some(pid) if ended(pid).await.is_ok() => {}
+        _ => std::future::pending().await,
+    }
 }
 
 /// The question or plan in `payload`, if the island can show it whole. Codex takes no answer from a hook.
@@ -131,9 +192,42 @@ async fn answer(ai: &str, payload: &Value, at: u64) -> Option<String> {
         return ask::output(payload, &serde_json::from_str(&reply).ok()?);
     }
     let mut request = payload::request(ai, payload, ancestors)?;
+    let input = &payload["tool_input"];
+    // A link on the way would have the island show one place and the agent write to another.
+    let paths = ["file_path", "notebook_path", "path"].map(|field| input[field].as_str());
+    if !paths
+        .into_iter()
+        .flatten()
+        .all(|path| in_place(Path::new(path), &request.cwd))
+    {
+        return None;
+    }
+    // Nor would Always keep a folder other than the one named.
+    if !payload::folders(payload).all(|path| in_place(Path::new(path), &request.cwd)) {
+        request.always = false;
+        request.rule.clear();
+    }
     request.account = account(ai);
-    request.change = change::of(&request.tool, &payload["tool_input"], found);
+    request.change = match ai {
+        "opencode" => input["diff"].as_str().and_then(change::from_diff),
+        _ => change::of(&request.tool, input, found),
+    };
     decision(ai, &wait("Decide", &request).await.ok()?, payload)
+}
+
+/// Whether `path`, for an agent at work in `folder`, is where it says.
+fn in_place(path: &Path, folder: &str) -> bool {
+    let started = std::env::var_os("CLAUDE_PROJECT_DIR").map(PathBuf::from);
+    let roots: Vec<PathBuf> = [Some(folder.into()), started, dirs::home_dir()]
+        .into_iter()
+        .flatten()
+        .filter(|root| root.is_absolute())
+        .collect();
+    shown::in_place(&Path::new(folder).join(path), &roots, |path| {
+        let real = std::fs::canonicalize(path).ok();
+        // A link to what is not there yet leads nowhere the island could name.
+        real.or_else(|| path.symlink_metadata().is_ok().then(PathBuf::new))
+    })
 }
 
 /// What is at `path`, for the island to show what a tool would change there. The agent's own user reads it.
@@ -151,17 +245,7 @@ fn found(path: &Path) -> Found {
 
 /// Asks the island and waits; "" for no answer. Never starts isled.
 async fn wait(method: &str, what: &impl serde::Serialize) -> zbus::Result<String> {
-    let bus = zbus::conn::Builder::session()
-        .method_timeout(ANSWER)
-        .build()
-        .await?;
-    let proxy: zbus::Proxy = zbus::proxy::Builder::new(&bus)
-        .destination(crate::BUS_NAME)
-        .path(crate::OBJECT_PATH)
-        .interface("io.github.zickrian.isle.Agents1")
-        .cache_properties(CacheProperties::No)
-        .build()
-        .await?;
+    let proxy = connect(zbus::conn::Builder::session().method_timeout(ANSWER)).await?;
     let json = serde_json::to_string(what).unwrap_or_default();
     proxy
         .call_with_flags::<_, _, String>(method, MethodFlags::NO_AUTO_START, &(json,))
@@ -194,16 +278,22 @@ async fn answered_elsewhere(payload: &Value) {
     }
 }
 
-/// Never starts isled: when it is not running there is no island to tell.
-async fn tell(method: &str, what: &impl serde::Serialize) -> zbus::Result<()> {
-    let bus = zbus::Connection::session().await?;
-    let proxy: zbus::Proxy = zbus::proxy::Builder::new(&bus)
+async fn connect(bus: zbus::conn::Builder<'_>) -> zbus::Result<zbus::Proxy<'static>> {
+    zbus::proxy::Builder::new(&bus.build().await?)
         .destination(crate::BUS_NAME)
         .path(crate::OBJECT_PATH)
         .interface("io.github.zickrian.isle.Agents1")
         .cache_properties(CacheProperties::No)
         .build()
-        .await?;
+        .await
+}
+
+/// Never starts isled: when it is not running there is no island to tell.
+async fn tell(
+    proxy: &zbus::Proxy<'_>,
+    method: &str,
+    what: &impl serde::Serialize,
+) -> zbus::Result<()> {
     let json = serde_json::to_string(what).unwrap_or_default();
     proxy
         .call_with_flags::<_, _, ()>(method, MethodFlags::NO_AUTO_START, &(json,))
@@ -282,6 +372,20 @@ mod tests {
     }
 
     #[test]
+    fn a_step_isled_does_not_know_stops_nothing() {
+        let said = |name: &str| {
+            let call = zbus::message::Message::method_call("/", "Signal");
+            let name = zbus::names::OwnedErrorName::try_from(name).unwrap();
+            let message = call.build(&()).unwrap();
+            heard(Err(zbus::Error::MethodError(name, None, message)))
+        };
+        assert!(said("org.freedesktop.DBus.Error.UnknownMethod").is_ok());
+        assert!(said("org.freedesktop.DBus.Error.InvalidArgs").is_ok());
+        assert!(said("org.freedesktop.DBus.Error.ServiceUnknown").is_err());
+        assert!(heard(Err(zbus::Error::InvalidReply)).is_err() && heard(Ok(())).is_ok());
+    }
+
+    #[test]
     fn a_step_leaves_out_what_a_tool_was_given_and_returned() {
         let payload = serde_json::json!({
             "hook_event_name": "PostToolUse", "session_id": "0a-1", "cwd": "/home/a/site",
@@ -335,6 +439,37 @@ mod tests {
         // Where the hook runs: so its window is told from others that name the project.
         assert_eq!(done.pids, ancestors());
         assert_eq!(done.project, "site");
+    }
+
+    #[tokio::test]
+    async fn waits_no_longer_than_its_agent_lives() {
+        let mut child = tokio::process::Command::new("sleep")
+            .arg("0.1")
+            .spawn()
+            .unwrap();
+        let within = Duration::from_secs(3);
+        assert!(tokio::time::timeout(within, gone(child.id())).await.is_ok());
+        child.wait().await.unwrap();
+        let soon = Duration::from_millis(50);
+        assert!(tokio::time::timeout(soon, gone(None)).await.is_err());
+    }
+
+    #[test]
+    fn a_link_out_of_its_folder_is_no_place_to_show() {
+        let dir = std::env::temp_dir().join(format!("isle-links-{}", std::process::id()));
+        let (inside, outside) = (dir.join("proj"), dir.join("home"));
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, inside.join("docs")).unwrap();
+        std::os::unix::fs::symlink(outside.join("none"), inside.join("later")).unwrap();
+        std::os::unix::fs::symlink(&inside, dir.join("link")).unwrap();
+        let ok = |path: &Path, folder: &Path| in_place(path, folder.to_str().unwrap());
+        assert!(ok(&inside.join("new/a.txt"), &inside) && ok(Path::new("a.txt"), &inside));
+        assert!(ok(&dir.join("link/a.txt"), &dir.join("link")));
+        assert!(!ok(&inside.join("docs/x.desktop"), &inside) && !ok(Path::new("docs"), &inside));
+        // A link to what is not there yet: written to, it would be made there.
+        assert!(!ok(&inside.join("later"), &inside));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

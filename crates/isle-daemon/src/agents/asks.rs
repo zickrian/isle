@@ -4,6 +4,7 @@
 //! What the agents ask, waiting for the user's answer on the island.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::time::Duration;
 
 use isle_core::agents::ask::{Ask, Reply};
@@ -16,7 +17,8 @@ use zbus::names::UniqueName;
 
 use super::live::Sent;
 
-/// Whether GNOME's screen is locked (its ScreenSaver says so within a second); unknown counts as not.
+/// Whether GNOME's screen is locked (its ScreenSaver says so); a desktop without one is not. A shell too busy to say
+/// within a second can show nothing either.
 pub async fn screen_locked(bus: &zbus::Connection) -> bool {
     let call = bus.call_method(
         Some("org.gnome.ScreenSaver"),
@@ -27,7 +29,8 @@ pub async fn screen_locked(bus: &zbus::Connection) -> bool {
     );
     match tokio::time::timeout(Duration::from_secs(1), call).await {
         Ok(Ok(reply)) => reply.body().deserialize::<bool>().unwrap_or(false),
-        _ => false,
+        Ok(Err(_)) => false,
+        Err(_) => true,
     }
 }
 
@@ -73,13 +76,26 @@ struct Waiting {
 }
 
 /// What waits for the user, by id; and whether anyone can answer.
-#[derive(Default)]
 pub struct Asks {
     waiting: HashMap<String, Waiting>,
     pub island: Island,
     /// Whether questions and plans come to the island too (see `SetQuestions`).
     questions: bool,
     asked: u64,
+    /// In each id, so one from before isled started anew is nobody's now.
+    run: u64,
+}
+
+impl Default for Asks {
+    fn default() -> Self {
+        Self {
+            waiting: HashMap::new(),
+            island: Island::default(),
+            questions: false,
+            asked: 0,
+            run: RandomState::new().build_hasher().finish(),
+        }
+    }
 }
 
 impl Asks {
@@ -126,7 +142,7 @@ impl Asks {
         }
         let number = self.asked;
         self.asked += 1;
-        let id = format!("{}-{number}", turn.provider);
+        let id = format!("{}-{:016x}-{number}", turn.provider, self.run);
         let (answer, answered) = oneshot::channel();
         let waiting = Waiting {
             number,

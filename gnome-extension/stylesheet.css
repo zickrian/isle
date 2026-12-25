@@ -329,7 +329,7 @@
 .isle-ask-note { font-size: 12.5px; color: rgba(255, 255, 255, 0.6); }
 .isle-ask-title { font-size: 16px; font-weight: 600; letter-spacing: -0.2px; }
 .isle-ask-body { spacing: 5px; }
-.isle-ask-scroll { -st-vfade-offset: 14px; }
+.isle-ask-scroll, .isle-agent-list-scroll { -st-vfade-offset: 14px; }
 .isle-ask-choice { padding: 7px 11px; border-radius: 12px; background-color: rgba(255, 255, 255, 0.07); }
 .isle-ask-choice:hover, .isle-ask-choice:focus { background-color: rgba(255, 255, 255, 0.12); }
 .isle-ask-choice:checked { background-color: rgba(255, 255, 255, 0.18); }
@@ -349,6 +349,12 @@
 .isle-ask-line-removed .isle-ask-code { color: #ff8f88; }
 .isle-ask-line-added { background-color: rgba(48, 209, 88, 0.15); }
 .isle-ask-line-added .isle-ask-code { color: #6fe08c; }
+/* On glass, whatever is behind it. */
+#isleIsland.isle-translucent .isle-ask-line { background-color: rgba(0, 0, 0, 0.35); }
+#isleIsland.isle-translucent .isle-ask-line-removed { background-color: rgba(70, 8, 4, 0.55); }
+#isleIsland.isle-translucent .isle-ask-line-added { background-color: rgba(4, 48, 16, 0.55); }
+#isleIsland.isle-translucent .isle-ask-line-removed .isle-ask-code { color: #ffc9c5; }
+#isleIsland.isle-translucent .isle-ask-line-added .isle-ask-code { color: #b9f6c9; }
 .isle-ask-heading { font-size: 14px; font-weight: 600; padding-top: 5px; }
 .isle-ask-text { font-size: 13px; color: rgba(255, 255, 255, 0.88); }
 .isle-ask-item { spacing: 8px; }

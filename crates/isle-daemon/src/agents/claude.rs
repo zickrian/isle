@@ -13,12 +13,18 @@ pub const SPEC: Spec = isle_core::agents::hooks::CLAUDE;
 /// The first Claude Code that knows every step of a session Isle listens to.
 const LIVE_SINCE: Version = (2, 1, 335);
 
-/// The hooks to put in: with each step of the sessions if `live`, unless this Claude Code may not know them all
-/// (one it does not know stops it at its start with a warning).
-pub fn spec(live: bool) -> &'static Spec {
-    let knows = || version::of(Provider::Claude).is_some_and(|found| found >= LIVE_SINCE);
-    if live && knows() {
-        &isle_core::agents::hooks::CLAUDE_LIVE
+const LIVE: Spec = isle_core::agents::hooks::CLAUDE_LIVE;
+
+/// The version of Claude Code installed, if it says.
+pub fn version() -> Option<Version> {
+    version::of(Provider::Claude)
+}
+
+/// The hooks to put in the settings file at `path`, for the version `found`: with each step of the sessions if `live`, unless this Claude Code
+/// may not know them all (one it does not know stops it at its start with a warning).
+pub fn spec(live: bool, found: Option<Version>, path: &Path) -> &'static Spec {
+    if live && json_hooks::knows(found, LIVE_SINCE, path, &LIVE) {
+        &LIVE
     } else {
         &SPEC
     }
@@ -53,6 +59,16 @@ pub fn other_settings() -> Vec<PathBuf> {
             .map(crate::accounts::Account::settings)
             .collect(),
     )
+}
+
+/// Where Isle's hooks may be, other than the usual one's: in any folder an account had, though it is one no longer.
+pub fn any_settings() -> Vec<PathBuf> {
+    let settings = |dir: PathBuf| dir.join("settings.json");
+    let mut files = other_settings();
+    files.extend(crate::accounts::any_folders().into_iter().map(settings));
+    files.sort();
+    files.dedup();
+    files
 }
 
 /// `files` without the first and those that are the same file as an earlier one.
@@ -192,7 +208,8 @@ mod tests {
         fs::write(&path, "{\"model\": ").unwrap();
         let err = install(&path, COMMAND, &SPEC).unwrap_err();
         assert!(err.to_string().contains("not valid JSON"), "{err}");
-        assert!(remove(&path).is_err());
+        // Nothing of Isle's to take out of it.
+        assert!(!remove(&path).unwrap());
         fs::write(&path, r#"{"hooks": []}"#).unwrap();
         assert!(install(&path, COMMAND, &SPEC).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"hooks": []}"#);

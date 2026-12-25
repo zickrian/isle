@@ -7,6 +7,7 @@ pub mod change;
 pub mod hooks;
 pub mod payload;
 pub mod session;
+pub mod shown;
 pub mod signal;
 
 use std::collections::HashMap;
@@ -107,6 +108,9 @@ pub struct Request {
     pub input: String,
     /// Whether the AI offers to keep it for next time (Claude's "always").
     pub always: bool,
+    /// What that would keep, as the agent words it (see shown.rs `rule`); "" when it does not offer to.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub rule: String,
     /// Which of the user's accounts (see account.rs); "" for the usual one.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub account: String,
@@ -130,6 +134,12 @@ impl Request {
         if !shows_whole(&self.input, usize::MAX) {
             return Err("the input has line breaks or hidden characters".into());
         }
+        if !shows_whole(&self.rule, MAX_INPUT) || self.always == self.rule.is_empty() {
+            return Err("a rule that does not show whole".into());
+        }
+        if !shows_whole(&self.tool, MAX_TOOL) {
+            return Err("a tool whose name does not show whole".into());
+        }
         let event = Event {
             provider: self.provider.clone(),
             kind: "permission".into(),
@@ -146,7 +156,6 @@ impl Request {
         self.pids = event.pids;
         self.helper = cut(&self.helper, MAX_SESSION);
         self.account = cut(&self.account, session::MAX_ACCOUNT);
-        self.tool = cut(&self.tool, MAX_TOOL);
         self.input = clip(&self.input, MAX_INPUT);
         if let Some(change) = self.change.take() {
             self.change = Some(
@@ -162,14 +171,33 @@ impl Request {
 /// Whether `text` shows as it is, whole, on one line of at most `max` characters: no line breaks,
 /// control characters, or characters that hide or reorder text (bidi controls, zero-width ones).
 pub fn shows_whole(text: &str, max: usize) -> bool {
-    text.chars().count() <= max && !text.chars().any(hides)
+    text.chars().count() <= max && !hidden(text)
 }
 
-/// Whether `c` hides or reorders what is read: a control, a zero-width character or a tag, or one that sets direction.
+/// Whether something in `text` hides or reorders what is read. An emoji's own mark after it (U+FE0F) does not.
+pub fn hidden(text: &str) -> bool {
+    let mut last = ' ';
+    text.chars().any(|c| {
+        let hidden = hides(c) && !(c == '\u{FE0F}' && emoji(last));
+        last = c;
+        hidden
+    })
+}
+
+/// Whether U+FE0F after `c` picks its look as an emoji: after any other character it is one nobody sees.
+fn emoji(c: char) -> bool {
+    matches!(c, '\u{203C}' | '\u{2049}' | '\u{2122}' | '\u{2139}' | '\u{2194}'..='\u{2199}' | '\u{21A9}'..='\u{21AA}'
+        | '\u{231A}'..='\u{23FA}' | '\u{24C2}' | '\u{25AA}'..='\u{25FE}' | '\u{2600}'..='\u{27BF}' | '\u{2934}'..='\u{2935}'
+        | '\u{2B05}'..='\u{2B55}' | '\u{3030}' | '\u{303D}' | '\u{3297}' | '\u{3299}' | '\u{1F000}'..='\u{1FAFF}')
+}
+
+/// Whether `c` hides or reorders what is read: a control, a zero-width or blank character or a tag, or one that sets
+/// direction.
 pub fn hides(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{AD}' | '\u{61C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}')
+        || matches!(c, '\u{AD}' | '\u{34F}' | '\u{61C}' | '\u{115F}'..='\u{1160}' | '\u{17B4}'..='\u{17B5}' | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}' | '\u{2800}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{FFA0}'
+            | '\u{E0000}'..='\u{E0FFF}')
 }
 
 /// Why `name`'s alerts ("Claude Code", "Codex") couldn't be turned on or off, in a line for the island, from the
@@ -196,7 +224,11 @@ pub fn refusal(name: &str, error: &str) -> String {
 pub fn cut(text: &str, max: usize) -> String {
     let words: Vec<String> = text
         .split_whitespace()
-        .map(|word| word.chars().filter(|c| !c.is_control()).collect())
+        .map(|word| {
+            word.chars()
+                .filter(|&c| !hides(c) || c == '\u{FE0F}')
+                .collect()
+        })
         .filter(|word: &String| !word.is_empty())
         .collect();
     clip(&words.join(" "), max)
@@ -284,6 +316,24 @@ mod tests {
             "cat año-日本-👩‍.txt".replace('\u{200D}', "").as_str(),
             400
         ));
+        // Blank, or a mark on the letter before; an emoji's own mark shows as the emoji.
+        for c in [
+            '\u{3164}',
+            '\u{2800}',
+            '\u{FFA0}',
+            '\u{34F}',
+            '\u{115F}',
+            '\u{E0100}',
+        ] {
+            assert!(!shows_whole(&format!("npm test{c}"), 400), "{c:?}");
+        }
+        assert!(!shows_whole("test\u{FE0F}", 400) && !shows_whole("⚠\u{FE0F}\u{FE0F}", 400));
+        assert!(shows_whole("echo ⚠\u{FE0F}", 400));
+        // Letters and signs that are no emoji keep the mark unseen: two names would read the same.
+        for c in ['あ', '日', '→', '⁄'] {
+            assert!(!shows_whole(&format!("{c}\u{FE0F}"), 400), "{c}");
+        }
+        assert_eq!(cut("a\u{202E}b\u{200B}", 9), "ab");
         assert!(!shows_whole("abc", 2));
     }
 

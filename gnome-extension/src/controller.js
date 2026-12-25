@@ -911,6 +911,7 @@ export class Controller {
             else if (name === 'agents') {
                 // Those a former isled had are lost to it: their agents ask in their terminals.
                 [...this._questions.keys()].forEach(id => this._dropQuestion(id));
+                this._takeBackAsks(({key}) => key?.startsWith('agent-ask:'));
                 this._syncLive();
                 this._syncQuestions();
                 this._syncAgents(true);
@@ -2919,6 +2920,8 @@ export class Controller {
             this._keyboardGrab = null;
             this._island.disconnect(this._stageCapture);
             Main.popModal(grab);
+            // Later: the card may be going too, and the queue comes by itself then.
+            this._later('waited', 0, () => this._postWaited());
             // Left during the grab, the pointer told the island nothing: an alert would wait for it forever.
             // Read now, so the alert shown next is timed by where the pointer really is.
             this._island.syncHover();
@@ -2929,6 +2932,20 @@ export class Controller {
     }
 
     // Alerts
+
+    /** Whether a card on screen has the keyboard. */
+    get _typedIn() {
+        return Boolean(this._keyboardGrab && this._alert?.card);
+    }
+
+    /** The keys let go with the card still there: what waited for them comes over it, as it would have. */
+    _postWaited() {
+        if (this._typedIn || !this._alert?.card)
+            return;
+        const waited = this._queue.filter(alert => alert.waited && alert.priority === 'instant');
+        this._queue = this._queue.filter(alert => !waited.includes(alert));
+        waited.forEach(alert => this._post(alert));
+    }
 
     /** Shows `alert` now, or queues it behind the one on screen. */
     _post(alert) {
@@ -2948,7 +2965,9 @@ export class Controller {
         // last. They close (unpinned) and the alert shows; volume and the like are let pass, as when open.
         if (!alert.transient && this._lyricsHeld && !this._island.hovered && !this._keyboardGrab)
             this.collapse();
-        if (this._expandWanted || this._voiceOpen) {
+        // A card typed in keeps its keys: they must never answer another agent, nor go to the window behind.
+        if (this._expandWanted || this._voiceOpen || this._typedIn) {
+            alert.waited = this._typedIn;
             // Volume and the like are stale by the time the island closes.
             if (!alert.transient)
                 this._enqueue(alert);
@@ -3150,7 +3169,7 @@ export class Controller {
         if (!this._settings.get_boolean('replace-osd') || !this._alertsAllowed)
             return false;
         // While the island is open the OSD would cover it; let GNOME show it.
-        if (this._expandWanted || this._voiceOpen)
+        if (this._expandWanted || this._voiceOpen || this._typedIn)
             return false;
         const own = this._monitor?.index;
         if (displays) {
@@ -3895,9 +3914,9 @@ export class Controller {
             this._setKeyboard(false);
             this._withdrawAlert(key);
         };
-        const {provider, account, project, cwd, input, always, change} = request;
+        const {provider, account, project, cwd, input, always, rule, change} = request;
         return Alerts.agentCard(key, {
-            question: {provider, account, project, ask: {kind: 'change', path: pathIn(cwd, input), always, change}},
+            question: {provider, account, project, ask: {kind: 'change', path: pathIn(cwd, input), always, rule, change}},
             hide: () => done(''),
             show: null,
             resized: () => this._presentation === 'peek' && this._render(),
@@ -3962,6 +3981,8 @@ export class Controller {
             },
         }));
         if (keyboard && this._presentation === 'peek' && this._alert?.key === key) {
+            // The open island closed for it with the pointer elsewhere: that is no reason to let the keys go again.
+            this._cancel('collapse');
             this._setKeyboard(true);
             this._peek.card?.focus();
         }
