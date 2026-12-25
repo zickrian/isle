@@ -5,6 +5,7 @@ pub mod account;
 pub mod ask;
 pub mod change;
 pub mod hooks;
+pub mod model;
 pub mod payload;
 pub mod session;
 pub mod shown;
@@ -51,6 +52,9 @@ pub struct Event {
     pub cwd: String,
     pub message: String,
     pub session: String,
+    /// Which of the user's accounts (see account.rs); "" for the usual one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub account: String,
     /// The hook's parent processes, nearest first: the agent's terminal or editor is among them, so the
     /// island can tell its window from others that merely name the project.
     pub pids: Vec<u32>,
@@ -85,6 +89,7 @@ impl Event {
         self.project = cut(&self.project, MAX_PROJECT);
         self.message = cut(&self.message, MAX_MESSAGE);
         self.session = cut(&self.session, MAX_SESSION);
+        self.account = cut(&self.account, session::MAX_ACCOUNT);
         self.pids.retain(|&pid| pid > 1);
         self.pids.truncate(MAX_PIDS);
         Ok(self)
@@ -148,6 +153,7 @@ impl Request {
             cwd: self.cwd.clone(),
             message: String::new(),
             session: self.session.clone(),
+            account: std::mem::take(&mut self.account),
             pids: std::mem::take(&mut self.pids),
         }
         .checked()?;
@@ -156,7 +162,7 @@ impl Request {
         self.session = event.session;
         self.pids = event.pids;
         self.helper = cut(&self.helper, MAX_SESSION);
-        self.account = cut(&self.account, session::MAX_ACCOUNT);
+        self.account = event.account;
         self.input = clip(&self.input, MAX_INPUT);
         if let Some(change) = self.change.take() {
             self.change = Some(

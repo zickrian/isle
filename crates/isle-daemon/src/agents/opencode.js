@@ -21,6 +21,7 @@ const heard = ({command, filePath, url} = {}) => ({command, file_path: filePath,
 export const Isle = async ({client, directory}) => {
     const parents = new Map(); // a subagent's session: the one that started it
     const titles = new Map(); // a session: its title, once it has one of its own
+    const models = new Map(); // a session: the model that answers in it
     const busy = new Set();
     const over = new Set(); // sessions whose turn was stopped or failed: going idle is no "done"
     const calls = new Map(); // a tool call under way: its session, and what isled was told of it
@@ -32,7 +33,7 @@ export const Isle = async ({client, directory}) => {
         let session = id;
         while (parents.has(session))
             session = parents.get(session);
-        return {session_id: session, cwd: directory, ...session === id ? {session_title: titles.get(id)} : {agent_id: id}};
+        return {session_id: session, cwd: directory, ...session === id ? {session_title: titles.get(id), model: models.get(id)} : {agent_id: id}};
     };
 
     /** Runs isled with what it is told; `answered` gets what it prints. */
@@ -194,6 +195,7 @@ export const Isle = async ({client, directory}) => {
         },
         'session.deleted': ({info}) => {
             titles.delete(info.id);
+            models.delete(info.id);
             if (!parents.delete(info.id))
                 step(info.id, 'SessionEnd');
         },
@@ -217,8 +219,13 @@ export const Isle = async ({client, directory}) => {
             step(sessionID, 'StopFailure', {error: error?.name ?? ''});
         },
         'session.compacted': ({sessionID}) => step(sessionID, 'PostCompact'),
-        'message.updated': ({info}) => info.role === 'assistant' && saying.get(info.sessionID)?.message !== info.id &&
-            saying.set(info.sessionID, {message: info.id, text: ''}),
+        'message.updated': ({info}) => {
+            const model = info.modelID ?? info.model?.modelID;
+            if (model)
+                models.set(info.sessionID, model);
+            if (info.role === 'assistant' && saying.get(info.sessionID)?.message !== info.id)
+                saying.set(info.sessionID, {message: info.id, text: ''});
+        },
         'message.part.updated': event => part(event.part),
         'todo.updated': ({sessionID, todos}) => step(sessionID, 'PreToolUse',
             {tool_name: 'update_plan', tool_input: {plan: todos.filter(({status}) => status !== 'cancelled').map(({status}) => ({status}))}}),

@@ -30,15 +30,17 @@ const ASSISTANT_INTERFACE = 'io.github.zickrian.isle.Assistant1';
 
 // Runs in a process of its own when Settings opens, never inside GNOME Shell.
 export default class IslePreferences extends ExtensionPreferences {
-    // Island, Pages, Alerts, Assistant, AI Usage and About, in that order.
+    // Island, Bar and Dock, Pages, Alerts, Assistant, AI Agents, AI Usage and About, in that order.
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
-        window.set_default_size(560, 680);
+        // Wide enough for every page's name in the switcher.
+        window.set_default_size(680, 680);
         window.add(this._islandPage(settings, window));
         window.add(this._barPage(settings, window));
         window.add(this._pagesPage(settings, window));
         window.add(this._alertsPage(settings));
         window.add(this._voicePage(settings, window));
+        window.add(this._agentsPage(settings));
         window.add(this._usagePage(settings, window));
         window.add(this._aboutPage(settings, window));
         // A page asked for by the island (its Update button: About), once, also while open.
@@ -120,6 +122,95 @@ export default class IslePreferences extends ExtensionPreferences {
         return page;
     }
 
+    // The coding agents: which are connected, what they may ask and tell, where they show, and whose accounts.
+    _agentsPage(settings) {
+        const page = new Adw.PreferencesPage({title: 'AI Agents', name: 'agents', icon_name: 'utilities-terminal-symbolic'});
+        const found = agentsFound();
+        const connected = new Adw.PreferencesGroup({
+            title: 'Agents',
+            description: found.length
+                ? 'Answer your coding agents from the island when they ask, and see what they do. Off, Isle hears nothing of that agent.'
+                : 'Install Claude Code, Codex or OpenCode and it shows up here.',
+        });
+        page.add(connected);
+        if (!found.length)
+            return page;
+        for (const {provider, title, subtitle, hooked} of found) {
+            const key = `agent-alerts-${provider}`;
+            const row = switchRow(settings, key, title, subtitle);
+            // On, yet isled could not put the hook in (the AI's settings file had a mistake, say): the switch
+            // stays as the user set it, and the row says why nothing comes.
+            if (settings.get_boolean(key) && !hooked)
+                row.subtitle = `Not connected: Isle could not add itself to ${title}’s settings. It connects once they are fixed`;
+            // Turned off or on here, it is tried again, and the island says how it went.
+            const changed = settings.connect(`changed::${key}`, () => (row.subtitle = subtitle));
+            row.connect('destroy', () => settings.disconnect(changed));
+            connected.add(row);
+        }
+        const has = name => found.some(({provider}) => provider === name);
+
+        // Only with several is there anything to choose.
+        const accounts = found.flatMap(({provider, title, accounts: names}) => names.map(name =>
+            ({id: name ? `${provider}:${name}` : provider, name, title: name ? `${title} · ${name}` : title,
+                folder: name ? `~/.${provider}-${name}` : `~/.${provider}`})));
+        if (accounts.length > 1) {
+            const group = new Adw.PreferencesGroup({
+                title: 'Accounts',
+                description: 'Off, nothing of that account shows, its plan’s usage neither, and it asks in its terminal alone.',
+            });
+            for (const {id, title, folder} of accounts)
+                group.add(listedRow(settings, 'agent-hidden-accounts', id, title, folder));
+            page.add(group);
+        }
+
+        const alerts = new Adw.PreferencesGroup({title: 'Questions and alerts'});
+        if (has('codex')) {
+            const cards = switchRow(settings, 'agent-asks-codex', 'Codex permission cards',
+                'Allow or deny from the island; off, Codex asks or approves by itself');
+            settings.bind('agent-alerts-codex', cards, 'visible', Gio.SettingsBindFlags.GET);
+            alerts.add(cards);
+        }
+        if (has('claude') || has('opencode')) {
+            alerts.add(switchRow(settings, 'agent-questions', 'Questions and plans',
+                'Answer what Claude Code and OpenCode ask, and approve Claude Code’s plans, from the island'));
+        }
+        alerts.add(switchRow(settings, 'agent-alert-waiting', 'When one waits for you', 'An alert, for what you answer in its terminal'));
+        alerts.add(switchRow(settings, 'agent-alert-done', 'When one is done', 'An alert, with how its last message begins'));
+        page.add(alerts);
+
+        const live = new Adw.PreferencesGroup({title: 'Live sessions'});
+        live.add(switchRow(settings, 'agent-sessions', 'Live sessions', 'What each session is doing, on an Agents page and the closed island'));
+        const numbers = switchRow(settings, 'agent-numbers', 'Numbers on the page', 'A session’s tasks, and how much of its plan’s limits is used');
+        live.add(numbers);
+        page.add(live);
+
+        const closed = new Adw.PreferencesGroup({title: 'Closed island'});
+        const marks = choiceRow(settings, 'agent-marks', 'Sessions', 'How the closed island shows them',
+            [['dots', 'A dot each'], ['marks', 'A mark each'], ['numbers', 'How many'], ['none', 'Nothing']]);
+        const ring = choiceRow(settings, 'agent-ring', 'Ring', 'What fills it, round the agent’s logo',
+            [['usage', 'Plan used'], ['tasks', 'Tasks done'], ['none', 'No ring']]);
+        const whose = choiceRow(settings, 'agent-ring-account', 'Plan in the ring', 'With several accounts', [
+            ['own', 'The session’s own'],
+            ...accounts.map(({id, name}) => [id, name || 'Usual account']),
+            ['all', 'A ring for each'],
+        ]);
+        for (const row of [marks, ring, whose])
+            closed.add(row);
+        page.add(closed);
+        // Only what has something to change now.
+        const sync = () => {
+            const on = settings.get_boolean('agent-sessions');
+            const shows = settings.get_string('agent-marks') !== 'none';
+            numbers.visible = closed.visible = on;
+            ring.visible = shows;
+            whose.visible = shows && accounts.length > 1 && settings.get_string('agent-ring') === 'usage';
+        };
+        const changed = ['agent-sessions', 'agent-marks', 'agent-ring'].map(key => settings.connect(`changed::${key}`, sync));
+        page.connect('destroy', () => changed.forEach(id => settings.disconnect(id)));
+        sync();
+        return page;
+    }
+
     // AI plan usage: only the providers signed in on this computer are listed.
     _usagePage(settings, window) {
         const page = new Adw.PreferencesPage({title: 'AI Usage', icon_name: 'power-profile-performance-symbolic'});
@@ -149,6 +240,11 @@ export default class IslePreferences extends ExtensionPreferences {
             ['single', 'One at a time'],
             ['rows', 'All, in rows'],
             ['columns', 'All, side by side'],
+        ])));
+        layout.add(follow(choiceRow(settings, 'usage-resets', 'When a limit resets', 'On the Usage and Agents pages', [
+            ['left', 'Time left'],
+            ['time', 'Time of day'],
+            ['both', 'Both'],
         ])));
         page.add(layout);
         // With one plan there is nothing to put in order.
@@ -349,7 +445,7 @@ export default class IslePreferences extends ExtensionPreferences {
         return page;
     }
 
-    // What shows in the island on its own: notifications, the system's, music's, the calendar's, calls and agents.
+    // What shows in the island on its own: notifications, the system's, music's, the calendar's and calls. The AI agents' are on their own page.
     _alertsPage(settings) {
         const page = new Adw.PreferencesPage({title: 'Alerts', icon_name: 'preferences-system-notifications-symbolic'});
 
@@ -413,50 +509,6 @@ export default class IslePreferences extends ExtensionPreferences {
         calls.add(preview);
         page.add(calls);
 
-        // Only the AIs found on this computer; none, and the group is not there at all.
-        const agents = agentsFound();
-        if (agents.length) {
-            const agentGroup = new Adw.PreferencesGroup({
-                title: 'AI Agents',
-                description: 'Answer your coding agents from the island when they ask, and know when they are done. ' +
-                    'On by default; off, Isle stops getting that agent\'s alerts.',
-            });
-            for (const {provider, title, subtitle, hooked} of agents) {
-                const key = `agent-alerts-${provider}`;
-                const row = switchRow(settings, key, title, subtitle);
-                // On, yet isled could not put the hook in (the AI's settings file had a mistake, say): the switch
-                // stays as the user set it, and the row says why nothing comes.
-                if (settings.get_boolean(key) && !hooked)
-                    row.subtitle = `Not connected: Isle could not add itself to ${title}’s settings. It connects once they are fixed`;
-                // Turned off or on here, it is tried again, and the island says how it went.
-                const changed = settings.connect(`changed::${key}`, () => (row.subtitle = subtitle));
-                row.connect('destroy', () => settings.disconnect(changed));
-                agentGroup.add(row);
-                if (provider === 'codex') {
-                    const cards = switchRow(settings, 'agent-asks-codex', 'Codex permission cards',
-                        'Allow or deny from the island; off, Codex asks or approves by itself');
-                    settings.bind(key, cards, 'visible', Gio.SettingsBindFlags.GET);
-                    agentGroup.add(cards);
-                }
-            }
-            if (agents.some(({provider}) => provider !== 'codex')) {
-                const questions = switchRow(settings, 'agent-questions', 'Questions and plans',
-                    'Answer what Claude Code and OpenCode ask, and approve Claude Code’s plans, from the island');
-                agentGroup.add(questions);
-            }
-            const live = switchRow(settings, 'agent-sessions', 'Live sessions',
-                'What each session is doing, on the closed island and an Agents page');
-            const marks = choiceRow(settings, 'agent-marks', 'Sessions when closed', 'How the closed island shows them',
-                [['dots', 'A dot each'], ['marks', 'A mark each'], ['numbers', 'How many']]);
-            const ring = choiceRow(settings, 'agent-ring', 'Ring when closed', 'What fills it, round the agent’s logo',
-                [['usage', 'Plan used'], ['tasks', 'Tasks done'], ['none', 'No ring']]);
-            agentGroup.add(live);
-            for (const row of [marks, ring]) {
-                settings.bind('agent-sessions', row, 'visible', Gio.SettingsBindFlags.GET);
-                agentGroup.add(row);
-            }
-            page.add(agentGroup);
-        }
         return page;
     }
 
@@ -1041,7 +1093,23 @@ function lookGroup(settings) {
     return group;
 }
 
-/** The AI agents isled found installed: `{provider, title, subtitle, hooked}` each. */
+/** A switch that is off while `value` is in the list `key`, of what the user left out. */
+function listedRow(settings, key, value, title, subtitle) {
+    const row = new Adw.SwitchRow({title, subtitle});
+    const sync = () => (row.active = !settings.get_strv(key).includes(value));
+    sync();
+    const changed = settings.connect(`changed::${key}`, sync);
+    row.connect('destroy', () => settings.disconnect(changed));
+    row.connect('notify::active', () => {
+        const others = settings.get_strv(key).filter(other => other !== value);
+        const list = row.active ? others : [...others, value];
+        if (list.length !== settings.get_strv(key).length)
+            settings.set_strv(key, list);
+    });
+    return row;
+}
+
+/** The AI agents isled found installed: `{provider, title, subtitle, hooked, accounts}` each. */
 function agentsFound() {
     let agents = {};
     try {
@@ -1055,7 +1123,8 @@ function agentsFound() {
         {provider: 'claude', title: 'Claude Code', subtitle: 'Allow, deny or always allow, and when it is done'},
         {provider: 'codex', title: 'Codex', subtitle: 'Allow or deny, and when it is done · in Codex, type /hooks once and allow Isle'},
         {provider: 'opencode', title: 'OpenCode', subtitle: 'Allow or deny, and when it is done · from its next start'},
-    ].filter(({provider}) => agents[provider]?.found).map(agent => ({...agent, hooked: Boolean(agents[agent.provider].hooked)}));
+    ].filter(({provider}) => agents[provider]?.found).map(agent => ({...agent, hooked: Boolean(agents[agent.provider].hooked),
+        accounts: agents[agent.provider].accounts ?? []}));
 }
 
 const BLUR_MY_SHELL = 'blur-my-shell@aunetx';

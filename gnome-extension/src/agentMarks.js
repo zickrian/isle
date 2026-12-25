@@ -176,9 +176,13 @@ class AgentSide extends St.BoxLayout {
             x_align: end ? Clutter.ActorAlign.END : Clutter.ActorAlign.START});
         this._ring = new Ring({size: 22, lineWidth: 2});
         this._ring.x_align = Clutter.ActorAlign.CENTER;
+        // Another account's, within the first.
+        this._inner = new Ring({size: 16, lineWidth: 1.5});
+        this._inner.x_align = Clutter.ActorAlign.CENTER;
         this._logo = agentLogo('claude', 12);
         this._badge = new St.Widget({layout_manager: new Clutter.BinLayout(), y_align: Clutter.ActorAlign.CENTER});
         this._badge.add_child(this._ring);
+        this._badge.add_child(this._inner);
         this._badge.add_child(this._logo);
         // Which of the user's accounts, by its first letter.
         this._account = new St.Label({style_class: 'isle-compact-agent-account', y_align: Clutter.ActorAlign.CENTER});
@@ -197,27 +201,31 @@ class AgentSide extends St.BoxLayout {
     resize(size) {
         this._size = size;
         this._ring.resize(size + 4);
+        this._inner.resize(size - 2);
         this._sizeLogo();
     }
 
     _sizeLogo() {
-        this._logo.icon_size = iconSize(this._ring.visible ? this._size - 6 : this._size - 2);
+        this._logo.icon_size = iconSize(this._size - (this._inner.visible ? 9 : this._ring.visible ? 6 : 2));
     }
 
-    /** Shows the logo of `logo` ({provider, account}) if any, in a ring filled to `ring` ({share, level}) if any, and
+    /** Shows the logo of `logo` ({provider, account}) if any, in `rings` filled to their {share, level} if any, and
      * the `marks` of `sessions` (see agentRules.js `closed`) if any, in Settings' `style`. */
-    update({logo = null, ring = null, sessions = null, style = 'marks'}) {
+    update({logo = null, rings = [], sessions = null, style = 'marks'}) {
         this._badge.visible = Boolean(logo);
         this._account.visible = Boolean(logo?.account);
         if (logo) {
             this._logo.gicon = icon(LOGOS[logo.provider] ?? 'isle-agents');
             this._account.text = logo.account.slice(0, 1).toUpperCase();
-            this._ring.visible = Boolean(ring);
+            [this._ring, this._inner].forEach((ring, at) => {
+                ring.visible = at < rings.length;
+                if (!ring.visible)
+                    return;
+                const {share, level} = rings[at];
+                ring.color = Theme.semantic(level === 'tasks' ? Palette.GREEN : LEVELS[level]);
+                ring.progress = share;
+            });
             this._sizeLogo();
-            if (ring) {
-                this._ring.color = Theme.semantic(ring.level === 'tasks' ? Palette.GREEN : LEVELS[ring.level]);
-                this._ring.progress = ring.share;
-            }
         }
         const {marks = [], count = 0} = sessions ?? {};
         const state = marks[0]?.state;

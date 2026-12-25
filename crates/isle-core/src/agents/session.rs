@@ -17,6 +17,7 @@ const MAX_HELPERS: usize = 16;
 const MAX_TASKS: usize = 200;
 pub(super) const MAX_ACCOUNT: usize = 40;
 const MAX_TITLE: usize = 80;
+const MAX_MODEL: usize = 40;
 const MAX_ASKS: usize = 8;
 /// Tools called together start within this (ms); one called later means what was asked before is over: a tool
 /// the user denied says nothing more.
@@ -41,6 +42,9 @@ pub struct Origin {
     /// The session's title, as its agent keeps it; empty when not known.
     #[serde(default)]
     pub title: String,
+    /// The model it runs on, by its short name (see model.rs); empty when not known.
+    #[serde(default)]
+    pub model: String,
     #[serde(default)]
     pub pids: Vec<u32>,
     /// When its hook started (ms): hooks that run beside the agent may arrive out of order.
@@ -61,6 +65,7 @@ impl Origin {
         self.account = cut(&self.account, MAX_ACCOUNT);
         self.project = cut(&self.project, MAX_PROJECT);
         self.title = cut(&self.title, MAX_TITLE);
+        self.model = cut(&self.model, MAX_MODEL);
         self.pids.retain(|&pid| pid > 1);
         self.pids.truncate(MAX_PIDS);
         Ok(self)
@@ -101,6 +106,7 @@ pub struct Session {
     pub session: String,
     pub project: String,
     pub title: String,
+    pub model: String,
     pub pids: Vec<u32>,
     pub phase: Phase,
     /// Since when it is in this phase (ms).
@@ -187,6 +193,9 @@ impl Sessions {
         if !from.title.is_empty() && from.helper.is_empty() {
             session.title.clone_from(&from.title);
         }
+        if !from.model.is_empty() && from.helper.is_empty() {
+            session.model.clone_from(&from.model);
+        }
         session.asked(&from.helper, &signal, when);
         session.take(&from.helper, signal, when);
         let mut shown = session.clone();
@@ -248,6 +257,7 @@ impl Session {
             session: from.session.clone(),
             project: from.project.clone(),
             title: from.title.clone(),
+            model: from.model.clone(),
             pids: from.pids.clone(),
             phase: Phase::Idle,
             since: now,
@@ -507,6 +517,7 @@ mod tests {
             helper: helper.into(),
             project: "isle".into(),
             title: String::new(),
+            model: String::new(),
             pids: vec![7],
             at: u64::MAX,
         }
@@ -795,6 +806,21 @@ mod tests {
         // A permission is no question.
         all.apply(&at(10), Signal::Asked { call: 1 }, 10);
         assert_eq!(shows(&all), (true, false, 0));
+    }
+
+    #[test]
+    fn a_model_is_the_sessions_and_the_latest() {
+        let mut all = Sessions::default();
+        let on = |model: &str, helper: &str| Origin {
+            model: model.into(),
+            ..from("a", helper)
+        };
+        all.apply(&on("Opus 5.6", ""), Signal::Started, 1);
+        assert!(!all.apply(&on("", ""), Signal::Started, 2));
+        assert!(!all.apply(&on("Haiku 4.5", "h"), Signal::Started, 3));
+        assert_eq!(all.list()[0].model, "Opus 5.6");
+        assert!(all.apply(&on("Sonnet 5", ""), Signal::Started, 4));
+        assert_eq!(all.list()[0].model, "Sonnet 5");
     }
 
     #[test]

@@ -18,7 +18,7 @@ import * as Cava from './cava.js';
 import {listener} from './cavaCore.js';
 import * as Playback from './playback.js';
 import * as Theme from './theme.js';
-import {agentOf, closed, nextGone, planUsed, said, tasksDone} from './agentRules.js';
+import {agentOf, closed, nextGone, planUsed, ringPlans, said, tasksDone} from './agentRules.js';
 import {AgentSide} from './agentMarks.js';
 import {closedCount, countTotal, spentNow, timedParts, titleRoom} from './taskRules.js';
 import {TaskStore, today} from './taskStore.js';
@@ -383,7 +383,7 @@ export const CompactView = GObject.registerClass({
         });
         for (const key of ['tasks-timer', 'tasks-count', 'tasks-show', 'task-list-order', 'online-tasks', 'super-productivity'])
             settings.connectObject(`changed::${key}`, () => this._refresh(), this);
-        for (const key of ['agent-sessions', 'agent-marks', 'agent-ring', 'usage-warn', 'usage-critical'])
+        for (const key of ['agent-sessions', 'agent-marks', 'agent-ring', 'agent-ring-account', 'usage-warn', 'usage-critical'])
             settings.connectObject(`changed::${key}`, () => this._syncAgents() && this._refresh(), this);
         settings.connectObject('changed::standalone-island', () => this._refresh(), this);
         this._settingsChanged = settings.connect('changed::privacy-indicators', () => this._refresh());
@@ -1252,24 +1252,27 @@ export const CompactView = GObject.registerClass({
     /** Readies the agents' sides for what their sessions do now; whether that changed what shows. */
     _syncAgents() {
         const {agentSessions, usage} = this._daemon.state;
-        const sessions = this._settings.get_boolean('agent-sessions') ? agentSessions ?? [] : [];
+        const style = this._settings.get_string('agent-marks');
+        const sessions = this._settings.get_boolean('agent-sessions') && style !== 'none' ? agentSessions ?? [] : [];
         const now = Date.now();
         const gone = nextGone(sessions, this._agentsSeen, now);
         if (gone === null)
             this._cancel('agents');
         else
             this._later('agents', gone - now + 10, () => this._syncAgents() && this._refresh());
-        const style = this._settings.get_string('agent-marks');
         const fills = this._settings.get_string('agent-ring');
         const marks = {warn: this._settings.get_int('usage-warn'), critical: this._settings.get_int('usage-critical')};
-        const ringOf = agent => {
-            if (fills === 'usage')
-                return planUsed(usage, agent, now, marks);
-            const share = fills === 'tasks' ? tasksDone(sessions, agent) : null;
-            return share === null ? null : {share, level: 'tasks'};
+        const whose = this._settings.get_string('agent-ring-account');
+        const ringsOf = (agent, alone) => {
+            if (fills === 'usage') {
+                return ringPlans(agent, whose, usage, alone)
+                    .map(of => ({of, ...planUsed(usage, of, now, marks)})).filter(({share}) => share !== undefined);
+            }
+            const share = fills === 'tasks' ? tasksDone(sessions, agentOf(agent)) : null;
+            return share === null ? [] : [{share, level: 'tasks'}];
         };
-        const agents = closed(sessions, this._agentsSeen, now, style === 'numbers')
-            .map(agent => ({...agent, ring: ringOf(agentOf(agent))}));
+        const agents = closed(sessions, this._agentsSeen, now, style === 'numbers').map((agent, _at, all) =>
+            ({...agent, rings: ringsOf(agent, all.every(other => other === agent || other.provider !== agent.provider))}));
         const key = JSON.stringify([style, agents]);
         if (key === this._agentsKey)
             return false;
@@ -1277,9 +1280,9 @@ export const CompactView = GObject.registerClass({
         this._agents = agents;
         const [first, second] = agents;
         if (first) {
-            const words = agent => said(agent, fills === 'usage' ? agent.ring : null);
-            this._agentsLeft.update({logo: first, ring: first.ring, sessions: second ? first : null, style});
-            this._agentsRight.update({logo: second, ring: second?.ring, sessions: second ?? first, style});
+            const words = agent => said(agent, fills === 'usage' ? agent.rings : []);
+            this._agentsLeft.update({logo: first, rings: first.rings, sessions: second ? first : null, style});
+            this._agentsRight.update({logo: second, rings: second?.rings, sessions: second ?? first, style});
             this._agentsLeft.accessible_name = words(first);
             this._agentsRight.accessible_name = second ? words(second) : '';
         }

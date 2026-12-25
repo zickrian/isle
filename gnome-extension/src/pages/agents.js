@@ -10,11 +10,12 @@ import St from 'gi://St';
 import {AgentMark, agentLogo} from '../agentMarks.js';
 import {agentOf, appName, doing, helpers, keyOf, lasted, limits, markOf, mostUsed, nameOf, progress, share, sorted} from '../agentRules.js';
 import {VERTICAL} from '../compat.js';
+import * as Format from '../format.js';
 import * as Palette from '../palette.js';
 import * as Theme from '../theme.js';
 import {label} from '../widgets.js';
 import {Page} from './page.js';
-import {Bar, resets} from './usage.js';
+import {Bar} from './usage.js';
 
 /** The lines of what a session does, each this tall, and what is over and under them, in CSS pixels. */
 const LINE_HEIGHT = 20;
@@ -92,6 +93,8 @@ export const AgentsPage = GObject.registerClass({
 
         this.watch(['agentSessions'], () => this._update());
         this.watch(['usage'], () => this.active && this._session && this._drawStats(this._session));
+        for (const key of ['agent-numbers', 'usage-resets'])
+            settings.connectObject(`changed::${key}`, () => this.active && this._session && this._drawStats(this._session), this);
         this._update();
     }
 
@@ -183,7 +186,7 @@ export const AgentsPage = GObject.registerClass({
             row._name.text = nameOf(session);
             row._tasks.text = session.total ? `${session.done}/${session.total}` : '';
             row._tasks.visible = session.total > 0;
-            row.accessible_name = [row._name.text, session.title && session.project, this._agentName(session), doing(session), progress(session)].filter(Boolean).join(', ');
+            row.accessible_name = [row._name.text, session.title && session.project, this._agentName(session), session.model, doing(session), progress(session)].filter(Boolean).join(', ');
         });
         for (const row of rows.values())
             row.destroy();
@@ -225,7 +228,8 @@ export const AgentsPage = GObject.registerClass({
             this._logo.child = agentLogo(session.provider, 16);
         }
         this._title.text = nameOf(session);
-        this._agent.text = [session.title && session.project, this._agentName(session),
+        // The logo says which agent it is: its model says more.
+        this._agent.text = [session.title && session.project, session.model ? session.account : this._agentName(session), session.model,
             session.helpers.length ? helpers(session.helpers.length) : ''].filter(Boolean).join(' · ');
         this._open.visible = Boolean(this._windowOf(session));
         this._answer.visible = this._answerable.has(keyOf(session));
@@ -236,13 +240,15 @@ export const AgentsPage = GObject.registerClass({
 
     /** What its rings show, in numbers: its tasks, and how much of each of its plan's limits is used and until when. */
     _drawStats(session) {
-        const tasks = share(session);
+        const shown = this._settings.get_boolean('agent-numbers');
+        const tasks = shown ? share(session) : null;
         const marks = {warn: this._settings.get_int('usage-warn'), critical: this._settings.get_int('usage-critical')};
-        const plan = mostUsed(limits(this.daemon.state.usage, agentOf(session), Date.now(), marks), MAX_STATS - (tasks === null ? 0 : 1));
+        const plan = !shown ? [] : mostUsed(limits(this.daemon.state.usage, agentOf(session), Date.now(), marks), MAX_STATS - (tasks === null ? 0 : 1));
+        const shows = this._settings.get_string('usage-resets');
         const stats = [
             ...tasks === null ? [] : [{name: 'Tasks', value: `${session.done} of ${session.total}`, share: tasks, colour: Palette.GREEN}],
             ...plan.map(limit => ({name: limit.label, value: `${Math.round(limit.share * 100)}%`, share: limit.share, colour: LEVELS[limit.level],
-                left: limit.resets ? resets(limit.resets, true) : ''})),
+                left: limit.resets ? Format.resets(limit.resets, {short: true, shows}) : ''})),
         ];
         const key = JSON.stringify(stats);
         if (key === this._statsKey)
@@ -251,7 +257,7 @@ export const AgentsPage = GObject.registerClass({
         this._stats.destroy_all_children();
         for (const {name, value, share: part, colour, left} of stats) {
             const stat = new St.BoxLayout({...VERTICAL, style_class: 'isle-agent-stat', x_expand: true, accessible_role: Atk.Role.LABEL,
-                accessible_name: [`${name}: ${value}`, left && `resets in ${left}`].filter(Boolean).join(', ')});
+                accessible_name: [`${name}: ${value}`, left && `resets ${shows === 'time' ? '' : 'in '}${left}`].filter(Boolean).join(', ')});
             const line = new St.BoxLayout({style_class: 'isle-agent-stat-line'});
             line.add_child(label(name, 'isle-agent-stat-name', {x_expand: true}));
             // Three leave no room for it.
@@ -273,7 +279,7 @@ export const AgentsPage = GObject.registerClass({
         // The step that asks is told by what it asks.
         const asked = session.asking ? session.steps.filter(({ended}) => ended !== null) : session.steps;
         const now = questions.length ? questions.flatMap(({text, choices}) => [{state: 'asking', text}, ...choices.length ? [{text: choices.join('  ·  ')}] : []])
-            : working && session.steps.some(({ended}) => ended === null) ? [] : [{state: markOf(session), text: doing(session)}];
+            : working && (subagents.length || session.steps.some(({ended}) => ended === null)) ? [] : [{state: markOf(session), text: doing(session)}];
         const steps = lastOf(asked, Math.max(questions.length ? 0 : 1, room - subagents.length - now.length));
         const lines = [
             ...steps.map(({label: text, started, ended, failed}) =>

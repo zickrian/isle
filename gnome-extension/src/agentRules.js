@@ -39,6 +39,11 @@ export function agentOf({provider, account}) {
     return account ? `${provider}:${account}` : provider;
 }
 
+/** Those whose account the user did not leave out (`hidden`, by `agentOf`). */
+export function visible(sessions, hidden) {
+    return hidden.length ? sessions.filter(session => !hidden.includes(agentOf(session))) : sessions;
+}
+
 /** The sessions, the one that needs the user first; in each state, the latest to enter it. */
 export function sorted(sessions) {
     return sessions.map(session => ({...session, state: stateOf(session)}))
@@ -111,14 +116,15 @@ export function nextGone(sessions, seen, now) {
     return over.length ? Math.min(...over.map(({since}) => since + DONE_FOR)) : null;
 }
 
-/** The closed island's signs in words, for a screen reader. */
-export function said({provider, account, count, marks}, plan = null) {
+/** The closed island's signs in words, for a screen reader; `plans`, what its rings show of whose (see `ringPlans`). */
+export function said({provider, account, count, marks}, plans = []) {
     const {state} = marks[0];
     const alike = marks.length === count ? marks.filter(mark => mark.state === state).length : null;
     const does = {asking: 'asking you', waiting: 'waiting for you', working: 'working', failed: 'stopped by an error', done: 'finished'}[state];
     return [`${appName(provider)}${account ? ` (${account})` : ''}`, count === 1 ? '1 session' : `${count} sessions`,
         alike === null || alike < count ? `${alike ?? 'the first'} ${does}` : does,
-        plan && `${Math.round(plan.share * 100)}% of the plan used`].filter(Boolean).join(', ');
+        ...plans.map(plan => `${Math.round(plan.share * 100)}% of ${plan.of === agentOf({provider, account}) ? 'the' : `the ${
+            plan.of.split(':')[1] ?? 'usual'} account’s`} plan used`)].filter(Boolean).join(', ');
 }
 
 /** The tasks done of all of `agent`'s (see `agentOf`) sessions at work together, 0 to 1; null with no list. */
@@ -146,6 +152,18 @@ export function limits(usage, agent, now, {warn, critical}) {
 /** The limit nearest to running out (see `limits`), which the ring shows; null with none. */
 export function planUsed(...plan) {
     return limits(...plan).reduce((most, limit) => (most && most.share >= limit.share ? most : limit), null);
+}
+
+/** Whose plans (their ids) the rings round the logo of an agent on `account` show, as Settings have it (`shows`: own, all
+ * or an id): two at most, its own first. One not in `usage`, or another agent's, is no choice. `alone`: no other
+ * account of the agent's has a logo beside it, which has a ring of its own. */
+export function ringPlans({provider, account}, shows, usage, alone) {
+    const own = agentOf({provider, account});
+    const others = (usage?.providers ?? []).map(({id}) => id)
+        .filter(id => id !== own && (id === provider || id.startsWith(`${provider}:`)));
+    if (shows === 'all')
+        return alone ? [own, ...others].slice(0, 2) : [own];
+    return [others.includes(shows) ? shows : own];
 }
 
 /** The `count` limits most used, in their own order. */

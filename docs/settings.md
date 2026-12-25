@@ -4,7 +4,8 @@ Every setting of Isle, page by page, with what it is when Isle is first installe
 
 - [Opening Settings](#opening-settings)
 - GNOME: [Island](#island) · [Bar and Dock](#bar-and-dock) · [Pages](#pages) · [Alerts](#alerts) ·
-  [Assistant](#assistant) · [AI Usage](#ai-usage) · [About](#about)
+  [Assistant](#assistant) · [AI Agents](#ai-agents) ·
+  [AI Usage](#ai-usage) · [About](#about)
 - [How some of it works](#how-some-of-it-works): [Home](#how-home-is-laid-out),
   [full screen](#full-screen-and-sharing), [events and accounts](#calendar-events-and-accounts),
   [the lyrics' pin](#keeping-the-lyrics-open)
@@ -279,20 +280,6 @@ These wait during Do Not Disturb, except the volume, the brightness and a low ba
 | Calls in the island | The call's length, mute and a way back to it | On |
 | Live preview | The call's window, live in the open island | On |
 
-### AI Agents
-
-Shown only for the agents found on this computer. See [AI agents](ai-usage.md#ai-agents).
-
-| Setting | What it does | Default |
-|---|---|---|
-| Claude Code | Allow, deny or always allow from the island, and an alert when it is done | On |
-| Codex | Allow or deny from the island, and an alert when it is done | On |
-| Codex permission cards | Off, what Codex asks goes straight back to it, so it asks or approves by itself. Its alert when it is done stays | On |
-| Questions and plans | Answer Claude Code's and OpenCode's questions and approve Claude Code's plans from the island (GNOME) | On |
-| Live sessions | What each session is doing, on the closed island and an Agents page (GNOME) | On |
-| Sessions when closed | A dot each (blue at work, green when done, red on an error; one that needs you keeps its sign), a mark each, or how many | A dot each |
-| Ring when closed | Round the agent's logo: the plan used, the tasks done, or no ring | Plan used |
-
 ## Assistant
 
 [Voice assistant](assistant.md) says how it works and how to set it up.
@@ -313,6 +300,24 @@ Shown only for the agents found on this computer. See [AI agents](ai-usage.md#ai
 | Colour | One of 11, each object's own colours (Natural), or one of your own | Cloud |
 | Glow | The light along the island's edge: Match, Classic or Custom | Match |
 
+## AI Agents
+
+Only the agents found on this computer are listed. See [AI agents](ai-usage.md#ai-agents). On Windows these are in Alerts.
+
+| Setting | What it does | Default |
+|---|---|---|
+| Claude Code, Codex, OpenCode | Answer it from the island and see what it does. Off, Isle takes its hooks out | On |
+| Accounts | With several of Claude Code's: off, nothing of that account shows, its plan's usage neither, and it asks in its terminal alone | On |
+| Codex permission cards | Off, what Codex asks goes straight back to it, so it asks or approves by itself. Its alert when it is done stays | On |
+| Questions and plans | Answer Claude Code's and OpenCode's questions and approve Claude Code's plans from the island | On |
+| When one waits for you | An alert, for what you answer in its terminal | On |
+| When one is done | An alert, with how its last message begins | On |
+| Live sessions | What each session is doing, on an Agents page and the closed island | On |
+| Numbers on the page | A session's tasks, and how much of its plan's limits is used | On |
+| Sessions (Closed island) | A dot each (blue at work, green when done, red on an error; one that needs you keeps its sign), a mark each, how many, or nothing | A dot each |
+| Ring | Round the agent's logo: the plan used, the tasks done, or no ring | Plan used |
+| Plan in the ring | With several accounts: the session's own, one account's, or a ring for each | The session's own |
+
 ## AI Usage
 
 [AI usage](ai-usage.md) says where the numbers come from.
@@ -323,6 +328,7 @@ Shown only for the agents found on this computer. See [AI agents](ai-usage.md#ai
 | Claude, ChatGPT, Grok, OpenCode, Qwen Code | One switch each, for those found on this computer | On |
 | Antigravity | Read with its own app when the Usage page opens | Off |
 | Show (Layout) | With several plans: one at a time, all in rows, or all side by side | One at a time |
+| When a limit resets | The time left, the time of day, or both; where there is little room, the time left alone (GNOME) | Time left |
 | Order | Which plan comes first | Isle's own |
 | Warn at | Share of a limit, 50 to 99% | 80% |
 | Warn again at | Share of a limit, 50 to 100% | 95% |

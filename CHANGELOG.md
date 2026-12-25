@@ -8,17 +8,21 @@ All notable changes to Isle are listed here. The format follows
 
 ### Added
 
-- **Your agents at work** (GNOME, Settings → Alerts → AI Agents → Live sessions): what each Claude Code and Codex session is
+- **Your agents at work** (GNOME, Settings → AI Agents → Live sessions): what each Claude Code and Codex session is
   doing, beside the closed island's clock and on an Agents page: its steps, subagents and tasks, and whether it waits
-  for you, with an amber "?" and, for Codex, the question and its choices. Each goes by its title, and its tasks and your
+  for you, with an amber "?" and, for Codex, the question and its choices. Each goes by its title and says its model, and its tasks and your
   plan's limits show in numbers. The ring round the agent's logo shows how much of your plan is used, or the tasks done.
-- **Answer your agent's questions and plans** (GNOME, Settings → Alerts → AI Agents → Questions and plans): Claude Code's
+- **Answer your agent's questions and plans** (GNOME, Settings → AI Agents → Questions and plans): Claude Code's
   questions come to the island with their choices and a field for your own words, and its plans to read and approve or
   send back. Its terminal asks as well; the first answer counts.
 - **See an edit before you allow it** (GNOME): the lines that go and those that come, on the island.
 - **OpenCode on the island** (GNOME): its permissions, questions, edits and sessions, as Claude Code's.
 - **Several Claude accounts** (GNOME): each folder Claude Code is signed in with (`CLAUDE_CONFIG_DIR=~/.claude-work`) has its
-  own limits on the Usage page, and its sessions, questions and alerts say whose they are.
+  own limits on the Usage page, and its sessions, questions and alerts say whose they are. Leave any out in Settings → AI Agents → Accounts, and pick whose plan the
+  ring shows, or a ring for each.
+- **A Settings page for AI agents** (GNOME): which are connected, whose accounts show, which alerts come, and what the closed
+  island shows of them, nothing too.
+- **When a limit resets** (GNOME, Settings → AI Usage): the time left, the time of day, or both; with three plans side by side too.
 - **Tasks from your online accounts** (GNOME, Settings → Pages → Reminders, #120): Google, Nextcloud and the other
   accounts in GNOME's Online Accounts, beside your reminders on the Reminders page and Home. Tick, add, rename and
   delete them there, give them another day, choose the list and the day of a new one, and drag the lists into the
@@ -121,7 +125,7 @@ fresh Isle starts simpler: a black notch, with GNOME's own bar and dock, or with
 - **Open and close speed** (GNOME and Windows, Settings → Island): how long the island takes to open and close, from
   0.25 s to 1 s; 0.55 s, as it always was, until changed. It is the same motion played faster or slower, never past
   its size, and what fades and slides along keeps in step.
-- **Codex permission cards** (GNOME and Windows, Settings → Alerts → AI Agents, #151): turned off, what Codex asks to
+- **Codex permission cards** (GNOME, Settings → AI Agents; Windows, Settings → Alerts, #151): turned off, what Codex asks to
   do goes straight back to it, so its own "Approve for me" is not kept waiting; its alert when it is done stays.
 - **Volume and brightness on the lock screen** (GNOME, #150): Isle's own level shows there too, and while the screen
   unlocks, in place of GNOME's. Nothing else of Isle's is on the lock screen.

@@ -63,6 +63,29 @@ export function localDateTime(date) {
         date.getHours(), date.getMinutes(), date.getSeconds());
 }
 
+/** When `ms` is: the time alone within 20 hours of `now` (later today or tomorrow morning), else with its day, "Sat 09:30". */
+export function dayAndTime(ms, now = Date.now()) {
+    const at = GLib.DateTime.new_from_unix_local(Math.floor(ms / 1000));
+    return ms - now < 20 * 3600e3 ? timeOfDay(at) : `${at.format('%a')} ${timeOfDay(at)}`;
+}
+
+/** When a limit resets, as `shows` has it: the time 'left' ("resets in 1h 20m"), the 'time' it does ("resets Sat 09:30"),
+ * or 'both'. `short`, without the words; then both is the time left alone. */
+export function resets(ms, {short = false, shows = 'left', now = Date.now()} = {}) {
+    const minutes = Math.max(0, Math.round((ms - now) / 60000));
+    const days = Math.floor(minutes / 1440);
+    const hours = Math.floor((minutes % 1440) / 60);
+    if (minutes < 1)
+        return short ? 'soon' : 'resets soon';
+    const at = dayAndTime(ms, now);
+    if (shows === 'time')
+        return short ? at : `resets ${at}`;
+    const left = days > 0 ? hours ? `${days}d ${hours}h` : `${days}d`
+        : hours > 0 ? minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`
+            : `${minutes}m`;
+    return short ? left : `resets in ${left}${shows === 'both' ? ` · ${at}` : ''}`;
+}
+
 /** "14:05", or "2:05 PM" with a 12-hour clock: a time of day that stands alone. */
 export function timeOfDay(dateTime) {
     return dateTime.format(uses12Hour() ? '%l:%M %p' : '%H:%M').trim();

@@ -44,6 +44,8 @@ function grouped(providers) {
  * the page height from which three providers still have room for when each limit resets. */
 const NAME_WIDTH = 104;
 const MAX_LIMITS = 3;
+/** More columns than this leave no room for when a limit resets. */
+const MAX_COLUMNS_TOLD = 3;
 const ROOMY_HEIGHT = 200;
 /** How far a scroll goes before it moves to the next provider. */
 const WHEEL_STEP = 1;
@@ -128,6 +130,7 @@ class UsagePage extends Page {
         this._marks = {...MARKS};
         this._order = PROVIDER_ORDER;
         this._layout = 'single';
+        this._resets = 'left';
         this._pageHeight = height;
         /** The provider shown, by id, so a refresh keeps it. */
         this._shown = null;
@@ -192,10 +195,12 @@ class UsagePage extends Page {
     }
 
     /** The providers' order (ids; any left out follow in Isle's own) and how they show: 'single' (one at a time),
-     * 'rows' (one a line, its limits side by side) or 'columns' (side by side, each one's limits below it). */
-    setLook(order, layout) {
+     * 'rows' (one a line, its limits side by side) or 'columns' (side by side, each one's limits below it);
+     * `shows`, when a limit resets: the time 'left', the 'time' it does, or 'both'. */
+    setLook(order, layout, shows = 'left') {
         this._order = pageOrder(order, PROVIDER_ORDER);
         this._layout = ['rows', 'columns'].includes(layout) ? layout : 'single';
+        this._resets = shows;
         this._update();
     }
 
@@ -232,7 +237,7 @@ class UsagePage extends Page {
         // Built anew only when what it shows changed; else its times move on in place.
         const together = this._together;
         const key = JSON.stringify([providers.map(({updated_ms: _at, ...rest}) => rest), this._marks,
-            together ? this._layout : index]);
+            together ? this._layout : index, this._resets]);
         if (key !== this._key) {
             this._key = key;
             this._card.destroy_all_children();
@@ -359,7 +364,7 @@ class UsagePage extends Page {
         const fromCodex = provider.note?.startsWith('As of');
         if (this._stamp && (!provider.note || fromCodex))
             this._stamp.text = updated(provider.updated_ms, fromCodex);
-        this._resetLabels.forEach(([reset, ms, short]) => (reset.text = resets(ms, short)));
+        this._resetLabels.forEach(([reset, ms, short]) => (reset.text = Format.resets(ms, {short, shows: this._resets})));
     }
 
     /** One provider's card: logo, name, plan and freshness, then up to three limits. */
@@ -398,7 +403,7 @@ class UsagePage extends Page {
         return content;
     }
 
-    /** Whether a limit has room for when it resets, with `count` providers on the page at once. */
+    /** Whether there is room for more than the limits, with `count` providers on the page at once. */
     _roomy(count) {
         return count <= 2 || this._pageHeight >= ROOMY_HEIGHT;
     }
@@ -434,7 +439,7 @@ class UsagePage extends Page {
             row.add_child(who);
             const limits = new St.BoxLayout({style_class: 'isle-usage-meters', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
             limits.layout_manager.homogeneous = true;
-            this._limitsOf(provider, roomy ? 'row-roomy' : 'row', ACCENTS[own(provider.id)] ?? FALLBACK)
+            this._limitsOf(provider, roomy ? 'row-roomy' : provider.windows.length < MAX_LIMITS ? 'row' : 'row-tight', ACCENTS[own(provider.id)] ?? FALLBACK)
                 .forEach(limit => limits.add_child(limit));
             row.add_child(limits);
             rows.add_child(row);
@@ -457,7 +462,7 @@ class UsagePage extends Page {
                 head.add_child(label(provider.plan, 'isle-usage-plan-plain', {y_align: Clutter.ActorAlign.CENTER}));
             column.add_child(head);
             const limits = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-limits compact'});
-            this._limitsOf(provider, roomy ? 'column-roomy' : 'column', ACCENTS[own(provider.id)] ?? FALLBACK)
+            this._limitsOf(provider, roomy || providers.length <= MAX_COLUMNS_TOLD ? 'column' : 'column-tight', ACCENTS[own(provider.id)] ?? FALLBACK)
                 .forEach(limit => limits.add_child(limit));
             column.add_child(limits);
             columns.add_child(column);
@@ -477,8 +482,8 @@ class UsagePage extends Page {
         const title = label(name, `isle-usage-window${single ? '' : ' small'}`, {x_expand: true});
         title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         line.add_child(title);
-        const reset = resetsAt > 0 && where !== 'row' && where !== 'column'
-            ? label(resets(resetsAt, !single), 'isle-usage-reset') : null;
+        const reset = resetsAt > 0 && !where.endsWith('-tight')
+            ? label(Format.resets(resetsAt, {short: !single, shows: this._resets}), 'isle-usage-reset') : null;
         if (reset)
             this._resetLabels.push([reset, resetsAt, !single]);
         if (reset && where !== 'row-roomy')
@@ -494,18 +499,6 @@ class UsagePage extends Page {
         return limit;
     }
 });
-
-/** "resets in 1h 20m", "resets in 2d 5h", "resets in 12m"; `short`, the time alone ("1h 20m", "soon"). */
-export function resets(ms, short = false) {
-    const minutes = Math.max(0, Math.round((ms - Date.now()) / 60000));
-    const days = Math.floor(minutes / 1440);
-    const hours = Math.floor((minutes % 1440) / 60);
-    const left = minutes < 1 ? 'soon'
-        : days > 0 ? hours ? `${days}d ${hours}h` : `${days}d`
-            : hours > 0 ? minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`
-                : `${minutes}m`;
-    return short || minutes < 1 ? `${short ? '' : 'resets '}${left}` : `resets in ${left}`;
-}
 
 /** "Updated 14:32", or "From Codex, 14:32" for numbers as of Codex's last use; on another day, with its name. */
 function updated(ms, fromCodex) {

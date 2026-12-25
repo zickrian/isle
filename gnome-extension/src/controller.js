@@ -56,7 +56,7 @@ import {TaskStore} from './taskStore.js';
 import {TimerPage} from './pages/timer.js';
 import {UsagePage} from './pages/usage.js';
 import {AgentsPage} from './pages/agents.js';
-import {keyOf} from './agentRules.js';
+import {agentOf, keyOf} from './agentRules.js';
 import {begin, pathIn} from './askRules.js';
 import {SystemPage} from './pages/system.js';
 import {ReminderWatcher} from './reminders.js';
@@ -229,6 +229,7 @@ export class Controller {
         this._daemon = new Daemon();
         // Heard once everything listening is built (see `_connectAll`).
         this._daemon.hold();
+        this._daemon.hiddenAccounts = this._settings.get_strv('agent-hidden-accounts');
         this._timeouts = new Map();
         /** When the island last asked for each agent session (`provider:session`); see `_onAgentEvent`. */
         this._askedAt = new Map();
@@ -779,7 +780,7 @@ export class Controller {
         for (const key of ['bot-shape', 'bot-color', 'bot-glow'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncBotLook()));
         for (const key of ['usage-enabled', 'usage-claude', 'usage-codex', 'usage-grok', 'usage-agy', 'usage-opencode',
-            'usage-qwen', 'usage-warn', 'usage-critical', 'usage-order', 'usage-layout'])
+            'usage-qwen', 'usage-warn', 'usage-critical', 'usage-order', 'usage-layout', 'usage-resets'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncUsage()));
         this._taskStore = new TaskStore(this._daemon, this._settings);
         this._superProductivity = new SuperProductivity(this._daemon, this._settings);
@@ -789,6 +790,7 @@ export class Controller {
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncEventAlerts()));
         this._settingsChanged.push(this._settings.connect('changed::agent-sessions', () => this._syncLive()));
         this._settingsChanged.push(this._settings.connect('changed::agent-questions', () => this._syncQuestions()));
+        this._settingsChanged.push(this._settings.connect('changed::agent-hidden-accounts', () => this._syncAccounts()));
         for (const key of ['hidden-pages', 'world-clocks', 'app-usage', 'devices-page', 'system-enabled', 'agent-sessions', 'open-size'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncPages()));
         this._settingsChanged.push(this._settings.connect('changed::app-usage-clear', () => this._syncAppUsage()));
@@ -1849,7 +1851,10 @@ export class Controller {
             const told = this._settings.get_strv('agents-announced');
             if (!told.includes(provider)) {
                 this._settings.set_strv('agents-announced', [...told, provider]);
-                this._post(Alerts.agentConnected(provider, this._botLook, () => this._openSettings()));
+                this._post(Alerts.agentConnected(provider, this._botLook, () => {
+                    this._settings.set_string('prefs-page', 'agents');
+                    this._openSettings();
+                }));
             }
             return;
         }
@@ -1897,9 +1902,24 @@ export class Controller {
         return this._settings.get_boolean(`agent-alerts-${provider === 'grok' ? 'claude' : provider}`);
     }
 
+    /** Whether the user left out the account that `from` ({provider, account}) is on: nothing of its shows. */
+    _leftOut(from) {
+        return this._settings.get_strv('agent-hidden-accounts').includes(agentOf(from));
+    }
+
+    /** The accounts left out, as Settings say: what waits here of one goes back to its terminal. */
+    _syncAccounts() {
+        this._daemon.hiddenAccounts = this._settings.get_strv('agent-hidden-accounts');
+        this._takeBackAsks(({asker, answered}) => asker && !answered && this._leftOut(asker));
+        for (const question of [...this._questions.values()].filter(from => this._leftOut(from)))
+            this._dropQuestion(question.id);
+        this._syncUsage();
+    }
+
     /** Claude Code, Codex or Grok needs the user, or is done: an alert, unless its window is the one in front. */
     _onAgentEvent(event) {
-        if (!this._alertsOn(event.provider) || this._notifications.dnd)
+        if (!this._alertsOn(event.provider) || this._notifications.dnd || this._leftOut(event) ||
+            !this._settings.get_boolean(event.kind === 'done' ? 'agent-alert-done' : 'agent-alert-waiting'))
             return;
         // A permission the island asked for itself needs no second alert; one it could not ask (a long
         // command, too many waiting) does. Its ask may come a moment after this.
@@ -3341,7 +3361,9 @@ export class Controller {
         };
         const page = this._expanded.pageNamed('usage');
         page?.setMarks(config.warn, config.critical);
-        page?.setLook(this._settings.get_strv('usage-order'), this._settings.get_string('usage-layout'));
+        page?.setLook(this._settings.get_strv('usage-order'), this._settings.get_string('usage-layout'),
+            this._settings.get_string('usage-resets'));
+        config.hidden = this._settings.get_strv('agent-hidden-accounts');
         this._daemon.call('usage', 'SetConfig', JSON.stringify(config));
     }
 
@@ -3891,7 +3913,7 @@ export class Controller {
         // Codex's own review may answer what it asks (its "Approve for me"): with its cards off it is never kept waiting
         // for the island (#151).
         const cards = request.provider !== 'codex' || this._settings.get_boolean('agent-asks-codex');
-        if (!this._alertsOn(request.provider) || !cards || this._notifications.dnd ||
+        if (!this._alertsOn(request.provider) || this._leftOut(request) || !cards || this._notifications.dnd ||
             !this._alertsAllowed)
             return pass();
         const window = this._agentWindow(request);
@@ -3903,6 +3925,7 @@ export class Controller {
         alert.onDismissed = pass;
         alert.agentWindow = window;
         alert.agent = request.provider;
+        alert.asker = {provider: request.provider, account: request.account};
         return this._post(alert);
     }
 
@@ -3945,6 +3968,8 @@ export class Controller {
     // An agent has a question or a plan: a card to answer it, unless the user would not see it. It waits on the Agents page
     // and in its terminal either way, and the first answer counts.
     _onAgentQuestion(question) {
+        if (this._leftOut(question))
+            return;
         question.draft = begin(question.ask);
         this._questions.set(question.id, question);
         this._askedAt.set(`${question.provider}:${question.session}`, Date.now());

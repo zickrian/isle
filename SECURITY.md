@@ -127,10 +127,10 @@ Codex's own logs on this computer, with no network at all.
   While **Live sessions** is on, each step of a
   session is passed too, as a short label: a file's name, a command's
   program or a page's site, never a command's arguments, a file's contents,
-  an address or what a tool returned. So is the session's title, as the
-  agent keeps it: the hook looks for it alone in the end of Claude Code's
+  an address or what a tool returned. So are the session's title and
+  model, as the agent keeps them: the hook looks for them alone in the end of Claude Code's
   transcript or of Codex's `session_index.jsonl`, and OpenCode's plugin says
-  it. What Codex asks you in its terminal is passed with its choices, to
+  them. What Codex asks you in its terminal is passed with its choices, to
   show; it is answered there. isled keeps the sessions in memory
   only, for GNOME Shell alone, and forgets each as it ends. **Always** keeps only the rule the agent suggests
   for that command or folder, shown to you first, never a change of its

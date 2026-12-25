@@ -137,6 +137,17 @@ impl Ai {
         }
     }
 
+    /// The names of the user's accounts, the usual one's ("") first; none for an AI that has one alone.
+    fn accounts(self) -> Vec<String> {
+        match self {
+            Ai::Claude => crate::accounts::folders()
+                .into_iter()
+                .map(|account| account.name)
+                .collect(),
+            Ai::Codex | Ai::Opencode => Vec::new(),
+        }
+    }
+
     /// Puts Isle's hooks in its config, pointing at this isled, with each step of its sessions if `live`, and in
     /// those of `others`; whether that changed them. One of those that can't be written is only logged.
     fn hook(self, live: bool, others: &[PathBuf]) -> anyhow::Result<bool> {
@@ -197,15 +208,18 @@ fn isled_path() -> anyhow::Result<PathBuf> {
 
 /// One AI as Settings shows it: installed, and hooked; and when its config files last changed (ms since the epoch, 0
 /// for none), so an edit is published too and the island tries a hook refused before.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 struct Status {
     found: bool,
     hooked: bool,
     edited_ms: u64,
+    /// The user's accounts, by name ("" for the usual one), of an AI that can have several.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    accounts: Vec<String>,
 }
 
 /// Each AI's status, for the `Agents` property.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 struct Agents {
     claude: Status,
     codex: Status,
@@ -225,6 +239,7 @@ impl Agents {
             found: ai.found(),
             hooked: ai.hooked(),
             edited_ms: ai.edited_ms(),
+            accounts: ai.accounts(),
         };
         Self {
             claude: status(Ai::Claude),
@@ -904,12 +919,13 @@ mod tests {
                 found: true,
                 hooked: false,
                 edited_ms: 42,
+                accounts: vec![String::new(), "pro".into()],
             },
             ..Agents::default()
         };
         assert_eq!(
             serde_json::to_string(&agents).unwrap(),
-            r#"{"claude":{"found":true,"hooked":false,"edited_ms":42},"codex":{"found":false,"hooked":false,"edited_ms":0},"opencode":{"found":false,"hooked":false,"edited_ms":0}}"#
+            r#"{"claude":{"found":true,"hooked":false,"edited_ms":42,"accounts":["","pro"]},"codex":{"found":false,"hooked":false,"edited_ms":0},"opencode":{"found":false,"hooked":false,"edited_ms":0}}"#
         );
     }
 }

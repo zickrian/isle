@@ -34,6 +34,14 @@ impl Account {
         }
     }
 
+    /// Its plan's id on the Usage page: "claude", or "claude:work".
+    pub fn id(&self) -> String {
+        match self.name.as_str() {
+            "" => "claude".to_owned(),
+            name => format!("claude:{name}"),
+        }
+    }
+
     pub fn sign_in(&self) -> PathBuf {
         self.dir.join(".credentials.json")
     }
@@ -64,11 +72,11 @@ pub fn folders() -> Vec<Account> {
     std::iter::once(usual).chain(others).collect()
 }
 
-/// Those signed in, each once: two folders of one account share its limits.
-pub fn signed_in() -> Vec<Account> {
+/// Those signed in but `hidden` (by their plans' ids), each once: two folders of one account share its limits.
+pub fn signed_in(hidden: &[String]) -> Vec<Account> {
     let found = folders()
         .into_iter()
-        .filter(|account| account.sign_in().exists());
+        .filter(|account| !hidden.contains(&account.id()) && account.sign_in().exists());
     once(found.collect())
 }
 

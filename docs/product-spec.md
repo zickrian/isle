@@ -406,7 +406,7 @@ with the wheel or touchpad and never show a scrollbar.
   three dots on the left and the total on the right. "99+" past 99, nothing with none left. Both sides hold something or neither
   does, each as wide as the wider, so the clock stays in the middle. With music alone, the total takes the place of the song's
   bars, over the dots of up to three lists, in a tile of the cover's size and corners, so both sides look alike; a click there opens Reminders.
-- *The AI agents at work* (GNOME; Settings → Alerts → AI Agents → Live sessions, on by default), beside the clock while
+- *The AI agents at work* (GNOME; Settings → AI Agents → Live sessions, on by default), beside the clock while
   nothing else has a side, over the unread dot and the tasks left. One agent: its logo in a ring on the left and a mark for
   each of its sessions on the right. Two: a side each, the logo outside; of more, those with the session that matters most.
   Each of the user's accounts is an agent of its own, with the account's first letter beside the logo. Neither side
@@ -416,9 +416,11 @@ with the wheel or touchpad and never show a scrollbar.
     the user, a green tick when it is done, a red cross when an error stopped it. The most pressing first: waiting,
     failed, working, done. Past three sessions, the first one's mark and how many there are. A tick or a cross goes once
     seen (the Agents page opened, or the agent's window in front), or after 5 minutes. A session at rest has none.
-  - *Sessions when closed* (`agent-marks`): a mark each (default); how many, amber when they wait; or a plain dot each,
-    blue at work so that it is not taken for done.
-  - *Ring when closed* (`agent-ring`): how much of the plan is used, of its fullest limit, amber and red from the
+  - *Sessions* (`agent-marks`): a plain dot each (default), blue at work so that it is not taken for done, one that
+    needs the user keeping its sign ("?" for a question); a mark each; how many, amber when they wait; or nothing.
+  - *Plan in the ring* (`agent-ring-account`), with several accounts: the session's own, one account's, or a ring for each
+    (two at most, the session's own outside, the logo smaller within); with a logo for each account, each has its own.
+  - *Ring* (`agent-ring`): how much of the plan is used, of its fullest limit, amber and red from the
     Usage page's own marks (default; no ring while AI usage is off or not read yet); the tasks done, of all its sessions
     at work; or none.
 - Centre: the clock (24- or 12-hour as Settings → Island → Time format says, by default as GNOME's clock; with 12 hours a smaller, dimmer AM or PM beside it, unless Settings → Island → Show AM/PM is off), exactly centred; with Settings → Island → Show the date, the day before it ("Fri 6", as large, 70% white, 6 px from it), day and time centred together and the island only as much wider as they need, beside the unseen dot and beside an activity too (music, a call, the timer), the island widening for it; not while a song's title stands in for the time; while the screen records,
@@ -1216,8 +1218,9 @@ says how more than one plan shows; one plan always shows as the first:
 - **All, side by side**: a column per plan, all as wide, its logo, name and plan, then its limits below.
 
 With every plan on the page a limit is 12 px type over its bar. When it resets shows (the time alone,
-"2h 15m") only with room: with two plans, or on a Large island; under the bar in a row, before the share
-in a column. A plan's bars keep its colour and turn red from the second warning's share, as its number does.
+"2h 15m" or "Sat 09:30") where there is room: before the share, with two limits to a row or three columns at most; under
+the bar in a row with two plans or on a Large island. Settings → AI Usage → When a limit resets: the time left (default), the time
+of day (with its day past 20 hours), or both, which one plan alone has room for. A plan's bars keep its colour and turn red from the second warning's share, as its number does.
 Nothing scrolls, and scrolling over the page does nothing.
 
 **System** (only with its switch on, in Settings → Pages): four cards side by side, as wide as each other, one each
@@ -1351,8 +1354,8 @@ start a minute after it). Between alarms the wait sleeps (naps of at most 30
 seconds, so a computer waking from sleep is caught); nothing polls.
 
 **AI agents.** Claude Code, Codex and OpenCode 1 (GNOME) are connected as soon as Isle finds
-them (installed later too), once announced by an alert; Settings → AI Usage
-→ AI Agents turns each off. Connecting adds Isle's hooks to the agent's own
+them (installed later too), once announced by an alert; Settings → AI Agents
+turns each off. Connecting adds Isle's hooks to the agent's own
 settings: `PermissionRequest` (timeout 600 s), `Notification` and `Stop` in
 Claude Code's `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`, as
 isled's service sees it), and in each `~/.claude-<name>` Claude Code was
@@ -1380,7 +1383,7 @@ and Allow are off until the end has been on screen ("Read to the end to approve"
 puts the card away; a question or plan then still waits, in the terminal and on the Agents page, with what was picked and typed kept, and the
 first answer counts. With Do Not Disturb, or the agent's window in front, no card comes.
 Tab and the arrows go round the card's buttons; what is typed scrolls past 110 px; and while the card has the keyboard, every other alert waits
-behind it (volume and the like are let pass), so that no key meant for it answers another or reaches a window. Settings → Alerts → AI Agents → Questions and plans (on by default) turns
+behind it (volume and the like are let pass), so that no key meant for it answers another or reaches a window. Settings → AI Agents → Questions and plans (on by default) turns
 questions and plans off; an edit that can't be shown whole asks as below.
 
 A permission comes as an alert that stays until answered: the bot (46 px)

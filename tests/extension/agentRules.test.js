@@ -76,7 +76,7 @@ test('each account is an agent of its own', () => {
 
 test('a screen reader hears it in words', () => {
     const say = (marks, count = marks.length, more = {}) =>
-        Agents.said({provider: 'claude', account: '', count, marks: marks.map(state => mark(state)), ...more}, {share: 0.421});
+        Agents.said({provider: 'claude', account: '', count, marks: marks.map(state => mark(state)), ...more}, [{of: more.account ? `claude:${more.account}` : 'claude', share: 0.421}]);
     assert.equal(say(['waiting', 'working']), 'Claude Code, 2 sessions, 1 waiting for you, 42% of the plan used');
     assert.equal(say(['done'], 1, {account: 'pro'}), 'Claude Code (pro), 1 session, finished, 42% of the plan used');
     assert.equal(say(['waiting'], 6), 'Claude Code, 6 sessions, the first waiting for you, 42% of the plan used');
@@ -126,4 +126,29 @@ test('every agent isled tells of has a name, and one it does not know yet too', 
     assert.deepEqual(known, Object.keys(Agents.PROVIDERS));
     assert.ok(known.every(provider => Agents.appName(provider) !== Agents.appName('newer')));
     assert.equal(Agents.appName('newer'), 'An agent');
+});
+
+test('an account left out has no sessions', () => {
+    const all = [{provider: 'claude', account: ''}, {provider: 'claude', account: 'pro'}, {provider: 'codex', account: ''}];
+    assert.deepEqual(Agents.visible(all, []), all);
+    assert.deepEqual(Agents.visible(all, ['claude:pro']), [all[0], all[2]]);
+    assert.deepEqual(Agents.visible(all, ['claude']), all.slice(1));
+});
+
+test('the ring is of the account picked, or one for each', () => {
+    const usage = {providers: ['claude', 'claude:pro', 'claude:old', 'codex'].map(id => ({id}))};
+    const plans = (account, shows, alone = true) => Agents.ringPlans({provider: 'claude', account}, shows, usage, alone);
+    assert.deepEqual(plans('', 'own'), ['claude']);
+    assert.deepEqual(plans('pro', 'own'), ['claude:pro']);
+    assert.deepEqual(plans('', 'claude:pro'), ['claude:pro']);
+    assert.deepEqual(plans('pro', 'all'), ['claude:pro', 'claude']);
+    // Each account's logo has its own already.
+    assert.deepEqual(plans('pro', 'all', false), ['claude:pro']);
+    // An account that is gone, or another agent's.
+    assert.deepEqual(plans('', 'claude:gone'), ['claude']);
+    assert.deepEqual(Agents.ringPlans({provider: 'codex', account: ''}, 'claude:pro', usage, true), ['codex']);
+    assert.deepEqual(Agents.ringPlans({provider: 'claude', account: ''}, 'all', null, true), ['claude']);
+    const said = Agents.said({provider: 'claude', account: 'pro', count: 1, marks: [{state: 'working'}]},
+        [{of: 'claude:pro', share: 0.4}, {of: 'claude', share: 0.9}]);
+    assert.equal(said, 'Claude Code (pro), 1 session, working, 40% of the plan used, 90% of the usual account’s plan used');
 });

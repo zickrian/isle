@@ -509,9 +509,34 @@
         <choice value="marks"/>
         <choice value="numbers"/>
         <choice value="dots"/>
+        <choice value="none"/>
       </choices>
       <default>"dots"</default>
       <summary>How the closed island shows the agents' sessions</summary>
+      <description>A dot or a mark for each, how many, or nothing: then only the Agents page shows them.</description>
+    </key>
+    <key name="agent-ring-account" type="s">
+      <default>"own"</default>
+      <summary>Whose plan the ring round an agent's logo shows</summary>
+      <description>With several accounts of an agent: own (the session's), all (a ring for each, two at most), or one account's, as claude or claude:work.</description>
+    </key>
+    <key name="agent-numbers" type="b">
+      <default>true</default>
+      <summary>Show the numbers on the Agents page</summary>
+      <description>The tasks of the session, and how much of its plan's limits is used.</description>
+    </key>
+    <key name="agent-alert-waiting" type="b">
+      <default>true</default>
+      <summary>Say when an AI agent waits for the user</summary>
+    </key>
+    <key name="agent-alert-done" type="b">
+      <default>true</default>
+      <summary>Say when an AI agent is done</summary>
+    </key>
+    <key name="agent-hidden-accounts" type="as">
+      <default>[]</default>
+      <summary>Accounts of the AI agents left out of the island</summary>
+      <description>As claude (the usual one) or claude:work. Nothing of theirs shows, and they ask in their terminals alone.</description>
     </key>
     <key name="agent-ring" type="s">
       <choices>
@@ -840,6 +865,16 @@
       <default>'single'</default>
       <summary>How the AI plans show on the Usage page</summary>
       <description>single: one plan at a time, scrolled through. rows: every plan on the page, a line each, its limits side by side. columns: every plan on the page side by side, each one’s limits below it.</description>
+    </key>
+    <key name="usage-resets" type="s">
+      <choices>
+        <choice value="left"/>
+        <choice value="time"/>
+        <choice value="both"/>
+      </choices>
+      <default>'left'</default>
+      <summary>How the Usage page says when a limit resets</summary>
+      <description>left: the time left. time: the time of day it does, with its day if not soon. both: one and the other; where there is little room, the time left alone.</description>
     </key>
     <key name="usage-opencode" type="b">
       <default>true</default>

@@ -140,6 +140,16 @@ test('another OpenCode’s events do not stop it', async () => {
     await say('something.else', null);
 });
 
+test('a session is told with the model that answers in it', async () => {
+    const {say, bash} = await start();
+    await say('message.updated', {info: {id: 'u', sessionID: 's', role: 'user', model: {providerID: 'x', modelID: 'one'}}});
+    await bash('a', 'running');
+    await say('message.updated', {info: {id: 'm', sessionID: 's', role: 'assistant', modelID: 'two'}});
+    await bash('b', 'running');
+    await until(() => steps().some(step => step.tool_use_id === 'b'));
+    assert.deepEqual(['a', 'b'].map(id => steps().find(step => step.tool_use_id === id).model), ['one', 'two']);
+});
+
 test('a session is told by its title once it has one of its own', async () => {
     const {say, bash} = await start();
     const title = name => say('session.updated', {info: {id: 's', title: name}});

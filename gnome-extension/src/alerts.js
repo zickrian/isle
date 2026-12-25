@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-import GLib from 'gi://GLib';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 
 import {appName} from './agentRules.js';
@@ -375,9 +374,6 @@ const COLOURED_MARKS = ['isle-claude', 'isle-agy'];
 
 /** An AI plan limit nears its end: the provider's logo, "86%" beside it. */
 export function usage(provider, window, percent, resetsAt, critical) {
-    const at = GLib.DateTime.new_from_unix_local(Math.floor(resetsAt / 1000));
-    // Within the next 20 hours (later today or tomorrow morning), the time alone; later, with the day.
-    const when = resetsAt - Date.now() < 20 * 3600e3 ? Format.timeOfDay(at) : `${at.format('%a')} ${Format.timeOfDay(at)}`;
     const name = provider.toLowerCase();
     // Antigravity first: its "Claude and GPT" pool names other AIs.
     const mark = name.includes('antigravity') ? 'isle-agy'
@@ -389,7 +385,7 @@ export function usage(provider, window, percent, resetsAt, critical) {
         icon: mark,
         plainBadge: COLOURED_MARKS.includes(mark),
         title: provider,
-        subtitle: resetsAt > 0 ? `${limitName(window)} · resets ${when}` : limitName(window),
+        subtitle: resetsAt > 0 ? `${limitName(window)} · resets ${Format.dayAndTime(resetsAt)}` : limitName(window),
         value: percentText(percent),
         // In the plan's own colour, as on the Usage page; red once nearly used up.
         tone: Math.round(percent) >= critical ? 'bad'

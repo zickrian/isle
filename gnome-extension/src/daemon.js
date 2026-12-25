@@ -7,6 +7,7 @@ import GLib from 'gi://GLib';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 
 import {assistantState, conversation} from './actionRules.js';
+import {visible} from './agentRules.js';
 
 const BUS_NAME = 'io.github.zickrian.isle.Daemon';
 const OBJECT_PATH = '/io/github/zickrian/isle/Daemon';
@@ -222,6 +223,8 @@ export class Daemon extends Signals.EventEmitter {
         this.state = {};
         /** The JSON each key last had, to tell a real change from the same value sent again. */
         this._raw = {};
+        /** The agents' accounts the user left out: their sessions are not in `state` (see agentRules.js `visible`). */
+        this._hiddenAccounts = [];
         /** What is being asked for (see `_read`), by its key; true, to be asked again after. */
         this._reading = new Map();
         this._proxies = {};
@@ -360,8 +363,17 @@ export class Daemon extends Signals.EventEmitter {
             console.warn(`Isle: ${key} from isled not as expected, ignored`);
             return;
         }
-        this.state[key] = value;
+        this.state[key] = key === 'agentSessions' && value ? visible(value, this._hiddenAccounts) : value;
         this.emit('changed', key);
+    }
+
+    /** Leaves out the sessions of these accounts (ids, as "claude:work") from now on. */
+    set hiddenAccounts(ids) {
+        this._hiddenAccounts = ids;
+        const json = this._raw.agentSessions;
+        delete this._raw.agentSessions;
+        if (json)
+            this._update('agentSessions', json);
     }
 
     /** Asks interface `name` for `state[key]`, which it only says has changed (the online lists' tasks, the agents'

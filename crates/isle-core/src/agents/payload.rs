@@ -348,6 +348,7 @@ pub fn event(
         cwd,
         message: message.into(),
         session: session.into(),
+        account: String::new(),
         pids: pids(),
     }
     .checked()
@@ -866,6 +867,7 @@ mod tests {
                 cwd: "/home/a/code/site".into(),
                 message: "Fixed the header's height.".into(),
                 session: "0199a".into(),
+                account: String::new(),
                 // Where the hook runs: so its window is told from others that name the project.
                 pids: parents(),
             }

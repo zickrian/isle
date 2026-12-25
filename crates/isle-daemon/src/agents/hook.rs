@@ -9,7 +9,7 @@ use isle_core::agents::change::{self, Found};
 use isle_core::agents::payload::{
     self, ANSWER, ANSWERED_EVERY, FIND_CALL_FOR, ai_of, decision, has_result, pending_call, read_on,
 };
-use isle_core::agents::{session::Origin, shown, signal, title};
+use isle_core::agents::{model, session::Origin, shown, signal, title};
 use serde_json::Value;
 use zbus::proxy::{CacheProperties, MethodFlags};
 
@@ -80,7 +80,8 @@ async fn tell_all(ai: Option<&str>, payloads: &[Value], at: u64) -> zbus::Result
         if let Some(step) = step {
             heard(tell(proxy, "Signal", &step).await)?;
         }
-        if let Some(event) = event {
+        if let Some(mut event) = event {
+            event.account = account(&event.provider);
             heard(tell(proxy, "Report", &event).await)?;
         }
     }
@@ -121,25 +122,32 @@ fn account(ai: &str) -> String {
     isle_core::agents::account::of(folder.as_deref(), &usual)
 }
 
-/// The title of the session `payload` is from, where its agent keeps one. A subagent's step is told without.
-fn titled(ai: &str, payload: &Value) -> Option<String> {
-    if payload["agent_id"]
-        .as_str()
-        .is_some_and(|id| !id.is_empty())
-    {
-        return None;
+/// The title of the session `payload` is from and the model it runs on, where its agent says; "" for what it does not.
+/// A subagent's step is told without.
+fn known(ai: &str, payload: &Value) -> (String, String) {
+    let text = |field: &str| payload[field].as_str().map(str::to_owned);
+    if text("agent_id").is_some_and(|id| !id.is_empty()) {
+        return Default::default();
     }
-    match ai {
-        "claude" => title::claude(&title::tail(Path::new(
-            payload["transcript_path"].as_str()?,
-        ))),
-        "codex" => {
-            let index = crate::assistant::codex_home().join("session_index.jsonl");
-            title::codex(&title::tail(&index), payload["session_id"].as_str()?)
+    let (title, model) = match ai {
+        "claude" => {
+            let transcript = text("transcript_path").map(|path| title::tail(Path::new(&path)));
+            let transcript = transcript.unwrap_or_default();
+            (title::claude(&transcript), model::claude(&transcript))
         }
-        "opencode" => payload["session_title"].as_str().map(str::to_owned),
-        _ => None,
-    }
+        "codex" => {
+            let index = title::tail(&crate::assistant::codex_home().join("session_index.jsonl"));
+            let title = text("session_id").and_then(|session| title::codex(&index, &session));
+            (title, None)
+        }
+        "opencode" => (text("session_title"), None),
+        _ => return Default::default(),
+    };
+    let model = model.or_else(|| text("model"));
+    (
+        title.unwrap_or_default(),
+        model::named(&model.unwrap_or_default()),
+    )
 }
 
 /// Whose session `payload` is from; `None` for one Isle does not follow.
@@ -151,13 +159,15 @@ fn origin(ai: &str, payload: &Value, at: u64) -> Option<Origin> {
         .filter(|_| ai != "opencode")
         .unwrap_or_else(|| text("cwd"));
     let project = Path::new(&folder).file_name();
+    let (title, model) = known(ai, payload);
     let from = Origin {
         provider: ai.to_owned(),
         account: account(ai),
         session: text("session_id"),
         helper: text("agent_id"),
         project: project.map_or(String::new(), |name| name.to_string_lossy().into_owned()),
-        title: titled(ai, payload).unwrap_or_default(),
+        title,
+        model,
         pids: ancestors(),
         at,
     };

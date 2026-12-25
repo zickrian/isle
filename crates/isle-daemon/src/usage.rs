@@ -121,6 +121,8 @@ struct Config {
     agy: bool,
     opencode: bool,
     qwen: bool,
+    /// The accounts that Settings leave out, by their plans' ids.
+    hidden: Vec<String>,
     /// The AI assistant turned on: off, a plan seen here starts no AI to list its models.
     #[serde(default = "on")]
     assistant: bool,
@@ -145,6 +147,7 @@ impl Default for Config {
             agy: false,
             opencode: false,
             qwen: false,
+            hidden: Vec::new(),
             assistant: true,
             warn: 80.0,
             critical: 95.0,
@@ -179,7 +182,7 @@ impl UsageService {
 
 #[interface(name = "io.github.zickrian.isle.Usage1")]
 impl UsageService {
-    /// JSON `{enabled, claude, codex, grok, agy, assistant, warn, critical}`, from Settings.
+    /// JSON `{enabled, claude, codex, grok, agy, opencode, qwen, hidden, assistant, warn, critical}`, from Settings.
     fn set_config(&mut self, config: &str) -> fdo::Result<()> {
         self.config =
             serde_json::from_str(config).map_err(|err| fdo::Error::InvalidArgs(err.to_string()))?;
@@ -385,7 +388,8 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
         // Each account signed in, on its own: one that fails or ran out holds back no other. Turned off (or signed
         // out) and on again, it is read at once, not after a wait left from before.
         let accounts = if config.claude {
-            tokio::task::spawn_blocking(crate::accounts::signed_in)
+            let hidden = config.hidden.clone();
+            tokio::task::spawn_blocking(move || crate::accounts::signed_in(&hidden))
                 .await
                 .unwrap_or_default()
         } else {

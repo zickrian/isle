@@ -6,7 +6,8 @@
 ## Plans' limits
 
 Isle finds your plans from the apps you are signed in to, and shows each limit a plan has (a 5-hour window, the week, a
-model's week), how much is used and when it resets. It warns at 80% and 95%; both can be changed in
+model's week), how much is used and when it resets. **Settings → AI Usage → When a limit resets** says
+it as the time left, the time of day, or both (GNOME). It warns at 80% and 95%; both can be changed in
 **Settings → AI Usage**. A plan you are not signed in to does not show at all.
 
 | Plan | Read from | When | Needs |
@@ -54,7 +55,8 @@ where it suggests a rule. It also says when an agent is done.
 
 **Several accounts.** Each folder named `~/.claude-<name>` that Claude Code was run with (`CLAUDE_CONFIG_DIR`) is connected
 too (GNOME), once where they share a `settings.json`. Its sessions, questions and alerts say its name, and the ring round the logo is
-that account's plan. Take Isle's hooks out of one by hand and they stay out until Isle's service starts again; the switch in Settings is for all.
+that account's plan. **Settings → AI Agents → Accounts** leaves one out: nothing of it shows, its plan's usage neither, and it asks in its
+terminal alone. **Plan in the ring** picks one account's plan for it, or draws a ring for each, two at most, the session's own outside. Take Isle's hooks out of one by hand and they stay out until Isle's service starts again; the switch in Settings is for all.
 
 **Live sessions.** Isle also follows what each session is doing: its steps, subagents and tasks. This adds hooks that run
 beside the agent, which never waits for them, in Claude Code 2.1.335 or later and Codex 0.177 or later; an older one, or
@@ -62,10 +64,10 @@ one whose version Isle can't tell, keeps only those above. Codex asks once more 
 
 They show beside the closed island's clock, a dot each: blue at work, green when done, red when an error stopped it; an
 amber "?" when it asks you something, and "!" when it waits for your OK. The Agents page (GNOME) calls each by its title,
-as its agent keeps it, else by its project, with a ring that fills with its tasks, or turns with no list. Below what it is
+as its agent keeps it, else by its project, and says the model it runs on, with a ring that fills with its tasks, or turns with no list. Below what it is
 doing, the numbers: its tasks, and how much of each of your plan's limits is used, the most used of which is the ring
-round the agent's logo. Of its steps only names show, of a file, a program or a site: never a command or what a file holds. **Settings → Alerts → AI Agents → Live sessions** turns it off, and Isle takes
-those hooks out.
+round the agent's logo. Of its steps only names show, of a file, a program or a site: never a command or what a file holds. **Settings → AI Agents → Live sessions** turns it off, and Isle takes
+those hooks out. **Closed island → Sessions → Nothing** keeps the page alone.
 
 **Edits.** Before Claude Code or OpenCode changes a file, the island shows the lines that go and those that come. A long change is
 read to its end before **Allow** takes a press; one that can't be shown whole (over 200 lines, or with hidden characters; in OpenCode, also in several places at once)
@@ -80,7 +82,7 @@ your own answer. A plan comes whole: read it to the end, then **Approve**, or **
 approved, Claude Code still asks before each edit. Its terminal asks at the same time, and the first answer counts: **Later**, or Esc,
 only puts the card away, and **Answer** on the Agents page brings it back (with **Live sessions** off there is no such page: answer in the
 terminal). A subagent's question shows in the terminal only once the island lets it go. While you type in a card, every other alert
-waits behind it. **Settings → Alerts → AI Agents → Questions and plans** turns it off. Codex
+waits behind it. **Settings → AI Agents → Questions and plans** turns it off. Codex
 takes no answer to its questions from a hook, so you answer in its terminal: with **Live sessions** on, an alert says what it asks, and the
 Agents page shows it with its choices. OpenCode's questions work the same way as Claude Code's.
 
@@ -91,9 +93,9 @@ takes the alert away; Claude Code says so only once the command has ended, so a 
 nothing any more. **Deny** in OpenCode ends its turn, as **Reject** there does. **Always** keeps the rule Claude Code itself suggests, usually in the project's
 `.claude/settings.local.json`; the alert says which ("Always keeps: …"), and one that can't be shown whole is not offered.
 
-**Codex approving by itself.** Turn off **Settings → Alerts → AI Agents → Codex permission cards**, and what Codex asks
-goes straight back to it, so its own approval is not kept waiting. Its alert when it is done stays.
+**Codex approving by itself.** Turn off **Settings → AI Agents → Codex permission cards**, and what Codex asks
+goes straight back to it (on Windows the switch is in **Settings → Alerts**), so its own approval is not kept waiting. Its alert when it is done stays.
 
 **Turning it off.** Your own hooks and settings are kept as they are. Turning an agent's switch off in
-**Settings → Alerts → AI Agents**, or uninstalling Isle, takes out Isle's entries and OpenCode's plugin only. The hooks send nothing off the
+**Settings → AI Agents**, or uninstalling Isle, takes out Isle's entries and OpenCode's plugin only. The hooks send nothing off the
 computer.
