@@ -69,6 +69,8 @@ export const ClipsView = GObject.registerClass({
         this._query = '';
         /** The items isled found holding `_query` in their whole text (cards show only its start). */
         this._found = null;
+        /** The words last searched for: `_query` once isled answers. */
+        this._wanted = '';
         /** A search isled is still answering, and how many were asked for. */
         this._searching = null;
         this._searches = 0;
@@ -139,7 +141,7 @@ export const ClipsView = GObject.registerClass({
     /** The search box's words; isled searches the items' whole text. */
     set query(query) {
         query = query.trim().toLowerCase();
-        if (query === this._query && !this._searching)
+        if (query === this._wanted)
             return;
         this._search(query, {reset: true});
     }
@@ -148,7 +150,7 @@ export const ClipsView = GObject.registerClass({
     clearQuery() {
         this._searches++;
         this._searching = null;
-        this._query = '';
+        this._query = this._wanted = '';
         this._found = null;
         this._selected = 0;
     }
@@ -157,6 +159,7 @@ export const ClipsView = GObject.registerClass({
     // search's straight to this one's, so none blink out and back while typing; without isled, by what they show.
     _search(query, {reset = false} = {}) {
         const search = ++this._searches;
+        this._wanted = query;
         if (!query) {
             this._searching = null;
             [this._query, this._found] = ['', null];
@@ -191,9 +194,9 @@ export const ClipsView = GObject.registerClass({
         // An unchanged item keeps its card; a changed or removed one's goes, and all of them for the other size.
         const keys = new Map(this._all.map(item => [item.id, this._keyOf(item)]));
         reflow(this._strip, () => this._arrange(keys), card => card._item.id);
-        // A new copy may hold the words searched for too.
-        if (this._query)
-            this._search(this._query);
+        // A new copy may hold the words searched for too: those isled is still looking for, if any.
+        if (this._wanted)
+            this._search(this._wanted, {reset: this._wanted !== this._query});
     }
 
     /** Brings the cards in line with the items, `keys` being what each is drawn from now. */

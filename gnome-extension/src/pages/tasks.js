@@ -189,11 +189,17 @@ class TasksPage extends Page {
         if (!text || this._syncLimit())
             return;
         this._entry.text = '';
-        const {error} = await this.daemon.attemptQuietly('todo', 'Add', text);
-        // Refused (the list full, say): the title back in the field, and why under it.
-        if (error && !this._entry.text) {
-            this._entry.text = text;
-            this._limit.text = error[0].toUpperCase() + error.slice(1);
+        const {result, error} = await this.daemon.attemptQuietly('todo', 'Add', text);
+        if (this._destroyed)
+            return;
+        // Refused (the list full, say), or isled is away: the title back in the field, and why under it. The next one
+        // typed there meanwhile stays, and the line under it says which was not added.
+        if (!result) {
+            const why = error ? error[0].toUpperCase() + error.slice(1) : 'Couldn’t add it · is Isle’s service running?';
+            const typing = this._entry.text !== '';
+            if (!typing)
+                this._entry.text = text;
+            this._limit.text = typing ? `Not added: “${text}”` : why;
             this._limit.visible = true;
             return;
         }
@@ -396,7 +402,20 @@ class TasksPage extends Page {
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
         });
         // Too late to undo once it folds.
-        this.later(name, LINGER_MS, () => this._fold(task, row, () => this.daemon.call('todo', 'SetDone', task.id, true)));
+        this.later(name, LINGER_MS, () => this._fold(task, row, () => this._setDone(task.id)));
+    }
+
+    /** Has isled mark a reminder gone from the list as done. */
+    async _setDone(id) {
+        const {result} = await this.daemon.attempt('todo', 'SetDone', id, true);
+        if (result || this._destroyed)
+            return;
+        // Refused, or isled is away: it is still open, so its row is made again, as when deleting fails.
+        this._gone.delete(id);
+        const row = this._rows.get(id);
+        if (row)
+            row._key = null;
+        this._update();
     }
 
     /** Deletes a reminder at once; its row folds away. */
@@ -498,7 +517,7 @@ class TasksPage extends Page {
         for (const [id, how] of this._leaving) {
             this._gone.add(id);
             if (how === 'ticked')
-                this.daemon.call('todo', 'SetDone', id, true);
+                this._setDone(id);
         }
         this._leaving.clear();
         this._update();

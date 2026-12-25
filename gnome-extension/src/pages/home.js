@@ -480,9 +480,17 @@ export const HomePage = GObject.registerClass({
             body.add_child(child);
         /** Ticked a moment ago, waiting to be done: id → its tick. */
         const ticked = new Map();
-        const done = id => {
+        const done = async id => {
             ticked.delete(id);
-            this.daemon.call('todo', 'SetDone', id, true);
+            const {result} = await this.daemon.attempt('todo', 'SetDone', id, true);
+            if (result || this._destroyed)
+                return;
+            // Refused, or isled is away: it is still open, so its row is made again, not ticked.
+            rows._shown = null;
+            if (this.active)
+                update();
+            else
+                this.markCold();
         };
         // Each line of the title struck in turn, as wide as its own words (the Reminders page strikes its one line).
         const strike = (title, strikes) => {
