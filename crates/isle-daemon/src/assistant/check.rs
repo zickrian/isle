@@ -5,16 +5,18 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 
-use super::chat::mask_secrets;
+use super::chat::{in_private_key, mask_secrets};
 use super::child;
 
 /// A look taking longer than this is stopped.
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// What the AI gets of the output, at most (the end of it, where the answer usually is).
 const MAX_OUTPUT: usize = 8000;
+/// What is kept of it in memory while it runs: a whole journal can be gigabytes.
+const KEPT_OUTPUT: usize = 1024 * 1024;
 
 /// What a word after the first may be, for each program `check` runs.
 #[derive(Clone, Copy)]
@@ -825,14 +827,13 @@ async fn output(program: &Path, args: &[String]) -> anyhow::Result<(i32, String)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = child::spawn(&mut command)?;
-    let mut stdout = child.stdout.take().expect("piped stdout");
-    let mut stderr = child.stderr.take().expect("piped stderr");
+    let stdout = child.stdout.take().expect("piped stdout");
+    let stderr = child.stderr.take().expect("piped stderr");
     let read = async {
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let (a, b) = tokio::join!(stdout.read_to_end(&mut out), stderr.read_to_end(&mut err));
-        a?;
-        b?;
+        let (out, err) =
+            tokio::try_join!(read_end(stdout, KEPT_OUTPUT), read_end(stderr, KEPT_OUTPUT))?;
         let status = child.wait().await?;
+        let mut out = out;
         out.extend(err);
         anyhow::Ok((status.code().unwrap_or(-1), out))
     };
@@ -843,6 +844,39 @@ async fn output(program: &Path, args: &[String]) -> anyhow::Result<(i32, String)
         code,
         tail(&mask_secrets(&String::from_utf8_lossy(&bytes)), MAX_OUTPUT),
     ))
+}
+
+/// Reads `from` to its end and returns the last of it, at least `max` bytes where there are as many.
+async fn read_end(mut from: impl AsyncRead + Unpin, max: usize) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    loop {
+        bytes.reserve(8 * 1024);
+        if from.read_buf(&mut bytes).await? == 0 {
+            return Ok(bytes);
+        }
+        if bytes.len() > 2 * max {
+            keep_end(&mut bytes, max);
+        }
+    }
+}
+
+/// Drops all but the last `max` bytes of `output`, from the start of a line where it can. A private key cut
+/// in two gets a first line again, so `mask_secrets` still knows the rest of it.
+pub fn keep_end(output: &mut Vec<u8>, max: usize) {
+    let mut start = output.len().saturating_sub(max);
+    if start == 0 {
+        return;
+    }
+    if let Some(at) = output[start..].iter().position(|&byte| byte == b'\n') {
+        start += at + 1;
+    }
+    let inside = in_private_key(&String::from_utf8_lossy(&output[..start]));
+    let begin: &[u8] = if inside {
+        b"-----BEGIN PRIVATE KEY-----\n"
+    } else {
+        b""
+    };
+    output.splice(..start, begin.iter().copied());
 }
 
 /// The last `max` bytes of `text`, cut at a line where it can be.
@@ -1038,6 +1072,29 @@ mod tests {
         let cut = tail(&long, 100);
         assert!(cut.starts_with("…\nline ") && cut.ends_with("line 1999") && cut.len() <= 110);
         assert_eq!(tail("short\n", 100), "short");
+    }
+
+    #[tokio::test]
+    async fn keeps_only_the_end_while_it_reads() {
+        let long: String = (0..5000).map(|n| format!("line {n}\n")).collect();
+        let kept = read_end(long.as_bytes(), 1000).await.unwrap();
+        assert!(kept.len() <= 2000, "{}", kept.len());
+        assert!(kept.starts_with(b"line ") && kept.ends_with(b"line 4999\n"));
+        assert_eq!(read_end(&b"short\n"[..], 1000).await.unwrap(), b"short\n");
+    }
+
+    #[test]
+    fn a_private_key_cut_in_two_stays_hidden() {
+        let body = "AAAAB3Nza\n".repeat(50);
+        let mut output = format!("-----BEGIN PRIVATE KEY-----\n{body}").into_bytes();
+        // Twice, as more of it comes.
+        for _ in 0..2 {
+            keep_end(&mut output, 100);
+            output.extend(b"AAAAB3Nza\n");
+        }
+        output.extend(b"-----END PRIVATE KEY-----\nafter\n");
+        let masked = mask_secrets(&String::from_utf8(output).unwrap());
+        assert_eq!(masked, "[private key hidden]\nafter\n");
     }
 
     #[tokio::test]

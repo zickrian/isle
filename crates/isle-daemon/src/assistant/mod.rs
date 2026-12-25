@@ -66,9 +66,10 @@ use self::whisper::Whisper;
 use crate::store::{Store, data_dir};
 
 /// A request taking longer than this, all its steps together, has failed: room for a command waiting for
-/// Run and then running its full time (each answer has its own limit, see agent.rs).
-const RUN_TIMEOUT: Duration =
-    Duration::from_secs(agent::APPROVAL.as_secs() + tasks::MAX_RUN.as_secs() + 5 * 60);
+/// Run, then for the password, and then running its full time (each answer has its own limit, see agent.rs).
+const RUN_TIMEOUT: Duration = Duration::from_secs(
+    agent::APPROVAL.as_secs() + agent::PASSWORD.as_secs() + tasks::MAX_RUN.as_secs() + 5 * 60,
+);
 /// Loading the speech model and transcribing take longer than this only when stuck.
 const TRANSCRIBE_TIMEOUT: Duration = Duration::from_secs(60);
 /// A conversation this long starts over, so it never grows heavy; it also starts over each day.
@@ -1428,6 +1429,11 @@ async fn turn(
             let transcribed = tokio::time::timeout(TRANSCRIBE_TIMEOUT, whisper.transcribe(&audio));
             let transcribed =
                 until_cancelled(transcribed, commands, later, &mut session.open).await;
+            if matches!(transcribed, Ok(Err(_)))
+                && let Some(whisper) = &session.whisper
+            {
+                whisper.timed_out();
+            }
             // Done with it: the speech model quits, its memory freed while the AI works.
             session.whisper = None;
             match transcribed {
@@ -1458,7 +1464,15 @@ async fn turn(
         return fail(iface, NOTHING_HEARD).await;
     }
 
-    let started = start_brain(iface, session).await;
+    // Another request typed while the AI starts goes first, as while speech is turned into text: nothing shows
+    // yet that this one is being answered.
+    let mut open = session.open;
+    let started = until_cancelled(start_brain(iface, session), commands, later, &mut open).await;
+    session.open = open;
+    let started = match started {
+        Ok(started) => started,
+        Err(command) => return Some(command),
+    };
     let provider = session.provider.map_or("", Provider::id);
     if let Err(failure) = started {
         publish(iface, |state| state.provider = provider.into()).await;
@@ -1488,10 +1502,17 @@ async fn turn(
     })
     .await;
     // `facts` runs `df` and reads files: off the runtime's one thread.
-    let facts = tokio::task::spawn_blocking(system::facts)
-        .await
-        .unwrap_or_default();
-    let data = format!("{facts}\n{}", data.summary().await);
+    let gathered = async {
+        let facts = tokio::task::spawn_blocking(system::facts)
+            .await
+            .unwrap_or_default();
+        format!("{facts}\n{}", data.summary().await)
+    };
+    // A request let in just before Thinking showed (see `free_for`) is still found here.
+    let data = match until_cancelled(gathered, commands, later, &mut session.open).await {
+        Ok(data) => data,
+        Err(command) => return Some(command),
+    };
     let ai_text = if text.is_empty() {
         "Look at the attached image."
     } else {
@@ -1920,7 +1941,7 @@ async fn until_cancelled<T>(
             command = commands.recv() => match command {
                 Some(Command::End) => *open = false,
                 Some(Command::Cancel) | None => return Err(Command::End),
-                // Typed while what was said is turned into text: the typed request goes first.
+                // Typed while what was said is turned into text, or the AI starts: the newer request goes first.
                 Some(ask @ (Command::Ask(..) | Command::AskWithImages(..))) => return Err(ask),
                 Some(command) => hold(command, later),
             },

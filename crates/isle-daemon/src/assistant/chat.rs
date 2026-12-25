@@ -342,13 +342,14 @@ pub fn mask_secrets(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut in_key = false;
     for line in text.lines() {
-        if line.contains("-----BEGIN") && line.contains("PRIVATE KEY") {
-            in_key = true;
+        if key_begins(line) {
+            // Whole on one line (in JSON, say), it ends there too.
+            in_key = !key_ends(line);
             out.push_str("[private key hidden]\n");
             continue;
         }
         if in_key {
-            in_key = !(line.contains("-----END") && line.contains("PRIVATE KEY"));
+            in_key = !key_ends(line);
             continue;
         }
         out.push_str(&mask_line(line));
@@ -358,6 +359,23 @@ pub fn mask_secrets(text: &str) -> String {
         out.pop();
     }
     out
+}
+
+/// Whether a private key starts on `line`.
+fn key_begins(line: &str) -> bool {
+    line.contains("-----BEGIN") && line.contains("PRIVATE KEY")
+}
+
+/// Whether a private key ends on `line`.
+fn key_ends(line: &str) -> bool {
+    line.contains("-----END") && line.contains("PRIVATE KEY")
+}
+
+/// Whether `text` stops in the middle of a private key: what follows it is still secret.
+pub fn in_private_key(text: &str) -> bool {
+    text.lines().fold(false, |inside, line| {
+        (inside || key_begins(line)) && !key_ends(line)
+    })
 }
 
 /// One line of `mask_secrets`: the value after a secret-sounding key, or a known key prefix.
@@ -386,9 +404,11 @@ fn mask_line(line: &str) -> String {
             }
         }
     }
-    // Keys that announce themselves: GitHub, OpenAI, Anthropic, AWS, Slack.
-    line.split(' ')
-        .map(|word| {
+    // Keys that announce themselves: GitHub, OpenAI, Anthropic, AWS, Slack. Also in `KEY=…`, JSON or a URL.
+    let separator = |c: char| matches!(c, ' ' | '\t' | '=' | ':' | ',' | '"' | '\'' | '`');
+    line.split_inclusive(separator)
+        .map(|part| {
+            let word = part.strip_suffix(separator).unwrap_or(part);
             let token =
                 word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-');
             let known = [
@@ -403,13 +423,12 @@ fn mask_line(line: &str) -> String {
             .iter()
             .any(|prefix| token.starts_with(prefix) && token.len() >= 20);
             if known {
-                "[hidden]".to_owned()
+                format!("[hidden]{}", &part[word.len()..])
             } else {
-                word.to_owned()
+                part.to_owned()
             }
         })
-        .collect::<Vec<_>>()
-        .join(" ")
+        .collect()
 }
 
 #[cfg(test)]
@@ -469,6 +488,31 @@ pub(crate) mod tests {
             mask_secrets("Unpacking libreoffice-core ..."),
             "Unpacking libreoffice-core ..."
         );
+    }
+
+    #[test]
+    fn hides_known_keys_wherever_a_word_starts() {
+        let key = "sk-ant-api03-abcdefghijklmnop";
+        for (line, masked) in [
+            ("KEY={}", "KEY=[hidden]"),
+            ("key:{} x", "key:[hidden] x"),
+            ("{\"key\":\"{}\",\"n\":1}", "{\"key\":\"[hidden]\",\"n\":1}"),
+            ("a\t{}\tb", "a\t[hidden]\tb"),
+            ("'{}',b", "'[hidden]',b"),
+        ] {
+            assert_eq!(mask_secrets(&line.replace("{}", key)), masked);
+        }
+        let plain = "a  b\t\"c\": 'd', e=f ";
+        assert_eq!(mask_secrets(plain), plain);
+    }
+
+    #[test]
+    fn a_private_key_on_one_line_hides_only_that_line() {
+        let text =
+            "{\"k\": \"-----BEGIN PRIVATE KEY-----\\nAAAA\\n-----END PRIVATE KEY-----\"}\nnext";
+        assert_eq!(mask_secrets(text), "[private key hidden]\nnext");
+        assert!(!in_private_key(text));
+        assert!(in_private_key("x\n-----BEGIN PRIVATE KEY-----\nAAAA"));
     }
 
     #[test]

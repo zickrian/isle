@@ -777,10 +777,11 @@ async fn with_effort(program: &Path, model: &str) -> String {
     let medium = match known {
         Some(medium) => medium,
         None => {
-            let medium = model_api(program)
-                .await
-                .map(|api| medium_of(&api))
-                .unwrap_or_default();
+            // Not answered (a slow start): asked again next time, rather than never at medium until a restart.
+            let Some(api) = model_api(program).await else {
+                return model.to_owned();
+            };
+            let medium = medium_of(&api);
             *MEDIUM.lock().unwrap_or_else(PoisonError::into_inner) = Some(medium.clone());
             medium
         }
@@ -1485,6 +1486,7 @@ fn sync_credentials_at(
     // Hand back what opencode renewed in Isle's sandbox, over an older sign-in of the user's.
     let mut renewed = Vec::new();
     let mut replaced = Vec::new();
+    let mut failed = None;
     for row in &sandbox {
         let Some(theirs) = user.iter().find(|theirs| theirs["id"] == row["id"]) else {
             continue;
@@ -1494,9 +1496,14 @@ fn sync_credentials_at(
             && let (Some(integration), Some(id)) =
                 (row["integrationID"].as_str(), row["id"].as_str())
         {
-            auth_logout(program, user_data, false, integration, id)?;
+            // Imported below also when this fails: one that took too long may have removed it all the same,
+            // and those before it are out already.
             replaced.push(theirs.clone());
             renewed.push(row.clone());
+            if let Err(err) = auth_logout(program, user_data, false, integration, id) {
+                failed = Some(err);
+                break;
+            }
         }
     }
     if let Err(err) = auth_import(program, user_data, false, &renewed) {
@@ -1507,6 +1514,9 @@ fn sync_credentials_at(
     }
     if !renewed.is_empty() {
         forget_user_auth_rows();
+    }
+    if let Some(err) = failed {
+        return Err(err);
     }
     // Then the user's sign-ins into the sandbox: a new one, or a newer key or sign-in than Isle has.
     let mut fresh = Vec::new();
@@ -2108,14 +2118,15 @@ mod tests {
     }
 
     /// A stand-in `opencode auth`: `creds.json` in each data folder, imports to `imported.json`, and a
-    /// logout log. A `fail-import` file there makes the next import fail once.
+    /// logout log. A `fail-import` file there makes the next import fail once, a `fail-logout` one the logout
+    /// of the integration named in it.
     fn fake_opencode(dir: &Path) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let program = dir.join("bin/opencode");
         std::fs::create_dir_all(program.parent().unwrap()).unwrap();
         std::fs::write(
             &program,
-            "#!/bin/sh\ncase \"$1 $2\" in\n  \"auth export\") cat \"$XDG_DATA_HOME/creds.json\" ;;\n  \"auth import\") if [ -e \"$XDG_DATA_HOME/fail-import\" ]; then rm -f \"$XDG_DATA_HOME/fail-import\"; cat > \"$XDG_DATA_HOME/failed-import.json\"; exit 1; fi; cat > \"$XDG_DATA_HOME/imported.json\" ;;\n  \"auth logout\") printf '%s %s\\n' \"$3\" \"$4\" >> \"$XDG_DATA_HOME/logout.log\" ;;\n  *) exit 1 ;;\nesac\n",
+            "#!/bin/sh\ncase \"$1 $2\" in\n  \"auth export\") cat \"$XDG_DATA_HOME/creds.json\" ;;\n  \"auth import\") if [ -e \"$XDG_DATA_HOME/fail-import\" ]; then rm -f \"$XDG_DATA_HOME/fail-import\"; cat > \"$XDG_DATA_HOME/failed-import.json\"; exit 1; fi; cat > \"$XDG_DATA_HOME/imported.json\" ;;\n  \"auth logout\") if [ \"$(cat \"$XDG_DATA_HOME/fail-logout\" 2>/dev/null)\" = \"$3\" ]; then exit 1; fi; printf '%s %s\\n' \"$3\" \"$4\" >> \"$XDG_DATA_HOME/logout.log\" ;;\n  *) exit 1 ;;\nesac\n",
         )
         .unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -2223,6 +2234,38 @@ mod tests {
             !restored
                 .iter()
                 .any(|row| row["value"]["refresh"] == json!("renewed"))
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn keeps_the_first_sign_in_when_the_second_logout_fails() {
+        let dir =
+            std::env::temp_dir().join(format!("isle-opencode-2-auth-two-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let user = dir.join("user");
+        let sandbox = dir.join("sandbox");
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::create_dir_all(&sandbox).unwrap();
+        let program = fake_opencode(&dir);
+        let rows = |refresh: &str, expires: i64| {
+            let row = |id: &str| {
+                json!({"id": id, "integrationID": id, "label": id, "active": true,
+                    "value": {"type": "oauth", "refresh": refresh, "access": refresh, "expires": expires}})
+            };
+            json!([row("first"), row("second")]).to_string()
+        };
+        std::fs::write(user.join("creds.json"), rows("old", 10)).unwrap();
+        std::fs::write(sandbox.join("creds.json"), rows("renewed", 20)).unwrap();
+        std::fs::write(user.join("fail-logout"), "second").unwrap();
+        let shared = dir.join("shared.json");
+        assert!(sync_credentials_at(&program, &user, &sandbox, &shared, true).is_err());
+        let imported: Vec<Value> =
+            serde_json::from_slice(&std::fs::read(user.join("imported.json")).unwrap()).unwrap();
+        assert!(
+            imported
+                .iter()
+                .any(|row| row["id"] == "first" && row["value"]["refresh"] == json!("renewed"))
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }

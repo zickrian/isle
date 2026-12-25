@@ -23,7 +23,7 @@ const PINNED: &str = "GGML_VK_VISIBLE_DEVICES";
 /// How long `isled --doctor` waits for the helper to say where it runs.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Set once the GPU failed (a driver that crashes): the processor from then on, until isled restarts.
+/// Set once the GPU failed (a driver that crashes or hangs): the processor from then on, until isled restarts.
 static GPU_FAILED: AtomicBool = AtomicBool::new(false);
 /// Set once the helper found no GPU to use: later ones skip loading Vulkan, until isled restarts.
 static NO_GPU: AtomicBool = AtomicBool::new(false);
@@ -238,6 +238,14 @@ impl Whisper {
         // What was said is not left on disk, whatever happened.
         tokio::fs::remove_file(&self.audio).await.ok();
         result
+    }
+
+    /// It did not answer in time: a GPU driver that hangs. The next request uses the processor.
+    pub fn timed_out(&self) {
+        if self.on_gpu && !NO_GPU.load(Ordering::Relaxed) {
+            warn!("speech recognition hung on the GPU; using the processor from now on");
+            GPU_FAILED.store(true, Ordering::Relaxed);
+        }
     }
 
     /// Waits for the helper to load its model once, then asks it.

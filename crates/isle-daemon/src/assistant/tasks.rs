@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use super::chat::mask_secrets;
-use super::check::tail;
+use super::check::{keep_end, tail};
 use crate::store::{Store, create_private_dir, write_private};
 
 /// A command runs this long at most; then systemd stops it.
@@ -211,10 +211,12 @@ pub async fn follow(task: &Task, progress: impl Fn(Progress)) -> (Ended, String)
             output.push_str(&text);
             // Only the end is kept: a long install prints megabytes.
             if output.len() > 4 * MAX_OUTPUT {
-                output = tail(&output, 2 * MAX_OUTPUT);
+                let mut bytes = std::mem::take(&mut output).into_bytes();
+                keep_end(&mut bytes, 2 * MAX_OUTPUT);
+                output = String::from_utf8_lossy(&bytes).into_owned();
             }
         }
-        if let Some(code) = exit_code(&output) {
+        if let Some(code) = finished(task, &output).await {
             let shown = shown(&output);
             progress(Progress {
                 output: shown.clone(),
@@ -251,22 +253,28 @@ pub async fn follow(task: &Task, progress: impl Fn(Progress)) -> (Ended, String)
 
 /// The output as shown: without the wrapper's last line, the end of it, secrets hidden.
 fn shown(output: &str) -> String {
-    let body = match output.rfind(EXIT_MARK) {
-        Some(at) => &output[..at],
-        None => output,
-    };
+    let body = last_line(output).map_or(output, |(body, _)| body);
     tail(&mask_secrets(body), MAX_OUTPUT)
 }
 
 /// From the wrapper's last line; none while it runs or if it was cut short.
 fn exit_code(output: &str) -> Option<i32> {
-    let at = output.rfind(EXIT_MARK)?;
-    output[at + EXIT_MARK.len()..]
-        .split(']')
-        .next()?
-        .trim()
-        .parse()
-        .ok()
+    last_line(output).map(|(_, code)| code)
+}
+
+/// What comes before the wrapper's last line, and the exit code in it. A line like it with more after it is
+/// the command's own output.
+fn last_line(output: &str) -> Option<(&str, i32)> {
+    let text = output.trim_end();
+    let (body, code) = text.split_at(text.rfind(EXIT_MARK)?);
+    let code = code[EXIT_MARK.len()..].strip_suffix(']')?.parse().ok()?;
+    (body.is_empty() || body.ends_with('\n')).then_some((body, code))
+}
+
+/// The exit code, once the task is over: while its unit still runs, that last line is the command's own.
+async fn finished(task: &Task, output: &str) -> Option<i32> {
+    let code = exit_code(output)?;
+    (active(task).await != Some(true)).then_some(code)
 }
 
 /// What the log gained since `offset`, which moves on past it.
@@ -279,8 +287,14 @@ async fn read_from(path: &Path, offset: &mut u64) -> std::io::Result<String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// Whether systemd still runs the task's unit.
+/// Whether the task may still run.
 async fn running(task: &Task) -> bool {
+    // systemctl missing (no systemd): the log alone says when it is over.
+    active(task).await.unwrap_or(true)
+}
+
+/// Whether systemd still runs the task's unit; `None` when it cannot be asked.
+async fn active(task: &Task) -> Option<bool> {
     let mut command = tokio::process::Command::new("systemctl");
     if task.scope == Scope::User {
         command.arg("--user");
@@ -290,11 +304,7 @@ async fn running(task: &Task) -> bool {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    // systemctl missing (no systemd): the log alone says when it is over.
-    command
-        .status()
-        .await
-        .map_or(true, |status| status.success())
+    command.status().await.ok().map(|status| status.success())
 }
 
 /// Tasks started and not yet told, kept so isled finds them again after a restart.
@@ -345,13 +355,15 @@ fn forget_in(store: &mut Store<Running>, task: &Task) {
 pub async fn settled(task: &Task) -> Option<(Ended, String)> {
     let mut read = 0;
     let output = read_from(&task.log, &mut read).await.unwrap_or_default();
-    if let Some(code) = exit_code(&output) {
+    if let Some(code) = finished(task, &output).await {
         return Some((Ended::Exited(code), shown(&output)));
     }
     if running(task).await {
         return None;
     }
-    Some((Ended::Stopped, shown(&output)))
+    // Ended between the two looks, it may still have said how.
+    let ended = exit_code(&output).map_or(Ended::Stopped, Ended::Exited);
+    Some((ended, shown(&output)))
 }
 
 /// Whether `task` (as read back from tasks.json) is one Isle made: its log in Isle's folder, its id plain.
@@ -417,20 +429,32 @@ pub fn risks(command: &str, root: bool) -> Vec<&'static str> {
 /// Why `command` will not even be offered: it could wreck the system or the user's files.
 pub fn refused(command: &str) -> Option<&'static str> {
     let lower = command.to_lowercase();
-    // Each command of a line on its own (`a && b; c | d`), without a sudo in front.
-    for part in lower.split(['&', ';', '|', '\n']) {
+    // Quoted or not, it is the same word to the shell.
+    let unquoted = lower
+        .replace(['"', '\'', '\\'], "")
+        .replace("${home}", "$home");
+    // Each command of a line on its own (`a && b; (c | d)`), without a sudo in front.
+    for part in unquoted.split(['&', ';', '|', '\n', '(', ')', '`']) {
+        // `/bin/rm` is `rm`.
+        let name = |w: &str| w.rsplit('/').next().unwrap_or_default().to_owned();
         let words: Vec<&str> = part
             .split_whitespace()
-            .skip_while(|w| matches!(*w, "sudo" | "pkexec" | "-e"))
+            .skip_while(|w| matches!(name(w).as_str(), "sudo" | "pkexec" | "-e" | "{"))
             .collect();
         let Some((program, args)) = words.split_first() else {
             continue;
         };
+        let program = name(program);
         let flags: String = args
             .iter()
             .filter(|a| a.starts_with('-') && !a.starts_with("--"))
             .flat_map(|a| a.chars())
             .collect();
+        // Also cut short, as GNU's programs take it (`--recurs`).
+        let recursive = flags.contains('r')
+            || args
+                .iter()
+                .any(|a| a.starts_with("--r") && "--recursive".starts_with(a));
         let targets: Vec<&&str> = args.iter().filter(|a| !a.starts_with('-')).collect();
         let everything = |t: &&&str| {
             matches!(
@@ -449,8 +473,8 @@ pub fn refused(command: &str) -> Option<&'static str> {
                     | "/boot"
             )
         };
-        if *program == "rm"
-            && flags.contains('r')
+        if program == "rm"
+            && recursive
             && (targets.iter().any(everything) || args.contains(&"--no-preserve-root"))
         {
             return Some("it would delete the whole system or home folder");
@@ -458,11 +482,11 @@ pub fn refused(command: &str) -> Option<&'static str> {
         if program.starts_with("mkfs") || program.starts_with("wipefs") {
             return Some("it would erase a disk");
         }
-        if *program == "dd" && args.iter().any(|a| a.starts_with("of=/dev/")) {
+        if program == "dd" && args.iter().any(|a| a.starts_with("of=/dev/")) {
             return Some("it would erase a disk");
         }
-        if matches!(*program, "chmod" | "chown")
-            && flags.contains('r')
+        if matches!(program.as_str(), "chmod" | "chown")
+            && recursive
             && targets
                 .iter()
                 .any(|t| matches!(**t, "/" | "/usr" | "/etc" | "/bin"))
@@ -638,6 +662,21 @@ mod tests {
             "dd if=/dev/zero of=/dev/sda",
             ":(){ :|:& };:",
             "rm  -rf   /",
+            "rm --recursive --force /",
+            "rm --recurs -f ~",
+            "rm -rf \"/\"",
+            "rm -rf '/'",
+            "rm -rf \"$HOME\"",
+            "rm -rf ${HOME}/",
+            "(rm -rf /)",
+            "( rm -rf / )",
+            "{ rm -rf /; }",
+            "echo $(rm -rf ~)",
+            "/bin/rm -rf /",
+            "/usr/bin/sudo /usr/bin/rm -rf /",
+            "/sbin/mkfs.ext4 /dev/sda1",
+            "dd if=/dev/zero of=\"/dev/sda\"",
+            "chmod --recursive 777 /",
         ] {
             assert!(refused(bad).is_some(), "{bad} was offered");
         }
@@ -646,6 +685,9 @@ mod tests {
             "rm -rf /tmp/isle-test",
             "apt install -y vlc",
             "dd if=a.iso of=b.img",
+            "rm -rf \"$HOME/Downloads/old\"",
+            "(cd /tmp && rm --recursive isle-test)",
+            "chmod --reference=/etc /tmp/x",
         ] {
             assert!(refused(fine).is_none(), "{fine} was refused");
         }
@@ -704,6 +746,16 @@ mod tests {
         );
         assert_eq!(exit_code("still going"), None);
         assert_eq!(shown("a\nb\n\n[isle-exit 0]\n"), "a\nb");
+    }
+
+    #[test]
+    fn a_line_of_the_commands_own_does_not_end_it() {
+        assert_eq!(exit_code("a\n[isle-exit 0]\nstill going\n"), None);
+        assert_eq!(exit_code("echo [isle-exit 0]\n"), None);
+        assert_eq!(exit_code("[isle-exit 0"), None);
+        let forged = "a\n[isle-exit 0]\nb\n\n[isle-exit 2]\n";
+        assert_eq!(exit_code(forged), Some(2));
+        assert_eq!(shown(forged), "a\n[isle-exit 0]\nb");
     }
 
     #[test]

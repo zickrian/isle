@@ -145,13 +145,24 @@ pub fn path_for(program: &std::path::Path) -> Option<std::ffi::OsString> {
     std::env::join_paths(dirs).ok()
 }
 
+/// Whether a process with this id runs (or waits to be reaped), the user's or not.
+fn exists(pid: libc::pid_t) -> bool {
+    // SAFETY: kill only reads its plain integer arguments; signal 0 is only a check.
+    let found = unsafe { libc::kill(pid, 0) } == 0;
+    found || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
 impl Drop for Group {
     /// Kills the helper and everything it started.
     fn drop(&mut self) {
-        // Its group, led by it: the node workers or servers an AI CLI starts go with it.
-        if let Some(pid) = self.0.id().and_then(|pid| libc::pid_t::try_from(pid).ok()) {
+        // Its group, led by it: the node workers or servers an AI CLI starts go with it, also those still there
+        // once it ended itself. The system gives its number to no new process while any of them is left: one that
+        // has it after the helper was waited for means the group is gone, and it is another's.
+        if let Some(group) = self.1
+            && (self.0.id().is_some() || !exists(group))
+        {
             // SAFETY: killpg only reads its plain integer arguments.
-            unsafe { libc::killpg(pid, libc::SIGKILL) };
+            unsafe { libc::killpg(group, libc::SIGKILL) };
         }
         if let (Some(group), Some(groups)) = (self.1, groups().as_mut()) {
             groups.remove(&group);
@@ -286,6 +297,26 @@ mod tests {
         let mut lines = tokio::io::AsyncBufReadExt::lines(tokio::io::BufReader::new(stdout));
         let grandchild: i32 = lines.next_line().await.unwrap().unwrap().parse().unwrap();
         drop(group);
+        assert_gone(grandchild).await;
+    }
+
+    #[tokio::test]
+    async fn takes_its_group_along_after_it_ended_itself() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 30 & echo $!"]);
+        command.stdout(std::process::Stdio::piped());
+        let mut group = spawn(&mut command).unwrap();
+        let stdout = group.stdout.take().unwrap();
+        let mut lines = tokio::io::AsyncBufReadExt::lines(tokio::io::BufReader::new(stdout));
+        let grandchild: i32 = lines.next_line().await.unwrap().unwrap().parse().unwrap();
+        assert!(group.wait().await.unwrap().success());
+        assert!(exists(grandchild));
+        drop(group);
+        assert_gone(grandchild).await;
+    }
+
+    /// Fails if `grandchild` still runs a moment later.
+    async fn assert_gone(grandchild: i32) {
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         // Gone, or a zombie left for whoever adopted it to reap.
         let state = std::fs::read_to_string(format!("/proc/{grandchild}/stat")).unwrap_or_default();
