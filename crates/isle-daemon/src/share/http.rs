@@ -275,7 +275,7 @@ pub async fn send<W: AsyncWrite + Unpin>(
             let mut chunk = vec![0u8; CHUNK];
             while left > 0 {
                 let want = chunk.len().min(usize::try_from(left).unwrap_or(CHUNK));
-                let read = file.read(&mut chunk[..want]).await?;
+                let read = within(stall, file.read(&mut chunk[..want])).await?;
                 if read == 0 {
                     // Shorter than it said: the connection ends, so the phone sees a failed download.
                     return Err(std::io::ErrorKind::UnexpectedEof.into());

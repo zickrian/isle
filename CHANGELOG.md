@@ -6,6 +6,12 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Phone sharing**: an upload that fails to reach the disk is reported instead of saved cut short; a phone that is
+  not allowed no longer keeps sharing open; an allowed browser keeps its access; a stalled file no longer blocks a
+  download.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a
