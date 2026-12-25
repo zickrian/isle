@@ -443,12 +443,12 @@
     <key name="hidden-pages" type="as">
       <default>[]</default>
       <summary>Pages left out of the island</summary>
-      <description>Names of the open island’s pages that have no tab: home, music, notifications, focus, reminders, shelf, calendar. The Apps, Devices, Usage and System pages have their own switches (app-usage, devices-page, usage-enabled, system-enabled).</description>
+      <description>Names of the open island’s pages that have no tab: home, music, notifications, focus, reminders, shelf, calendar. The Agents, Apps, Devices, Usage and System pages have their own switches (agent-sessions, app-usage, devices-page, usage-enabled, system-enabled).</description>
     </key>
     <key name="page-order" type="as">
       <default>[]</default>
       <summary>The order of the open island’s tabs</summary>
-      <description>Page names, left to right: home, music, notifications, focus, reminders, shelf, calendar, apps, devices, usage, system. Empty for Isle’s own order (as listed); a page left out goes after the one it follows there. Home’s cards follow the same order. The Call tab always comes first, during a call.</description>
+      <description>Page names, left to right: home, music, notifications, focus, reminders, agents, shelf, calendar, apps, devices, usage, system. Empty for Isle’s own order (as listed); a page left out goes after the one it follows there. Home’s cards follow the same order. The Call tab always comes first, during a call.</description>
     </key>
     <key name="app-usage" type="b">
       <default>false</default>
@@ -488,6 +488,30 @@
       <default>true</default>
       <summary>Codex's permission cards on the island</summary>
       <description>When on, what Codex asks to do waits for Allow or Deny on the island; off, it goes back to Codex at once, which asks or approves by itself. Its alert when it is done shows either way.</description>
+    </key>
+    <key name="agent-sessions" type="b">
+      <default>true</default>
+      <summary>Show what the AI agents are doing</summary>
+      <description>When on, Isle adds hooks for each step of a session to the agents it is connected to, and shows their sessions on the closed island and the Agents page; off removes them.</description>
+    </key>
+    <key name="agent-marks" type="s">
+      <choices>
+        <choice value="marks"/>
+        <choice value="numbers"/>
+        <choice value="dots"/>
+      </choices>
+      <default>"marks"</default>
+      <summary>How the closed island shows the agents' sessions</summary>
+    </key>
+    <key name="agent-ring" type="s">
+      <choices>
+        <choice value="usage"/>
+        <choice value="tasks"/>
+        <choice value="none"/>
+      </choices>
+      <default>"usage"</default>
+      <summary>What the ring round an agent's logo on the closed island fills with</summary>
+      <description>How much of its plan is used (with AI usage on), the tasks done of its sessions at work, or no ring.</description>
     </key>
     <key name="agents-announced" type="as">
       <default>[]</default>
@@ -617,6 +641,11 @@
       <default>[]</default>
       <summary>Shortcut to the Devices page</summary>
       <description>Opens the island on the Devices page from anywhere, holding the keyboard; pressed again, it closes. None at first.</description>
+    </key>
+    <key name="shortcut-agents" type="as">
+      <default>[]</default>
+      <summary>Shortcut to the Agents page</summary>
+      <description>Opens the island on the Agents page from anywhere while an agent has a session open, holding the keyboard; pressed again, it closes. None at first.</description>
     </key>
     <key name="shortcut-usage" type="as">
       <default>[]</default>

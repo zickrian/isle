@@ -147,6 +147,7 @@ island keeps at least one page.
 | Notifications | The list to look back at. Alerts show either way | On |
 | Timer | Focus sessions and breaks | On |
 | Reminders | Your to-do list | On |
+| Agents | What your coding agents are doing; the same switch as **Live sessions** under Alerts. Its tab shows while one is open | On |
 | Shelf | Clipboard history, the files tray, and sharing with a phone | On |
 | Calendar | The month, its events and world clocks | On |
 | Apps | Time spent in each app, kept on this computer for 30 days. Nothing is timed while it is off | Off |
@@ -287,6 +288,9 @@ Shown only for the agents found on this computer. See [AI agents](ai-usage.md#ai
 | Claude Code | Allow, deny or always allow from the island, and an alert when it is done | On |
 | Codex | Allow or deny from the island, and an alert when it is done | On |
 | Codex permission cards | Off, what Codex asks goes straight back to it, so it asks or approves by itself. Its alert when it is done stays | On |
+| Live sessions | What each session is doing, on the closed island and an Agents page (GNOME) | On |
+| Sessions when closed | A mark each, how many, or a dot each | A mark each |
+| Ring when closed | Round the agent's logo: the plan used, the tasks done, or no ring | Plan used |
 
 ## Assistant
 

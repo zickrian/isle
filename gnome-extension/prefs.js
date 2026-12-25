@@ -439,6 +439,17 @@ export default class IslePreferences extends ExtensionPreferences {
                     agentGroup.add(cards);
                 }
             }
+            const live = switchRow(settings, 'agent-sessions', 'Live sessions',
+                'What each session is doing, on the closed island and an Agents page');
+            const marks = choiceRow(settings, 'agent-marks', 'Sessions when closed', 'How the closed island shows them',
+                [['marks', 'A mark each'], ['numbers', 'How many'], ['dots', 'A dot each']]);
+            const ring = choiceRow(settings, 'agent-ring', 'Ring when closed', 'What fills it, round the agent’s logo',
+                [['usage', 'Plan used'], ['tasks', 'Tasks done'], ['none', 'No ring']]);
+            agentGroup.add(live);
+            for (const row of [marks, ring]) {
+                settings.bind('agent-sessions', row, 'visible', Gio.SettingsBindFlags.GET);
+                agentGroup.add(row);
+            }
             page.add(agentGroup);
         }
         return page;
@@ -1422,6 +1433,7 @@ const PAGES = [
 /** The pages a shortcut of their own may open from anywhere, as the controller's SHORTCUT_PAGES, with their names. */
 const SHORTCUT_PAGES = [...PAGES.filter(([name]) => name !== 'home').map(([name, title, iconName]) => [name, title, iconName]),
     ['apps', 'Apps', 'view-app-grid-symbolic'], ['devices', 'Devices', 'bluetooth-active-symbolic'],
+    ['agents', 'Agents', 'utilities-terminal-symbolic'],
     ['usage', 'AI Usage', 'power-profile-performance-symbolic'],
     ['system', 'System Monitor', 'computer-symbolic']];
 
@@ -1529,12 +1541,14 @@ function pagesGroup(settings, window) {
         });
         return [name, row];
     });
-    // The Apps, Devices and Usage pages' own switches, here too, so every tab is in one place.
+    // The Agents, Apps, Devices and Usage pages' own switches, here too, so every tab is in one place.
     const apps = switchRow(settings, 'app-usage', 'Apps', 'Time spent in each app, kept on this computer for 30 days');
     apps.add_prefix(new Gtk.Image({icon_name: 'view-app-grid-symbolic'}));
     const devices = switchRow(settings, 'devices-page', 'Devices',
         'Connected Bluetooth devices and their battery; its tab shows while one is connected');
     devices.add_prefix(new Gtk.Image({icon_name: 'bluetooth-active-symbolic'}));
+    const agents = switchRow(settings, 'agent-sessions', 'Agents', 'What your coding agents are doing; its tab shows while one is open');
+    agents.add_prefix(new Gtk.Image({icon_name: 'utilities-terminal-symbolic'}));
     const usage = switchRow(settings, 'usage-enabled', 'AI Usage', 'Your AI plans’ limits, and warnings as one nears its end');
     usage.add_prefix(new Gtk.Image({icon_name: 'power-profile-performance-symbolic'}));
     // Only its switch goes grey: its tab can still be moved meanwhile.
@@ -1549,7 +1563,7 @@ function pagesGroup(settings, window) {
     assistant.add_prefix(new Gtk.Image({icon_name: 'audio-input-microphone-symbolic'}));
 
     // Every page's row by name, each with arrows to move its tab; laid out in the tabs' order, the assistant last.
-    const byName = new Map([...rows, ['apps', apps], ['devices', devices], ['usage', usage], ['system', system]]);
+    const byName = new Map([...rows, ['agents', agents], ['apps', apps], ['devices', devices], ['usage', usage], ['system', system]]);
     const order = () => pageOrder(settings.get_strv('page-order'));
     const arrows = new Map();
     for (const [name, row] of byName) {

@@ -8,6 +8,9 @@ All notable changes to Isle are listed here. The format follows
 
 ### Added
 
+- **Your agents at work** (GNOME, Settings → Alerts → AI Agents → Live sessions): what each Claude Code and Codex session is
+  doing, beside the closed island's clock and on an Agents page: its steps, subagents and tasks, and whether it waits
+  for you. The ring round the agent's logo shows how much of your plan is used, or the tasks done.
 - **Tasks from your online accounts** (GNOME, Settings → Pages → Reminders, #120): Google, Nextcloud and the other
   accounts in GNOME's Online Accounts, beside your reminders on the Reminders page and Home. Tick, add, rename and
   delete them there, give them another day, choose the list and the day of a new one, and drag the lists into the

@@ -86,6 +86,10 @@ impl Event {
     }
 }
 
+fn no_call(call: &u64) -> bool {
+    *call == 0
+}
+
 /// A permission an AI agent asks for, as its hook sends it and the island shows it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -102,7 +106,8 @@ pub struct Request {
     pub always: bool,
     /// The hook's parent processes (see `Event::pids`).
     pub pids: Vec<u32>,
-    /// Which call of its session it is (see signal.rs `call`); isled's alone.
+    /// Which call of its session it is (see signal.rs `call`); isled's alone, never passed on.
+    #[serde(skip_serializing_if = "no_call")]
     pub call: u64,
 }
 

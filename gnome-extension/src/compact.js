@@ -18,6 +18,8 @@ import * as Cava from './cava.js';
 import {listener} from './cavaCore.js';
 import * as Playback from './playback.js';
 import * as Theme from './theme.js';
+import {agentOf, closed, nextGone, planUsed, said, tasksDone} from './agentRules.js';
+import {AgentSide} from './agentMarks.js';
 import {closedCount, countTotal, spentNow, timedParts, titleRoom} from './taskRules.js';
 import {TaskStore, today} from './taskStore.js';
 import {watchClock} from './wallClock.js';
@@ -298,6 +300,11 @@ export const CompactView = GObject.registerClass({
         this._privacyDots = new PrivacyDots();
         this._trail.add_child(this._privacyDots);
         this._bars = new Bars({height: 14});
+        // The agents' sessions: one agent's logo and marks a side each, or two agents a side each (see `_syncAgents`).
+        this._agentsLeft = new AgentSide();
+        this._agentsRight = new AgentSide({end: true});
+        this._agents = [];
+        this._agentsSeen = new Map();
         // The timer alone: the time left on the right ("17:32"), in its colour, as the ring on the left runs down.
         /** The tasks left, a side each (see `closedCount`). */
         this._tasks = new TaskStore(daemon, settings);
@@ -371,9 +378,13 @@ export const CompactView = GObject.registerClass({
                 (['tasks', 'taskLists'].includes(key) && this._settings.get_boolean('tasks-count')) ||
                 (key === 'taskLists' && this._settings.get_boolean('super-productivity')))
                 this._refresh();
+            else if (['agentSessions', 'usage'].includes(key) && this._syncAgents())
+                this._refresh();
         });
         for (const key of ['tasks-timer', 'tasks-count', 'tasks-show', 'task-list-order', 'online-tasks', 'super-productivity'])
             settings.connectObject(`changed::${key}`, () => this._refresh(), this);
+        for (const key of ['agent-sessions', 'agent-marks', 'agent-ring', 'usage-warn', 'usage-critical'])
+            settings.connectObject(`changed::${key}`, () => this._syncAgents() && this._refresh(), this);
         settings.connectObject('changed::standalone-island', () => this._refresh(), this);
         this._settingsChanged = settings.connect('changed::privacy-indicators', () => this._refresh());
         this._songChanged = settings.connect('changed::compact-song-title', () => this._refresh());
@@ -419,6 +430,8 @@ export const CompactView = GObject.registerClass({
 
     /** The theme changed (the island asks, see its `refreshTheme`): the timer's colours follow it. */
     syncTheme() {
+        this._agentsKey = null;
+        this._syncAgents();
         this._refresh();
     }
 
@@ -455,6 +468,7 @@ export const CompactView = GObject.registerClass({
             ['reminders', [this._trackTitle, this._trackEnd, this._trackMarks, this._countTile]],
             ['focus', [this._ring, this._secondRing, this._thirdRing, this._countdown, this._minutes]],
             ['music', [this._art, this._secondArt, this._thirdArt, this._bars]],
+            ['agents', [this._agentsLeft, this._agentsRight]],
             ['call', [this._phone, this._secondPhone, this._callSign, this._callTime, this._micOff]],
             ['notifications', [this._moon, this._dot]],
         ];
@@ -496,7 +510,7 @@ export const CompactView = GObject.registerClass({
     _fit() {
         // Measured only on the stage; off it, the next refresh or showing does it.
         const stage = Boolean(this.get_stage());
-        const widthOf = actor => (actor && stage ? Math.ceil(actor.get_preferred_width(-1)[1]) : 0);
+        const widthOf = actor => (!actor || !stage ? 0 : actor.partsWidth ?? Math.ceil(actor.get_preferred_width(-1)[1]));
         const size = this._sizes;
         // Set only when it changes: each refresh (a song's every update) would lay the row out again.
         const setWidth = (actor, width) => {
@@ -818,6 +832,8 @@ export const CompactView = GObject.registerClass({
         this._secondArt.resize(size.art, size.artRadius);
         this._thirdArt.resize(size.art, size.artRadius);
         this._assistant.resize(size.art, size.bot);
+        this._agentsLeft.resize(size.art);
+        this._agentsRight.resize(size.art);
         this._countTile.height = Math.round(px(size.art));
         this._countDots.visible = size.art >= TILE_WITH_DOTS;
         this._countTile.style = `border-radius: ${cssLength(size.artRadius)};`;
@@ -839,6 +855,7 @@ export const CompactView = GObject.registerClass({
     /** Starts or rests the bars. */
     set idle(idle) {
         this._idle = idle;
+        this._agentsLeft.still = this._agentsRight.still = idle;
         this._syncBars();
     }
 
@@ -868,8 +885,11 @@ export const CompactView = GObject.registerClass({
         // Sharing with a phone: a dot of its own, whatever Settings says of the others, so it's never forgotten.
         const phone = Boolean(this._daemon.state.share?.active);
         const dots = {camera: privacy.camera, microphone, screenShare: privacy.screenShare, phone};
-        // Left: the activity's sign, else the unread dot.
+        // Left: the activity's sign, else the agents', else the unread dot.
         let left = {recording: this._recordingDot, call: this._callSign, task: this._trackStart, music: this._art, timer: this._ring}[primary] ?? null;
+        const agents = !activities.length && this._agents.length > 0;
+        if (agents)
+            left = this._agentsLeft;
         if (!left && this._unseen)
             left = this._dot;
         // Right: isled down, or the assistant at work, alone; else a call's muted microphone, then the next two
@@ -890,6 +910,8 @@ export const CompactView = GObject.registerClass({
         const songSign = (primary === 'music' && !others.length ? this._countBesideSong() : null) ?? this._bars;
         const own = {task: this._trackFinish, music: songSign, timer: this._minutes}[primary] ?? null;
         let right = primary === 'task' ? [own, ...others] : others.length ? (primary === 'music' && others.length === 1 ? [own, ...others] : others) : own ? [own] : [];
+        if (agents)
+            right = [this._agentsRight];
         if (onCall && this._call.muted)
             right = [this._micOff, ...right.filter(sign => sign !== own)];
         if (primary === 'call' && !right.length)
@@ -1220,6 +1242,50 @@ export const CompactView = GObject.registerClass({
         this._later('recording', 1000 - (elapsedMs % 1000) + 10, () => this._tickRecording());
     }
 
+    /** When each session of an agent that is over was seen by the user, by its key (see agentRules.js `keyOf`). */
+    set agentsSeen(seen) {
+        this._agentsSeen = seen;
+        if (this._syncAgents())
+            this._refresh();
+    }
+
+    /** Readies the agents' sides for what their sessions do now; whether that changed what shows. */
+    _syncAgents() {
+        const {agentSessions, usage} = this._daemon.state;
+        const sessions = this._settings.get_boolean('agent-sessions') ? agentSessions ?? [] : [];
+        const now = Date.now();
+        const gone = nextGone(sessions, this._agentsSeen, now);
+        if (gone === null)
+            this._cancel('agents');
+        else
+            this._later('agents', gone - now + 10, () => this._syncAgents() && this._refresh());
+        const style = this._settings.get_string('agent-marks');
+        const fills = this._settings.get_string('agent-ring');
+        const marks = {warn: this._settings.get_int('usage-warn'), critical: this._settings.get_int('usage-critical')};
+        const ringOf = agent => {
+            if (fills === 'usage')
+                return planUsed(usage, agent, now, marks);
+            const share = fills === 'tasks' ? tasksDone(sessions, agent) : null;
+            return share === null ? null : {share, level: 'tasks'};
+        };
+        const agents = closed(sessions, this._agentsSeen, now, style === 'numbers')
+            .map(agent => ({...agent, ring: ringOf(agentOf(agent))}));
+        const key = JSON.stringify([style, agents]);
+        if (key === this._agentsKey)
+            return false;
+        this._agentsKey = key;
+        this._agents = agents;
+        const [first, second] = agents;
+        if (first) {
+            const words = agent => said(agent, fills === 'usage' ? agent.ring : null);
+            this._agentsLeft.update({logo: first, ring: first.ring, sessions: second ? first : null, style});
+            this._agentsRight.update({logo: second, ring: second?.ring, sessions: second ?? first, style});
+            this._agentsLeft.accessible_name = words(first);
+            this._agentsRight.accessible_name = second ? words(second) : '';
+        }
+        return true;
+    }
+
     /** The tile with how many tasks are left, to go in place of the song's bars; null with the count off
      * or nothing left to do. */
     _countBesideSong() {
@@ -1325,6 +1391,7 @@ export const CompactView = GObject.registerClass({
         // so the timed task's parts before its two sides.)
         for (const actor of [this._ring, this._art, this._dot, this._recordingDot, this._bars, this._callTime, this._callSign, this._micOff, this._assistant, this._serviceDown,
             this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt, this._minutes, this._countLeft, this._countRight, this._countTile,
+            this._agentsLeft, this._agentsRight,
             this._trackEnd, this._trackMarks, this._trackTitle, this._trackStart, this._trackFinish]) {
             if (!actor.get_parent())
                 actor.destroy();

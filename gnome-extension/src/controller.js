@@ -55,6 +55,8 @@ import {SuperProductivity} from './superProductivity.js';
 import {TaskStore} from './taskStore.js';
 import {TimerPage} from './pages/timer.js';
 import {UsagePage} from './pages/usage.js';
+import {AgentsPage} from './pages/agents.js';
+import {keyOf} from './agentRules.js';
 import {SystemPage} from './pages/system.js';
 import {ReminderWatcher} from './reminders.js';
 import * as Theme from './theme.js';
@@ -170,7 +172,7 @@ const PILL_HEADER_TOP = 8;
 
 /** The pages a shortcut of their own may open from anywhere (Settings → Shortcuts; `shortcut-<page>`, none set at
  * first: the usual ones are GNOME's). As prefs.js lists them. */
-const SHORTCUT_PAGES = ['music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar', 'apps', 'devices',
+const SHORTCUT_PAGES = ['music', 'notifications', 'focus', 'reminders', 'agents', 'shelf', 'calendar', 'apps', 'devices',
     'usage', 'system'];
 
 /** A question back is shown this long before the island listens for the reply. */
@@ -410,6 +412,7 @@ export class Controller {
             if (this._standalone)
                 this._syncAutoHide();
             this._passToAgentWindow(focus);
+            this._seeAgentWindow();
             this._syncMonitor();
         });
         // Drawn into the edge by auto-hide: GNOME may send a window covering the display straight to the screen again.
@@ -501,6 +504,7 @@ export class Controller {
             () => new NotificationsPage(this._daemon, this._notifications, size),
             () => new TimerPage(this._daemon, size),
             () => new TasksPage(this._daemon, this._settings, size),
+            () => new AgentsPage(this._daemon, session => this._agentWindow(session), size),
             () => new ShelfPage(this._daemon, this._clipboard, this._settings, size),
             () => new CalendarPage(this._daemon, this._settings, size),
             () => new AppsPage(this._daemon, this._appUsage, size),
@@ -537,6 +541,14 @@ export class Controller {
                 this._onLyricsHold();
         });
         expanded.pageNamed('music').connect('hold-changed', () => this._onLyricsHold());
+        const agents = expanded.pageNamed('agents');
+        agents.connect('seen', () => this._seeAgents(this._daemon.state.agentSessions ?? []));
+        agents.connect('open-session', (_page, session) => {
+            const window = this._agentWindow(session);
+            this.collapse();
+            if (window)
+                Main.activateWindow(window);
+        });
         expanded.pageNamed('shelf').connect('helper-area-changed', () => this._shelfHelper?.sync());
         // Lyrics widen the island and wash it with the cover's colour; a page that lists things may be taller.
         for (const signal of ['width-changed', 'height-changed']) {
@@ -765,7 +777,8 @@ export class Controller {
         this._settingsChanged.push(this._settings.connect('changed::task-lists', () => this._syncTaskLists()));
         for (const key of ['event-alerts', 'event-alert-minutes'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncEventAlerts()));
-        for (const key of ['hidden-pages', 'world-clocks', 'app-usage', 'devices-page', 'system-enabled', 'open-size'])
+        this._settingsChanged.push(this._settings.connect('changed::agent-sessions', () => this._syncLive()));
+        for (const key of ['hidden-pages', 'world-clocks', 'app-usage', 'devices-page', 'system-enabled', 'agent-sessions', 'open-size'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncPages()));
         this._settingsChanged.push(this._settings.connect('changed::app-usage-clear', () => this._syncAppUsage()));
         this._settingsChanged.push(this._settings.connect('changed::page-order', () => {
@@ -881,6 +894,7 @@ export class Controller {
             else if (name === 'appUsage')
                 this._syncAppUsage();
             else if (name === 'agents') {
+                this._syncLive();
                 this._syncAgents(true);
                 this._sayPresent(true);
             }
@@ -901,6 +915,8 @@ export class Controller {
                 this._onLatest();
             else if (key === 'agents')
                 this._agentsUnsynced ? this._syncAgents() : this._hookNewAgents();
+            else if (key === 'agentSessions')
+                this._seeAgentWindow();
             // Back online: an "Offline" still waiting its turn, or on screen, is no longer so.
             else if (key === 'system' && daemon.state.system?.network?.connected)
                 this._withdrawAlert('network');
@@ -1587,6 +1603,8 @@ export class Controller {
                 page.hidden = !this._settings.get_boolean('devices-page');
             else if (page.name === 'system')
                 page.hidden = !this._settings.get_boolean('system-enabled');
+            else if (page.name === 'agents')
+                page.hidden = !this._settings.get_boolean('agent-sessions');
             else if (page.name !== 'call' && page.name !== 'usage')
                 page.hidden = hidden.includes(page.name);
         }
@@ -1819,6 +1837,36 @@ export class Controller {
         this._agentRefusals.set(provider, {error, edited});
         if (byUser || !told)
             this._post(Alerts.agentRefused(provider, error));
+    }
+
+    /** Has isled follow the agents' sessions, or not, as Settings say. An isled from before it has no SetLive. */
+    async _syncLive() {
+        const on = this._settings.get_boolean('agent-sessions');
+        const {result} = await this._daemon.attemptQuietly('agents', 'SetLive', on);
+        // Codex runs no hook the user has not looked over. The first time it connects, that alert says so already.
+        if (on && !this._destroying && result?.[0].includes('codex') && this._settings.get_strv('agents-announced').includes('codex'))
+            this._post(Alerts.agentReview(this._botLook));
+    }
+
+    /** The user looked at `sessions`: those that are over leave the closed island. */
+    _seeAgents(sessions) {
+        const over = sessions.filter(({phase, waiting, since}) => !waiting && ['done', 'failed'].includes(phase) && since);
+        const seen = this._agentsSeen ?? new Map();
+        if (over.every(session => seen.get(keyOf(session)) >= session.since))
+            return;
+        // Only of sessions still there: each one adds its own, which over weeks would pile up.
+        const here = new Set((this._daemon.state.agentSessions ?? []).map(keyOf));
+        this._agentsSeen = new Map([...seen].filter(([key]) => here.has(key)));
+        for (const session of over)
+            this._agentsSeen.set(keyOf(session), session.since);
+        this._setCompact('agentsSeen', this._agentsSeen);
+    }
+
+    /** The agent's window is the one in front: what it did is seen there. */
+    _seeAgentWindow() {
+        const focus = global.display.focus_window;
+        if (focus)
+            this._seeAgents((this._daemon.state.agentSessions ?? []).filter(session => this._agentWindow(session) === focus));
     }
 
     /** Whether alerts are on for `provider`. Grok runs Claude's hooks, so it follows Claude's switch. */

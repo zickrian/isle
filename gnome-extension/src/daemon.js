@@ -170,6 +170,9 @@ const INTERFACES = {
             <method name="SetHooked"><arg name="provider" type="s" direction="in"/><arg name="on" type="b" direction="in"/></method>
             <method name="Resolve"><arg name="id" type="s" direction="in"/><arg name="decision" type="s" direction="in"/></method>
             <method name="SetPresent"><arg name="present" type="b" direction="in"/></method>
+            <method name="SetLive"><arg name="on" type="b" direction="in"/><arg name="changed" type="as" direction="out"/></method>
+            <method name="Sessions"><arg name="sessions" type="s" direction="out"/></method>
+            <signal name="SessionsChanged"/>
             <signal name="Event"><arg name="event" type="s"/></signal>
             <signal name="Asking"><arg name="request" type="s"/></signal>
             <signal name="Withdrawn"><arg name="id" type="s"/></signal>
@@ -216,6 +219,8 @@ export class Daemon extends Signals.EventEmitter {
         this.state = {};
         /** The JSON each key last had, to tell a real change from the same value sent again. */
         this._raw = {};
+        /** What is being asked for (see `_read`), by its key; true, to be asked again after. */
+        this._reading = new Map();
         this._proxies = {};
         /** Calls each proxy awaits; one is disposed only once they are answered (see `destroy`). */
         this._inFlight = new Map();
@@ -289,6 +294,8 @@ export class Daemon extends Signals.EventEmitter {
                     this.emit('appeared', name);
             });
             // Whatever it was doing for the voice assistant is lost with it; not when it first starts.
+            if (name === 'agents')
+                proxy.connect('notify::g-name-owner', () => this._update('agentSessions', null));
             if (name === 'assistant') {
                 let owner = proxy.g_name_owner;
                 proxy.connect('notify::g-name-owner', () => {
@@ -354,30 +361,33 @@ export class Daemon extends Signals.EventEmitter {
         this.emit('changed', key);
     }
 
-    /** Asks for the online lists' tasks; news that comes meanwhile asks once more after. */
-    async _readTaskLists() {
-        if (this._readingTasks) {
-            this._readTasksAgain = true;
+    /** Asks interface `name` for `state[key]`, which it only says has changed (the online lists' tasks, the agents'
+     * sessions); news that comes meanwhile asks once more after. */
+    async _read(name, method, key) {
+        if (this._reading.has(key)) {
+            this._reading.set(key, true);
             return;
         }
-        this._readingTasks = true;
         do {
-            this._readTasksAgain = false;
-            const {result} = await this.attemptQuietly('onlineTasks', 'Get');
+            this._reading.set(key, false);
+            const {result} = await this.attemptQuietly(name, method);
             if (this._destroyed)
                 return;
             // Failed (isled stopping): what shows stays until it is back.
             if (result)
-                this._update('taskLists', result[0]);
-        } while (this._readTasksAgain);
-        this._readingTasks = false;
+                this._update(key, result[0]);
+        } while (this._reading.get(key));
+        this._reading.delete(key);
     }
 
     /** Passes a D-Bus signal on under its Isle name. */
     _onSignal(name, signal, args) {
         switch (signal) {
         case 'Changed':
-            this._readTaskLists();
+            this._read('onlineTasks', 'Get', 'taskLists');
+            break;
+        case 'SessionsChanged':
+            this._read('agents', 'Sessions', 'agentSessions');
             break;
         case 'PhaseFinished':
             this.emit('pomodoro-finished', ...args);

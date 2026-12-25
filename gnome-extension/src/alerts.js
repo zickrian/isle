@@ -697,6 +697,19 @@ export function agentConnected(provider, look, settings) {
     };
 }
 
+/** Isle's hooks in Codex changed: Codex runs none of the new ones until the user looks them over. */
+export function agentReview(look) {
+    return {
+        key: 'agent-review:codex',
+        bot: {look, glyph: 'check', form: 'success'},
+        title: 'One step left in Codex',
+        subtitle: 'Type /hooks there and allow Isle, to see its sessions here',
+        tone: 'neutral',
+        actions: [{label: 'OK', primary: true, callback: () => {}}],
+        duration: REMINDER_DURATION,
+    };
+}
+
 /** The model picked for the assistant isn't on `provider`'s plan now (it lapsed, say): `used` answers instead. */
 export function modelSwitched(provider, plan, picked, used) {
     const name = {claude: 'Claude', codex: 'ChatGPT', grok: 'Grok', agy: 'Antigravity', opencode: 'opencode', pi: 'Pi'}[provider] ??

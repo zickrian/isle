@@ -318,8 +318,8 @@ call starts → Call during a call → Notifications if some arrived unseen
 plays → Timer if the timer runs → the first tab.
 
 Pages, in order: **Call** (only during a call) **· Home · Music · Notifications ·
-Timer · Reminders · Shelf · Calendar · Apps · Devices · Usage · System** (Apps, Devices and
-System only with their switches on, Usage only with an AI plan found), one tab each in the header. Lists scroll
+Timer · Reminders · Agents · Shelf · Calendar · Apps · Devices · Usage · System** (Apps, Devices and
+System only with their switches on, Usage only with an AI plan found, Agents only while an agent has a session open), one tab each in the header. Lists scroll
 with the wheel or touchpad and never show a scrollbar.
 
 ## 4. Closed island
@@ -406,6 +406,20 @@ with the wheel or touchpad and never show a scrollbar.
   three dots on the left and the total on the right. "99+" past 99, nothing with none left. Both sides hold something or neither
   does, each as wide as the wider, so the clock stays in the middle. With music alone, the total takes the place of the song's
   bars, over the dots of up to three lists, in a tile of the cover's size and corners, so both sides look alike; a click there opens Reminders.
+- *The AI agents at work* (GNOME; Settings → AI Usage → AI Agents → Live sessions, on by default), beside the clock while
+  nothing else has a side, over the unread dot and the tasks left. One agent: its logo in a ring on the left and a mark for
+  each of its sessions on the right. Two: a side each, the logo outside; of more, those with the session that matters most.
+  Each of the user's accounts is an agent of its own, with the account's first letter beside the logo. Neither side
+  is wider than the other, so the clock stays in the middle.
+  - A mark tells its state by its shape as well as its colour: a green ring that fills with the session's list of tasks (with no
+    list, an arc that turns, still with animations off or nobody at the computer), an amber disc with "!" when it waits for
+    the user, a green tick when it is done, a red cross when an error stopped it. The most pressing first: waiting,
+    failed, working, done. Past three sessions, the first one's mark and how many there are. A tick or a cross goes once
+    seen (the Agents page opened, or the agent's window in front), or after 5 minutes. A session at rest has none.
+  - *Sessions when closed* (`agent-marks`): a mark each (default); how many, amber when they wait; or a plain dot each.
+  - *Ring when closed* (`agent-ring`): how much of the plan is used, of its fullest limit, amber and red from the
+    Usage page's own marks (default; no ring while AI usage is off or not read yet); the tasks done, of all its sessions
+    at work; or none.
 - Centre: the clock (24- or 12-hour as Settings → Island → Time format says, by default as GNOME's clock; with 12 hours a smaller, dimmer AM or PM beside it, unless Settings → Island → Show AM/PM is off), exactly centred; with Settings → Island → Show the date, the day before it ("Fri 6", as large, 70% white, 6 px from it), day and time centred together and the island only as much wider as they need, beside the unseen dot and beside an activity too (music, a call, the timer), the island widening for it; not while a song's title stands in for the time; while the screen records,
   how long it has been recording in its place. A call keeps the clock (its length is on the open
   island). With Settings → Island → Clock in the island off (#62), the closed island (and its copies) keeps
@@ -545,7 +559,7 @@ tall, 3 px from the band's top and bottom, the open one's name on the clock's li
 the status together need more than 600, the island grows to fit them, by the same amount on both
 sides so it stays centred. The Call tab, its phone in green, only shows during a call, and the
 Devices tab only while a Bluetooth device is connected. The Call tab always comes first; the others are
-in Isle's order (Home, Music, Notifications, Timer, Reminders, Shelf, Calendar, Apps, Devices, Usage, System) unless
+in Isle's order (Home, Music, Notifications, Timer, Reminders, Agents, Shelf, Calendar, Apps, Devices, Usage, System) unless
 Settings → Pages → Tabs moves them: its arrows move a tab left or right, at once, the open page staying
 open, and Reset Order puts Isle's order back. Ctrl+1–9 and Ctrl+Tab follow the order shown. Scrolling or swiping over the header changes
 the page (see §3).
@@ -1066,6 +1080,15 @@ access token pasted in Settings, which is kept in the keyring.
   one it no longer takes, the page says to paste it in Settings; with the keyring locked, to unlock it. Isle never has the
   system ask for that, or for a new keyring. One or two answers missed in a row change nothing on show.
 
+**Agents** (GNOME; there only while an agent has a session open, with Live sessions on). Left (176 px): the sessions, the
+most pressing first, each with its mark (as on the closed island), its project's folder, its account if not the main
+one, and the agent's logo; more than fit scroll. Right, the one picked, at first the first: the agent's logo, the
+project, the agent's name and for how long it has been in its state; its last steps, each with a mark and how long it
+took or has been taking ("Running cargo", "Editing store.rs": a program's or a file's name alone, never the command,
+what a file holds or what was said); a line for each subagent; what it is at when no step says it ("Thinking", "Waiting for you", why it stopped);
+and its tasks, as a bar and "3 of 7 tasks", with how many subagents. **Open** brings its window forward, there only when Isle is sure which it is.
+The times run while the page is on screen, and nothing polls.
+
 **Calendar** (title "Calendar"), as a calendar widget. Left: the
 month in red capitals with the year (click: back to today) and ‹ › to move
 between months; the week's day letters (from the locale's first weekday,
@@ -1336,7 +1359,9 @@ isled's service sees it); `PermissionRequest` and `Stop` in Codex's
 user's own hooks, keys, comments and order are kept; turning the switch
 off, or uninstalling, takes out Isle's entries only. Codex permission cards, under Codex's switch (on by default,
 #151): off, what Codex asks goes straight back to it, one waiting too, and it asks or approves by itself; its alert
-when it is done stays. When the hooks can't
+when it is done stays. **Live sessions** (on by default) adds quiet hooks for each step to the agents already connected, only those the
+agent's version knows; Codex runs none of them until looked over in `/hooks`, which an alert says once. Off, they are
+taken out and every session is forgotten. When the hooks can't
 be added (the agent's settings file has a mistake, or can't be written),
 the switch stays as it was set: its row in Settings and one alert say why,
 and Isle connects by itself once the file changes.

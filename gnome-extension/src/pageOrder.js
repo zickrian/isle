@@ -3,8 +3,8 @@
 
 /** The pages that can be moved, in Isle's own order (Home first, then the order they had before it was a setting):
  * the order with none set. */
-export const DEFAULT_ORDER = ['home', 'music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar', 'apps', 'devices',
-    'usage', 'system'];
+export const DEFAULT_ORDER = ['home', 'music', 'notifications', 'focus', 'reminders', 'agents', 'shelf', 'calendar', 'apps',
+    'devices', 'usage', 'system'];
 
 /** The AI plans on the Usage page, in Isle's own order (Settings → AI Usage → Order may give another). */
 export const PROVIDER_ORDER = ['claude', 'codex', 'grok', 'agy', 'opencode', 'qwen'];

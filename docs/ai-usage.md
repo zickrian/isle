@@ -52,6 +52,12 @@ where it suggests a rule. It also says when an agent is done.
 beside the agent, which never waits for them, in Claude Code 2.1.335 or later and Codex 0.177 or later; an older one, or
 one whose version Isle can't tell, keeps only those above. Codex asks once more to trust the new ones.
 
+They show beside the closed island's clock and on an Agents page (GNOME): a green ring that fills with the session's
+tasks, or turns with no list, while it works; an amber "!" when it waits for you; a tick when it is done; a cross when an
+error stopped it. The ring round the agent's logo is how much of your plan is used. Only names show, of a file, a program or a site:
+never a command, what a file holds or what was said. **Settings → Alerts → AI Agents → Live sessions** turns it off, and Isle takes
+those hooks out.
+
 **Answering.** Each hook runs `isled --agent-hook` (Isle itself on Windows), which asks the island and waits for your
 answer. With no answer (the alert put away, the agent's window in front, Do Not Disturb, Isle not running) it says
 nothing, and the agent asks in its terminal as it would without Isle. Answering in Claude Code's terminal first takes
