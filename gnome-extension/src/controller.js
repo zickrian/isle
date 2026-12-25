@@ -4162,8 +4162,8 @@ export class Controller {
         }
         this._destroyMirrors();
         this._island?.destroy();
-        for (const service of [this._topBar, this._writer, this._appUsage, this._clipboard, this._focusMode, this._call,
-            this._privacy, this._audio, this._notifications, this._daemon])
+        for (const service of [this._topBar, this._otherBars, this._writer, this._appUsage, this._clipboard, this._focusMode,
+            this._call, this._privacy, this._audio, this._notifications, this._daemon])
             service?.destroy();
         this._settings = null;
         Format.release();

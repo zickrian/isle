@@ -726,6 +726,8 @@ export const ShelfPage = GObject.registerClass({
     onDeactivate() {
         this._light.off();
         this._added = false;
+        // Its timeout is cancelled as the page goes.
+        this._shareError = null;
         this._updateFilesHint();
         // Skipping any removed or cleared since.
         const items = this.daemon.state.clipboard ?? [];

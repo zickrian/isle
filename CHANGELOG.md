@@ -6,6 +6,11 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **GNOME**: a reminder that could not be saved or ticked is no longer lost or hidden; and fixes to the clipboard
+  search, the Shelf's sharing message, a notification sound that played twice and a leftover on disable.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a

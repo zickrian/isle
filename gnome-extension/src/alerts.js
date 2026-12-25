@@ -776,7 +776,13 @@ export function notificationsSummary(items, seconds) {
         // Those read or withdrawn meanwhile no longer count.
         fresh: () => {
             const left = new Set([...items].filter(item => unseen(item) && bannersOn(item)));
-            return left.size === count ? alert : left.size ? notificationsSummary(left, seconds) : null;
+            if (left.size === count)
+                return alert;
+            if (!left.size)
+                return null;
+            const redone = notificationsSummary(left, seconds);
+            redone.shown = alert.shown;
+            return redone;
         },
     };
     return alert;
