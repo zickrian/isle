@@ -38,6 +38,11 @@ export function nameOf({title, project, provider}) {
     return title || project || appName(provider);
 }
 
+/** Where a session is opened, as a button says it: its terminal, or its maker's app. */
+export function opensIn({provider, in_app: inApp}) {
+    return inApp ? {claude: 'Claude', codex: 'Codex'}[provider] ?? appName(provider) : 'terminal';
+}
+
 /** Whose sessions they are: an agent on one of the user's accounts ("claude", "claude:pro"), as its plan's id. */
 export function agentOf({provider, account}) {
     return account ? `${provider}:${account}` : provider;

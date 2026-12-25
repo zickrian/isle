@@ -12,11 +12,13 @@ All notable changes to Isle are listed here. The format follows
   doing, beside the closed island's clock and on an Agents page: its steps, subagents and tasks, and whether it waits
   for you, with an amber "?" and, for Codex, the question and its choices. Each goes by its title and says its model, and its tasks and your
   plan's limits show in numbers. The ring round the agent's logo shows how much of your plan is used, or the tasks done.
-  With music, a call or the timer on the island, the agent that needs you most stays beside it.
+  With music, a call, a recording or the timer on the island they stay beside it, two agents a side each.
 - **Answer your agent's questions and plans** (GNOME, Settings → AI Agents → Questions and plans): Claude Code's
   questions come to the island with their choices and a field for your own words, and its plans to read and approve or
   send back. Its terminal asks as well; the first answer counts.
-- **Answer Codex's questions** (GNOME): with their choices, as Claude Code's; **In terminal** gives one back.
+- **Answer Codex's questions** (GNOME): with their choices, as Claude Code's; **In terminal** gives one back, and it can
+  still be answered from the Agents page while Codex asks it.
+- **Go to a session** (GNOME): its terminal, or that very session in Claude Desktop or Codex's app, from the Agents page and the alert when it is done.
 - **Write to your agents** (GNOME, Settings → AI Agents → Write to them): a field under each session on the Agents page, and **Reply** when one is
   done. Claude Code, Codex and OpenCode read it as if typed in their terminal, also when they are waiting for you.
 - **See an edit before you allow it** (GNOME): the lines that go and those that come, on the island.

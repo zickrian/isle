@@ -56,7 +56,7 @@ import {TaskStore} from './taskStore.js';
 import {TimerPage} from './pages/timer.js';
 import {UsagePage} from './pages/usage.js';
 import {AgentsPage} from './pages/agents.js';
-import {agentOf, keyOf} from './agentRules.js';
+import {agentOf, keyOf, opensIn} from './agentRules.js';
 import {begin, pathIn} from './askRules.js';
 import {SystemPage} from './pages/system.js';
 import {ReminderWatcher} from './reminders.js';
@@ -509,7 +509,7 @@ export class Controller {
             () => new TimerPage(this._daemon, size),
             () => new TasksPage(this._daemon, this._settings, size),
             () => new AgentsPage(this._daemon, this._settings, {
-                windowOf: session => this._agentWindow(session),
+                canOpen: session => Boolean(this._wayTo(session)),
                 send: (session, text) => this._sendToAgent(session, text),
             }, size),
             () => new ShelfPage(this._daemon, this._clipboard, this._settings, size),
@@ -555,13 +555,12 @@ export class Controller {
             const keyboard = Boolean(this._keyboardGrab);
             this.collapse();
             if (question)
-                this._showQuestion(question, {keyboard});
+                this._showQuestion(question, {keyboard, chosen: true});
         });
         agents.connect('open-session', (_page, session) => {
-            const window = this._agentWindow(session);
+            const open = this._wayTo(session);
             this.collapse();
-            if (window)
-                Main.activateWindow(window);
+            open?.();
         });
         expanded.pageNamed('shelf').connect('helper-area-changed', () => this._shelfHelper?.sync());
         // Lyrics widen the island and wash it with the cover's colour; a page that lists things may be taller.
@@ -1944,8 +1943,8 @@ export class Controller {
         const window = this._agentWindow(event);
         if (window && window === global.display.focus_window)
             return;
-        const show = window ? () => Main.activateWindow(window) : null;
-        this._post(event.kind === 'done' ? Alerts.agentDone(event, this._botLook, show, this._replyTo(event)) : Alerts.agent(event, show));
+        const show = this._wayTo(event);
+        this._post(event.kind === 'done' ? Alerts.agentDone(event, this._botLook, show, this._replyTo(event), opensIn(this._sessionOf(event))) : Alerts.agent(event, show));
     }
 
     /** What opens the Agents page to write to the session of `event`; null when it can't be. */
@@ -1978,9 +1977,54 @@ export class Controller {
         this._daemon.attemptQuietly('agents', 'SetMessages', this._settings.get_boolean('agent-messages'));
     }
 
+    /** The session `from` ({provider, session, …}) is of, as isled has it; else `from`. */
+    _sessionOf(from) {
+        return (this._daemon.state.agentSessions ?? []).find(session => keyOf(session) === keyOf(from)) ?? from;
+    }
+
+    /** What goes to where the session of `from` is: that very one in its app, else its window; null for no way there. */
+    _wayTo(from) {
+        const session = this._sessionOf(from);
+        const window = session.in_app ? this._likelyWindow(session) : this._agentWindow(session) ?? this._likelyWindow(session);
+        const {link} = session;
+        if (!window && !link)
+            return null;
+        return () => {
+            if (window)
+                Main.activateWindow(window);
+            if (link)
+                this._openLink(link, window);
+        };
+    }
+
+    /** Opens `link` in the app whose `window` the session runs in: a second Claude, of another account, is an app of its own,
+     * and the first would not know the session. With no window, in the one the system gives it to. */
+    _openLink(link, window) {
+        const context = global.create_app_launch_context(global.get_current_time(), -1);
+        const app = window && Shell.WindowTracker.get_default().get_window_app(window)?.get_app_info();
+        try {
+            if (!window)
+                Gio.AppInfo.launch_default_for_uri(link, context);
+            else if (app?.supports_uris())
+                app.launch_uris([link], context);
+        } catch (error) {
+            console.warn(`Isle: could not open an agent's session: ${error.message}`);
+        }
+    }
+
+    /** Of the windows of a session's terminal or app, when it is not sure which is its: the last used, of the nearest of its
+     * parent processes. To go there, never to take it as seen. */
+    _likelyWindow({pids}) {
+        const parents = pids ?? [];
+        const far = window => parents.indexOf(window.get_pid());
+        return global.get_window_actors().map(actor => actor.meta_window).filter(window => far(window) >= 0)
+            .sort((a, b) => far(a) - far(b) || b.get_user_time() - a.get_user_time())[0] ?? null;
+    }
+
     /** The window (a terminal, VS Code) the agent runs in: one of the hook's parent processes (`pids`), else the
      * latest whose title names the project. Null when unsure, so nothing is held back or sent there by mistake. */
-    _agentWindow({project, pids}) {
+    _agentWindow(from) {
+        const {project, pids} = from;
         const windows = global.get_window_actors().map(actor => actor.meta_window);
         const named = window => namesProject(window.get_title() ?? '', project);
         const parents = new Set(pids ?? []);
@@ -1992,7 +2036,8 @@ export class Controller {
             const mine = own.filter(named);
             return mine.length === 1 ? mine[0] : null;
         }
-        if (!project)
+        // An app's title is not of one session, and another window may well have the project's name.
+        if (!project || this._sessionOf(from).in_app)
             return null;
         return windows.filter(named).sort((a, b) => b.get_user_time() - a.get_user_time())[0] ?? null;
     }
@@ -4006,6 +4051,9 @@ export class Controller {
     _onAgentQuestion(question) {
         if (this._leftOut(question))
             return;
+        // A session asks its next with the last behind it: what was left in its terminal is over.
+        for (const last of [...this._questions.values()].filter(each => each.passed && keyOf(each) === keyOf(question)))
+            this._dropQuestion(last.id);
         question.draft = begin(question.ask);
         this._questions.set(question.id, question);
         this._askedAt.set(`${question.provider}:${question.session}`, Date.now());
@@ -4018,23 +4066,31 @@ export class Controller {
             this._passQuestion(question);
     }
 
-    /** Has `question` asked in its terminal instead; its card, if it has one, is put away by whoever calls. */
+    /** Has `question` asked in its terminal instead; its card, if it has one, is put away by whoever calls. One that `stays`
+     * can still be answered here, from the Agents page. */
     _passQuestion({id}) {
-        if (!this._questions.delete(id))
+        const question = this._questions.get(id);
+        if (!question || question.passed)
             return;
+        if (question.stays)
+            question.passed = true;
+        else
+            this._questions.delete(id);
         this._daemon.attemptQuietly('agents', 'Resolve', id, '');
         this._syncAnswerable();
     }
 
-    /** Puts up the card of `question`; with `keyboard`, to answer from it. */
-    _showQuestion(question, {keyboard = false} = {}) {
+    /** Puts up the card of `question`, after the one on screen unless `chosen`; with `keyboard`, to answer from it. */
+    _showQuestion(question, {keyboard = false, chosen = false} = {}) {
         const key = `agent-question:${question.id}`;
         const hide = () => {
             this._setKeyboard(false);
             this._withdrawAlert(key);
         };
         const window = this._agentWindow(question);
-        const held = question.provider === 'codex';
+        const open = this._wayTo(question);
+        // Asked here alone, until it is let go.
+        const held = question.provider === 'codex' && !question.passed;
         const pass = () => this._passQuestion(question);
         const giveBack = () => {
             pass();
@@ -4043,11 +4099,11 @@ export class Controller {
         const alert = Alerts.agentCard(key, {
             question,
             hide: held ? giveBack : hide,
-            show: window || held ? () => {
+            show: open || held ? () => {
                 (held ? giveBack : hide)();
-                if (window)
-                    Main.activateWindow(window);
+                open?.();
             } : null,
+            where: opensIn(this._sessionOf(question)),
             resized: () => this._presentation === 'peek' && this._render(),
             reply: async reply => {
                 const {error} = await this._daemon.attemptQuietly('agents', 'Answer', question.id, JSON.stringify(reply));
@@ -4057,14 +4113,27 @@ export class Controller {
                     if (held)
                         pass();
                 }
-                if (!this._destroying)
+                if (this._destroying)
+                    return;
+                if (error && held && question.passed) {
+                    // Its terminal asks now, and the Agents page can still answer it.
+                    question.sent = false;
+                    hide();
+                } else {
                     this._dropQuestion(question.id);
+                }
+                if (error)
+                    this._post(Alerts.agentNotAnswered(question.provider, open, opensIn(this._sessionOf(question))));
             },
         });
         alert.asker = {provider: question.provider, account: question.account};
         if (held)
             Object.assign(alert, {onDismissed: pass, agentWindow: window});
-        this._post(alert);
+        // Several asked at once come in the order they were: one never covers another.
+        if (this._alert?.card && !chosen)
+            this._enqueue(alert);
+        else
+            this._post(alert);
         if (keyboard && this._presentation === 'peek' && this._alert?.key === key) {
             // The open island closed for it with the pointer elsewhere: that is no reason to let the keys go again.
             this._cancel('collapse');

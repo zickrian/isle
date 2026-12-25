@@ -175,3 +175,9 @@ test('beside an activity goes the agent that needs the user, else the first at w
     assert.equal(first('asking', 'waiting'), 'claude');
     assert.equal(Agents.foremost([]), null);
 });
+
+test('a button says where a session opens', () => {
+    const opensIn = (provider, inApp) => Agents.opensIn({provider, in_app: inApp});
+    assert.deepEqual([opensIn('claude', true), opensIn('codex', true), opensIn('claude', false), opensIn('opencode', undefined)],
+        ['Claude', 'Codex', 'terminal', 'terminal']);
+});

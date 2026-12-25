@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
+use std::io::Read;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -203,6 +205,18 @@ fn origin(ai: &str, payload: &Value, at: u64) -> Option<Origin> {
         .unwrap_or_else(|| text("cwd"));
     let project = Path::new(&folder).file_name();
     let (title, model) = known(ai, payload);
+    let host = std::env::var("CLAUDE_CODE_HOST_SESSION_ID").ok();
+    let in_app = match ai {
+        "claude" => std::env::var("CLAUDE_CODE_ENTRYPOINT").is_ok_and(|by| by == "claude-desktop"),
+        "codex" => payload["transcript_path"]
+            .as_str()
+            .is_some_and(by_codex_app),
+        _ => false,
+    };
+    let mut pids = ancestors();
+    if ai == "codex" && !in_app {
+        pids.extend(codex_terminal(&pids, &text("cwd")));
+    }
     let from = Origin {
         provider: ai.to_owned(),
         account: account(ai),
@@ -211,10 +225,57 @@ fn origin(ai: &str, payload: &Value, at: u64) -> Option<Origin> {
         project: project.map_or(String::new(), |name| name.to_string_lossy().into_owned()),
         title,
         model,
-        pids: ancestors(),
+        pids,
+        in_app,
+        host: host
+            .filter(|_| ai == "claude" && in_app)
+            .unwrap_or_default(),
         at,
     };
     from.checked().ok()
+}
+
+/// Whether Codex's app started the session kept at `path`: its first words say what did.
+fn by_codex_app(path: &str) -> bool {
+    // Only a file: a pipe would hold the hook, and the agent with it.
+    if !Path::new(path).is_file() {
+        return false;
+    }
+    let mut start = Vec::new();
+    let read = std::fs::File::open(path).and_then(|file| file.take(4096).read_to_end(&mut start));
+    read.is_ok() && String::from_utf8_lossy(&start).contains(r#""originator":"Codex Desktop""#)
+}
+
+/// The processes over the terminal of a session at work in `folder` that Codex's server runs, not the terminal's own
+/// `codex` (`pids` has none in a terminal): that one's, or with several there, what they share. Empty when not known.
+fn codex_terminal(pids: &[u32], folder: &str) -> Vec<u32> {
+    let in_terminal = |pid: u32| {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok();
+        stat.and_then(|stat| terminal_of(&stat))
+            .is_some_and(|terminal| terminal != 0)
+    };
+    if agent(pids).is_none_or(in_terminal) {
+        return Vec::new();
+    }
+    // SAFETY: it only reads this process's own user id.
+    let user = unsafe { libc::getuid() };
+    let running = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    let its = running
+        .filter(|entry| entry.metadata().is_ok_and(|of| of.uid() == user))
+        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+        .filter(|&pid| process_name(pid).is_some_and(|name| name == "codex"))
+        .filter(|&pid| in_terminal(pid))
+        .filter(|pid| {
+            std::fs::read_link(format!("/proc/{pid}/cwd")).is_ok_and(|cwd| cwd == Path::new(folder))
+        })
+        .map(ancestors_from);
+    its.reduce(|shared, other| {
+        shared
+            .into_iter()
+            .filter(|pid| other.contains(pid))
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 /// The step of a session `payload` tells of, if any: whose it is and a short label, nothing else of it.
@@ -403,8 +464,12 @@ fn process_name(pid: u32) -> Option<String> {
 /// This hook's parent processes, nearest first, up to init: the AI, its shell, and the terminal or
 /// editor whose window it runs in.
 fn ancestors() -> Vec<u32> {
+    ancestors_from(std::os::unix::process::parent_id())
+}
+
+/// `pid` and those over it.
+fn ancestors_from(mut pid: u32) -> Vec<u32> {
     let mut pids = Vec::new();
-    let mut pid = std::os::unix::process::parent_id();
     while pid > 1 && pids.len() < 32 {
         pids.push(pid);
         let Some(parent) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
@@ -420,12 +485,17 @@ fn ancestors() -> Vec<u32> {
 
 /// The parent's pid in a /proc/<pid>/stat line; the command name in brackets may hold spaces or ')'.
 fn parent_of(stat: &str) -> Option<u32> {
-    stat.rsplit_once(')')?
-        .1
-        .split_whitespace()
-        .nth(1)?
-        .parse()
-        .ok()
+    field(stat, 1)?.parse().ok()
+}
+
+/// The terminal a process is on, by number; 0 for none.
+fn terminal_of(stat: &str) -> Option<i32> {
+    field(stat, 4)?.parse().ok()
+}
+
+/// What `/proc/<pid>/stat` has `at` places after the name.
+fn field(stat: &str, at: usize) -> Option<&str> {
+    stat.rsplit_once(')')?.1.split_whitespace().nth(at)
 }
 
 #[cfg(test)]
@@ -438,6 +508,24 @@ mod tests {
         // A name with spaces and a closing bracket of its own.
         assert_eq!(parent_of("77 (Web Content) x) S 42 77 77 0"), Some(42));
         assert_eq!(parent_of("garbage"), None);
+        assert_eq!(terminal_of("77 (x) S 42 77 77 34816 1"), Some(34816));
+    }
+
+    #[test]
+    fn a_session_of_codexs_app_says_so() {
+        let dir = std::env::temp_dir().join(format!("isle-app-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let kept = |by: &str| {
+            let path = dir.join("rollout.jsonl");
+            let meta = format!(
+                r#"{{"type":"session_meta","payload":{{"cwd":"/x","originator":"{by}"}}}}"#
+            );
+            std::fs::write(&path, meta).unwrap();
+            by_codex_app(path.to_str().unwrap())
+        };
+        assert!(kept("Codex Desktop") && !kept("codex-tui"));
+        assert!(!by_codex_app("/nowhere"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

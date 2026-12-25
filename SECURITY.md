@@ -131,7 +131,9 @@ Codex's own logs on this computer, with no network at all.
   model, as the agent keeps them: the hook looks for them alone in the end of Claude Code's
   transcript or of Codex's `session_index.jsonl`, and OpenCode's plugin says
   them. What Codex asks you is passed with its choices, to show; one that
-  asks for a secret is answered in its terminal alone. While **Write to them** is on, what you write
+  asks for a secret is answered in its terminal alone. One you answer on the island once it is back in the terminal
+  goes to the server Codex itself keeps on this computer, over its Unix socket: isled checks that it runs as you and is the
+  process the question came from, joins that session only while it is open, answers only the very question you saw, and leaves. While **Write to them** is on, what you write
   to a session on the island goes to that session, which sends it to its own service as anything
   typed there. Only GNOME Shell can send one, and only isled's own program can wait for it; isled keeps it in memory until it is read,
   and never logs it. It answers no permission and changes no mode. Codex takes it as an argument of its own command

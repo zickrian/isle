@@ -4,6 +4,7 @@
 mod asks;
 mod claude;
 mod codex;
+mod codex_server;
 mod file;
 pub mod hook;
 mod json_hooks;
@@ -328,7 +329,7 @@ impl AgentsService {
         header: &zbus::message::Header<'_>,
         emitter: &SignalEmitter<'_>,
         turn: Turn,
-        ask: Option<Ask>,
+        ask: Option<(Ask, Option<u32>)>,
         show: impl AsyncFnOnce(&SignalEmitter<'_>, String) -> zbus::Result<()>,
     ) -> fdo::Result<String> {
         // No island to show it (Isle off, the screen locked): the AI asks in its terminal at once.
@@ -354,7 +355,8 @@ impl AgentsService {
         };
         let (id, answered, shell) = {
             let mut asks = self.asks();
-            let Some((id, answered)) = asks.wait(turn.clone(), ask) else {
+            let (ask, server) = ask.unzip();
+            let Some((id, answered)) = asks.wait(turn.clone(), ask, server.flatten()) else {
                 return Ok(String::new());
             };
             (id, answered, asks.island.shell())
@@ -366,9 +368,12 @@ impl AgentsService {
         let asker = header.sender().map(|name| name.to_owned());
         let watched: Vec<UniqueName<'static>> = asker.into_iter().chain(shell).collect();
         let answer = wait_for_answer(dbus.as_ref(), &watched, answered).await;
-        // Over, one way or another: the island lets it go.
-        let still = self.asks().over(&id);
-        if still || answer.is_empty() {
+        // Over, one way or another: the island lets it go, unless it can answer it in the terminal still.
+        let gone = {
+            let mut asks = self.asks();
+            (asks.lapse(&id) || answer.is_empty()) && !asks.keeps(&id)
+        };
+        if gone {
             Self::withdrawn(&emitter, &id).await.ok();
         }
         if !answer.is_empty() {
@@ -376,6 +381,18 @@ impl AgentsService {
                 .answered(&turn.provider, &turn.session, &turn.helper, turn.call);
         }
         Ok(answer)
+    }
+
+    /// Has the island let go of `over`.
+    async fn withdraw(emitter: &SignalEmitter<'_>, over: Vec<String>) {
+        if over.is_empty() {
+            return;
+        }
+        if let Some(emitter) = crate::caller::to_shell(emitter).await {
+            for id in over {
+                Self::withdrawn(&emitter, &id).await.ok();
+            }
+        }
     }
 
     /// Whether another account was found since the last `refresh`.
@@ -473,9 +490,14 @@ impl AgentsService {
     }
 
     /// From `isled --agent-hook`: one step of a session, as JSON `{from, signal, agent}`.
-    async fn signal(&self, json: &str) -> fdo::Result<()> {
+    async fn signal(
+        &self,
+        json: &str,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<()> {
         let sent = live::Sent::read(json).map_err(fdo::Error::InvalidArgs)?;
-        self.asks().passed(&sent);
+        let over = self.asks().passed(&sent);
+        Self::withdraw(&emitter, over).await;
         if sent.from.helper.is_empty() {
             let (provider, session) = (&sent.from.provider, &sent.from.session);
             match sent.signal {
@@ -580,15 +602,22 @@ impl AgentsService {
             call: signal::call(&asked.tool, &asked.input),
             at: asked.from.at,
         };
+        let codex = turn.provider == "codex" && turn.helper.is_empty();
+        let server = match codex && message::is_thread(&turn.session) {
+            true => codex_server::serving(&asked.from.pids).await,
+            false => None,
+        };
         let show = async |emitter: &SignalEmitter<'_>, id: String| {
             let from = &asked.from;
             let shown = serde_json::json!({
                 "id": id, "provider": from.provider, "account": from.account, "session": from.session,
                 "project": from.project, "pids": from.pids, "helper": asked.name, "ask": ask,
+                "stays": server.is_some(),
             });
             Self::questioned(emitter, &shown.to_string()).await
         };
-        self.put(connection, &header, &emitter, turn, Some(ask.clone()), show)
+        let what = Some((ask.clone(), server));
+        self.put(connection, &header, &emitter, turn, what, show)
             .await
     }
 
@@ -599,14 +628,17 @@ impl AgentsService {
         on: bool,
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: zbus::message::Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> fdo::Result<()> {
         crate::caller::shell_only(connection, &header).await?;
-        self.asks().set_questions(on);
+        let over = self.asks().set_questions(on);
+        Self::withdraw(&emitter, over).await;
         Ok(())
     }
 
     /// The user's reply, as JSON, to question or plan `id`. Refused if it does not answer just what was asked, which
-    /// goes on waiting. GNOME Shell's only.
+    /// goes on waiting. One already back in Codex's terminal is answered there: `Failed` if it no longer asks it.
+    /// GNOME Shell's only.
     async fn answer(
         &self,
         id: &str,
@@ -615,9 +647,20 @@ impl AgentsService {
         #[zbus(header)] header: zbus::message::Header<'_>,
     ) -> fdo::Result<()> {
         crate::caller::shell_only(connection, &header).await?;
-        self.asks()
-            .answer(id, reply)
-            .map_err(fdo::Error::InvalidArgs)
+        let kept = self.asks().answer(id, reply);
+        let Some((kept, reply)) = kept.map_err(fdo::Error::InvalidArgs)? else {
+            return Ok(());
+        };
+        let turn = &kept.turn;
+        codex_server::answer(kept.server, &turn.session, &kept.ask, &reply)
+            .await
+            .map_err(|err| {
+                warn!("could not answer Codex's question in its terminal: {err:#}");
+                fdo::Error::Failed("Codex did not take it".into())
+            })?;
+        self.live
+            .answered(&turn.provider, &turn.session, &turn.helper, turn.call);
+        Ok(())
     }
 
     /// From `isled --listen --agent-hook`: waits for what the user writes on the island to the session of an `Origin`,
@@ -707,7 +750,7 @@ impl AgentsService {
     }
 
     /// To GNOME Shell alone: an agent has a question or a plan, as JSON `{id, provider, account, session, project,
-    /// pids, helper, ask}`, with its `id` for `Answer`.
+    /// pids, helper, ask, stays}`, with its `id` for `Answer`; `stays` when that takes it after `Resolve` gave it back.
     #[zbus(signal)]
     async fn questioned(emitter: &SignalEmitter<'_>, json: &str) -> zbus::Result<()>;
 

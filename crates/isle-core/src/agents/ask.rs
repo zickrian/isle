@@ -122,6 +122,37 @@ impl Ask {
             _ => false,
         }
     }
+
+    /// `reply` as Codex's own server takes it for the question in `params`; `None` unless that is this very one.
+    pub fn codex_answers(&self, params: &Value, reply: &Reply) -> Option<Value> {
+        let Reply::Answers { answers } = reply else {
+            return None;
+        };
+        if !self.takes(reply) || Self::of(CODEX_ASKS, params).as_ref() != Some(self) {
+            return None;
+        }
+        let Ask::Questions { questions } = self else {
+            return None;
+        };
+        let ids: Vec<&str> = params["questions"]
+            .as_array()?
+            .iter()
+            .map(|question| question["id"].as_str())
+            .collect::<Option<_>>()?;
+        let told = questions.iter().zip(answers).map(|(question, answer)| {
+            let words = question.words(answer);
+            let words = if words.is_array() {
+                words
+            } else {
+                json!([words])
+            };
+            json!({"answers": words})
+        });
+        let told = ids.iter().map(|id| (*id).to_owned()).zip(told);
+        let told: Map<String, Value> = told.collect();
+        // Two under one id: one would go unanswered.
+        (told.len() == questions.len()).then(|| json!({"answers": told}))
+    }
 }
 
 fn typed(text: &str) -> bool {
@@ -448,6 +479,38 @@ mod tests {
         asked["hook_event_name"] = json!("PreToolUse");
         asked["tool_input"]["questions"][1]["isSecret"] = json!(true);
         assert_eq!(Ask::read(&asked), None);
+    }
+
+    #[test]
+    fn codex_takes_the_answer_to_the_very_question_that_waits() {
+        let mut asked = json!({"threadId": "t", "questions": [
+            {"id": "a", "header": "When", "question": "Day or night?", "isOther": true, "isSecret": false, "options": [
+                {"label": "Day", "description": "Light"}, {"label": "Night", "description": "Dark"}]},
+            {"id": "b", "header": "Where", "question": "Where?", "options": [{"label": "Home", "description": ""}]}]});
+        let ask = Ask::of(CODEX_ASKS, &asked).unwrap();
+        let own = Answer {
+            picked: vec![],
+            own: Some("The office".into()),
+        };
+        let night = Answer {
+            picked: vec![1],
+            own: None,
+        };
+        let reply = Reply::Answers {
+            answers: vec![night, own],
+        };
+        assert_eq!(
+            ask.codex_answers(&asked, &reply).unwrap(),
+            json!({"answers": {"a": {"answers": ["Night"]}, "b": {"answers": ["The office"]}}})
+        );
+        assert_eq!(ask.codex_answers(&asked, &picked(&[&[1]])), None);
+        assert_eq!(ask.codex_answers(&asked, &Reply::Approve), None);
+        // Alike but for a word, or with nothing to tell the two apart by: not answered.
+        asked["questions"][0]["options"][1]["description"] = json!("Darker");
+        assert_eq!(ask.codex_answers(&asked, &reply), None);
+        asked["questions"][0]["options"][1]["description"] = json!("Dark");
+        asked["questions"][1]["id"] = json!("a");
+        assert_eq!(ask.codex_answers(&asked, &reply), None);
     }
 
     #[test]

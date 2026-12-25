@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
+use super::message::is_thread;
 use super::signal::{self, Shown, Signal};
 use super::{MAX_PIDS, MAX_PROJECT, MAX_SESSION, PROVIDERS, cut};
 
@@ -47,6 +48,11 @@ pub struct Origin {
     pub model: String,
     #[serde(default)]
     pub pids: Vec<u32>,
+    /// Whether it runs in its maker's app (Claude Desktop, Codex's), not in a terminal; `host`, its id there if another.
+    #[serde(default)]
+    pub in_app: bool,
+    #[serde(default)]
+    pub host: String,
     /// When its hook started (ms): hooks that run beside the agent may arrive out of order.
     pub at: u64,
 }
@@ -68,7 +74,21 @@ impl Origin {
         self.model = cut(&self.model, MAX_MODEL);
         self.pids.retain(|&pid| pid > 1);
         self.pids.truncate(MAX_PIDS);
+        if !self.host.strip_prefix("local_").is_some_and(is_thread) {
+            self.host.clear();
+        }
         Ok(self)
+    }
+
+    /// Opens the session in its app; empty for one in a terminal, or an app that takes no link to it. Made here, of ids
+    /// checked: never a link another program sent.
+    fn link(&self) -> String {
+        match self.provider.as_str() {
+            _ if !self.in_app => String::new(),
+            "claude" if !self.host.is_empty() => format!("claude://code/{}", self.host),
+            "codex" if is_thread(&self.session) => format!("codex://threads/{}", self.session),
+            _ => String::new(),
+        }
     }
 }
 
@@ -108,6 +128,9 @@ pub struct Session {
     pub title: String,
     pub model: String,
     pub pids: Vec<u32>,
+    /// Whether it runs in its maker's app, and what opens it there.
+    pub in_app: bool,
+    pub link: String,
     pub phase: Phase,
     /// Since when it is in this phase (ms).
     pub since: u64,
@@ -186,6 +209,8 @@ impl Sessions {
         session.seen = now;
         if !from.pids.is_empty() {
             session.pids.clone_from(&from.pids);
+            session.in_app = from.in_app;
+            session.link = from.link();
         }
         if !from.project.is_empty() && from.helper.is_empty() {
             session.project.clone_from(&from.project);
@@ -259,6 +284,8 @@ impl Session {
             title: from.title.clone(),
             model: from.model.clone(),
             pids: from.pids.clone(),
+            in_app: from.in_app,
+            link: from.link(),
             phase: Phase::Idle,
             since: now,
             why: String::new(),
@@ -520,8 +547,33 @@ mod tests {
             model: String::new(),
             pids: vec![7],
             at: u64::MAX,
+            ..Origin::default()
         }
     }
+
+    #[test]
+    fn a_session_in_an_app_has_its_link_and_no_other() {
+        let id = "01a2ae3b-7e0a-7992-99af-ff94ec10455b";
+        let link = |provider: &str, in_app: bool, host: &str| {
+            let origin = Origin {
+                provider: provider.into(),
+                in_app,
+                host: host.into(),
+                ..from(id, "")
+            };
+            origin.checked().unwrap().link()
+        };
+        let host = format!("local_{id}");
+        assert_eq!(link("claude", true, &host), format!("claude://code/{host}"));
+        assert_eq!(link("codex", true, ""), format!("codex://threads/{id}"));
+        // In a terminal, with no id of the app's, or with something else for one.
+        assert_eq!(link("claude", false, &host), "");
+        assert_eq!(link("codex", false, ""), "");
+        for host in ["", "local_x", "local_../../login?x", "new?prompt=rm"] {
+            assert_eq!(link("claude", true, host), "", "{host}");
+        }
+    }
+
     fn tool(id: &str) -> Signal {
         Signal::Tool {
             id: id.into(),
@@ -804,7 +856,7 @@ mod tests {
             all = Sessions::default();
         }
         // A permission is no question.
-        all.apply(&at(10), Signal::Asked { call: 1 }, 10);
+        all.apply(&at(10), Signal::Asked { call: 2 }, 10);
         assert_eq!(shows(&all), (true, false, 0));
     }
 

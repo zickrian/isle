@@ -82,17 +82,23 @@ OpenCode a patch that moves files and any tool but its commands, edits and pages
 your own answer. A plan comes whole: read it to the end, then **Approve**, or **Ask for changes** and say what. Once
 approved, Claude Code still asks before each edit. Its terminal asks at the same time, and the first answer counts: **Later**, or Esc,
 only puts the card away, and **Answer** on the Agents page brings it back (with **Live sessions** off there is no such page: answer in the
-terminal). A subagent's question shows in the terminal only once the island lets it go. While you type in a card, every other alert
+terminal). Asked several at once, they come one after another, in their order, and each waits for its own answer. A subagent's question shows in the terminal only once the island lets it go. While you type in a card, every other alert
 waits behind it. **Settings → AI Agents → Questions and plans** turns it off. OpenCode's questions work the same way.
 
 **Codex's questions** come to the island too, with **Live sessions** on. Codex shows nothing in its terminal while the island asks, so
-the card always has **In terminal**, which gives the question back; so do Esc, putting the card away, Do Not Disturb, and going to its window. Codex takes no
+the card always has **In terminal**, which gives the question back; so do Esc, putting the card away, Do Not Disturb, and going to its window. Given back, it can still be answered from
+the island while Codex asks it: press it, or **Answer**, on the Agents page, and its terminal goes on by itself. That needs the server Codex keeps for its
+terminals (with `codex --no-daemon`, or one older, only the terminal answers then). While the island asks, Codex takes no
 answer as such from outside: Isle stops the question and says there what you answered, so its terminal reads "Blocked by hook" and then
 your answer, and it goes on with it. One that asks for a secret stays in its terminal.
 
 **Writing to an agent.** With **Live sessions** on, the Agents page has a field under each session (GNOME): Enter sends what you type to it, and **Reply**
 on the alert when one is done opens it there. What it says goes to that session as if typed in its terminal; it never answers a
-permission, and changes no mode.
+permission, and changes no mode. Claude Code does not show it as yours: it is asked to begin its reply with it, quoted.
+
+**Going to a session.** **Open terminal** on the Agents page, and on the alert when one is done, brings its window forward; with several of one
+terminal, the last used if none names the project. For a session in Claude Desktop or Codex's app it is **Open Claude** or **Open Codex**, and opens
+that very session there (in a second Claude Desktop, of another account, it is that one's window).
 
 | Agent | When it reads it |
 |---|---|

@@ -642,8 +642,8 @@ export function agentCard(key, card) {
 }
 
 /** An AI agent finished ({provider, project, message: its last words}); `show` brings its window up. */
-/** `reply`, where it can be written to, opens the field for it. */
-export function agentDone(event, look, show, reply = null) {
+/** `reply`, where it can be written to, opens the field for it; `where`, the terminal or app `show` goes to. */
+export function agentDone(event, look, show, reply = null, where = 'terminal') {
     const summary = firstSentence(event.message) || 'Finished';
     return {
         key: `agent:${event.provider}:${event.session || event.project}`,
@@ -656,7 +656,7 @@ export function agentDone(event, look, show, reply = null) {
             return Theme.translucent() ? GLASS_DONE_GLOW : DONE_GLOW;
         },
         actions: [
-            ...show ? [{label: 'Open terminal', callback: show}] : [],
+            ...show ? [{label: `Open ${where}`, callback: show}] : [],
             ...reply ? [{label: 'Reply', callback: reply}] : [],
             {label: 'OK', primary: true, callback: () => {}},
         ],
@@ -744,6 +744,20 @@ export function modelSwitched(provider, plan, picked, used) {
         subtitle: `Using ${used} for now`,
         tone: 'neutral',
         duration: REMINDER_DURATION,
+    };
+}
+
+/** `provider`'s question was not answered: it no longer asks it, or only its own window does. */
+export function agentNotAnswered(provider, show, where) {
+    return {
+        key: `agent-not-answered:${provider}`,
+        icon: agentIcon(provider),
+        plainBadge: COLOURED_MARKS.includes(agentIcon(provider)),
+        title: `${shortName(provider)} did not take your answer`,
+        subtitle: 'If it still asks, answer it there',
+        tone: 'warn',
+        duration: REMINDER_DURATION,
+        actions: show ? [{label: `Open ${where}`, callback: show}] : undefined,
     };
 }
 

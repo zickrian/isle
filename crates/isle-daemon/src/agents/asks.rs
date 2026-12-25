@@ -17,6 +17,9 @@ use zbus::names::UniqueName;
 
 use super::live::Sent;
 
+/// Calls answered whose end is waited for, at most.
+const MAX_ANSWERED: usize = 32;
+
 /// Whether GNOME's screen is locked (its ScreenSaver says so); a desktop without one is not. A shell too busy to say
 /// within a second can show nothing either.
 pub async fn screen_locked(bus: &zbus::Connection) -> bool {
@@ -72,12 +75,24 @@ struct Waiting {
     number: u64,
     turn: Turn,
     ask: Option<Ask>,
+    /// Codex's server, when it takes the answer after the terminal asks too.
+    server: Option<u32>,
     answer: oneshot::Sender<String>,
+}
+
+/// A question of Codex's back in its terminal, that the island can still answer.
+pub struct Kept {
+    pub turn: Turn,
+    pub ask: Ask,
+    pub server: u32,
 }
 
 /// What waits for the user, by id; and whether anyone can answer.
 pub struct Asks {
     waiting: HashMap<String, Waiting>,
+    kept: HashMap<String, Kept>,
+    /// Calls the user answered here that are not done yet: their end is not that of another alike.
+    answered: Vec<Turn>,
     pub island: Island,
     /// Whether questions and plans come to the island too (see `SetQuestions`).
     questions: bool,
@@ -90,6 +105,8 @@ impl Default for Asks {
     fn default() -> Self {
         Self {
             waiting: HashMap::new(),
+            kept: HashMap::new(),
+            answered: Vec::new(),
             island: Island::default(),
             questions: false,
             asked: 0,
@@ -106,6 +123,7 @@ impl Asks {
             Some(shell) => Island::There(shell),
             None => {
                 self.let_go(|_| true);
+                self.kept.clear();
                 Island::Gone
             }
         };
@@ -122,20 +140,23 @@ impl Asks {
         self.questions
     }
 
-    /// Off, the ones waiting go back to their terminals.
-    pub fn set_questions(&mut self, on: bool) {
+    /// Off, the ones waiting go back to their terminals, and those there are no longer the island's: their ids.
+    pub fn set_questions(&mut self, on: bool) -> Vec<String> {
         self.questions = on;
-        if !on {
-            self.let_go(|waiting| waiting.ask.is_some());
+        if on {
+            return Vec::new();
         }
+        self.let_go(|waiting| waiting.ask.is_some());
+        self.kept.drain().map(|(id, _)| id).collect()
     }
 
     /// Takes one to wait for its answer: its id, and where that comes. `None` with no island there, or too many
-    /// waiting already.
+    /// waiting already. With Codex's `server`, a question given back is kept.
     pub fn wait(
         &mut self,
         turn: Turn,
         ask: Option<Ask>,
+        server: Option<u32>,
     ) -> Option<(String, oneshot::Receiver<String>)> {
         if self.island == Island::Gone || self.waiting.len() >= MAX_WAITING {
             return None;
@@ -148,6 +169,7 @@ impl Asks {
             number,
             turn,
             ask,
+            server,
             answer,
         };
         self.waiting.insert(id.clone(), waiting);
@@ -158,23 +180,73 @@ impl Asks {
     /// a question or a plan back to its terminal too.
     pub fn resolve(&mut self, id: &str, decision: &str) {
         let permission = |waiting: &Waiting| waiting.ask.is_none();
-        if decision.is_empty() || self.waiting.get(id).is_some_and(permission) {
+        if decision.is_empty() {
+            self.lapse(id);
+        } else if self.waiting.get(id).is_some_and(permission) {
+            if decision != "deny" {
+                self.goes_on(id);
+            }
             self.give(id, decision.to_owned());
         }
     }
 
+    /// `id` goes back to its agent unanswered; whether it still waited. One Codex's server takes an answer to later is
+    /// kept.
+    pub fn lapse(&mut self, id: &str) -> bool {
+        let Some(waiting) = self.waiting.remove(id) else {
+            return false;
+        };
+        waiting.answer.send(String::new()).ok();
+        if let (Some(ask), Some(server)) = (waiting.ask, waiting.server) {
+            let turn = waiting.turn;
+            // A session asks one at a time: any before it is over. With too many, this one is not kept: the island hears of
+            // it, as it would not of another let go.
+            self.kept
+                .retain(|_, kept| kept.turn.session != turn.session);
+            if self.kept.len() < MAX_WAITING {
+                self.kept.insert(id.to_owned(), Kept { turn, ask, server });
+            }
+        }
+        true
+    }
+
+    /// Whether `id`, back in its terminal, can still be answered here.
+    pub fn keeps(&self, id: &str) -> bool {
+        self.kept.contains_key(id)
+    }
+
     /// The user's `reply`, as JSON, to question or plan `id`: refused, and still waiting, unless it answers just
-    /// what was asked. Nothing for one no longer waiting.
-    pub fn answer(&mut self, id: &str, reply: &str) -> Result<(), String> {
-        let Some(waiting) = self.waiting.get(id) else {
-            return Ok(());
+    /// what was asked. Nothing for one no longer waiting. One back in its terminal comes out, for Codex's server to
+    /// be given the reply.
+    pub fn answer(&mut self, id: &str, reply: &str) -> Result<Option<(Kept, Reply)>, String> {
+        let waiting = self.waiting.get(id).map(|waiting| waiting.ask.as_ref());
+        let Some(ask) = waiting.or_else(|| self.kept.get(id).map(|kept| Some(&kept.ask))) else {
+            return Ok(None);
         };
         let read: Reply = serde_json::from_str(reply).map_err(|err| err.to_string())?;
-        if !waiting.ask.as_ref().is_some_and(|ask| ask.takes(&read)) {
+        if !ask.is_some_and(|ask| ask.takes(&read)) {
             return Err("no answer to what was asked".into());
         }
+        if let Some(kept) = self.kept.remove(id) {
+            return Ok(Some((kept, read)));
+        }
+        self.goes_on(id);
         self.give(id, serde_json::to_string(&read).unwrap_or_default());
-        Ok(())
+        Ok(None)
+    }
+
+    /// The call of `id`, answered here, says so once done. Not Codex's question, which the answer stops.
+    fn goes_on(&mut self, id: &str) {
+        let Some(waiting) = self.waiting.get(id) else {
+            return;
+        };
+        if waiting.turn.provider == "codex" && waiting.ask.is_some() {
+            return;
+        }
+        if self.answered.len() >= MAX_ANSWERED {
+            self.answered.remove(0);
+        }
+        self.answered.push(waiting.turn.clone());
     }
 
     fn give(&mut self, id: &str, answer: String) {
@@ -188,8 +260,9 @@ impl Asks {
         self.waiting.remove(id).is_some()
     }
 
-    /// Lets go of what a step of its session shows to be over: answered in the terminal, or left behind.
-    pub fn passed(&mut self, sent: &Sent) {
+    /// Lets go of what a step of its session shows to be over: answered in the terminal, or left behind. The ids of
+    /// those kept that are.
+    pub fn passed(&mut self, sent: &Sent) -> Vec<String> {
         let from = &sent.from;
         let its = |turn: &Turn| {
             turn.provider == from.provider && turn.session == from.session && turn.at <= from.at
@@ -197,6 +270,13 @@ impl Asks {
         match &sent.signal {
             // Two calls alike: the first asked is the first done.
             Signal::ToolDone { call, .. } => {
+                let mut answered = self.answered.iter();
+                let own =
+                    answered.position(|t| its(t) && t.helper == from.helper && t.call == *call);
+                if let Some(own) = own {
+                    self.answered.remove(own);
+                    return Vec::new();
+                }
                 let same = self.waiting.iter().filter(|(_, w)| {
                     its(&w.turn) && w.turn.helper == from.helper && w.turn.call == *call
                 });
@@ -204,6 +284,7 @@ impl Asks {
                 if let Some(id) = first {
                     self.give(&id, String::new());
                 }
+                return self.forget(|kept| its(&kept.turn) && kept.turn.call == *call);
             }
             Signal::HelperDone { id } => self.let_go(|w| its(&w.turn) && w.turn.helper == *id),
             Signal::Prompted
@@ -214,9 +295,17 @@ impl Asks {
                 if from.helper.is_empty() =>
             {
                 self.let_go(|w| its(&w.turn));
+                self.answered.retain(|turn| !its(turn));
+                return self.forget(|kept| its(&kept.turn));
             }
             _ => {}
         }
+        Vec::new()
+    }
+
+    fn forget(&mut self, matches: impl Fn(&Kept) -> bool) -> Vec<String> {
+        let over = self.kept.extract_if(|_, kept| matches(kept));
+        over.map(|(id, _)| id).collect()
     }
 
     /// Gives those that match back to their agents, unanswered.
@@ -313,9 +402,9 @@ mod tests {
         let shell = UniqueName::try_from(":1.12").unwrap();
         let mut asks = Asks::default();
         // Never told (an older extension): asks wait, as before.
-        let (_, mut first) = asks.wait(Turn::default(), None).unwrap();
+        let (_, mut first) = asks.wait(Turn::default(), None, None).unwrap();
         asks.island(Some(shell.clone()));
-        let (_, mut second) = asks.wait(Turn::default(), None).unwrap();
+        let (_, mut second) = asks.wait(Turn::default(), None, None).unwrap();
         // Another shell leaving the bus changes nothing; this one leaving lets every ask go at once.
         asks.left(&UniqueName::try_from(":1.40").unwrap());
         assert!(first.try_recv().is_err() && asks.waiting.len() == 2);
@@ -324,26 +413,26 @@ mod tests {
         assert_eq!(second.try_recv().unwrap(), "");
         assert!(asks.waiting.is_empty());
         // Gone: a new ask doesn't wait, until the island is back.
-        assert!(asks.wait(Turn::default(), None).is_none());
+        assert!(asks.wait(Turn::default(), None, None).is_none());
         asks.island(Some(UniqueName::try_from(":1.77").unwrap()));
-        assert!(asks.wait(Turn::default(), None).is_some());
+        assert!(asks.wait(Turn::default(), None, None).is_some());
         // Turned off: the same.
         asks.island(None);
         assert!(asks.waiting.is_empty() && asks.island == Island::Gone);
         // At most `MAX_WAITING` at once.
         asks.island(Some(shell));
         for _ in 0..MAX_WAITING {
-            assert!(asks.wait(Turn::default(), None).is_some());
+            assert!(asks.wait(Turn::default(), None, None).is_some());
         }
-        assert!(asks.wait(Turn::default(), None).is_none());
+        assert!(asks.wait(Turn::default(), None, None).is_none());
     }
 
     #[test]
     fn each_gets_its_own_answer_and_only_one_that_fits() {
         let mut asks = Asks::default();
-        let (one, mut first) = asks.wait(turn("a", "", 1), question()).unwrap();
-        let (two, mut second) = asks.wait(turn("b", "", 1), question()).unwrap();
-        let (three, mut permission) = asks.wait(turn("c", "", 1), None).unwrap();
+        let (one, mut first) = asks.wait(turn("a", "", 1), question(), None).unwrap();
+        let (two, mut second) = asks.wait(turn("b", "", 1), question(), None).unwrap();
+        let (three, mut permission) = asks.wait(turn("c", "", 1), None, None).unwrap();
         for bad in [
             "",
             "allow",
@@ -371,7 +460,7 @@ mod tests {
     fn what_is_answered_in_the_terminal_is_let_go() {
         let mut asks = Asks::default();
         let wait = |asks: &mut Asks, session, helper, call| {
-            asks.wait(turn(session, helper, call), question())
+            asks.wait(turn(session, helper, call), question(), None)
                 .unwrap()
                 .1
         };
@@ -400,12 +489,89 @@ mod tests {
     }
 
     #[test]
+    fn what_codex_asks_in_its_terminal_can_still_be_answered() {
+        let mut asks = Asks::default();
+        let reply = r#"{"kind":"answers","answers":[{"picked":[1]}]}"#;
+        let back = |asks: &mut Asks, session: &str| {
+            let (id, mut given) = asks
+                .wait(turn(session, "", 1), question(), Some(7))
+                .unwrap();
+            asks.resolve(&id, "");
+            assert_eq!(given.try_recv().unwrap(), "");
+            id
+        };
+        let first = back(&mut asks, "a");
+        assert!(asks.answer(&first, r#"{"kind":"approve"}"#).is_err() && asks.keeps(&first));
+        let (kept, _) = asks.answer(&first, reply).unwrap().unwrap();
+        assert_eq!((kept.server, kept.turn.session.as_str()), (7, "a"));
+        assert!(asks.answer(&first, reply).unwrap().is_none());
+        // Over in its terminal: answered, or left. Steps from before it, or of another session, are neither.
+        let second = back(&mut asks, "a");
+        for step in [
+            sent("a", "", 9, done(1)),
+            sent("a", "", 20, done(2)),
+            sent("b", "", 20, Signal::Interrupted),
+        ] {
+            assert!(asks.passed(&step).is_empty());
+        }
+        assert_eq!(asks.passed(&sent("a", "", 20, done(1))), [second]);
+        let third = back(&mut asks, "a");
+        let stopped = sent("a", "", 20, Signal::Interrupted);
+        assert_eq!(asks.passed(&stopped), [third]);
+        // The next one it asks takes its place, and few are kept.
+        let (old, new) = (back(&mut asks, "a"), back(&mut asks, "a"));
+        assert!(!asks.keeps(&old) && asks.keeps(&new));
+        for i in 1..MAX_WAITING {
+            let id = back(&mut asks, &i.to_string());
+            assert!(asks.keeps(&id));
+        }
+        let more = back(&mut asks, "more");
+        assert!(asks.keeps(&new) && !asks.keeps(&more));
+        assert_eq!(asks.set_questions(false).len(), MAX_WAITING);
+        // One nobody else can answer is not.
+        let (id, _) = asks.wait(turn("a", "", 1), question(), None).unwrap();
+        asks.resolve(&id, "");
+        assert!(!asks.keeps(&id));
+        // Over while it waited: nothing to keep.
+        let (id, _) = asks.wait(turn("a", "", 1), question(), Some(7)).unwrap();
+        asks.passed(&stopped);
+        assert!(!asks.lapse(&id) && !asks.keeps(&id));
+        let id = back(&mut asks, "a");
+        asks.island(None);
+        assert!(!asks.keeps(&id));
+    }
+
+    #[test]
+    fn one_answered_here_ends_no_other() {
+        let mut asks = Asks::default();
+        let reply = r#"{"kind":"answers","answers":[{"picked":[1]}]}"#;
+        // Two questions at once, and two commands alike: the end of the one answered lets go of neither other.
+        let (first, _) = asks.wait(turn("a", "", 1), question(), None).unwrap();
+        let (_, mut second) = asks.wait(turn("a", "", 3), question(), None).unwrap();
+        asks.answer(&first, reply).unwrap();
+        asks.passed(&sent("a", "", 20, done(1)));
+        assert!(second.try_recv().is_err());
+        let (one, _) = asks.wait(turn("a", "", 2), None, None).unwrap();
+        let (_, mut other) = asks.wait(turn("a", "", 2), None, None).unwrap();
+        asks.resolve(&one, "allow");
+        asks.passed(&sent("a", "", 20, done(2)));
+        assert!(other.try_recv().is_err());
+        asks.passed(&sent("a", "", 20, done(2)));
+        assert_eq!(other.try_recv().unwrap(), "");
+        // One stopped never says it is done: forgotten with its turn.
+        let (one, _) = asks.wait(turn("a", "", 2), None, None).unwrap();
+        asks.resolve(&one, "allow");
+        asks.passed(&sent("a", "", 20, Signal::Interrupted));
+        assert!(asks.answered.is_empty());
+    }
+
+    #[test]
     fn questions_turned_off_go_back_and_permissions_stay() {
         let mut asks = Asks::default();
         assert!(!asks.questions());
         asks.set_questions(true);
-        let (_, mut question) = asks.wait(turn("a", "", 1), question()).unwrap();
-        let (_, mut permission) = asks.wait(turn("a", "", 2), None).unwrap();
+        let (_, mut question) = asks.wait(turn("a", "", 1), question(), None).unwrap();
+        let (_, mut permission) = asks.wait(turn("a", "", 2), None, None).unwrap();
         asks.set_questions(false);
         assert_eq!(question.try_recv().unwrap(), "");
         assert!(permission.try_recv().is_err());

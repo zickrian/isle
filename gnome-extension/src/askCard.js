@@ -125,7 +125,7 @@ class AskCard extends St.BoxLayout {
     /** The way out on the left, then `buttons`: [label, action, white]. */
     _foot(buttons, back = null) {
         const foot = new St.BoxLayout({style_class: 'isle-ask-foot'});
-        const out = back ?? (this.ask.show ? ['In terminal', this.ask.show] : ['Later', this.ask.hide]);
+        const out = back ?? (this.ask.show ? [`In ${this.ask.where ?? 'terminal'}`, this.ask.show] : ['Later', this.ask.hide]);
         foot.add_child(pillButton(out[0], 'isle-pill-small', () => out[1]()));
         foot.add_child(new St.Widget({x_expand: true}));
         const made = buttons.map(([text, action, white]) =>

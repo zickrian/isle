@@ -199,13 +199,21 @@ pub fn label(tool: &str, input: &Value) -> String {
     }
 }
 
-/// Tells a call from others in its session, without its contents: a permission's payload has no call id. A
-/// question comes back with its answers and a plan comes back empty, so those go by their tool alone: an
-/// agent has one of them on screen at a time. Never for security: a match only gives an ask back.
+/// Tells a call from others in its session, without its contents: a permission's payload has no call id. A plan comes
+/// back empty, and Codex asks one thing at a time: those go by their tool alone. Claude Code may ask several at once,
+/// and each comes back with its answers: they go by what they ask. Never for security: a match only gives an ask back.
 pub fn call(tool: &str, input: &Value) -> u64 {
     let mut hasher = DefaultHasher::new();
     tool.hash(&mut hasher);
-    if !matches!(tool, "AskUserQuestion" | "ExitPlanMode" | CODEX_ASKS) {
+    if tool == "AskUserQuestion" {
+        for question in input["questions"].as_array().into_iter().flatten() {
+            question["question"].as_str().hash(&mut hasher);
+            question["header"].as_str().hash(&mut hasher);
+            for choice in question["options"].as_array().into_iter().flatten() {
+                choice["label"].as_str().hash(&mut hasher);
+            }
+        }
+    } else if !matches!(tool, "ExitPlanMode" | CODEX_ASKS) {
         // Codex says why only as it asks, not when the call is done.
         let mut input = input.clone();
         if let Some(fields) = input.as_object_mut() {
@@ -213,14 +221,14 @@ pub fn call(tool: &str, input: &Value) -> u64 {
         }
         input.to_string().hash(&mut hasher);
     }
-    hasher.finish()
+    // The last bit says whether it is a question.
+    let question = matches!(tool, "AskUserQuestion" | CODEX_ASKS);
+    hasher.finish() & !1 | u64::from(question)
 }
 
 /// Whether `call` asks the user a question, rather than for a permission or a plan's approval.
 pub(super) fn is_question(asked: u64) -> bool {
-    ["AskUserQuestion", CODEX_ASKS]
-        .iter()
-        .any(|tool| call(tool, &Value::Null) == asked)
+    asked & 1 == 1
 }
 
 /// The call of what an agent asks in its terminal alone (see `Signal::Tool`).
@@ -385,11 +393,17 @@ mod tests {
             call("ExitPlanMode", &json!({"plan": "# A"})),
             call("ExitPlanMode", &json!({}))
         );
-        let answered = json!({"questions": [], "answers": {"a": "b"}});
-        assert_eq!(
-            call("AskUserQuestion", &json!({"questions": []})),
-            call("AskUserQuestion", &answered)
-        );
+        let asks = |text: &str| json!({"questions": [{"question": text, "options": []}]});
+        let mut answered = asks("Which?");
+        answered["answers"] = json!({"Which?": "b"});
+        let which = call("AskUserQuestion", &asks("Which?"));
+        assert_eq!(which, call("AskUserQuestion", &answered));
+        // Several asked at once are not one.
+        assert_ne!(which, call("AskUserQuestion", &asks("When?")));
+        let mut other = asks("Which?");
+        other["questions"][0]["options"] = json!([{"label": "a"}]);
+        assert_ne!(which, call("AskUserQuestion", &other));
+        assert!(is_question(which) && !is_question(bash("ls")));
         assert_ne!(
             call("AskUserQuestion", &json!({})),
             call("ExitPlanMode", &json!({}))

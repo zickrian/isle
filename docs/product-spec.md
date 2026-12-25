@@ -410,11 +410,15 @@ with the wheel or touchpad and never show a scrollbar.
   over the unread dot and the tasks left. With nothing else on the island, one agent: its logo in a ring on the left and a mark for
   each of its sessions on the right. Two: a side each, the logo outside; of more, those with the session that matters most.
   A timed task without its title looks as the timer: a dial with its hand, toward its estimate or round once an hour, and its time in
-  its list's colour. Beside an activity (a recording, a call, music, the timer, a timed task) one agent stays, at the island's right end: the one that
-  needs the user, else the first at work. What goes with the activity moves to its own side (the cover and its bars, the ring and the
+  its list's colour. Beside an activity (a recording, a call, music, the timer, a timed task) the agents have the island's ends, and the
+  activity and what goes with it stay next to the clock: logo, cover | bars, marks; so the ring and the time left, the phone and the call's
+  length, the task's dial and its time. Two have a side each, with one mark: Claude, cover | bars, Codex; a second activity, or a muted
+  microphone, then takes the place of what goes with the first (a recording has only its dot). With more on the island, a second activity beside one agent, a
+  recording with one, or a timed task with its title, one agent stays, at the island's right end: the one that needs the user, else the
+  first at work. What goes with the activity then moves to its own side (the cover and its bars, the ring and the
   time left, the phone and the call's length), so both sides hold as much (a recording has only its dot: the next activity's sign goes beside it, the timed task's first, with an agent or a second activity on the right; with the timed task alone, only its mark; and a
   timed task without its title has its mark and its time there); other activities' signs and a muted microphone come before the
-  agent, two at most, and then it has one mark. Only the assistant at work, or isled down, takes its place.
+  agent, two at most, and then it has one mark. Only the assistant at work, or isled down, takes the agents' place.
   Each of the user's accounts is an agent of its own, with the account's first letter beside the logo. Neither side
   is wider than the other, so the clock stays in the middle.
   - A mark tells its state by its shape as well as its colour: a green ring that fills with the session's list of tasks (with no
@@ -1095,7 +1099,7 @@ one, and the agent's logo; more than fit scroll. Right, the one picked, at first
 project, the agent's name and for how long it has been in its state; its last steps, each with a mark and how long it
 took or has been taking ("Running cargo", "Editing store.rs": a program's or a file's name alone, never the command,
 what a file holds or what was said); a line for each subagent; what it is at when no step says it ("Thinking", "Waiting for you", why it stopped);
-and its tasks, as a bar and "3 of 7 tasks", with how many subagents. **Open** brings its window forward, there only when Isle is sure which it is; **Answer** (white) brings back the card of a question or plan that waits.
+and its tasks, as a bar and "3 of 7 tasks", with how many subagents. **Open terminal** brings its window forward (of several of one terminal, the one that names the project, else the last used), there only with one known; in its maker's app, **Open Claude** or **Open Codex** opens that very session. **Answer** (white), or a press on what it asks, brings back the card of a question or plan that waits.
 The times run while the page is on screen, and nothing polls.
 
 **Calendar** (title "Calendar"), as a calendar widget. Left: the
@@ -1385,13 +1389,14 @@ A question ("asks · pick any" when it takes several answers): its text, a numbe
 agent gives a preview, a field for other words, and **Next** or **Send**; one question with one answer and no preview is sent by the
 press itself. A plan: its text, headings and lists told apart, **Ask for changes** (a field, then **Send**) and **Approve**. An
 edit: its path (from the project's folder), its lines numbered, those that go red with −, those that come green with +, then **Deny**, **Always** and **Allow**. Under an edit, "Always keeps: ‹rule›". Approve, Always
-and Allow are off until the end has been on screen ("Read to the end to approve"). On the left, **In terminal** goes to the agent's window, or **Later**
+and Allow are off until the end has been on screen ("Read to the end to approve"). On the left, **In terminal** (**In Claude**, **In Codex** for one in its app) goes there, or **Later**
 puts the card away; a question or plan then still waits, in the terminal and on the Agents page, with what was picked and typed kept, and the
 first answer counts. With Do Not Disturb, or the agent's window in front, no card comes. Codex waits for the island before it asks in its
-terminal: its card always has **In terminal**, and put away in any way, or with no card, its question goes there at once; opening the island only
+terminal: its card always has **In terminal**, and put away in any way, or with no card, its question goes there at once. Codex's own server takes the answer still: the Agents page can bring it back while its terminal asks; not taken, an alert says
+so ("Codex did not take your answer"). Opening the island only
 puts it behind, and **Answer** on the Agents page brings it back.
 Tab and the arrows go round the card's buttons; what is typed scrolls past 110 px; and while the card has the keyboard, every other alert waits
-behind it (volume and the like are let pass), so that no key meant for it answers another or reaches a window. Settings → AI Agents → Questions and plans (on by default) turns
+behind it (volume and the like are let pass), so that no key meant for it answers another or reaches a window. Several questions come in the order they were asked, none over another, and one's answer lets go of no other. Settings → AI Agents → Questions and plans (on by default) turns
 questions and plans off; an edit that can't be shown whole asks as below.
 
 A permission comes as an alert that stays until answered: the bot (46 px)
@@ -1404,7 +1409,7 @@ the island. Put away unanswered, with the agent's window in front (then or
 later), during Do Not Disturb, or with the island hidden, the agent asks in
 its own terminal instead; answered there first, the alert goes. A finished
 agent's alert has the bot with a green tick, the first sentence of what it
-said, and Open terminal (with its window known), Reply (with the field below) and OK.
+said, and Open terminal, Open Claude or Open Codex (with a way there known), Reply (with the field below) and OK.
 
 **Writing to an agent.** Settings → AI Agents → Write to them (on by default, with Live sessions). Under the session on the Agents page, a field,
 "Message Claude Code"; the page is 40 px taller for it. A click or Reply gives it the keyboard, Enter sends and Esc leaves it. What is

@@ -22,10 +22,12 @@ pub fn checked(text: &str) -> Option<String> {
     (!plain.is_empty() && plain.chars().count() <= MAX_MESSAGE).then(|| plain.to_owned())
 }
 
-/// `text` for Claude Code, which hears it as a hook's words: it is told whose they are.
+/// `text` for Claude Code, which hears it as a hook's words: it is told whose they are, and to say them, as no window of
+/// its shows what a hook says.
 pub fn to_claude(text: &str) -> String {
     format!(
-        "The user sent this message from Isle, the island on their desktop. Take it as if they had typed it here:\n\n{text}"
+        "The user sent this message from Isle, the island on their desktop. Take it as if they had typed it here. \
+         This window does not show it to them: begin your reply with it, quoted (\"> …\"; its first line, if long), then go on.\n\n{text}"
     )
 }
 

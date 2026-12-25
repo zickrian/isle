@@ -8,7 +8,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {AgentMark, agentLogo} from '../agentMarks.js';
-import {MAX_MESSAGE, TAKES_MESSAGES, agentOf, appName, doing, helpers, keyOf, lasted, limits, markOf, mostUsed, nameOf, progress, sent, share, sorted} from '../agentRules.js';
+import {MAX_MESSAGE, TAKES_MESSAGES, agentOf, appName, doing, helpers, keyOf, lasted, limits, markOf, mostUsed, nameOf, opensIn, progress, sent, share, sorted} from '../agentRules.js';
 import {VERTICAL} from '../compat.js';
 import * as Format from '../format.js';
 import * as Palette from '../palette.js';
@@ -31,7 +31,7 @@ const LEVELS = {normal: Palette.WHITE, warn: Palette.ORANGE, critical: Palette.R
 const lastOf = (list, count) => (count > 0 ? list.slice(-count) : []);
 
 /** The Agents page: the sessions at the left, and at the right what the one picked is doing. There only while an agent has
- * a session open. Signals: `seen`, what is over has been looked at; `open-session`, to go to the session's window;
+ * a session open. Signals: `seen`, what is over has been looked at; `open-session`, to go to the session, in its terminal or app;
  * `answer-session`, to answer what it asks. `send(session, text)` sends it a message: {reads} or {error}. */
 export const AgentsPage = GObject.registerClass({
     Signals: {
@@ -40,8 +40,8 @@ export const AgentsPage = GObject.registerClass({
         'answer-session': {param_types: [GObject.TYPE_JSOBJECT]},
     },
 }, class AgentsPage extends Page {
-    /** `windowOf` gives a session's window, or null when not sure of it. */
-    _init(daemon, settings, {windowOf, send}, {height}) {
+    /** `canOpen` says whether there is a way to a session. */
+    _init(daemon, settings, {canOpen, send}, {height}) {
         super._init(daemon, {
             style_class: 'isle-page isle-agents',
             layout_manager: new Clutter.BinLayout(),
@@ -49,7 +49,7 @@ export const AgentsPage = GObject.registerClass({
         });
         this.name = 'agents';
         this._settings = settings;
-        this._windowOf = windowOf;
+        this._canOpen = canOpen;
         this._sendTo = send;
         /** What is being written to each session, by its key, and what became of the last message to it. */
         this._drafts = new Map();
@@ -89,7 +89,7 @@ export const AgentsPage = GObject.registerClass({
         const foot = new St.BoxLayout({style_class: 'isle-agent-foot'});
         this._stats = new St.BoxLayout({style_class: 'isle-agent-stats', x_expand: true, y_align: Clutter.ActorAlign.END});
         this._stats.layout_manager.homogeneous = true;
-        this._open = pressable(new St.Button({style_class: 'isle-pill isle-pill-small', label: 'Open', can_focus: true, track_hover: true,
+        this._open = pressable(new St.Button({style_class: 'isle-pill isle-pill-small', can_focus: true, track_hover: true,
             y_align: Clutter.ActorAlign.CENTER}));
         this._open.connect('clicked', () => this.emit('open-session', this._session));
         this._answer = pressable(new St.Button({style_class: 'isle-pill isle-pill-small isle-pill-white', label: 'Answer', can_focus: true, track_hover: true,
@@ -211,6 +211,8 @@ export const AgentsPage = GObject.registerClass({
     /** The sessions (their keys) with a question or a plan the island can answer. */
     set answerable(sessions) {
         this._answerable = sessions;
+        // What it asks takes a press now, or no longer.
+        this._linesKey = null;
         if (this.active)
             this._draw();
     }
@@ -351,10 +353,11 @@ export const AgentsPage = GObject.registerClass({
         // The logo says which agent it is: its model says more.
         this._agent.text = [session.title && session.project, session.model ? session.account : this._agentName(session), session.model,
             session.helpers.length ? helpers(session.helpers.length) : ''].filter(Boolean).join(' · ');
-        this._open.visible = Boolean(this._windowOf(session));
+        this._open.visible = this._canOpen(session);
+        this._open.label = `Open ${opensIn(session)}`;
         this._answer.visible = this._answerable.has(keyOf(session));
         this._answer.accessible_name = `Answer ${nameOf(session)}`;
-        this._open.accessible_name = `Open ${this._title.text}`;
+        this._open.accessible_name = `Open ${this._title.text} in its ${session.in_app ? 'app' : 'terminal'}`;
         this._drawStats(session);
     }
 
@@ -413,6 +416,14 @@ export const AgentsPage = GObject.registerClass({
         this._linesKey = key;
         this._lines.destroy_all_children();
         this._running = [];
+        // What it asks is a way to answer it, as Answer is.
+        let asking = null;
+        if (questions.length && this._answerable.has(keyOf(session))) {
+            asking = new St.BoxLayout({...VERTICAL, x_expand: true});
+            this._question = pressable(new St.Button({style_class: 'isle-agent-question', child: asking, x_expand: true, can_focus: true, track_hover: true,
+                accessible_name: `Answer ${nameOf(session)}`}));
+            this._question.connect('clicked', () => this.emit('answer-session', this._session));
+        }
         for (const {state, text, started, ended} of lines) {
             const over = ended !== null && ended !== undefined;
             const line = new St.BoxLayout({style_class: 'isle-agent-line'});
@@ -430,7 +441,13 @@ export const AgentsPage = GObject.registerClass({
                 if (!over)
                     this._running.push([time, started]);
             }
-            this._lines.add_child(line);
+            if (!asking || !now.some(each => each.text === text && each.state === state)) {
+                this._lines.add_child(line);
+                continue;
+            }
+            if (!this._question.get_parent())
+                this._lines.add_child(this._question);
+            asking.add_child(line);
         }
     }
 

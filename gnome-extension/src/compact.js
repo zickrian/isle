@@ -223,7 +223,8 @@ export const CompactView = GObject.registerClass({
         // centred in a square as big as the cover at the island's end, so a round one is concentric with it.
         this._left = new St.Bin({style_class: 'isle-compact-slot isle-compact-start', x_expand: false, y_align: Clutter.ActorAlign.CENTER});
         this._lead = new St.Bin({x_expand: false, y_align: Clutter.ActorAlign.CENTER});
-        // What goes with the first activity, beside it while an agent has the right side: a song's bars, the timer's time.
+        // Next to the clock: the first activity, with an agent outside it; or what goes with it (a song's bars, the timer's
+        // time) while an agent has the right side.
         this._beside = new St.Bin({x_expand: false, y_align: Clutter.ActorAlign.CENTER, visible: false});
         this._start = new St.BoxLayout({style_class: 'isle-compact-trail', x_expand: true, x_align: Clutter.ActorAlign.START,
             y_align: Clutter.ActorAlign.CENTER});
@@ -555,7 +556,7 @@ export const CompactView = GObject.registerClass({
             // The same of the timed task's time, where it is the last; its mark in a square only at the island's start.
             const time = Math.ceil(this._trackTime.get_preferred_width(-1)[1]);
             partWidths.set(this._trackEnd, last?.child === this._trackFinish ? atEnd(time) : time);
-            partWidths.set(this._trackMarks, this._trackStart.get_first_child() === this._trackMarks
+            partWidths.set(this._trackMarks, this._lead.child === this._trackStart && this._trackStart.get_first_child() === this._trackMarks
                 ? square : Math.round(px(this._trackRing.visible ? size.ring : TRACK_DOT)));
             for (const [part, width] of partWidths)
                 setWidth(part, width);
@@ -595,7 +596,8 @@ export const CompactView = GObject.registerClass({
         this._trail.x_align = right ? Clutter.ActorAlign.END : Clutter.ActorAlign.CENTER;
         let leftSide = this._lead.visible ? lead : 0;
         if (this._beside.visible) {
-            const width = this._beside.child === this._trackFinish && stage ? widthOfParts(this._trackFinish) : widthOf(this._beside.child);
+            const {child} = this._beside;
+            const width = [this._trackStart, this._trackFinish].includes(child) && stage ? widthOfParts(child) : widthOf(child);
             if (this._beside.child instanceof Art)
                 reshape(this._beside.child, size.art, size.artRadius);
             setWidth(this._beside, width);
@@ -916,11 +918,19 @@ export const CompactView = GObject.registerClass({
         // The timed task's time is too wide for a round capsule: it stays in the island.
         const [secondary = null, tertiary = null] = this._pill && this._split ? rest.filter(sign => sign !== this._trackFinish) : [];
         const inside = rest.filter(sign => sign !== secondary && sign !== tertiary);
+        const titled = timerShows === 'title' || this._introducing;
+        const muted = onCall && this._call.muted;
+        // With room for them, the agents stand at the island's ends, and the activity and what goes with it between them and
+        // the clock: one's logo and its marks a side each, or two a side each. Two leave what goes with it out for a second activity. One
+        // stays whole beside a recording, which has nothing to balance it, or a muted microphone.
+        const crew = this._agents.length;
+        const spread = Boolean(beside) && inside.length + (muted ? 1 : 0) < crew && !(primary === 'task' && titled) &&
+            (crew > 1 ? !(recording && second === 'task') : !recording);
         const timed = this._tracked ? timedParts({
             leads: primary === 'task',
-            titled: timerShows === 'title' || this._introducing,
+            titled,
             music: inside.includes(this._secondArt),
-            beside: Boolean(beside),
+            beside: Boolean(beside) && !(spread && !inside.length),
         }) : {left: [], right: []};
         const others = timed.left.includes('cover') ? inside.filter(sign => sign !== this._secondArt) : inside;
         const songSign = (primary === 'music' && !others.length ? this._countBesideSong() : null) ?? this._bars;
@@ -928,7 +938,7 @@ export const CompactView = GObject.registerClass({
         let right = primary === 'task' ? [own, ...others].filter(Boolean) : others.length ? (primary === 'music' && others.length === 1 ? [own, ...others] : others) : own ? [own] : [];
         if (agents)
             right = [this._agentsRight];
-        if (onCall && this._call.muted)
+        if (muted)
             right = [this._micOff, ...right.filter(sign => sign !== own)];
         if (primary === 'call' && !right.length)
             right = [this._callTime];
@@ -944,14 +954,19 @@ export const CompactView = GObject.registerClass({
             paired = this._trackMarks;
             timed.right = ['time'];
         }
-        if (beside) {
+        if (spread) {
+            paired = left;
+            left = this._agentsLeft;
+            const end = muted ? this._micOff : others[0] ?? own ?? (primary === 'call' ? this._callTime : null);
+            right = [end, this._agentsRight].filter(Boolean);
+        } else if (beside) {
             if (own && primary !== 'task') {
                 paired = own;
                 right = right.filter(sign => sign !== own);
             }
             right = [...right.filter(sign => sign !== this._callTime).slice(0, this._rightSlots.length - 1), this._agentsRight];
         }
-        this._drawAgents(beside, right.length > 1 || (primary === 'recording' && !paired));
+        this._drawAgents(spread ? null : beside, spread ? this._agents.length > 1 : right.length > 1 || (primary === 'recording' && !paired));
         if (this._assistantBusy)
             right = [this._assistant];
         this._assistant.alive = right[0] === this._assistant;
@@ -973,15 +988,15 @@ export const CompactView = GObject.registerClass({
         const parts = {cover: this._secondArt, mark: this._trackMarks, title: this._trackTitle, time: this._trackEnd};
         this._hold(this._trackStart, timed.left.map(part => parts[part]));
         this._hold(this._trackFinish, timed.right.map(part => parts[part]));
+        // Out of the slots they leave first: a sign may move from one to the next.
+        if (this._beside.child && this._beside.child !== paired)
+            this._beside.child = null;
         if (this._lead.child !== left)
             this._swap(this._lead, left);
         this._lead.visible = Boolean(left);
         this._privacyDots.update(dots);
         this._putIn(this._secondary, secondary);
         this._putIn(this._tertiary, tertiary);
-        // Out of the slots they leave first: a sign may move from one to the next.
-        if (this._beside.child && this._beside.child !== paired)
-            this._beside.child = null;
         this._rightSlots.forEach((slot, at) => {
             if (slot.child && slot.child !== right[at])
                 slot.child = null;
@@ -1151,11 +1166,16 @@ export const CompactView = GObject.registerClass({
         }
     }
 
+    /** Whether `sign` is the first activity's, at the island's start or, with an agent there, next to the clock. */
+    _leads(sign) {
+        return [this._lead, this._beside].some(slot => slot.child === sign);
+    }
+
     /** The timer's ring, redrawn every few seconds while it shows; its words (for a screen reader) the time left. */
     _refreshRing() {
         const {pomodoro} = this._daemon.state;
         // Only while one shows: on the left, or the timer second (on the right or in its capsule), or third.
-        const ring = this._lead.child === this._ring ? this._ring : this._secondRing.get_parent() ? this._secondRing
+        const ring = this._leads(this._ring) ? this._ring : this._secondRing.get_parent() ? this._secondRing
             : this._thirdRing.get_parent() ? this._thirdRing : null;
         if (!pomodoro || pomodoro.phase === 'idle' || !this.mapped || !ring) {
             this._cancel('ring');
@@ -1264,7 +1284,7 @@ export const CompactView = GObject.registerClass({
 
     /** A call's length after its phone, each second while it leads and is on screen. */
     _tickCall() {
-        if (this._lead.child !== this._callSign || !this.mapped) {
+        if (!this._leads(this._callSign) || !this.mapped) {
             this._cancel('call');
             return;
         }
@@ -1332,7 +1352,7 @@ export const CompactView = GObject.registerClass({
     }
 
     /** Draws the agents' sides: two agents a side each, or one's logo and its marks; or, on the right beside an activity,
-     * `beside` alone, `tight` with only its first mark. */
+     * `beside` alone; `tight` with only the first mark of each. */
     _drawAgents(beside, tight) {
         const key = JSON.stringify([this._agentsKey, beside, tight]);
         if (key === this._agentsDrawn)
@@ -1342,13 +1362,13 @@ export const CompactView = GObject.registerClass({
         const usage = this._settings.get_string('agent-ring') === 'usage';
         const words = agent => said(agent, usage ? agent.rings : []);
         const [first, second] = this._agents;
+        const marksOf = agent => (tight && style !== 'numbers' ? {marks: agent.marks.slice(0, 1), count: 1} : agent);
         if (beside) {
-            const one = tight && style !== 'numbers' ? {marks: beside.marks.slice(0, 1), count: 1} : beside;
-            this._agentsRight.update({logo: beside, rings: beside.rings, sessions: one, style});
+            this._agentsRight.update({logo: beside, rings: beside.rings, sessions: marksOf(beside), style});
             this._agentsRight.accessible_name = words(beside);
         } else if (first) {
-            this._agentsLeft.update({logo: first, rings: first.rings, sessions: second ? first : null, style});
-            this._agentsRight.update({logo: second, rings: second?.rings, sessions: second ?? first, style});
+            this._agentsLeft.update({logo: first, rings: first.rings, sessions: second ? marksOf(first) : null, style});
+            this._agentsRight.update({logo: second, rings: second?.rings, sessions: marksOf(second ?? first), style});
             this._agentsLeft.accessible_name = words(first);
             this._agentsRight.accessible_name = second ? words(second) : '';
         }
