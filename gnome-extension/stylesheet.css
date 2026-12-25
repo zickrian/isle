@@ -1483,7 +1483,12 @@
 .isle-agent-step { font-size: 12.5px; color: rgba(255, 255, 255, 0.6); }
 .isle-agent-step.now { font-weight: 500; color: #ffffff; }
 .isle-agent-foot { spacing: 8px; padding-top: 4px; }
-.isle-agent-bar { width: 70px; }
+.isle-agent-stats { spacing: 18px; padding-right: 10px; }
+.isle-agent-stat { spacing: 4px; }
+.isle-agent-stat-line { spacing: 5px; }
+.isle-agent-stat-name { font-size: 11px; font-feature-settings: "tnum"; color: rgba(255, 255, 255, 0.55); }
+.isle-agent-stat-value { font-size: 12px; font-weight: 600; font-feature-settings: "tnum"; }
+.isle-agent-stat .isle-usage-track, .isle-agent-stat .isle-usage-fill { height: 3px; border-radius: 2px; }
 
 /* Apps: time in each application, today or over the last seven days */
 
@@ -1805,6 +1810,8 @@
 .isle-page.isle-large .isle-agent-note { font-size: 13.5px; }
 .isle-page.isle-large .isle-agent-time { font-size: 13.5px; }
 .isle-page.isle-large .isle-agent-step { font-size: 14px; }
+.isle-page.isle-large .isle-agent-stat-name { font-size: 12.5px; }
+.isle-page.isle-large .isle-agent-stat-value { font-size: 13.5px; }
 .isle-page.isle-large .isle-apps-heading { font-size: 14.5px; }
 .isle-page.isle-large .isle-apps-total { font-size: 12.5px; }
 .isle-page.isle-large .isle-apps-name { font-size: 14.5px; }

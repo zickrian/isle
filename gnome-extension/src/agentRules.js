@@ -24,6 +24,16 @@ export function stateOf(session) {
     return session.waiting ? 'waiting' : session.phase;
 }
 
+/** The mark of one in `state`: a question has its own. */
+export function markOf({state, asking}) {
+    return state === 'waiting' && asking ? 'asking' : state;
+}
+
+/** What to call it: its title, else its project. */
+export function nameOf({title, project, provider}) {
+    return title || project || appName(provider);
+}
+
 /** Whose sessions they are: an agent on one of the user's accounts ("claude", "claude:pro"), as its plan's id. */
 export function agentOf({provider, account}) {
     return account ? `${provider}:${account}` : provider;
@@ -38,7 +48,7 @@ export function sorted(sessions) {
 /** What it is doing, in a line. */
 export function doing(session) {
     switch (session.state) {
-    case 'waiting': return 'Waiting for you';
+    case 'waiting': return session.asking ? 'Asking you' : 'Waiting for you';
     case 'failed': return FAILURES[session.why] ?? 'Stopped by an error';
     case 'done': return 'Finished';
     case 'idle': return 'Ready';
@@ -88,7 +98,7 @@ export function closed(sessions, seen, now, numbers = false) {
         .sort((a, b) => place(a) - place(b) || (a.account < b.account ? -1 : 1))
         .map(({provider, account}) => {
             const own = shown.filter(session => session.provider === provider && session.account === account);
-            const marks = own.map(session => ({state: session.state, share: session.state === 'working' ? share(session) : null}));
+            const marks = own.map(session => ({state: markOf(session), share: session.state === 'working' ? share(session) : null}));
             const alike = own.filter(({state}) => state === own[0].state).length;
             const few = !numbers && own.length <= MAX_MARKS;
             return {provider, account, count: numbers ? alike : own.length, marks: few ? marks : marks.slice(0, 1)};
@@ -105,7 +115,7 @@ export function nextGone(sessions, seen, now) {
 export function said({provider, account, count, marks}, plan = null) {
     const {state} = marks[0];
     const alike = marks.length === count ? marks.filter(mark => mark.state === state).length : null;
-    const does = {waiting: 'waiting for you', working: 'working', failed: 'stopped by an error', done: 'finished'}[state];
+    const does = {asking: 'asking you', waiting: 'waiting for you', working: 'working', failed: 'stopped by an error', done: 'finished'}[state];
     return [`${appName(provider)}${account ? ` (${account})` : ''}`, count === 1 ? '1 session' : `${count} sessions`,
         alike === null || alike < count ? `${alike ?? 'the first'} ${does}` : does,
         plan && `${Math.round(plan.share * 100)}% of the plan used`].filter(Boolean).join(', ');
@@ -118,16 +128,30 @@ export function tasksDone(sessions, agent) {
     return share({done: sum('done'), total: sum('total')});
 }
 
-/** How much of `agent`'s (see `agentOf`) plan is used, from its limit nearest to running out: `{share, level}`; null with none known
- * (no plan, its usage turned off). A limit whose time passed started afresh: it is not told as it was. */
-export function planUsed(usage, agent, now, {warn, critical}) {
-    const percents = (usage?.providers?.find(({id}) => id === agent)?.windows ?? [])
+const LIMITS = {'5 hours': '5-hour limit', 'Day': 'Daily limit', 'Week': 'Weekly limit', 'Month': 'Monthly limit'};
+
+/** The limits of `agent`'s (see `agentOf`) plan: `{label, share, level, resets}` (ms; 0 when not known). None known (no
+ * plan, its usage turned off), none. A limit whose time passed started afresh: it is not told as it was. */
+export function limits(usage, agent, now, {warn, critical}) {
+    return (usage?.providers?.find(({id}) => id === agent)?.windows ?? [])
         .filter(({percent, resets_at_ms: resets}) => Number.isFinite(percent) && !(resets && resets <= now))
-        .map(({percent}) => Math.max(0, Math.min(100, percent)));
-    if (!percents.length)
-        return null;
-    const most = Math.max(...percents);
-    return {share: most / 100, level: most >= critical ? 'critical' : most >= warn ? 'warn' : 'normal'};
+        .map(({label, percent, resets_at_ms: resets}) => ({
+            label: LIMITS[label] ?? label,
+            share: Math.max(0, Math.min(100, percent)) / 100,
+            level: percent >= critical ? 'critical' : percent >= warn ? 'warn' : 'normal',
+            resets: resets || 0,
+        }));
+}
+
+/** The limit nearest to running out (see `limits`), which the ring shows; null with none. */
+export function planUsed(...plan) {
+    return limits(...plan).reduce((most, limit) => (most && most.share >= limit.share ? most : limit), null);
+}
+
+/** The `count` limits most used, in their own order. */
+export function mostUsed(all, count) {
+    const first = [...all].sort((a, b) => b.share - a.share).slice(0, count);
+    return all.filter(limit => first.includes(limit));
 }
 
 /** 42 → "42s", 125 → "2m", 7300 → "2h". */

@@ -139,3 +139,15 @@ test('another OpenCode’s events do not stop it', async () => {
     await say('permission.asked', {});
     await say('something.else', null);
 });
+
+test('a session is told by its title once it has one of its own', async () => {
+    const {say, bash} = await start();
+    const title = name => say('session.updated', {info: {id: 's', title: name}});
+    await title('New session - 2026-12-25T10:00:00.000Z');
+    await bash('a', 'running');
+    await title('Fix login');
+    await bash('b', 'running');
+    await until(() => steps().some(step => step.tool_use_id === 'b'));
+    const titled = id => steps().find(step => step.tool_use_id === id).session_title;
+    assert.deepEqual([titled('a'), titled('b')], [undefined, 'Fix login']);
+});

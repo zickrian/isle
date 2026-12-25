@@ -507,7 +507,7 @@ export class Controller {
             () => new NotificationsPage(this._daemon, this._notifications, size),
             () => new TimerPage(this._daemon, size),
             () => new TasksPage(this._daemon, this._settings, size),
-            () => new AgentsPage(this._daemon, session => this._agentWindow(session), size),
+            () => new AgentsPage(this._daemon, this._settings, session => this._agentWindow(session), size),
             () => new ShelfPage(this._daemon, this._clipboard, this._settings, size),
             () => new CalendarPage(this._daemon, this._settings, size),
             () => new AppsPage(this._daemon, this._appUsage, size),

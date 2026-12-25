@@ -365,7 +365,15 @@ mod tests {
         let steps = async {
             for number in 0..1000 {
                 let (id, label) = (number.to_string(), format!("Editing {number}"));
-                live.take(sent("a", Signal::Tool { id, label }, None));
+                live.take(sent(
+                    "a",
+                    Signal::Tool {
+                        id,
+                        label,
+                        asks: Vec::new(),
+                    },
+                    None,
+                ));
                 if number % 50 == 0 {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }

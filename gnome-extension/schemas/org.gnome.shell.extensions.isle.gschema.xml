@@ -510,7 +510,7 @@
         <choice value="numbers"/>
         <choice value="dots"/>
       </choices>
-      <default>"marks"</default>
+      <default>"dots"</default>
       <summary>How the closed island shows the agents' sessions</summary>
     </key>
     <key name="agent-ring" type="s">

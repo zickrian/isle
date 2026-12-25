@@ -14,6 +14,19 @@ use super::shows_whole;
 const MAX_ID: usize = 100;
 const MAX_LABEL: usize = 80;
 const MAX_NAME: usize = 40;
+const MAX_QUESTION: usize = 160;
+const MAX_CHOICE: usize = 40;
+const MAX_QUESTIONS: usize = 4;
+const MAX_CHOICES: usize = 4;
+/// Codex's tool that asks the user, in its terminal alone: a hook can't answer it.
+const CODEX_ASKS: &str = "request_user_input";
+
+/// A question to show, not to answer: its words and its choices'.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shown {
+    pub text: String,
+    pub choices: Vec<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -23,6 +36,9 @@ pub enum Signal {
     Tool {
         id: String,
         label: String,
+        /// What it asks in its terminal alone; it waits for the user until the call is done.
+        #[serde(default)]
+        asks: Vec<Shown>,
     },
     /// `call` tells which ask it was, if it was one (see `call`).
     ToolDone {
@@ -72,9 +88,17 @@ impl Signal {
     pub fn checked(mut self) -> Self {
         let tidy = |text: &mut String, max: usize| *text = short(text, max);
         match &mut self {
-            Signal::Tool { id, label } => {
+            Signal::Tool { id, label, asks } => {
                 tidy(id, MAX_ID);
                 tidy(label, MAX_LABEL);
+                asks.truncate(MAX_QUESTIONS);
+                for Shown { text, choices } in asks {
+                    tidy(text, MAX_QUESTION);
+                    choices.truncate(MAX_CHOICES);
+                    choices
+                        .iter_mut()
+                        .for_each(|choice| tidy(choice, MAX_CHOICE));
+                }
             }
             Signal::Helper { id, name } => {
                 tidy(id, MAX_ID);
@@ -163,7 +187,7 @@ pub fn label(tool: &str, input: &Value) -> String {
         "WebFetch" => said("Reading", site(&input["url"]), "Reading a page"),
         "WebSearch" => "Searching the web".into(),
         "Agent" | "Task" | "spawn_agent" => "Starting a subagent".into(),
-        "AskUserQuestion" | "request_user_input" => "Asking you".into(),
+        "AskUserQuestion" | CODEX_ASKS | "request_user_input_async" => "Asking you".into(),
         "ExitPlanMode" => "Planning".into(),
         _ => match tool
             .strip_prefix("mcp__")
@@ -181,7 +205,7 @@ pub fn label(tool: &str, input: &Value) -> String {
 pub fn call(tool: &str, input: &Value) -> u64 {
     let mut hasher = DefaultHasher::new();
     tool.hash(&mut hasher);
-    if !matches!(tool, "AskUserQuestion" | "ExitPlanMode") {
+    if !matches!(tool, "AskUserQuestion" | "ExitPlanMode" | CODEX_ASKS) {
         // Codex says why only as it asks, not when the call is done.
         let mut input = input.clone();
         if let Some(fields) = input.as_object_mut() {
@@ -190,6 +214,46 @@ pub fn call(tool: &str, input: &Value) -> u64 {
         input.to_string().hash(&mut hasher);
     }
     hasher.finish()
+}
+
+/// Whether `call` asks the user a question, rather than for a permission or a plan's approval.
+pub(super) fn is_question(asked: u64) -> bool {
+    ["AskUserQuestion", CODEX_ASKS]
+        .iter()
+        .any(|tool| call(tool, &Value::Null) == asked)
+}
+
+/// The call of what an agent asks in its terminal alone (see `Signal::Tool`).
+pub(super) fn terminal_call() -> u64 {
+    call(CODEX_ASKS, &Value::Null)
+}
+
+/// What Codex asks with `input`, to show.
+fn asks(tool: &str, input: &Value) -> Vec<Shown> {
+    let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
+    let text = |value: &Value, max| short(value.as_str().unwrap_or_default(), max);
+    if tool != CODEX_ASKS {
+        return Vec::new();
+    }
+    list(&input["questions"])
+        .iter()
+        .take(MAX_QUESTIONS)
+        .map(|question| Shown {
+            text: text(&question["question"], MAX_QUESTION),
+            choices: list(&question["options"])
+                .iter()
+                .take(MAX_CHOICES)
+                .map(|choice| text(&choice["label"], MAX_CHOICE))
+                .collect(),
+        })
+        .filter(|question| !question.text.is_empty())
+        .collect()
+}
+
+/// The first question Codex asks in its terminal with `payload`, if it does.
+pub(super) fn asked_by_codex(payload: &Value) -> Option<String> {
+    let asks = asks(payload["tool_name"].as_str()?, &payload["tool_input"]);
+    asks.into_iter().next().map(|question| question.text)
 }
 
 /// Reads one hook's payload, the same shape in Claude Code and Codex; `None` for one that says nothing new.
@@ -203,6 +267,7 @@ pub fn read(payload: &Value) -> Option<Signal> {
         "PreToolUse" => Signal::Tool {
             id: id("tool_use_id"),
             label: label(tool, &payload["tool_input"]),
+            asks: asks(tool, &payload["tool_input"]),
         },
         "PermissionRequest" => Signal::Asked {
             call: call(tool, &payload["tool_input"]),
@@ -336,12 +401,22 @@ mod tests {
         let sent = Signal::Tool {
             id: "i".repeat(500),
             label: format!("Safe\u{202e}\n{}", "x".repeat(500)),
+            asks: vec![
+                Shown {
+                    text: "\u{202e}q".repeat(500),
+                    choices: vec!["c".repeat(500); 50],
+                };
+                50
+            ],
         };
-        let Signal::Tool { id, label } = sent.checked() else {
+        let Signal::Tool { id, label, asks } = sent.checked() else {
             panic!("it stays what it was")
         };
         assert_eq!((id.len(), label.len()), (MAX_ID, MAX_LABEL));
         assert!(label.starts_with("Safexx"));
+        assert_eq!((asks.len(), asks[0].choices.len()), (4, 4));
+        assert_eq!(asks[0].text, "q".repeat(MAX_QUESTION));
+        assert_eq!(asks[0].choices[0].len(), MAX_CHOICE);
         let why = "y".repeat(500);
         assert_eq!(
             Signal::Failed { why }.checked(),
@@ -349,6 +424,29 @@ mod tests {
                 why: "y".repeat(MAX_NAME)
             }
         );
+    }
+
+    #[test]
+    fn what_codex_asks_in_its_terminal_is_told() {
+        let input = json!({"questions": [
+            {"id": "a", "question": "When?", "options": [{"label": "Now", "description": "x"}, {"label": "Later"}]},
+            {"id": "b"},
+        ]});
+        let payload = |event: &str| json!({"hook_event_name": event, "tool_name": "request_user_input", "tool_input": input});
+        let Some(Signal::Tool { asks, .. }) = read(&payload("PreToolUse")) else {
+            panic!("a step")
+        };
+        let choices = vec!["Now".into(), "Later".into()];
+        let text = "When?".into();
+        assert_eq!(asks, [Shown { text, choices }]);
+        let Some(Signal::ToolDone { call: done, .. }) = read(&payload("PostToolUse")) else {
+            panic!("its end")
+        };
+        assert_eq!(done, terminal_call());
+        assert!(is_question(done) && !is_question(call("ExitPlanMode", &json!({}))));
+        // Claude Code's go to the island to be answered (see ask.rs).
+        let claude = json!({"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": input});
+        assert!(matches!(read(&claude), Some(Signal::Tool { asks, .. }) if asks.is_empty()));
     }
 
     #[test]

@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
-use super::signal::Signal;
+use super::signal::{self, Shown, Signal};
 use super::{MAX_PIDS, MAX_PROJECT, MAX_SESSION, PROVIDERS, cut};
 
 const MAX_SESSIONS: usize = 24;
@@ -16,6 +16,7 @@ const MAX_STEPS: usize = 12;
 const MAX_HELPERS: usize = 16;
 const MAX_TASKS: usize = 200;
 pub(super) const MAX_ACCOUNT: usize = 40;
+const MAX_TITLE: usize = 80;
 const MAX_ASKS: usize = 8;
 /// Tools called together start within this (ms); one called later means what was asked before is over: a tool
 /// the user denied says nothing more.
@@ -37,6 +38,9 @@ pub struct Origin {
     #[serde(default)]
     pub helper: String,
     pub project: String,
+    /// The session's title, as its agent keeps it; empty when not known.
+    #[serde(default)]
+    pub title: String,
     #[serde(default)]
     pub pids: Vec<u32>,
     /// When its hook started (ms): hooks that run beside the agent may arrive out of order.
@@ -56,6 +60,7 @@ impl Origin {
         }
         self.account = cut(&self.account, MAX_ACCOUNT);
         self.project = cut(&self.project, MAX_PROJECT);
+        self.title = cut(&self.title, MAX_TITLE);
         self.pids.retain(|&pid| pid > 1);
         self.pids.truncate(MAX_PIDS);
         Ok(self)
@@ -95,6 +100,7 @@ pub struct Session {
     pub account: String,
     pub session: String,
     pub project: String,
+    pub title: String,
     pub pids: Vec<u32>,
     pub phase: Phase,
     /// Since when it is in this phase (ms).
@@ -103,6 +109,9 @@ pub struct Session {
     pub compacting: bool,
     /// Whether it waits for the user's answer.
     pub waiting: bool,
+    /// Whether what it waits for is a question's answer; `questions`, those only its terminal takes an answer to.
+    pub asking: bool,
+    pub questions: Vec<Shown>,
     pub steps: VecDeque<Step>,
     pub helpers: Vec<Helper>,
     pub done: u16,
@@ -175,6 +184,9 @@ impl Sessions {
         if !from.project.is_empty() && from.helper.is_empty() {
             session.project.clone_from(&from.project);
         }
+        if !from.title.is_empty() && from.helper.is_empty() {
+            session.title.clone_from(&from.title);
+        }
         session.asked(&from.helper, &signal, when);
         session.take(&from.helper, signal, when);
         let mut shown = session.clone();
@@ -190,7 +202,7 @@ impl Sessions {
         };
         let waited = session.waiting;
         session.answered(helper, call);
-        session.waiting = !session.asks.is_empty();
+        session.settle();
         session.waiting != waited
     }
 
@@ -235,12 +247,15 @@ impl Session {
             account: from.account.clone(),
             session: from.session.clone(),
             project: from.project.clone(),
+            title: from.title.clone(),
             pids: from.pids.clone(),
             phase: Phase::Idle,
             since: now,
             why: String::new(),
             compacting: false,
             waiting: false,
+            asking: false,
+            questions: Vec::new(),
             steps: VecDeque::new(),
             helpers: Vec::new(),
             done: 0,
@@ -297,9 +312,15 @@ impl Session {
             Signal::ToolDone { call, .. } | Signal::Answered { call } => {
                 self.answered(helper, *call);
             }
-            Signal::Tool { .. } => self
-                .asks
-                .retain(|(_, by, at)| by != helper || now < at + TOGETHER),
+            Signal::Tool { asks, .. } => {
+                self.asks
+                    .retain(|(_, by, at)| by != helper || now < at + TOGETHER);
+                if !asks.is_empty() && self.asks.len() < MAX_ASKS {
+                    self.asks
+                        .push((signal::terminal_call(), helper.to_owned(), now));
+                    self.questions.clone_from(asks);
+                }
+            }
             Signal::HelperDone { id } => self.asks.retain(|(_, by, _)| by != id),
             Signal::Prompted
             | Signal::Stopped { background: false }
@@ -311,7 +332,21 @@ impl Session {
             }
             _ => {}
         }
+        self.settle();
+    }
+
+    /// What it shows of its asks, once they changed.
+    fn settle(&mut self) {
         self.waiting = !self.asks.is_empty();
+        // The one that waits longest is the one its terminal shows.
+        self.asking = self
+            .asks
+            .first()
+            .is_some_and(|(call, ..)| signal::is_question(*call));
+        let terminal = signal::terminal_call();
+        if !self.asks.iter().any(|(call, ..)| *call == terminal) {
+            self.questions.clear();
+        }
     }
 
     fn take(&mut self, helper: &str, signal: Signal, now: u64) {
@@ -344,7 +379,7 @@ impl Session {
                 self.phase = Phase::Idle;
                 self.enter(Phase::Working, now);
             }
-            Signal::Tool { id, label } => {
+            Signal::Tool { id, label, .. } => {
                 if self.was_early(&id) {
                     return;
                 }
@@ -471,6 +506,7 @@ mod tests {
             session: session.into(),
             helper: helper.into(),
             project: "isle".into(),
+            title: String::new(),
             pids: vec![7],
             at: u64::MAX,
         }
@@ -479,6 +515,7 @@ mod tests {
         Signal::Tool {
             id: id.into(),
             label: format!("Running {id}"),
+            asks: Vec::new(),
         }
     }
     fn done(id: &str) -> Signal {
@@ -681,6 +718,7 @@ mod tests {
         let tool = || Signal::Tool {
             id: "n".into(),
             label: "Running ls".into(),
+            asks: Vec::new(),
         };
         let at = |helper, at| Origin {
             at,
@@ -718,6 +756,62 @@ mod tests {
             all.apply(&at("", 9200), end, 9200);
             assert!(!waiting(&all));
         }
+    }
+
+    #[test]
+    fn a_question_in_its_terminal_waits_until_it_is_answered() {
+        let mut all = Sessions::default();
+        let at = |at| Origin {
+            at,
+            ..from("a", "")
+        };
+        let question = Shown {
+            text: "When?".into(),
+            choices: vec!["Now".into()],
+        };
+        let ask = || Signal::Tool {
+            id: "q".into(),
+            label: "Asking you".into(),
+            asks: vec![question.clone()],
+        };
+        let shows = |all: &Sessions| {
+            let session = &all.list()[0];
+            (session.waiting, session.asking, session.questions.len())
+        };
+        let answered = Signal::ToolDone {
+            id: "q".into(),
+            failed: false,
+            call: signal::terminal_call(),
+        };
+        for end in [answered, Signal::Interrupted, tool("n")] {
+            all.apply(&at(10), Signal::Prompted, 10);
+            assert!(all.apply(&at(20), ask(), 20));
+            assert_eq!(shows(&all), (true, true, 1));
+            assert_eq!(all.list()[0].questions[0], question);
+            assert!(all.apply(&at(5000), end, 5000));
+            assert_eq!(shows(&all), (false, false, 0));
+            all = Sessions::default();
+        }
+        // A permission is no question.
+        all.apply(&at(10), Signal::Asked { call: 1 }, 10);
+        assert_eq!(shows(&all), (true, false, 0));
+    }
+
+    #[test]
+    fn a_title_stays_until_there_is_another() {
+        let mut all = Sessions::default();
+        let titled = |title: &str, helper: &str| Origin {
+            title: title.into(),
+            ..from("a", helper)
+        };
+        all.apply(&titled("", ""), Signal::Started, 1);
+        assert!(all.apply(&titled("Fix login", ""), Signal::Started, 2));
+        assert!(!all.apply(&titled("", ""), Signal::Started, 3));
+        assert!(!all.apply(&titled("Other", "h"), Signal::Started, 4));
+        assert_eq!(all.list()[0].title, "Fix login");
+        let long = titled(&format!("a\n\u{202e}{}", "x".repeat(200)), "").checked();
+        let title = long.unwrap().title;
+        assert!(title.starts_with("a x") && title.chars().count() == MAX_TITLE);
     }
 
     #[test]

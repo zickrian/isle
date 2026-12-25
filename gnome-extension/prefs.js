@@ -447,7 +447,7 @@ export default class IslePreferences extends ExtensionPreferences {
             const live = switchRow(settings, 'agent-sessions', 'Live sessions',
                 'What each session is doing, on the closed island and an Agents page');
             const marks = choiceRow(settings, 'agent-marks', 'Sessions when closed', 'How the closed island shows them',
-                [['marks', 'A mark each'], ['numbers', 'How many'], ['dots', 'A dot each']]);
+                [['dots', 'A dot each'], ['marks', 'A mark each'], ['numbers', 'How many']]);
             const ring = choiceRow(settings, 'agent-ring', 'Ring when closed', 'What fills it, round the agent’s logo',
                 [['usage', 'Plan used'], ['tasks', 'Tasks done'], ['none', 'No ring']]);
             agentGroup.add(live);

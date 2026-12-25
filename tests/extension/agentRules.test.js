@@ -92,12 +92,28 @@ test('the ring may be the tasks of every session at work', () => {
 test('the ring is the plan limit nearest to running out', () => {
     const usage = windows => ({providers: [{id: 'claude', windows}]});
     const used = (windows, now = 5) => Agents.planUsed(usage(windows), 'claude', now, {warn: 80, critical: 95});
-    assert.deepEqual(used([{percent: 42, resets_at_ms: 9}, {percent: 86, resets_at_ms: 9}]), {share: 0.86, level: 'warn'});
-    assert.deepEqual(used([{percent: 97, resets_at_ms: 9}]), {share: 0.97, level: 'critical'});
+    assert.deepEqual(used([{percent: 42, resets_at_ms: 9}, {percent: 86, resets_at_ms: 9}]), {label: undefined, share: 0.86, level: 'warn', resets: 9});
+    assert.deepEqual(used([{percent: 97, resets_at_ms: 9}]), {label: undefined, share: 0.97, level: 'critical', resets: 9});
     assert.equal(used([{percent: 97, resets_at_ms: 5}]), null);
     assert.equal(used([]), null);
     assert.equal(Agents.planUsed(null, 'claude', 5, {warn: 80, critical: 95}), null);
     assert.equal(Agents.planUsed(usage([{percent: 5}]), 'codex', 5, {warn: 80, critical: 95}), null);
+});
+
+test('the limits in numbers are the most used, in their own order', () => {
+    const windows = [['5 hours', 10], ['Week', 82], ['Weekly Opus', 40]].map(([label, percent]) => ({label, percent, resets_at_ms: 9}));
+    const all = Agents.limits({providers: [{id: 'claude', windows}]}, 'claude', 5, {warn: 80, critical: 95});
+    assert.deepEqual(all.map(({label, level}) => [label, level]), [['5-hour limit', 'normal'], ['Weekly limit', 'warn'], ['Weekly Opus', 'normal']]);
+    assert.deepEqual(Agents.mostUsed(all, 2).map(({share}) => share), [0.82, 0.4]);
+});
+
+test('a question has a mark of its own, and a session its title', () => {
+    const asks = session('a', 'working', {waiting: true, asking: true, project: 'site'});
+    const [shown] = Agents.closed([asks], none, 0);
+    assert.deepEqual(shown.marks, [mark('asking')]);
+    assert.equal(Agents.said(shown), 'Claude Code, 1 session, asking you');
+    assert.equal(Agents.doing({...asks, state: 'waiting'}), 'Asking you');
+    assert.deepEqual([asks, {...asks, title: 'Fix login'}, {provider: 'codex'}].map(Agents.nameOf), ['site', 'Fix login', 'Codex']);
 });
 
 test('time is short', () => {

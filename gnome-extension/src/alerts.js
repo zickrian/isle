@@ -481,10 +481,13 @@ const agentTone = provider => ['codex', 'grok', 'opencode'].includes(provider) ?
 export function agent(event, show) {
     const name = shortName(event.provider);
     const waiting = event.kind === 'permission' || event.kind === 'waiting';
-    const title = {permission: `${name} needs your OK`, waiting: `${name} is waiting for you`}[event.kind] ?? `${name} is done`;
+    // Codex says it waits only for a question, and says which; the others' message is but that they wait.
+    const question = event.kind === 'waiting' && event.provider === 'codex' ? event.message?.trim() : '';
+    const title = question ? `${name} asks you`
+        : {permission: `${name} needs your OK`, waiting: `${name} is waiting for you`}[event.kind] ?? `${name} is done`;
     // Said once: the title already says it needs an OK; the tool it asks for, as a question.
     const tool = /permission to use (.+?)\.?$/i.exec(event.message ?? '')?.[1];
-    const detail = {permission: tool ? `Allow ${tool}?` : '', waiting: ''}[event.kind] ?? event.message?.trim();
+    const detail = {permission: tool ? `Allow ${tool}?` : '', waiting: question}[event.kind] ?? event.message?.trim();
     return {
         // One per session: a newer word from the same one replaces it.
         key: `agent:${event.provider}:${event.session || event.project}`,

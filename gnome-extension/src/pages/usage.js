@@ -496,7 +496,7 @@ class UsagePage extends Page {
 });
 
 /** "resets in 1h 20m", "resets in 2d 5h", "resets in 12m"; `short`, the time alone ("1h 20m", "soon"). */
-function resets(ms, short = false) {
+export function resets(ms, short = false) {
     const minutes = Math.max(0, Math.round((ms - Date.now()) / 60000));
     const days = Math.floor(minutes / 1440);
     const hours = Math.floor((minutes % 1440) / 60);

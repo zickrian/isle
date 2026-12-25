@@ -60,10 +60,11 @@ that account's plan. Take Isle's hooks out of one by hand and they stay out unti
 beside the agent, which never waits for them, in Claude Code 2.1.335 or later and Codex 0.177 or later; an older one, or
 one whose version Isle can't tell, keeps only those above. Codex asks once more to trust the new ones.
 
-They show beside the closed island's clock and on an Agents page (GNOME): a green ring that fills with the session's
-tasks, or turns with no list, while it works; an amber "!" when it waits for you; a tick when it is done; a cross when an
-error stopped it. The ring round the agent's logo is how much of your plan is used. Only names show, of a file, a program or a site:
-never a command, what a file holds or what was said. **Settings → Alerts → AI Agents → Live sessions** turns it off, and Isle takes
+They show beside the closed island's clock, a dot each: blue at work, green when done, red when an error stopped it; an
+amber "?" when it asks you something, and "!" when it waits for your OK. The Agents page (GNOME) calls each by its title,
+as its agent keeps it, else by its project, with a ring that fills with its tasks, or turns with no list. Below what it is
+doing, the numbers: its tasks, and how much of each of your plan's limits is used, the most used of which is the ring
+round the agent's logo. Of its steps only names show, of a file, a program or a site: never a command or what a file holds. **Settings → Alerts → AI Agents → Live sessions** turns it off, and Isle takes
 those hooks out.
 
 **Edits.** Before Claude Code or OpenCode changes a file, the island shows the lines that go and those that come. A long change is
@@ -80,7 +81,8 @@ approved, Claude Code still asks before each edit. Its terminal asks at the same
 only puts the card away, and **Answer** on the Agents page brings it back (with **Live sessions** off there is no such page: answer in the
 terminal). A subagent's question shows in the terminal only once the island lets it go. While you type in a card, every other alert
 waits behind it. **Settings → Alerts → AI Agents → Questions and plans** turns it off. Codex
-takes no answer to its questions from a hook, so they stay in its terminal. OpenCode's questions work the same way as Claude Code's.
+takes no answer to its questions from a hook, so you answer in its terminal: with **Live sessions** on, an alert says what it asks, and the
+Agents page shows it with its choices. OpenCode's questions work the same way as Claude Code's.
 
 **Answering.** Each hook runs `isled --agent-hook` (Isle itself on Windows), which asks the island and waits for your
 answer. With no answer (the alert put away, the agent's window in front, Do Not Disturb, Isle not running) it says

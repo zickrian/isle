@@ -1,22 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
+import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {AgentMark, agentLogo} from '../agentMarks.js';
-import {appName, doing, helpers, keyOf, lasted, progress, share, sorted} from '../agentRules.js';
+import {agentOf, appName, doing, helpers, keyOf, lasted, limits, markOf, mostUsed, nameOf, progress, share, sorted} from '../agentRules.js';
 import {VERTICAL} from '../compat.js';
+import * as Palette from '../palette.js';
+import * as Theme from '../theme.js';
 import {label} from '../widgets.js';
 import {Page} from './page.js';
-import {Bar} from './usage.js';
+import {Bar, resets} from './usage.js';
 
 /** The lines of what a session does, each this tall, and what is over and under them, in CSS pixels. */
 const LINE_HEIGHT = 20;
 const AROUND_LINES = 64;
-const GREEN = [48 / 255, 209 / 255, 88 / 255];
+/** Its tasks and its plan's limits, in numbers, at most this many together; coloured as the rings that show them closed. */
+const MAX_STATS = 3;
+const LEVELS = {normal: Palette.WHITE, warn: Palette.ORANGE, critical: Palette.RED};
+
+/** The last `count` of `list`. */
+const lastOf = (list, count) => (count > 0 ? list.slice(-count) : []);
 
 /** The Agents page: the sessions at the left, and at the right what the one picked is doing. There only while an agent has
  * a session open. Signals: `seen`, what is over has been looked at; `open-session`, to go to the session's window;
@@ -29,13 +37,14 @@ export const AgentsPage = GObject.registerClass({
     },
 }, class AgentsPage extends Page {
     /** `windowOf` gives a session's window, or null when not sure of it. */
-    _init(daemon, windowOf, {height}) {
+    _init(daemon, settings, windowOf, {height}) {
         super._init(daemon, {
             style_class: 'isle-page isle-agents',
             layout_manager: new Clutter.BinLayout(),
             height,
         });
         this.name = 'agents';
+        this._settings = settings;
         this._windowOf = windowOf;
         this._sessions = [];
         this._picked = null;
@@ -69,19 +78,20 @@ export const AgentsPage = GObject.registerClass({
         this._lines = new St.BoxLayout({...VERTICAL, y_expand: true});
         this._detail.add_child(this._lines);
         const foot = new St.BoxLayout({style_class: 'isle-agent-foot'});
-        this._bar = new St.Bin({style_class: 'isle-agent-bar', y_align: Clutter.ActorAlign.CENTER});
-        this._progress = label('', 'isle-agent-note', {x_expand: true});
+        this._stats = new St.BoxLayout({style_class: 'isle-agent-stats', x_expand: true, y_align: Clutter.ActorAlign.END});
+        this._stats.layout_manager.homogeneous = true;
         this._open = new St.Button({style_class: 'isle-pill isle-pill-small', label: 'Open', can_focus: true, track_hover: true,
             y_align: Clutter.ActorAlign.CENTER});
         this._open.connect('clicked', () => this.emit('open-session', this._session));
         this._answer = new St.Button({style_class: 'isle-pill isle-pill-small isle-pill-white', label: 'Answer', can_focus: true, track_hover: true,
             y_align: Clutter.ActorAlign.CENTER});
         this._answer.connect('clicked', () => this.emit('answer-session', this._session));
-        for (const part of [this._bar, this._progress, this._open, this._answer])
+        for (const part of [this._stats, this._open, this._answer])
             foot.add_child(part);
         this._detail.add_child(foot);
 
         this.watch(['agentSessions'], () => this._update());
+        this.watch(['usage'], () => this.active && this._session && this._drawStats(this._session));
         this._update();
     }
 
@@ -154,7 +164,7 @@ export const AgentsPage = GObject.registerClass({
     _drawList() {
         const picked = this._session && keyOf(this._session);
         const key = JSON.stringify([picked, this._sessions.map(session =>
-            [keyOf(session), session.account, session.project, session.state, session.done, session.total, doing(session)])]);
+            [keyOf(session), session.account, nameOf(session), markOf(session), session.done, session.total, doing(session)])]);
         if (key === this._listKey)
             return;
         this._listKey = key;
@@ -169,9 +179,11 @@ export const AgentsPage = GObject.registerClass({
             else
                 this._list.insert_child_at_index(row, at);
             row.checked = id === picked;
-            row._mark.draw(session.state, session.state === 'working' ? share(session) : null);
-            row._name.text = session.project || appName(session.provider);
-            row.accessible_name = [row._name.text, this._agentName(session), doing(session), progress(session)].filter(Boolean).join(', ');
+            row._mark.draw(markOf(session), session.state === 'working' ? share(session) : null);
+            row._name.text = nameOf(session);
+            row._tasks.text = session.total ? `${session.done}/${session.total}` : '';
+            row._tasks.visible = session.total > 0;
+            row.accessible_name = [row._name.text, session.title && session.project, this._agentName(session), doing(session), progress(session)].filter(Boolean).join(', ');
         });
         for (const row of rows.values())
             row.destroy();
@@ -185,6 +197,8 @@ export const AgentsPage = GObject.registerClass({
         row._name = label('', 'isle-task-list-name', {x_expand: true});
         content.add_child(row._mark);
         content.add_child(row._name);
+        row._tasks = label('', 'isle-agent-time');
+        content.add_child(row._tasks);
         if (session.account)
             content.add_child(label(session.account, 'isle-agent-note'));
         content.add_child(agentLogo(session.provider, 12));
@@ -210,34 +224,63 @@ export const AgentsPage = GObject.registerClass({
             this._logo._provider = session.provider;
             this._logo.child = agentLogo(session.provider, 16);
         }
-        this._title.text = session.project || appName(session.provider);
-        this._agent.text = this._agentName(session);
+        this._title.text = nameOf(session);
+        this._agent.text = [session.title && session.project, this._agentName(session),
+            session.helpers.length ? helpers(session.helpers.length) : ''].filter(Boolean).join(' · ');
         this._open.visible = Boolean(this._windowOf(session));
         this._answer.visible = this._answerable.has(keyOf(session));
-        this._answer.accessible_name = `Answer ${session.project || appName(session.provider)}`;
+        this._answer.accessible_name = `Answer ${nameOf(session)}`;
         this._open.accessible_name = `Open ${this._title.text}`;
-        const part = share(session);
-        this._bar.visible = part !== null;
-        if (part !== null && part !== this._bar._share) {
-            this._bar._share = part;
-            this._bar.child = new Bar(part, 'normal', GREEN);
-        }
-        this._progress.text = [progress(session), session.helpers.length ? helpers(session.helpers.length) : ''].filter(Boolean).join(' · ');
+        this._drawStats(session);
     }
 
-    /** Its last steps, its subagents and, when no step says it, what it is at. */
+    /** What its rings show, in numbers: its tasks, and how much of each of its plan's limits is used and until when. */
+    _drawStats(session) {
+        const tasks = share(session);
+        const marks = {warn: this._settings.get_int('usage-warn'), critical: this._settings.get_int('usage-critical')};
+        const plan = mostUsed(limits(this.daemon.state.usage, agentOf(session), Date.now(), marks), MAX_STATS - (tasks === null ? 0 : 1));
+        const stats = [
+            ...tasks === null ? [] : [{name: 'Tasks', value: `${session.done} of ${session.total}`, share: tasks, colour: Palette.GREEN}],
+            ...plan.map(limit => ({name: limit.label, value: `${Math.round(limit.share * 100)}%`, share: limit.share, colour: LEVELS[limit.level],
+                left: limit.resets ? resets(limit.resets, true) : ''})),
+        ];
+        const key = JSON.stringify(stats);
+        if (key === this._statsKey)
+            return;
+        this._statsKey = key;
+        this._stats.destroy_all_children();
+        for (const {name, value, share: part, colour, left} of stats) {
+            const stat = new St.BoxLayout({...VERTICAL, style_class: 'isle-agent-stat', x_expand: true, accessible_role: Atk.Role.LABEL,
+                accessible_name: [`${name}: ${value}`, left && `resets in ${left}`].filter(Boolean).join(', ')});
+            const line = new St.BoxLayout({style_class: 'isle-agent-stat-line'});
+            line.add_child(label(name, 'isle-agent-stat-name', {x_expand: true}));
+            // Three leave no room for it.
+            if (left && stats.length < MAX_STATS)
+                line.add_child(label(`resets ${left}`, 'isle-agent-stat-name'));
+            line.add_child(label(value, 'isle-agent-stat-value'));
+            stat.add_child(line);
+            stat.add_child(new Bar(part, 'normal', Theme.semantic(colour)));
+            this._stats.add_child(stat);
+        }
+    }
+
+    /** Its last steps, its subagents and, when no step says it, what it is at; or what it asks in its terminal. */
     _drawLines(session) {
         const room = Math.max(3, Math.floor((this.pageHeight - AROUND_LINES) / LINE_HEIGHT));
         const working = session.state === 'working';
+        const questions = session.questions ?? [];
         const subagents = session.helpers.slice(0, Math.max(1, Math.floor(room / 2)));
-        const now = working && session.steps.some(({ended}) => ended === null) ? [] : [{state: session.state, text: doing(session)}];
-        const steps = session.steps.slice(-Math.max(1, room - subagents.length - now.length));
+        // The step that asks is told by what it asks.
+        const asked = session.asking ? session.steps.filter(({ended}) => ended !== null) : session.steps;
+        const now = questions.length ? questions.flatMap(({text, choices}) => [{state: 'asking', text}, ...choices.length ? [{text: choices.join('  ·  ')}] : []])
+            : working && session.steps.some(({ended}) => ended === null) ? [] : [{state: markOf(session), text: doing(session)}];
+        const steps = lastOf(asked, Math.max(questions.length ? 0 : 1, room - subagents.length - now.length));
         const lines = [
             ...steps.map(({label: text, started, ended, failed}) =>
-                ({state: ended === null ? 'working' : failed ? 'failed' : 'done', text, started, ended})),
+                ({state: ended === null ? session.state === 'waiting' ? 'idle' : 'working' : failed ? 'failed' : 'done', text, started, ended})),
             ...subagents.map(({name, doing: text}) => ({state: 'working', text: `${name || 'Subagent'}${text ? `: ${text}` : ''}`})),
             ...now,
-        ];
+        ].slice(0, room);
         const key = JSON.stringify([keyOf(session), lines]);
         if (key === this._linesKey)
             return;
@@ -248,10 +291,11 @@ export const AgentsPage = GObject.registerClass({
             const over = ended !== null && ended !== undefined;
             const line = new St.BoxLayout({style_class: 'isle-agent-line'});
             const mark = new AgentMark();
-            mark.draw(state);
-            mark.opacity = over ? 140 : 255;
+            // The choices, under their question.
+            mark.draw(state ?? 'idle');
+            mark.opacity = !state ? 0 : over ? 140 : 255;
             line.add_child(mark);
-            const words = label(text, over ? 'isle-agent-step' : 'isle-agent-step now', {x_expand: true});
+            const words = label(text, over || !state ? 'isle-agent-step' : 'isle-agent-step now', {x_expand: true});
             words.clutter_text.ellipsize = Pango.EllipsizeMode.END;
             line.add_child(words);
             if (started !== undefined) {
@@ -273,6 +317,8 @@ export const AgentsPage = GObject.registerClass({
         this._since.text = lasted(now - session.since);
         for (const [time, started] of this._running ?? [])
             time.text = lasted(now - started);
+        // How long until each limit resets.
+        this._drawStats(session);
         if (this.active)
             this.later('tick', 1000 - now % 1000 + 10, () => this._tick());
     }

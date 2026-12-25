@@ -197,18 +197,19 @@ pub fn event_of(ai: Option<&str>, payload: &Value, pids: impl Fn() -> Vec<u32>) 
     }
 }
 
-/// Codex's `Stop` hook: its turn is done.
+/// Codex's `Stop` hook, its turn is done; and its question, which waits in its terminal.
 pub fn from_codex_hook(payload: &Value, pids: impl FnOnce() -> Vec<u32>) -> Option<Event> {
     let text = |key: &str| payload[key].as_str().unwrap_or_default();
-    if text("hook_event_name") != "Stop" {
-        return None;
-    }
+    let (kind, message) = match text("hook_event_name") {
+        "Stop" => ("done", said(text("last_assistant_message"))),
+        "PreToolUse" => ("waiting", signal::asked_by_codex(payload)?),
+        _ => return None,
+    };
     let session = [text("session_id"), text("turn_id")]
         .into_iter()
         .find(|id| !id.is_empty())
         .unwrap_or_default();
-    let message = said(text("last_assistant_message"));
-    event("codex", "done", text("cwd"), &message, session, pids)
+    event("codex", kind, text("cwd"), &message, session, pids)
 }
 
 /// Claude Code's `Notification` (needs a permission, or waits for the user) and `Stop` (done), named
@@ -799,6 +800,20 @@ mod tests {
         assert!(asked("opencode", "Bash", ls(), json!([])).is_some());
         assert!(asked("opencode", "Bash", json!({}), json!([])).is_none());
         assert!(asked("opencode", "mcp_write", json!({}), json!([])).is_none());
+    }
+
+    #[test]
+    fn codex_asking_in_its_terminal_waits() {
+        let asks = |tool: &str| {
+            json!({"hook_event_name": "PreToolUse", "tool_name": tool, "session_id": "t1", "cwd": "/w",
+            "tool_input": {"questions": [{"question": "When?", "options": []}]}})
+        };
+        let event = from_codex_hook(&asks("request_user_input"), parents).unwrap();
+        assert_eq!(
+            (event.kind.as_str(), event.message.as_str()),
+            ("waiting", "When?")
+        );
+        assert_eq!(from_codex_hook(&asks("exec_command"), parents), None);
     }
 
     #[test]

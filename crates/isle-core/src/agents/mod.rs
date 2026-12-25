@@ -9,6 +9,7 @@ pub mod payload;
 pub mod session;
 pub mod shown;
 pub mod signal;
+pub mod title;
 
 use std::collections::HashMap;
 use std::path::Path;

@@ -20,6 +20,7 @@ const heard = ({command, filePath, url} = {}) => ({command, file_path: filePath,
  * asks in its terminal all along, and whichever is answered first counts. Nothing here may stop OpenCode. */
 export const Isle = async ({client, directory}) => {
     const parents = new Map(); // a subagent's session: the one that started it
+    const titles = new Map(); // a session: its title, once it has one of its own
     const busy = new Set();
     const over = new Set(); // sessions whose turn was stopped or failed: going idle is no "done"
     const calls = new Map(); // a tool call under way: its session, and what isled was told of it
@@ -31,7 +32,7 @@ export const Isle = async ({client, directory}) => {
         let session = id;
         while (parents.has(session))
             session = parents.get(session);
-        return {session_id: session, cwd: directory, ...session === id ? {} : {agent_id: id}};
+        return {session_id: session, cwd: directory, ...session === id ? {session_title: titles.get(id)} : {agent_id: id}};
     };
 
     /** Runs isled with what it is told; `answered` gets what it prints. */
@@ -184,8 +185,15 @@ export const Isle = async ({client, directory}) => {
             parents.set(info.id, info.parentID);
             step(info.id, 'SubagentStart', {agent_type: info.agent ?? ''});
         },
-        'session.updated': ({info}) => info.parentID && parents.set(info.id, info.parentID),
+        'session.updated': ({info}) => {
+            if (info.parentID)
+                parents.set(info.id, info.parentID);
+            // Until it has one, OpenCode names it by the time it began.
+            else if (info.title && !info.title.startsWith('New session - '))
+                titles.set(info.id, info.title);
+        },
         'session.deleted': ({info}) => {
+            titles.delete(info.id);
             if (!parents.delete(info.id))
                 step(info.id, 'SessionEnd');
         },

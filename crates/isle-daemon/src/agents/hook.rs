@@ -9,7 +9,7 @@ use isle_core::agents::change::{self, Found};
 use isle_core::agents::payload::{
     self, ANSWER, ANSWERED_EVERY, FIND_CALL_FOR, ai_of, decision, has_result, pending_call, read_on,
 };
-use isle_core::agents::{session::Origin, shown, signal};
+use isle_core::agents::{session::Origin, shown, signal, title};
 use serde_json::Value;
 use zbus::proxy::{CacheProperties, MethodFlags};
 
@@ -121,6 +121,27 @@ fn account(ai: &str) -> String {
     isle_core::agents::account::of(folder.as_deref(), &usual)
 }
 
+/// The title of the session `payload` is from, where its agent keeps one. A subagent's step is told without.
+fn titled(ai: &str, payload: &Value) -> Option<String> {
+    if payload["agent_id"]
+        .as_str()
+        .is_some_and(|id| !id.is_empty())
+    {
+        return None;
+    }
+    match ai {
+        "claude" => title::claude(&title::tail(Path::new(
+            payload["transcript_path"].as_str()?,
+        ))),
+        "codex" => {
+            let index = crate::assistant::codex_home().join("session_index.jsonl");
+            title::codex(&title::tail(&index), payload["session_id"].as_str()?)
+        }
+        "opencode" => payload["session_title"].as_str().map(str::to_owned),
+        _ => None,
+    }
+}
+
 /// Whose session `payload` is from; `None` for one Isle does not follow.
 fn origin(ai: &str, payload: &Value, at: u64) -> Option<Origin> {
     let text = |field: &str| payload[field].as_str().unwrap_or_default().to_owned();
@@ -136,6 +157,7 @@ fn origin(ai: &str, payload: &Value, at: u64) -> Option<Origin> {
         session: text("session_id"),
         helper: text("agent_id"),
         project: project.map_or(String::new(), |name| name.to_string_lossy().into_owned()),
+        title: titled(ai, payload).unwrap_or_default(),
         pids: ancestors(),
         at,
     };

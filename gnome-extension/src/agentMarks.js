@@ -24,7 +24,9 @@ const LINE = 2;
 
 const LOGOS = {claude: 'isle-claude', codex: 'isle-openai', grok: 'isle-grok', agy: 'isle-agy', opencode: 'isle-opencode',
     qwen: 'isle-qwen'};
-const COLOURS = {waiting: Palette.ORANGE, working: Palette.GREEN, done: Palette.GREEN, failed: Palette.RED};
+const COLOURS = {asking: Palette.ORANGE, waiting: Palette.ORANGE, working: Palette.GREEN, done: Palette.GREEN, failed: Palette.RED};
+/** Those that wait for the user keep their sign where the others are dots: it is what matters most. */
+const NEEDS_USER = ['asking', 'waiting'];
 /** The marks that turn now, by one timer between them, which runs only while one does. */
 const turning = new Set();
 let turnTimer = 0;
@@ -50,7 +52,7 @@ export function agentLogo(provider, size) {
 }
 
 /** A session's state by its shape, not only its colour: a ring that fills with its tasks, or turns with no list; a tick;
- * a cross; an exclamation mark. As a dot, its colour alone. */
+ * a cross; an exclamation mark, or a question mark when it asks something. As a dot, its colour alone. */
 export const AgentMark = GObject.registerClass(
 class AgentMark extends St.DrawingArea {
     _init() {
@@ -137,13 +139,19 @@ class AgentMark extends St.DrawingArea {
                 cr.arc(6, 6, 4.6, from, from + 2 * Math.PI * (this._share ?? 0.28));
                 cr.stroke();
             }
-        } else if (this._state === 'waiting') {
+        } else if (NEEDS_USER.includes(this._state)) {
             cr.arc(6, 6, 5.6, 0, 2 * Math.PI);
             cr.fill();
             cr.setSourceRGBA(0, 0, 0, 1);
-            cr.setLineWidth(1.6);
-            cr.moveTo(6, 3);
-            cr.lineTo(6, 6.4);
+            if (this._state === 'asking') {
+                cr.setLineWidth(1.4);
+                cr.arc(6, 4.6, 1.75, -Math.PI, Math.PI * 0.3);
+                cr.lineTo(6, 6.9);
+            } else {
+                cr.setLineWidth(1.6);
+                cr.moveTo(6, 3);
+                cr.lineTo(6, 6.4);
+            }
             cr.moveTo(6, 8.75);
             cr.lineTo(6, 8.85);
             cr.stroke();
@@ -214,16 +222,16 @@ class AgentSide extends St.BoxLayout {
         const {marks = [], count = 0} = sessions ?? {};
         const state = marks[0]?.state;
         // Over, the tick or the cross says more than how many.
-        const numbered = style === 'numbers' && ['waiting', 'working'].includes(state);
+        const numbered = style === 'numbers' && [...NEEDS_USER, 'working'].includes(state);
         this._marks.forEach((mark, at) => {
             if (marks[at] && !numbered)
-                mark.draw(marks[at].state, marks[at].share, style === 'dots');
+                mark.draw(marks[at].state, marks[at].share, style === 'dots' && !NEEDS_USER.includes(marks[at].state));
             else
                 mark.hide();
         });
         this._count.visible = numbered || (style !== 'numbers' && count > marks.length);
         this._count.text = String(count);
-        const colour = numbered && state === 'waiting' ? Theme.semantic(Palette.ORANGE) : null;
+        const colour = numbered && NEEDS_USER.includes(state) ? Theme.semantic(Palette.ORANGE) : null;
         this._count.style = colour && `color: rgb(${colour.map(c => Math.round(c * 255)).join(', ')});`;
     }
 
