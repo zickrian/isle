@@ -323,6 +323,10 @@ impl AgentsService {
             );
             return Ok(());
         }
+        // What an agent says is GNOME Shell's to hear, no other program's.
+        let Some(emitter) = crate::caller::to_shell(&emitter).await else {
+            return Ok(());
+        };
         let json = serde_json::to_string(&event).unwrap_or_default();
         Ok(Self::event(&emitter, &json).await?)
     }
@@ -359,6 +363,11 @@ impl AgentsService {
         {
             self.asks().left(&shell);
         }
+        // What an agent asks may hold secrets: GNOME Shell's to hear, no other program's. With none on the
+        // bus nobody can answer.
+        let Some(emitter) = crate::caller::to_shell(&emitter).await else {
+            return Ok(String::new());
+        };
         let (answer, answered) = oneshot::channel();
         let shell = {
             let mut asks = self.asks();
@@ -419,11 +428,12 @@ impl AgentsService {
         Ok(())
     }
 
-    /// An AI asks a permission: the JSON `Decide` got, with its `id` for `Resolve`.
+    /// To GNOME Shell alone: an AI asks a permission, the JSON `Decide` got, with its `id` for `Resolve`.
     #[zbus(signal)]
     async fn asking(emitter: &SignalEmitter<'_>, json: &str) -> zbus::Result<()>;
 
-    /// Permission `id` needs no answer any more (answered in the terminal, or it waited too long).
+    /// To GNOME Shell alone: permission `id` needs no answer any more (answered in the terminal, or it waited
+    /// too long).
     #[zbus(signal)]
     async fn withdrawn(emitter: &SignalEmitter<'_>, id: &str) -> zbus::Result<()>;
 
@@ -433,7 +443,7 @@ impl AgentsService {
         serde_json::to_string(&Agents::read()).unwrap_or_default()
     }
 
-    /// An AI needs the user or finished: the checked event as JSON.
+    /// To GNOME Shell alone: an AI needs the user or finished, the checked event as JSON.
     #[zbus(signal)]
     async fn event(emitter: &SignalEmitter<'_>, json: &str) -> zbus::Result<()>;
 }
