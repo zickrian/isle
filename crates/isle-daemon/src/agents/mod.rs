@@ -27,7 +27,7 @@ use zbus::names::UniqueName;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::{fdo, interface};
 
-use self::asks::{Asks, Island, Turn, on_bus, screen_locked, wait_for_answer};
+use self::asks::{Asks, Island, Refused, Turn, on_bus, screen_locked, wait_for_answer};
 use self::live::Live;
 use self::messages::{Messages, Reads};
 use crate::assistant::{Installed, Provider};
@@ -300,7 +300,6 @@ impl Asked {
 pub struct AgentsService {
     limiter: std::sync::Mutex<Limiter>,
     asks: std::sync::Mutex<Asks>,
-    messages: std::sync::Mutex<Messages>,
     live: Arc<Live>,
     /// Held while the AIs' configs are written, one change at a time: the other accounts' given hooks so far, so one
     /// the user takes them out of by hand is let be.
@@ -316,9 +315,7 @@ impl AgentsService {
     }
 
     fn messages(&self) -> std::sync::MutexGuard<'_, Messages> {
-        self.messages
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.live.messages()
     }
 
     /// Has the island ask what `turn` does, told of it by `show` with its id, and waits for the answer; "" when
@@ -637,27 +634,38 @@ impl AgentsService {
     }
 
     /// The user's reply, as JSON, to question or plan `id`. Refused if it does not answer just what was asked, which
-    /// goes on waiting. One already back in Codex's terminal is answered there: `Failed` if it no longer asks it.
-    /// GNOME Shell's only.
+    /// goes on waiting. One already back in Codex's terminal is answered there: `Failed` if that did not take
+    /// it, and it can be answered again. `Failed` too for one over, which is `Withdrawn`. GNOME Shell's only.
     async fn answer(
         &self,
         id: &str,
         reply: &str,
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: zbus::message::Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> fdo::Result<()> {
         crate::caller::shell_only(connection, &header).await?;
         let kept = self.asks().answer(id, reply);
-        let Some((kept, reply)) = kept.map_err(fdo::Error::InvalidArgs)? else {
-            return Ok(());
+        let (kept, reply) = match kept {
+            Ok(None) => return Ok(()),
+            Ok(Some(kept)) => kept,
+            Err(Refused::Misfit(why)) => return Err(fdo::Error::InvalidArgs(why)),
+            Err(Refused::Over) => {
+                Self::withdraw(&emitter, vec![id.to_owned()]).await;
+                return Err(fdo::Error::Failed("It is not asked any more".into()));
+            }
         };
         let turn = &kept.turn;
-        codex_server::answer(kept.server, &turn.session, &kept.ask, &reply)
-            .await
-            .map_err(|err| {
-                warn!("could not answer Codex's question in its terminal: {err:#}");
-                fdo::Error::Failed("Codex did not take it".into())
-            })?;
+        let given = codex_server::answer(kept.server, &turn.session, &kept.ask, &reply).await;
+        if let Err(err) = given {
+            warn!("could not answer Codex's question in its terminal: {err:#}");
+            // Otherwise it stays, to be answered again.
+            if err.is::<codex_server::Closed>() && self.asks().taken(id) {
+                Self::withdraw(&emitter, vec![id.to_owned()]).await;
+            }
+            return Err(fdo::Error::Failed("Codex did not take it".into()));
+        }
+        self.asks().taken(id);
         self.live
             .answered(&turn.provider, &turn.session, &turn.helper, turn.call);
         Ok(())

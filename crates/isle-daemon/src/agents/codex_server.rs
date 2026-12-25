@@ -22,6 +22,18 @@ const ANSWERED_WITHIN: Duration = Duration::from_secs(5);
 const MAX_HEAD: usize = 8 * 1024;
 const MAX_MESSAGE: usize = 4 * 1024 * 1024;
 
+/// The session is not open there any more: nothing it asked can be answered.
+#[derive(Debug)]
+pub struct Closed;
+
+impl std::fmt::Display for Closed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the session is closed")
+    }
+}
+
+impl std::error::Error for Closed {}
+
 /// The server's process, if it is one of `pids`, those a hook of Codex ran under: then its sessions can be joined.
 pub async fn serving(pids: &[u32]) -> Option<u32> {
     let joined = tokio::time::timeout(FOUND_WITHIN, join()).await.ok()?;
@@ -44,7 +56,7 @@ pub async fn answer(server: u32, thread: &str, ask: &Ask, reply: &Reply) -> anyh
     ensure!(is_thread(thread), "not a session of Codex");
     let given = async {
         let (stream, pid) = join().await?;
-        ensure!(pid == server, "Codex's server is another now");
+        ensure!(pid == server, Closed);
         give(stream, thread, ask, reply).await
     };
     let given = tokio::time::timeout(ANSWERED_WITHIN, given).await;
@@ -66,7 +78,7 @@ async fn give(
     // Joining one that is not open would open it.
     let open = server.call(2, "thread/loaded/list", json!({})).await?;
     let open = open["data"].as_array().context("no sessions")?;
-    ensure!(open.iter().any(|id| id == thread), "the session is closed");
+    ensure!(open.iter().any(|id| id == thread), Closed);
     let params = json!({"threadId": thread, "excludeTurns": true});
     server
         .send(&json!({"id": 3, "method": "thread/resume", "params": params}))
@@ -289,9 +301,9 @@ mod tests {
     #[tokio::test]
     async fn another_question_or_a_closed_session_gets_none() {
         let (done, answer) = given(json!([THREAD]), vec![questions("Another?")]).await;
-        assert!(done.is_err() && answer.is_none());
+        assert!(!done.unwrap_err().is::<Closed>() && answer.is_none());
         let (done, _) = given(json!([]), vec![]).await;
-        assert!(done.unwrap_err().to_string().contains("closed"));
+        assert!(done.unwrap_err().is::<Closed>());
     }
 
     #[tokio::test]

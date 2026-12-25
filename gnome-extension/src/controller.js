@@ -4115,8 +4115,9 @@ export class Controller {
                 }
                 if (this._destroying)
                     return;
-                if (error && held && question.passed) {
-                    // Its terminal asks now, and the Agents page can still answer it.
+                if (error && question.passed) {
+                    // Its terminal asks, and the Agents page can still answer it, with what was picked and typed; isled
+                    // says so (`Withdrawn`) if it can't.
                     question.sent = false;
                     hide();
                 } else {

@@ -1393,7 +1393,7 @@ and Allow are off until the end has been on screen ("Read to the end to approve"
 puts the card away; a question or plan then still waits, in the terminal and on the Agents page, with what was picked and typed kept, and the
 first answer counts. With Do Not Disturb, or the agent's window in front, no card comes. Codex waits for the island before it asks in its
 terminal: its card always has **In terminal**, and put away in any way, or with no card, its question goes there at once. Codex's own server takes the answer still: the Agents page can bring it back while its terminal asks; not taken, an alert says
-so ("Codex did not take your answer"). Opening the island only
+so ("Codex did not take your answer") and it can be answered again from there, with what was picked and typed kept. Opening the island only
 puts it behind, and **Answer** on the Agents page brings it back.
 Tab and the arrows go round the card's buttons; what is typed scrolls past 110 px; and while the card has the keyboard, every other alert waits
 behind it (volume and the like are let pass), so that no key meant for it answers another or reaches a window. Several questions come in the order they were asked, none over another, and one's answer lets go of no other. Settings → AI Agents → Questions and plans (on by default) turns
@@ -1413,7 +1413,8 @@ said, and Open terminal, Open Claude or Open Codex (with a way there known), Rep
 
 **Writing to an agent.** Settings → AI Agents → Write to them (on by default, with Live sessions). Under the session on the Agents page, a field,
 "Message Claude Code"; the page is 40 px taller for it. A click or Reply gives it the keyboard, Enter sends and Esc leaves it. What is
-being written belongs to its session: another picked, or one that needs the user, never gets it, and it goes with its session. For 6 s
+being written belongs to its session: another picked, or one that needs the user, never gets it, and it goes with its session: one that ends while its field has the keyboard stays ("This session is over") until
+the field is left. A session at rest stays on the page, to be written to, while its agent is open. For 6 s
 beside it: "Sent", "Sent, for when its turn ends", "It reads it once you write in its terminal", or why it was not taken, with the
 words kept. At most 4000 characters.
 

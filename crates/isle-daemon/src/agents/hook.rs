@@ -16,7 +16,7 @@ use serde_json::Value;
 use zbus::proxy::{CacheProperties, MethodFlags};
 
 use super::Asked;
-use super::live::{Sent, ended, now};
+use super::live::{Sent, ended, now, space};
 
 /// All a hook may take to tell of something, connecting included: the agent may wait for it.
 const TELL_WITHIN: Duration = Duration::from_millis(700);
@@ -287,6 +287,7 @@ fn step(ai: &str, payload: &Value, at: u64) -> Option<Sent> {
         from,
         signal,
         agent,
+        space: space(),
         woken: message::woke(payload),
     })
 }

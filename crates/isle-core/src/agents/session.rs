@@ -23,7 +23,7 @@ const MAX_ASKS: usize = 8;
 /// Tools called together start within this (ms); one called later means what was asked before is over: a tool
 /// the user denied says nothing more.
 const TOGETHER: u64 = 1000;
-/// A session with nothing going on goes after this (ms).
+/// A session with nothing going on goes after this (ms), unless its agent is known to be open.
 pub const IDLE_FOR: u64 = 30 * 60 * 1000;
 /// One at work but silent this long lost its agent, or word of its end never came (ms).
 pub const SILENT_FOR: u64 = 12 * 60 * 60 * 1000;
@@ -265,11 +265,33 @@ impl Sessions {
         self.list.len() != had
     }
 
-    /// Drops the sessions quiet for too long; whether any went, and when to look next.
-    pub fn sweep(&mut self, now: u64) -> (bool, Option<u64>) {
+    /// Drops the sessions quiet for too long; whether any went, and when to look next. One at rest stays while its
+    /// `process` is known to run: it can still be written to.
+    pub fn sweep(
+        &mut self,
+        now: u64,
+        process: impl Fn(&Session) -> Option<u32>,
+    ) -> (bool, Option<u64>) {
         let had = self.list.len();
-        self.list.retain(|s| s.goes_at() > now);
-        let next = self.list.iter().map(Session::goes_at).min();
+        let open = |s: &Session| {
+            let Some(pid) = process(s).filter(|_| s.phase != Phase::Working) else {
+                return false;
+            };
+            // OpenCode runs all of its sessions in one process, and does not say which is open: the last one used.
+            let later = |o: &Session| {
+                o.provider == s.provider && o.seen > s.seen && process(o) == Some(pid)
+            };
+            s.provider != "opencode" || !self.list.iter().any(later)
+        };
+        let goes: Vec<_> = self
+            .list
+            .iter()
+            .map(|s| (!open(s)).then(|| s.goes_at()))
+            .collect();
+        let mut each = goes.iter();
+        let stays = |at: &Option<u64>| at.is_none_or(|at| at > now);
+        self.list.retain(|_| each.next().is_none_or(stays));
+        let next = goes.into_iter().flatten().filter(|&at| at > now).min();
         (self.list.len() != had, next)
     }
 }
@@ -897,10 +919,10 @@ mod tests {
         let mut all = Sessions::default();
         all.apply(&from("quiet", ""), Signal::Started, 0);
         all.apply(&from("busy", ""), Signal::Prompted, 0);
-        assert_eq!(all.sweep(IDLE_FOR - 1), (false, Some(IDLE_FOR)));
-        assert_eq!(all.sweep(IDLE_FOR), (true, Some(SILENT_FOR)));
+        assert_eq!(all.sweep(IDLE_FOR - 1, |_| None), (false, Some(IDLE_FOR)));
+        assert_eq!(all.sweep(IDLE_FOR, |_| None), (true, Some(SILENT_FOR)));
         assert_eq!(all.list()[0].session, "busy");
-        assert!(!all.sweep(SILENT_FOR - 1).0);
+        assert!(!all.sweep(SILENT_FOR - 1, |_| None).0);
         assert!(all.gone("claude", "busy", 100));
         assert!(!all.gone("claude", "busy", 100));
         // What it said last comes late: it stays gone, unless it starts anew.
@@ -910,6 +932,34 @@ mod tests {
         };
         assert!(!all.apply(&late(90), Signal::Prompted, 110) && all.list().is_empty());
         assert!(all.apply(&late(120), Signal::Started, 120));
+    }
+
+    #[test]
+    fn a_quiet_session_stays_while_its_process_runs() {
+        let mut all = Sessions::default();
+        all.apply(&from("open", ""), Signal::Started, 0);
+        assert_eq!(all.sweep(SILENT_FOR, |_| Some(7)), (false, None));
+        // Word of its end never came: it goes, though its process runs.
+        all.apply(&from("open", ""), Signal::Prompted, 0);
+        assert_eq!(all.sweep(0, |_| Some(7)), (false, Some(SILENT_FOR)));
+        assert!(all.sweep(SILENT_FOR, |_| Some(7)).0);
+    }
+
+    #[test]
+    fn of_opencodes_the_last_used_is_the_one_open() {
+        let mut all = Sessions::default();
+        let of = |session: &str| Origin {
+            provider: "opencode".into(),
+            ..from(session, "")
+        };
+        all.apply(&of("left"), Signal::Started, 0);
+        all.apply(&of("open"), Signal::Started, 5);
+        all.apply(&of("elsewhere"), Signal::Started, 0);
+        let process = |s: &Session| Some(if s.session == "elsewhere" { 8 } else { 7 });
+        assert_eq!(all.sweep(6, process), (false, Some(IDLE_FOR)));
+        assert_eq!(all.sweep(IDLE_FOR, process), (true, None));
+        let left: Vec<_> = all.list().iter().map(|s| s.session.as_str()).collect();
+        assert_eq!(left, ["open", "elsewhere"]);
     }
 
     #[test]

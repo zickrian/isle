@@ -64,8 +64,19 @@ export function sorted(sessions) {
         .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || b.since - a.since);
 }
 
+/** `sessions`, with the one of `key`, whose field has the keyboard, kept from those `before` once it is over: in another's
+ * place, what is typed next would go to that one. */
+export function withWritten(sessions, before, key) {
+    const written = before.find(session => keyOf(session) === key);
+    if (!written || sessions.some(session => keyOf(session) === key))
+        return sessions;
+    return [...sessions, {...written, over: true, state: 'idle', asking: false, questions: [], steps: [], helpers: []}];
+}
+
 /** What it is doing, in a line. */
 export function doing(session) {
+    if (session.over)
+        return 'This session is over';
     switch (session.state) {
     case 'waiting': return session.asking ? 'Asking you' : 'Waiting for you';
     case 'failed': return FAILURES[session.why] ?? 'Stopped by an error';

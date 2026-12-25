@@ -8,7 +8,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {AgentMark, agentLogo} from '../agentMarks.js';
-import {MAX_MESSAGE, TAKES_MESSAGES, agentOf, appName, doing, helpers, keyOf, lasted, limits, markOf, mostUsed, nameOf, opensIn, progress, sent, share, sorted} from '../agentRules.js';
+import {MAX_MESSAGE, TAKES_MESSAGES, agentOf, appName, doing, helpers, keyOf, lasted, limits, markOf, mostUsed, nameOf, opensIn, progress, sent, share, sorted, withWritten} from '../agentRules.js';
 import {VERTICAL} from '../compat.js';
 import * as Format from '../format.js';
 import * as Palette from '../palette.js';
@@ -119,6 +119,11 @@ export const AgentsPage = GObject.registerClass({
         text.max_length = MAX_MESSAGE;
         // Whoever it is written to stays picked, whichever session needs the user meanwhile.
         text.connect('key-focus-in', () => (this._picked = this._writesTo ?? this._picked));
+        // One that is over was kept only for what was being typed.
+        text.connect('key-focus-out', () => {
+            if (this._sessions.some(({over}) => over))
+                this.later('written', 0, () => this._update(), {keep: true});
+        });
         text.connect('text-changed', () => {
             if (this._entry.text && this._writesTo)
                 this._drafts.set(this._writesTo, this._entry.text);
@@ -259,10 +264,15 @@ export const AgentsPage = GObject.registerClass({
     }
 
     _update() {
-        this._sessions = sorted(this.daemon.state.agentSessions ?? []);
+        const written = this._entry.clutter_text.has_key_focus() ? this._writesTo : null;
+        this._sessions = withWritten(sorted(this.daemon.state.agentSessions ?? []), this._sessions, written);
         const here = new Set(this._sessions.map(keyOf));
         for (const key of [...this._drafts.keys()].filter(each => !here.has(each)))
             this._drafts.delete(key);
+        if (this._writesTo && !here.has(this._writesTo)) {
+            this._writesTo = null;
+            this._entry.text = '';
+        }
         const available = this._sessions.length > 0;
         if (available !== this._available) {
             this._available = available;
@@ -353,7 +363,7 @@ export const AgentsPage = GObject.registerClass({
         // The logo says which agent it is: its model says more.
         this._agent.text = [session.title && session.project, session.model ? session.account : this._agentName(session), session.model,
             session.helpers.length ? helpers(session.helpers.length) : ''].filter(Boolean).join(' · ');
-        this._open.visible = this._canOpen(session);
+        this._open.visible = !session.over && this._canOpen(session);
         this._open.label = `Open ${opensIn(session)}`;
         this._answer.visible = this._answerable.has(keyOf(session));
         this._answer.accessible_name = `Answer ${nameOf(session)}`;

@@ -26,6 +26,22 @@ test('says what it is doing', () => {
     assert.equal(Agents.progress({done: 0, total: 0}), '');
 });
 
+test('the session written to stays while its field has the keyboard', () => {
+    const [a, b] = [session('a', 'done', {asking: true, steps: [{label: 'Editing a.rs', ended: null}]}), session('b', 'working')];
+    const before = Agents.sorted([a, b]);
+    // Over, what is typed next would be the other's.
+    const held = Agents.withWritten(Agents.sorted([b]), before, 'claude:a');
+    assert.deepEqual(held.map(each => [each.session, Boolean(each.over)]), [['b', false], ['a', true]]);
+    assert.equal(Agents.doing(held[1]), 'This session is over');
+    assert.equal(Agents.markOf(held[1]), 'idle');
+    // Still the one written to at the next news, and itself again once back.
+    assert.equal(Agents.withWritten(Agents.sorted([]), held, 'claude:a').length, 1);
+    assert.equal(Agents.withWritten(before, held, 'claude:a'), before);
+    // Nobody writes, or to one never here.
+    assert.equal(Agents.withWritten(Agents.sorted([b]), before, null).length, 1);
+    assert.equal(Agents.withWritten(Agents.sorted([b]), before, 'claude:x').length, 1);
+});
+
 test('says when a message is read', () => {
     assert.equal(Agents.sent('now'), 'Sent');
     assert.match(Agents.sent('later'), /turn ends/);

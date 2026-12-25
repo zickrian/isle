@@ -81,10 +81,20 @@ struct Waiting {
 }
 
 /// A question of Codex's back in its terminal, that the island can still answer.
+#[derive(Clone)]
 pub struct Kept {
     pub turn: Turn,
     pub ask: Ask,
     pub server: u32,
+}
+
+/// Why a reply was not taken.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// Nobody waits for it any more.
+    Over,
+    /// It does not answer what was asked, which goes on waiting.
+    Misfit(String),
 }
 
 /// What waits for the user, by id; and whether anyone can answer.
@@ -215,20 +225,26 @@ impl Asks {
         self.kept.contains_key(id)
     }
 
+    /// Question `id`, back in its terminal, is over; whether it was there.
+    pub fn taken(&mut self, id: &str) -> bool {
+        self.kept.remove(id).is_some()
+    }
+
     /// The user's `reply`, as JSON, to question or plan `id`: refused, and still waiting, unless it answers just
-    /// what was asked. Nothing for one no longer waiting. One back in its terminal comes out, for Codex's server to
-    /// be given the reply.
-    pub fn answer(&mut self, id: &str, reply: &str) -> Result<Option<(Kept, Reply)>, String> {
+    /// what was asked. One back in its terminal is returned, for Codex's server to be given the reply, and stays until
+    /// that took it (see `taken`): not taken, it can be answered again.
+    pub fn answer(&mut self, id: &str, reply: &str) -> Result<Option<(Kept, Reply)>, Refused> {
         let waiting = self.waiting.get(id).map(|waiting| waiting.ask.as_ref());
         let Some(ask) = waiting.or_else(|| self.kept.get(id).map(|kept| Some(&kept.ask))) else {
-            return Ok(None);
+            return Err(Refused::Over);
         };
-        let read: Reply = serde_json::from_str(reply).map_err(|err| err.to_string())?;
+        let misfit = |err: serde_json::Error| Refused::Misfit(err.to_string());
+        let read: Reply = serde_json::from_str(reply).map_err(misfit)?;
         if !ask.is_some_and(|ask| ask.takes(&read)) {
-            return Err("no answer to what was asked".into());
+            return Err(Refused::Misfit("no answer to what was asked".into()));
         }
-        if let Some(kept) = self.kept.remove(id) {
-            return Ok(Some((kept, read)));
+        if let Some(kept) = self.kept.get(id) {
+            return Ok(Some((kept.clone(), read)));
         }
         self.goes_on(id);
         self.give(id, serde_json::to_string(&read).unwrap_or_default());
@@ -385,6 +401,7 @@ mod tests {
             },
             signal,
             agent: None,
+            space: None,
             woken: false,
         }
     }
@@ -449,8 +466,10 @@ mod tests {
         asks.answer(&two, reply).unwrap();
         assert!(second.try_recv().unwrap().contains("[1]"));
         assert!(first.try_recv().is_err());
-        // Answered twice, or one never asked: nothing happens.
-        assert!(asks.answer(&two, reply).is_ok() && asks.answer("claude-99", "x").is_ok());
+        // Answered twice, or one never asked: whoever answers hears that nobody took it.
+        for over in [two.as_str(), "claude-99"] {
+            assert!(matches!(asks.answer(over, reply), Err(Refused::Over)));
+        }
         asks.resolve(&three, "deny");
         assert_eq!(permission.try_recv().unwrap(), "deny");
         assert!(asks.over(&one) && !asks.over(&one));
@@ -504,7 +523,10 @@ mod tests {
         assert!(asks.answer(&first, r#"{"kind":"approve"}"#).is_err() && asks.keeps(&first));
         let (kept, _) = asks.answer(&first, reply).unwrap().unwrap();
         assert_eq!((kept.server, kept.turn.session.as_str()), (7, "a"));
-        assert!(asks.answer(&first, reply).unwrap().is_none());
+        // Until Codex takes it, it can be answered again.
+        assert!(asks.keeps(&first) && asks.answer(&first, reply).unwrap().is_some());
+        assert!(asks.taken(&first) && !asks.taken(&first));
+        assert!(asks.answer(&first, reply).is_err());
         // Over in its terminal: answered, or left. Steps from before it, or of another session, are neither.
         let second = back(&mut asks, "a");
         for step in [

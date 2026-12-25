@@ -4,6 +4,7 @@
 //! The agents' sessions, kept in memory alone while the user wants them on the island.
 
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+use std::os::unix::fs::MetadataExt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -15,6 +16,8 @@ use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 use tokio::sync::Notify;
 use tokio::task::AbortHandle;
+
+use super::messages::Messages;
 
 /// The longest message a hook sends: its texts are all cut well below this.
 const MAX_SENT: usize = 8 * 1024;
@@ -29,6 +32,9 @@ pub struct Sent {
     /// The agent's own process, if the hook found it: the session goes with it.
     #[serde(default)]
     pub agent: Option<u32>,
+    /// Where that process's number counts (see `space`); an older hook does not say.
+    #[serde(default)]
+    pub space: Option<(u64, u64)>,
     /// A prompt that nobody typed: something woke the agent.
     #[serde(default)]
     pub woken: bool,
@@ -45,6 +51,7 @@ impl Sent {
             from: sent.from.checked()?,
             signal: sent.signal.checked(),
             agent: sent.agent.filter(|&pid| pid > 1),
+            space: sent.space,
             woken: sent.woken,
         })
     }
@@ -55,6 +62,13 @@ pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as u64)
+}
+
+/// The PID namespace this process is in, as namespaces(7) tells two apart: a number from another, a container's, is
+/// some other process here, or none.
+pub fn space() -> Option<(u64, u64)> {
+    let space = std::fs::metadata("/proc/self/ns/pid").ok()?;
+    Some((space.dev(), space.ino()))
 }
 
 /// The wait for an agent's process to end.
@@ -79,6 +93,19 @@ struct State {
 }
 
 impl State {
+    /// Drops the sessions quiet for too long; whether any went, and when to look next.
+    fn sweep(&mut self, now: u64) -> (bool, Option<u64>) {
+        let watches = &self.watches;
+        let swept = self.sessions.sweep(now, |session| {
+            let mut watches = watches.iter();
+            watches
+                .find(|w| w.provider == session.provider && w.session == session.session)
+                .map(|watch| watch.pid)
+        });
+        self.tidy();
+        swept
+    }
+
     /// A session gone needs no watch.
     fn tidy(&mut self) {
         let list = self.sessions.list();
@@ -92,12 +119,18 @@ impl State {
 #[derive(Default)]
 pub struct Live {
     state: Mutex<State>,
+    /// What the user writes to them. Locked after `state`, never before it.
+    messages: Mutex<Messages>,
     changed: Notify,
 }
 
 impl Live {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn messages(&self) -> MutexGuard<'_, Messages> {
+        self.messages.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn on(&self) -> bool {
@@ -150,12 +183,17 @@ impl Live {
             from,
             signal,
             agent,
+            space,
             ..
         } = sent;
-        let changed = state.sessions.apply(&from, signal, now());
+        let mut changed = state.sessions.apply(&from, signal, now());
         state.tidy();
-        if let Some(pid) = agent {
-            self.watch(&mut state, &from, pid);
+        // Told of once its agent had ended: nothing more would say so.
+        let dead = agent.is_some_and(|pid| !self.watch(&mut state, &from, pid, space));
+        if dead {
+            changed |= state.sessions.gone(&from.provider, &from.session, now());
+            state.tidy();
+            self.messages().over(&from.provider, &from.session);
         }
         if changed {
             self.changed.notify_one();
@@ -173,8 +211,15 @@ impl Live {
         }
     }
 
-    /// Has the session go when process `pid` ends: an agent killed says nothing.
-    fn watch(self: &Arc<Self>, state: &mut State, from: &Origin, pid: u32) {
+    /// Has the session go when process `pid` of `its` namespace ends: an agent killed says nothing. False for one that
+    /// has ended already.
+    fn watch(
+        self: &Arc<Self>,
+        state: &mut State,
+        from: &Origin,
+        pid: u32,
+        its: Option<(u64, u64)>,
+    ) -> bool {
         let same =
             |provider: &str, session: &str| provider == from.provider && session == from.session;
         let known = |watch: &Watch| same(&watch.provider, &watch.session);
@@ -182,17 +227,29 @@ impl Live {
         if !listed.clone().any(|s| same(&s.provider, &s.session))
             || state.watches.iter().any(|w| known(w) && w.pid == pid)
         {
-            return;
+            return true;
         }
         // Resumed elsewhere: the process it had is no longer its own.
         state.watches.retain(|watch| !known(watch));
+        let here = its.is_some() && its == space();
+        if its.is_some() && !here {
+            return true;
+        }
+        let process = match process(pid) {
+            Ok(process) => process,
+            Err(err) if here && err.raw_os_error() == Some(libc::ESRCH) => return false,
+            Err(err) => {
+                // Left to go once quiet, as one whose process is not known.
+                debug!("could not watch an agent's process: {err}");
+                return true;
+            }
+        };
         let live = Arc::downgrade(self);
         let (provider, session) = (from.provider.clone(), from.session.clone());
         let task = tokio::spawn({
             let (provider, session) = (provider.clone(), session.clone());
             async move {
-                if let Err(err) = ended(pid).await {
-                    // Left to go once quiet, as one whose process is not known.
+                if let Err(err) = process.readable().await {
                     debug!("could not wait for an agent's process: {err}");
                     return;
                 }
@@ -207,6 +264,7 @@ impl Live {
             pid,
             task: task.abort_handle(),
         });
+        true
     }
 
     fn gone(&self, provider: &str, session: &str, pid: u32) {
@@ -215,6 +273,8 @@ impl Live {
         // Resumed in another process just now: that one is watched instead.
         if state.watches.iter().any(its) && state.sessions.gone(provider, session, now()) {
             state.tidy();
+            // Resumed, it keeps its id: what was written to the one that died is not for it.
+            self.messages().over(provider, session);
             self.changed.notify_one();
         }
     }
@@ -222,12 +282,7 @@ impl Live {
     /// Waits until the sessions change, or some go for being quiet too long.
     pub async fn next_change(&self) {
         loop {
-            let (went, next) = {
-                let mut state = self.state();
-                let swept = state.sessions.sweep(now());
-                state.tidy();
-                swept
-            };
+            let (went, next) = self.state().sweep(now());
             if went {
                 return;
             }
@@ -255,6 +310,11 @@ impl Live {
 /// Resolves when process `pid` ends, without looking again and again; an error if it can't be told, as for one
 /// already gone or in a container of its own.
 pub async fn ended(pid: u32) -> std::io::Result<()> {
+    process(pid)?.readable().await.map(drop)
+}
+
+/// Process `pid`, readable once it ends (see pidfd_open(2)); `ESRCH` when there is none.
+fn process(pid: u32) -> std::io::Result<AsyncFd<OwnedFd>> {
     let pid = libc::pid_t::try_from(pid).map_err(std::io::Error::other)?;
     // SAFETY: takes two integers and returns a new descriptor (closed on exec), or -1.
     let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
@@ -264,13 +324,14 @@ pub async fn ended(pid: u32) -> std::io::Result<()> {
     // SAFETY: the descriptor was just made, and nothing else owns it.
     let fd = unsafe { OwnedFd::from_raw_fd(fd as RawFd) };
     // SAFETY: the descriptor is owned by what this makes, so it stays open and the same for as long.
-    let process = unsafe { AsyncFd::register_with_interest(fd, Interest::READABLE)? };
-    process.readable().await.map(drop)
+    unsafe { Ok(AsyncFd::register_with_interest(fd, Interest::READABLE)?) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use isle_core::agents::session::IDLE_FOR;
 
     fn sent(session: &str, signal: Signal, agent: Option<u32>) -> Sent {
         let from = Origin {
@@ -284,6 +345,7 @@ mod tests {
             from,
             signal,
             agent,
+            space: space(),
             woken: false,
         }
     }
@@ -357,10 +419,65 @@ mod tests {
     #[tokio::test]
     async fn one_whose_process_cannot_be_watched_stays() {
         let live = on();
-        // Past the most Linux gives: as one seen from another container.
-        live.take(sent("a", Signal::Prompted, Some(i32::MAX as u32)));
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        assert!(live.json().contains(r#""session":"a""#));
+        // Past the most Linux gives: as one seen from another container, or told by an older hook.
+        for (session, space) in [("a", Some((0, 0))), ("b", None)] {
+            live.take(Sent {
+                space,
+                ..sent(session, Signal::Prompted, Some(i32::MAX as u32))
+            });
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert!(live.json().contains(&format!(r#""session":"{session}""#)));
+        }
+        assert!(live.state().watches.is_empty());
+        // Its number is another process's here, whose end is not the agent's.
+        live.take(Sent {
+            space: Some((0, 0)),
+            ..sent("c", Signal::Prompted, Some(std::process::id()))
+        });
+        assert!(live.state().watches.is_empty());
+    }
+
+    #[tokio::test]
+    async fn one_whose_agent_is_already_dead_goes_at_once() {
+        let live = on();
+        let mut agent = std::process::Command::new("true").spawn().unwrap();
+        agent.wait().unwrap();
+        live.take(sent("a", Signal::Prompted, Some(agent.id())));
+        assert_eq!(live.json(), "[]");
+    }
+
+    #[tokio::test]
+    async fn words_kept_for_a_session_go_with_its_agent() {
+        let live = on();
+        live.messages().set(true);
+        let mut agent = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        live.take(sent("a", Signal::Prompted, Some(agent.id())));
+        let (number, _) = live.messages().listen("claude", "a").unwrap();
+        live.messages().left(number);
+        let kept = live.messages().give("claude", "a", "old".into(), true);
+        assert!(kept.is_ok());
+        live.next_change().await;
+        agent.kill().unwrap();
+        agent.wait().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), live.next_change())
+            .await
+            .unwrap();
+        // Resumed, it has the same id.
+        let (_, mut given) = live.messages().listen("claude", "a").unwrap();
+        assert!(given.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_quiet_session_stays_while_its_agent_is_open() {
+        let live = on();
+        live.take(sent("open", Signal::Started, Some(std::process::id())));
+        live.take(sent("unknown", Signal::Started, None));
+        assert!(live.state().sweep(now() + 2 * IDLE_FOR).0);
+        assert!(live.phase("claude", "open").is_some());
+        assert!(live.phase("claude", "unknown").is_none());
     }
 
     #[tokio::test]
