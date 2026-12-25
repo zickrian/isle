@@ -734,8 +734,14 @@ export default class IslePreferences extends ExtensionPreferences {
         settings.bind('dock-opacity', dockOpacity, 'value', Gio.SettingsBindFlags.DEFAULT);
         const magnify = switchRow(settings, 'dock-magnify', 'Magnify under the pointer',
             'Icons grow from their foot as the pointer passes; the dock keeps its length');
+        const dockAutoHide = choiceRow(settings, 'dock-auto-hide', 'Hide automatically',
+            'Slide away to give windows the bottom of the screen; point at the bottom edge to bring it back', [
+                ['off', 'Off'],
+                ['overlap', 'When a window overlaps'],
+                ['always', 'Always'],
+            ]);
         const trash = switchRow(settings, 'dock-trash', 'Trash', 'At the end of the dock: a click opens it');
-        for (const row of [dockOn, dockLook, dockGlass, dockColor, dockOpacity, magnify, trash])
+        for (const row of [dockOn, dockLook, dockGlass, dockColor, dockOpacity, magnify, dockAutoHide, trash])
             dock.add(row);
         controlledByBlur(settings, window, [dockLook, dockGlass, dockColor, dockOpacity], 'dock');
         // The colour and how solid it is: only with the look that uses them.
@@ -758,7 +764,7 @@ export default class IslePreferences extends ExtensionPreferences {
             both.sensitive = settings.get_string('top-bar-clock') !== 'off' && settings.get_boolean('island-clock');
             // Off for another extension's panel, the dock still takes the switch: it shows once that is gone.
             dockOn.subtitle = settings.get_string('dock-blocked') ? DOCK_BLOCKED : DOCK_ABOUT;
-            magnify.sensitive = settings.get_boolean('dock');
+            magnify.sensitive = dockAutoHide.sensitive = settings.get_boolean('dock');
         };
         const changed = ['standalone-island', 'top-bar-clock', 'island-clock', 'dock', 'dock-blocked'].map(key => settings.connect(`changed::${key}`, sync));
         window.connect('close-request', () => {

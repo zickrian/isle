@@ -303,7 +303,18 @@ fn auth_command(program: &Path, data_home: &Path, sandbox: bool) -> std::process
     let mut command = if sandbox {
         std_command(program)
     } else {
-        std::process::Command::new(program)
+        // Strip display and session vars so a desktop/wrapper binary cannot open a GUI window
+        // (killed after AUTH_TIMEOUT) while still reading the user's own database.
+        let mut command = std::process::Command::new(program);
+        for var in [
+            "DISPLAY",
+            "WAYLAND_DISPLAY",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "XDG_RUNTIME_DIR",
+        ] {
+            command.env_remove(var);
+        }
+        command
     };
     command.env("XDG_DATA_HOME", data_home);
     child::own_group(&mut command);
@@ -1694,6 +1705,24 @@ mod tests {
             || name == "HOME"
             || name.starts_with("OPENCODE_")));
         assert!(!passed.iter().any(|name| name == "OPENCODE_CONFIG"));
+
+        let user_auth_cmd = auth_command(Path::new("/bin/true"), Path::new("/tmp/data"), false);
+        let removed: Vec<String> = user_auth_cmd
+            .get_envs()
+            .filter(|(_, value)| value.is_none())
+            .map(|(name, _)| name.to_string_lossy().into_owned())
+            .collect();
+        for forbidden in [
+            "DISPLAY",
+            "WAYLAND_DISPLAY",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "XDG_RUNTIME_DIR",
+        ] {
+            assert!(
+                removed.iter().any(|name| name == forbidden),
+                "user auth command must remove {forbidden}"
+            );
+        }
     }
 
     #[test]

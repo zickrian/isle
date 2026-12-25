@@ -277,7 +277,7 @@
   border-radius: 999px;
 }
 .isle-peek-title { font-size: 14px; font-weight: 600; }
-.isle-peek-subtitle { font-size: 12px; color: rgba(255, 255, 255, 0.5); }
+.isle-peek-subtitle { font-size: 13px; color: rgba(255, 255, 255, 0.72); }
 .isle-peek-code {
     font-family: monospace;
     font-size: 12px;
@@ -310,7 +310,8 @@
 
 /* Settings → Size → Large: an alert's type 12% larger, in the same height. */
 .isle-peek-large .isle-peek-title { font-size: 15.5px; }
-.isle-peek-large .isle-peek-subtitle, .isle-peek-large .isle-peek-status,
+.isle-peek-large .isle-peek-subtitle { font-size: 14.5px; }
+.isle-peek-large .isle-peek-status,
 .isle-peek-large .isle-peek-answered-text { font-size: 13.5px; }
 .isle-peek-large .isle-peek-value { font-size: 20px; }
 .isle-peek-large .isle-peek-level-text { font-size: 13.5px; min-width: 34px; }
@@ -1680,8 +1681,8 @@
 #isleIsland.isle-translucent .isle-art-placeholder { color: rgba(255, 255, 255, 0.6); }
 #isleIsland.isle-translucent .isle-empty-icon { color: rgba(255, 255, 255, 0.56); }
 #isleIsland.isle-translucent .isle-empty-hint,
-#isleIsland.isle-translucent .isle-peek-subtitle,
 #isleIsland.isle-translucent .isle-voice-heard { color: rgba(255, 255, 255, 0.67); }
+#isleIsland.isle-translucent .isle-peek-subtitle { color: rgba(255, 255, 255, 0.81); }
 #isleIsland.isle-translucent .isle-voice-text-dim { color: rgba(255, 255, 255, 0.73); }
 #isleIsland.isle-translucent .isle-voice-hint { color: rgba(255, 255, 255, 0.67); }
 #isleIsland.isle-translucent .isle-voice-step-tick { color: rgba(255, 255, 255, 0.63); }

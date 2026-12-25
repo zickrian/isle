@@ -117,7 +117,7 @@ smoked, clear, or rippled crystal"); Black is the default:
   again (less) down and right. The edge is the outline's: beside a shoulder it follows the shoulder's
 curve up to the screen's top, one line with no other where the shoulder meets the body. All in the one pass, so it costs no more than
   the blur; nothing is redrawn while it is still. What is behind the glass is blurred again in the frame it
-  changes in. Opening, it is blurred at the size the island goes to, and closing it follows the island down in
+  changes in; a window is behind it by the part that is seen, not by the clear margin its shadow is drawn in. Opening, it is blurred at the size the island goes to, and closing it follows the island down in
   steps, so the glass does not change again once the island stops (`glassRules.js`).
 - **Clear Glass** (#81): the same glass, clearer. The same blur (radius 14),
   edge and light, under a much thinner smoke (rgba(5, 6, 9) at 7%), with more

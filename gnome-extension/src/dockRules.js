@@ -53,3 +53,21 @@ export function colouredLook(glass, hex, opacity) {
         pale: 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 && a >= 0.5,
     };
 }
+
+/** Whether two axis-aligned rectangles ({x, y, width, height}) overlap. Touching edges do not overlap. */
+export function rectsOverlap(a, b) {
+    return a.x < b.x + b.width && a.x + a.width > b.x &&
+        a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+/** Whether the dock should slide away for `mode` ('off', 'overlap', 'always'). It stays visible in the overview,
+ * while the pointer is on it (or its bottom edge trigger), or while a menu or drag holds it open. */
+export function shouldHideDock({mode, overview, hovered, held, overlapped}) {
+    if (overview || hovered || held)
+        return false;
+    if (mode === 'always')
+        return true;
+    if (mode === 'overlap')
+        return Boolean(overlapped);
+    return false;
+}
