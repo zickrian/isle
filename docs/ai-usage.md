@@ -48,6 +48,10 @@ where it suggests a rule. It also says when an agent is done.
 - `~/.codex/hooks.json`: PermissionRequest and Stop. Codex asks once, at its next start, whether to trust them (or trust
   them in `/hooks`). A Codex older than 0.124 gets `notify` in its `config.toml` instead, for done alerts only.
 
+**Live sessions.** Isle also follows what each session is doing: its steps, subagents and tasks. This adds hooks that run
+beside the agent, which never waits for them, in Claude Code 2.1.335 or later and Codex 0.177 or later; an older one, or
+one whose version Isle can't tell, keeps only those above. Codex asks once more to trust the new ones.
+
 **Answering.** Each hook runs `isled --agent-hook` (Isle itself on Windows), which asks the island and waits for your
 answer. With no answer (the alert put away, the agent's window in front, Do Not Disturb, Isle not running) it says
 nothing, and the agent asks in its terminal as it would without Isle. Answering in Claude Code's terminal first takes

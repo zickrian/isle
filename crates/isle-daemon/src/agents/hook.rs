@@ -1,25 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use isle_core::agents::payload::{
     self, ANSWER, ANSWERED_EVERY, FIND_CALL_FOR, TIMEOUT, ai_of, decision, has_result,
     pending_call, read_on,
 };
+use isle_core::agents::{session::Origin, signal};
 use serde_json::Value;
 use zbus::proxy::{CacheProperties, MethodFlags};
 
-use super::{Event, Request};
+use super::Request;
+use super::live::{Sent, now};
+
+/// A step of a session told later than this is let go.
+const STEP_WITHIN: Duration = Duration::from_millis(500);
+/// Between an agent and its hook, or what an orphan is left with: never the agent.
+const NOT_AGENTS: [&str; 7] = ["sh", "bash", "dash", "zsh", "fish", "systemd", "init"];
 
 /// `args` are what follows `--agent-hook`: the AI, then (Codex) its JSON as the last.
 pub async fn run(args: &[String]) {
+    // First, so steps are told in the order they happened however long each hook takes.
+    let at = now();
     // Grok runs Claude's hooks itself, so a claude hook whose parent is grok is Grok.
     let ai = ai_of(args.first().map(String::as_str), &parent_names());
     // Codex's old `notify` passes its JSON as the last argument; hooks pass theirs on stdin.
     let rest = args.get(1..).unwrap_or_default();
     let payload = payload::payload_of(ai, rest, || payload::read_payload(std::io::stdin()));
     let Some(payload) = payload else { return };
+    if let Some(step) = step(ai.unwrap_or_default(), &payload, at) {
+        let _ = tokio::time::timeout(STEP_WITHIN, tell("Signal", &step)).await;
+    }
     if payload::asks(&payload) {
         let Some(request) = payload::request(ai.unwrap_or_default(), &payload, ancestors) else {
             return;
@@ -39,8 +52,36 @@ pub async fn run(args: &[String]) {
         return;
     }
     if let Some(event) = payload::event_of(ai, &payload, ancestors) {
-        let _ = tokio::time::timeout(TIMEOUT, send(&event)).await;
+        let _ = tokio::time::timeout(TIMEOUT, tell("Report", &event)).await;
     }
+}
+
+/// The step of a session `payload` tells of, if any: whose it is and a short label, nothing else of it.
+fn step(ai: &str, payload: &Value, at: u64) -> Option<Sent> {
+    let signal = signal::read(payload)?;
+    let text = |field: &str| payload[field].as_str().unwrap_or_default().to_owned();
+    let pids = ancestors();
+    let agent = pids
+        .iter()
+        .copied()
+        .find(|&pid| process_name(pid).is_some_and(|name| !NOT_AGENTS.contains(&name.as_str())));
+    // Where the session started, which it may have left since.
+    let folder = std::env::var("CLAUDE_PROJECT_DIR").unwrap_or_else(|_| text("cwd"));
+    let project = Path::new(&folder).file_name();
+    let from = Origin {
+        provider: ai.to_owned(),
+        account: String::new(),
+        session: text("session_id"),
+        helper: text("agent_id"),
+        project: project.map_or(String::new(), |name| name.to_string_lossy().into_owned()),
+        pids,
+        at,
+    };
+    Some(Sent {
+        from: from.checked().ok()?,
+        signal,
+        agent,
+    })
 }
 
 /// Asks the island and waits; "" for no answer. Never starts isled.
@@ -89,7 +130,7 @@ async fn answered_elsewhere(payload: &Value) {
 }
 
 /// Never starts isled: when it is not running there is no island to tell.
-async fn send(event: &Event) -> zbus::Result<()> {
+async fn tell(method: &str, what: &impl serde::Serialize) -> zbus::Result<()> {
     let bus = zbus::Connection::session().await?;
     let proxy: zbus::Proxy = zbus::proxy::Builder::new(&bus)
         .destination(crate::BUS_NAME)
@@ -98,9 +139,9 @@ async fn send(event: &Event) -> zbus::Result<()> {
         .cache_properties(CacheProperties::No)
         .build()
         .await?;
-    let json = serde_json::to_string(event).unwrap_or_default();
+    let json = serde_json::to_string(what).unwrap_or_default();
     proxy
-        .call_with_flags::<_, _, ()>("Report", MethodFlags::NO_AUTO_START, &(json,))
+        .call_with_flags::<_, _, ()>(method, MethodFlags::NO_AUTO_START, &(json,))
         .await?;
     Ok(())
 }
@@ -173,6 +214,29 @@ mod tests {
         let pids = ancestors();
         assert_eq!(pids.first(), Some(&std::os::unix::process::parent_id()));
         assert!(pids.iter().all(|&pid| pid > 1));
+    }
+
+    #[test]
+    fn a_step_leaves_out_what_a_tool_was_given_and_returned() {
+        let payload = serde_json::json!({
+            "hook_event_name": "PostToolUse", "session_id": "0a-1", "cwd": "/home/a/site",
+            "tool_name": "Bash", "tool_use_id": "t1",
+            "tool_input": {"command": "deploy --token hunter2"},
+            "tool_response": {"stdout": "hunter2"},
+        });
+        let step = step("claude", &payload, 7).unwrap();
+        assert_eq!((step.from.at, step.from.session.as_str()), (7, "0a-1"));
+        let json = serde_json::to_string(&step).unwrap();
+        assert!(
+            !json.contains("hunter2") && !json.contains("deploy"),
+            "{json}"
+        );
+        assert!(Sent::read(&json).is_ok());
+        // What is no step of a session, or no agent's.
+        assert!(
+            super::step("claude", &serde_json::json!({"hook_event_name": "Else"}), 7).is_none()
+        );
+        assert!(super::step("", &payload, 7).is_none());
     }
 
     #[test]

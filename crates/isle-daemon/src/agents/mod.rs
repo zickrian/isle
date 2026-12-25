@@ -6,9 +6,12 @@ mod codex;
 mod file;
 pub mod hook;
 mod json_hooks;
+mod live;
+mod version;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
@@ -22,6 +25,7 @@ use zbus::names::UniqueName;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::{fdo, interface};
 
+use self::live::Live;
 use crate::assistant::{Installed, Provider};
 
 /// A config file is looked at again once it has been quiet this long.
@@ -115,15 +119,22 @@ impl Ai {
         }
     }
 
-    /// Puts Isle's hook in its config, pointing at this isled.
-    fn hook(self) -> anyhow::Result<()> {
+    /// Puts Isle's hooks in its config, pointing at this isled, with each step of its sessions if `live`;
+    /// whether that changed them.
+    fn hook(self, live: bool) -> anyhow::Result<bool> {
         let isled = isled_path()?;
         let isled = isled
             .to_str()
             .with_context(|| format!("isled's path {} is not UTF-8", isled.display()))?;
         match self {
-            Ai::Claude => claude::install(&self.config(), &claude::command(isled, "claude")),
-            Ai::Codex => codex::install(&self.config(), isled, &claude::command(isled, "codex")),
+            Ai::Claude => {
+                let command = claude::command(isled, "claude");
+                claude::install(&self.config(), &command, claude::spec(live))
+            }
+            Ai::Codex => {
+                let command = claude::command(isled, "codex");
+                codex::install(&self.config(), isled, &command, live)
+            }
         }
     }
 
@@ -263,6 +274,9 @@ pub struct AgentsService {
     limiter: std::sync::Mutex<Limiter>,
     asks: std::sync::Mutex<Asks>,
     asked: std::sync::atomic::AtomicU64,
+    live: Arc<Live>,
+    /// Held while the AIs' configs are written, one change at a time.
+    configs: tokio::sync::Mutex<()>,
 }
 
 impl AgentsService {
@@ -271,6 +285,26 @@ impl AgentsService {
         self.asks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Gives the AIs already hooked the hooks they should have now: the sessions wanted or not, or an AI
+    /// updated. The ids of those whose hooks changed.
+    async fn refresh(&self) -> Vec<String> {
+        let _turn = self.configs.lock().await;
+        let live = self.live.on();
+        let changed = tokio::task::spawn_blocking(move || {
+            let hooked = Ai::ALL.into_iter().filter(|ai| ai.hooked());
+            hooked
+                .filter(|ai| {
+                    ai.hook(live).unwrap_or_else(|err| {
+                        warn!("could not change {}'s hooks: {err:#}", ai.name());
+                        false
+                    })
+                })
+                .map(|ai| ai.id().to_owned())
+                .collect()
+        });
+        changed.await.unwrap_or_default()
     }
 }
 
@@ -288,19 +322,56 @@ impl AgentsService {
         crate::caller::shell_only(connection, &header).await?;
         let ai = Ai::from_id(provider)
             .ok_or_else(|| fdo::Error::InvalidArgs(format!("no AI called `{provider}`")))?;
-        let done =
-            tokio::task::spawn_blocking(move || if on { ai.hook() } else { ai.unhook().map(drop) })
+        let live = self.live.on();
+        let done = {
+            let _turn = self.configs.lock().await;
+            tokio::task::spawn_blocking(move || if on { ai.hook(live) } else { ai.unhook() })
                 .await
-                .map_err(|err| fdo::Error::Failed(err.to_string()))?;
+                .map_err(|err| fdo::Error::Failed(err.to_string()))?
+        };
         if let Err(err) = self.agents_changed(&emitter).await {
             warn!("could not publish the AI alerts: {err}");
         }
         // The details go to the log; the island says it in a line anyone reads.
-        done.map_err(|err| {
+        done.map(drop).map_err(|err| {
             warn!("could not change {}'s hooks: {err:#}", ai.name());
             fdo::Error::Failed(refusal(ai, &format!("{err:#}")))
         })
     }
+
+    /// Whether the island shows the agents' sessions: only then are they kept, and their hooks put in. The ids
+    /// of the AIs whose hooks changed (Codex has the user look them over). GNOME Shell's only.
+    async fn set_live(
+        &self,
+        on: bool,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> fdo::Result<Vec<String>> {
+        crate::caller::shell_only(connection, &header).await?;
+        self.live.set(on);
+        Ok(self.refresh().await)
+    }
+
+    /// From `isled --agent-hook`: one step of a session, as JSON `{from, signal, agent}`.
+    async fn signal(&self, json: &str) -> fdo::Result<()> {
+        let sent = live::Sent::read(json).map_err(fdo::Error::InvalidArgs)?;
+        self.live.take(sent);
+        Ok(())
+    }
+
+    /// The agents' sessions, as JSON. GNOME Shell's only.
+    async fn sessions(
+        &self,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> fdo::Result<String> {
+        crate::caller::shell_only(connection, &header).await?;
+        Ok(self.live.json())
+    }
+
+    /// To GNOME Shell alone: `Sessions` has something new.
+    #[zbus(signal)]
+    async fn sessions_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     /// From `isled --agent-hook`: JSON `{provider, kind, project, cwd, message, session}`.
     async fn report(
@@ -484,6 +555,19 @@ async fn on_bus(dbus: Option<&fdo::DBusProxy<'_>>, name: &UniqueName<'_>) -> boo
     }
 }
 
+/// Tells GNOME Shell whenever the agents' sessions change.
+pub async fn tell_sessions(iface: InterfaceRef<AgentsService>) {
+    let live = iface.get().await.live.clone();
+    loop {
+        live.next_change().await;
+        if let Some(emitter) = crate::caller::to_shell(iface.signal_emitter()).await
+            && let Err(err) = AgentsService::sessions_changed(&emitter).await
+        {
+            debug!("could not tell of the agents' sessions: {err}");
+        }
+    }
+}
+
 /// Publishes `Agents` again whenever an AI's config file changes (the user, or the AI, edited it).
 pub async fn watch(iface: InterfaceRef<AgentsService>) {
     let mut published = Agents::read();
@@ -604,10 +688,14 @@ async fn watch_configs(
             }
             () = sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
                 due = None;
+                let service = iface.get().await;
+                // Another version may know more of a session's steps, or fewer.
+                if service.live.on() {
+                    service.refresh().await;
+                }
                 let now = Agents::read();
                 if now != *published {
                     *published = now;
-                    let service = iface.get().await;
                     if let Err(err) = service.agents_changed(iface.signal_emitter()).await {
                         warn!("could not publish the AI alerts: {err}");
                     }

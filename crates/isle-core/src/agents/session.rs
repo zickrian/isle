@@ -18,6 +18,8 @@ const MAX_TASKS: usize = 200;
 const MAX_ACCOUNT: usize = 40;
 /// A session with nothing going on goes after this (ms).
 pub const IDLE_FOR: u64 = 30 * 60 * 1000;
+/// One at work but silent this long lost its agent, or word of its end never came (ms).
+pub const SILENT_FOR: u64 = 12 * 60 * 60 * 1000;
 
 /// Which session a signal is about, from its hook.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,17 +184,11 @@ impl Sessions {
         self.list.len() != had
     }
 
-    /// Drops the sessions quiet since `IDLE_FOR` ago; whether any went, and when to look next.
+    /// Drops the sessions quiet for too long; whether any went, and when to look next.
     pub fn sweep(&mut self, now: u64) -> (bool, Option<u64>) {
         let had = self.list.len();
-        self.list
-            .retain(|s| s.phase == Phase::Working || s.seen + IDLE_FOR > now);
-        let next = self
-            .list
-            .iter()
-            .filter(|s| s.phase != Phase::Working)
-            .map(|s| s.seen + IDLE_FOR)
-            .min();
+        self.list.retain(|s| s.goes_at() > now);
+        let next = self.list.iter().map(Session::goes_at).min();
         (self.list.len() != had, next)
     }
 }
@@ -217,6 +213,16 @@ impl Session {
             early: VecDeque::new(),
             seen: now,
         }
+    }
+
+    /// When it goes, if nothing more is heard of it (ms).
+    fn goes_at(&self) -> u64 {
+        self.seen
+            + if self.phase == Phase::Working {
+                SILENT_FOR
+            } else {
+                IDLE_FOR
+            }
     }
 
     fn enter(&mut self, phase: Phase, now: u64) {
@@ -590,13 +596,14 @@ mod tests {
     }
 
     #[test]
-    fn a_quiet_session_goes_and_one_at_work_stays() {
+    fn a_quiet_session_goes_long_before_one_at_work() {
         let mut all = Sessions::default();
         all.apply(&from("quiet", ""), Signal::Started, 0);
         all.apply(&from("busy", ""), Signal::Prompted, 0);
         assert_eq!(all.sweep(IDLE_FOR - 1), (false, Some(IDLE_FOR)));
-        assert_eq!(all.sweep(IDLE_FOR), (true, None));
+        assert_eq!(all.sweep(IDLE_FOR), (true, Some(SILENT_FOR)));
         assert_eq!(all.list()[0].session, "busy");
+        assert!(!all.sweep(SILENT_FOR - 1).0);
         assert!(all.gone("claude", "busy"));
         assert!(!all.gone("claude", "busy"));
     }

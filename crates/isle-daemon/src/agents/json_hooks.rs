@@ -16,14 +16,17 @@ pub fn hooked(path: &Path, spec: &Spec) -> bool {
     hooks::hooked_in(file::read(path).ok().flatten().as_deref(), spec)
 }
 
-/// Adds Isle's hooks (or points them at `command`); a file that is not JSON is never written.
-pub fn install(path: &Path, command: &str, spec: &Spec) -> anyhow::Result<()> {
+/// Adds Isle's hooks (or points them at `command`); whether that changed the file. One that is not JSON is
+/// never written.
+pub fn install(path: &Path, command: &str, spec: &Spec) -> anyhow::Result<bool> {
     let text = file::read(path).with_context(|| format!("could not read {}", path.display()))?;
     let mut settings = parse(path, text.as_deref())?;
-    if add_hooks(&mut settings, command, spec).with_context(|| format!("in {}", path.display()))? {
+    let changed = add_hooks(&mut settings, command, spec)
+        .with_context(|| format!("in {}", path.display()))?;
+    if changed {
         save(path, &settings, text.as_deref())?;
     }
-    Ok(())
+    Ok(changed)
 }
 
 /// Takes Isle's hooks out; whether there were any.

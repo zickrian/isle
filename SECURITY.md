@@ -110,7 +110,11 @@ Codex's own logs on this computer, with no network at all.
   still watch the whole session bus, as it can read your files.) A
   command the island cannot show whole (over more lines, longer than 160
   characters, or with hidden characters) is never asked there: the agent
-  asks in its terminal. **Always** keeps only the rule the agent suggests
+  asks in its terminal. While **Live sessions** is on, each step of a
+  session is passed too, as a short label: a file's name, a command's
+  program or a page's site, never a command's arguments, a file's contents,
+  an address or what a tool returned. isled keeps the sessions in memory
+  only, for GNOME Shell alone, and forgets each as it ends. **Always** keeps only the rule the agent suggests
   for that command or folder, never a change of its permission mode. Turning
   the switch off, or uninstalling Isle, removes Isle's entries and leaves
   the rest of the file as it is.
