@@ -3,7 +3,9 @@
 
 /** What the island says of the agents' sessions, as isled's `Sessions` gives them. */
 
-export const PROVIDERS = {claude: 'Claude Code', codex: 'Codex', grok: 'Grok'};
+export const PROVIDERS = {claude: 'Claude Code', codex: 'Codex', grok: 'Grok', opencode: 'OpenCode'};
+/** An agent's name, also of one only a newer isled knows: GNOME Shell keeps the extension it started with. */
+export const appName = provider => PROVIDERS[provider] ?? 'An agent';
 /** One that is over stays on the closed island this long (ms) at most. */
 export const DONE_FOR = 5 * 60 * 1000;
 
@@ -104,7 +106,7 @@ export function said({provider, account, count, marks}, plan = null) {
     const {state} = marks[0];
     const alike = marks.length === count ? marks.filter(mark => mark.state === state).length : null;
     const does = {waiting: 'waiting for you', working: 'working', failed: 'stopped by an error', done: 'finished'}[state];
-    return [`${PROVIDERS[provider] ?? 'An agent'}${account ? ` (${account})` : ''}`, count === 1 ? '1 session' : `${count} sessions`,
+    return [`${appName(provider)}${account ? ` (${account})` : ''}`, count === 1 ? '1 session' : `${count} sessions`,
         alike === null || alike < count ? `${alike ?? 'the first'} ${does}` : does,
         plan && `${Math.round(plan.share * 100)}% of the plan used`].filter(Boolean).join(', ');
 }

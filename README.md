@@ -381,7 +381,7 @@ there.
 ```
 
 (or `./uninstall.sh` from the release package or the source folder). It removes the extension, the programs, the service,
-the font, the speech models and Isle's caches, takes Isle's hooks out of Claude Code's and Codex's settings, and lifts a
+the font, the speech models and Isle's caches, takes Isle's hooks out of Claude Code, Codex and OpenCode, and lifts a
 battery charge limit Isle set. Your reminders, events, clipboard history, shelf and timer settings stay in
 `~/.local/share/isle` until you delete them.
 

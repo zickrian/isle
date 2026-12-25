@@ -55,7 +55,7 @@ pub fn asks(payload: &Value) -> bool {
 pub fn request(ai: &str, payload: &Value, pids: impl FnOnce() -> Vec<u32>) -> Option<Request> {
     let text = |key: &str| payload[key].as_str().unwrap_or_default();
     // A question or a plan is no permission (see ask.rs).
-    if !matches!(ai, "claude" | "codex" | "grok") || asks_itself(text("tool_name")) {
+    if !super::PROVIDERS.contains(&ai) || asks_itself(text("tool_name")) {
         return None;
     }
     let input = &payload["tool_input"];
@@ -140,7 +140,7 @@ pub fn decision(ai: &str, answer: &str, payload: &Value) -> Option<String> {
 /// What the hook of `ai` tells the island of `payload`, if anything.
 pub fn event_of(ai: Option<&str>, payload: &Value, pids: impl Fn() -> Vec<u32>) -> Option<Event> {
     match ai {
-        Some("claude" | "grok") => from_named(ai.unwrap_or("claude"), payload, &pids),
+        Some("claude" | "grok" | "opencode") => from_named(ai.unwrap_or("claude"), payload, &pids),
         Some("codex") => from_codex(payload, &pids).or_else(|| from_codex_hook(payload, &pids)),
         _ => None,
     }
@@ -243,6 +243,8 @@ pub fn ai_of(named: Option<&str>, parents: &[String]) -> Option<&'static str> {
         Some("claude") => Some("claude"),
         Some("codex") => Some("codex"),
         Some("grok") => Some("grok"),
+        // Its plugin says what Claude Code's hooks would.
+        Some("opencode") => Some("opencode"),
         _ => None,
     }
 }

@@ -7,7 +7,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {AgentMark, agentLogo} from '../agentMarks.js';
-import {PROVIDERS, doing, helpers, keyOf, lasted, progress, share, sorted} from '../agentRules.js';
+import {appName, doing, helpers, keyOf, lasted, progress, share, sorted} from '../agentRules.js';
 import {VERTICAL} from '../compat.js';
 import {label} from '../widgets.js';
 import {Page} from './page.js';
@@ -170,7 +170,7 @@ export const AgentsPage = GObject.registerClass({
                 this._list.insert_child_at_index(row, at);
             row.checked = id === picked;
             row._mark.draw(session.state, session.state === 'working' ? share(session) : null);
-            row._name.text = session.project || PROVIDERS[session.provider];
+            row._name.text = session.project || appName(session.provider);
             row.accessible_name = [row._name.text, this._agentName(session), doing(session), progress(session)].filter(Boolean).join(', ');
         });
         for (const row of rows.values())
@@ -196,7 +196,7 @@ export const AgentsPage = GObject.registerClass({
     }
 
     _agentName({provider, account}) {
-        return account ? `${PROVIDERS[provider]} · ${account}` : PROVIDERS[provider];
+        return account ? `${appName(provider)} · ${account}` : appName(provider);
     }
 
     _drawHead(session) {
@@ -204,11 +204,11 @@ export const AgentsPage = GObject.registerClass({
             this._logo._provider = session.provider;
             this._logo.child = agentLogo(session.provider, 16);
         }
-        this._title.text = session.project || PROVIDERS[session.provider];
+        this._title.text = session.project || appName(session.provider);
         this._agent.text = this._agentName(session);
         this._open.visible = Boolean(this._windowOf(session));
         this._answer.visible = this._answerable.has(keyOf(session));
-        this._answer.accessible_name = `Answer ${session.project || PROVIDERS[session.provider]}`;
+        this._answer.accessible_name = `Answer ${session.project || appName(session.provider)}`;
         this._open.accessible_name = `Open ${this._title.text}`;
         const part = share(session);
         this._bar.visible = part !== null;

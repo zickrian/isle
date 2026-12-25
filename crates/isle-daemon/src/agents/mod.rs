@@ -8,6 +8,7 @@ mod file;
 pub mod hook;
 mod json_hooks;
 mod live;
+mod opencode;
 mod version;
 
 use std::path::{Path, PathBuf};
@@ -42,16 +43,18 @@ use isle_core::agents::{Limiter, cut, signal};
 pub enum Ai {
     Claude,
     Codex,
+    Opencode,
 }
 
 impl Ai {
-    const ALL: [Ai; 2] = [Ai::Claude, Ai::Codex];
+    const ALL: [Ai; 3] = [Ai::Claude, Ai::Codex, Ai::Opencode];
 
     /// As Settings and the hooks name it.
     fn id(self) -> &'static str {
         match self {
             Ai::Claude => "claude",
             Ai::Codex => "codex",
+            Ai::Opencode => "opencode",
         }
     }
 
@@ -65,14 +68,16 @@ impl Ai {
         match self {
             Ai::Claude => "Claude Code",
             Ai::Codex => "Codex",
+            Ai::Opencode => "OpenCode",
         }
     }
 
-    /// The config file its hooks go in.
+    /// The config file its hooks go in, or the plugin they are.
     fn config(self) -> PathBuf {
         match self {
             Ai::Claude => claude::settings_path(),
             Ai::Codex => codex::config_path(),
+            Ai::Opencode => opencode::plugin_path(),
         }
     }
 
@@ -91,6 +96,7 @@ impl Ai {
         let files = match self {
             Ai::Claude => vec![self.config()],
             Ai::Codex => vec![self.config(), codex::hooks_path()],
+            Ai::Opencode => vec![self.config(), opencode::package_path()],
         };
         files
             .iter()
@@ -110,6 +116,7 @@ impl Ai {
         match self {
             Ai::Claude => Provider::Claude.program().is_some(),
             Ai::Codex => Provider::Codex.program().is_some(),
+            Ai::Opencode => opencode::found(),
         }
     }
 
@@ -118,6 +125,7 @@ impl Ai {
         match self {
             Ai::Claude => claude::hooked(&self.config()),
             Ai::Codex => codex::hooked(&self.config()),
+            Ai::Opencode => opencode::hooked(&self.config()),
         }
     }
 
@@ -125,7 +133,7 @@ impl Ai {
     fn others(self) -> Vec<PathBuf> {
         match self {
             Ai::Claude => claude::other_settings(),
-            Ai::Codex => Vec::new(),
+            Ai::Codex | Ai::Opencode => Vec::new(),
         }
     }
 
@@ -153,6 +161,9 @@ impl Ai {
                 let command = claude::command(isled, "codex");
                 codex::install(&self.config(), isled, &command, live)
             }
+            Ai::Opencode => {
+                opencode::install(&self.config(), &opencode::package_path(), isled, live)
+            }
         }
     }
 
@@ -166,6 +177,7 @@ impl Ai {
                 done.into_iter().try_fold(false, |any, one| Ok(any | one?))
             }
             Ai::Codex => codex::remove(&self.config()),
+            Ai::Opencode => opencode::remove(&self.config()),
         }
     }
 }
@@ -189,14 +201,21 @@ struct Status {
     edited_ms: u64,
 }
 
-/// Both AIs' status, for the `Agents` property.
+/// Each AI's status, for the `Agents` property.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 struct Agents {
     claude: Status,
     codex: Status,
+    opencode: Status,
 }
 
 impl Agents {
+    /// `read`, off the threads that serve the bus: an AI may be asked its version.
+    async fn now() -> Self {
+        let read = tokio::task::spawn_blocking(Self::read).await;
+        read.unwrap_or_default()
+    }
+
     /// Read from disk each time, so a hook added or removed by hand shows.
     fn read() -> Self {
         let status = |ai: Ai| Status {
@@ -207,6 +226,7 @@ impl Agents {
         Self {
             claude: status(Ai::Claude),
             codex: status(Ai::Codex),
+            opencode: status(Ai::Opencode),
         }
     }
 }
@@ -605,8 +625,8 @@ impl AgentsService {
 
     /// JSON `{claude: {found, hooked}, codex: {found, hooked}}`, read afresh.
     #[zbus(property)]
-    fn agents(&self) -> String {
-        serde_json::to_string(&Agents::read()).unwrap_or_default()
+    async fn agents(&self) -> String {
+        serde_json::to_string(&Agents::now().await).unwrap_or_default()
     }
 
     /// To GNOME Shell alone: an AI needs the user or finished, the checked event as JSON.
@@ -629,7 +649,7 @@ pub async fn tell_sessions(iface: InterfaceRef<AgentsService>) {
 
 /// Publishes `Agents` again whenever an AI's config file changes (the user, or the AI, edited it).
 pub async fn watch(iface: InterfaceRef<AgentsService>) {
-    let mut published = Agents::read();
+    let mut published = Agents::now().await;
     loop {
         if let Err(err) = watch_configs(&iface, &mut published).await {
             debug!("stopped watching the AIs' configs: {err}");
@@ -655,7 +675,7 @@ async fn watch_configs(
     let files: Vec<PathBuf> = Ai::ALL
         .into_iter()
         .map(Ai::config)
-        .chain([codex::hooks_path()])
+        .chain([codex::hooks_path(), opencode::package_path()])
         .chain(claude::other_settings())
         .collect();
     // Also where their programs land when installed (npm, nvm, volta, bun…), so a new one is found at once.
@@ -747,6 +767,7 @@ async fn watch_configs(
     let programs = [
         std::ffi::OsStr::new("claude"),
         std::ffi::OsStr::new("codex"),
+        std::ffi::OsStr::new("opencode"),
     ];
     let names: Vec<&std::ffi::OsStr> = files
         .iter()
@@ -783,7 +804,7 @@ async fn watch_configs(
                 if service.live.on() || service.unhooked().await {
                     service.refresh().await;
                 }
-                let now = Agents::read();
+                let now = Agents::now().await;
                 if now != *published {
                     *published = now;
                     if let Err(err) = service.agents_changed(iface.signal_emitter()).await {
@@ -870,11 +891,11 @@ mod tests {
                 hooked: false,
                 edited_ms: 42,
             },
-            codex: Status::default(),
+            ..Agents::default()
         };
         assert_eq!(
             serde_json::to_string(&agents).unwrap(),
-            r#"{"claude":{"found":true,"hooked":false,"edited_ms":42},"codex":{"found":false,"hooked":false,"edited_ms":0}}"#
+            r#"{"claude":{"found":true,"hooked":false,"edited_ms":42},"codex":{"found":false,"hooked":false,"edited_ms":0},"opencode":{"found":false,"hooked":false,"edited_ms":0}}"#
         );
     }
 }

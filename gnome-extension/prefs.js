@@ -439,10 +439,9 @@ export default class IslePreferences extends ExtensionPreferences {
                     agentGroup.add(cards);
                 }
             }
-            if (agents.some(({provider}) => provider === 'claude')) {
+            if (agents.some(({provider}) => provider !== 'codex')) {
                 const questions = switchRow(settings, 'agent-questions', 'Questions and plans',
-                    'Answer Claude Code’s questions and approve its plans from the island');
-                settings.bind('agent-alerts-claude', questions, 'visible', Gio.SettingsBindFlags.GET);
+                    'Answer what Claude Code and OpenCode ask, and approve Claude Code’s plans, from the island');
                 agentGroup.add(questions);
             }
             const live = switchRow(settings, 'agent-sessions', 'Live sessions',
@@ -1055,6 +1054,7 @@ function agentsFound() {
     return [
         {provider: 'claude', title: 'Claude Code', subtitle: 'Allow, deny or always allow, and when it is done'},
         {provider: 'codex', title: 'Codex', subtitle: 'Allow or deny, and when it is done · in Codex, type /hooks once and allow Isle'},
+        {provider: 'opencode', title: 'OpenCode', subtitle: 'Allow or deny, and when it is done · from its next start'},
     ].filter(({provider}) => agents[provider]?.found).map(agent => ({...agent, hooked: Boolean(agents[agent.provider].hooked)}));
 }
 

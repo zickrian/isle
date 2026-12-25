@@ -58,10 +58,10 @@ Usage: isled [--version | --doctor | --report | --unhook-all | --help]
   --version     print the version
   --doctor      check the service, speech recognition, each AI's install and sign-in, and its alerts
   --report      everything a bug report needs: versions, the doctor's check and recent logs
-  --unhook-all  take Isle's alert hooks out of Claude Code's and Codex's settings
+  --unhook-all  take Isle's alert hooks out of Claude Code, Codex and OpenCode
   --help        print this
 
-Claude Code and Codex run `isled --agent-hook claude|codex` themselves, once their alerts are on.";
+Claude Code, Codex and OpenCode run `isled --agent-hook claude|codex|opencode` themselves, once their alerts are on.";
 
 /// glibc keeps freed memory to use again, so one big picture or download held isled's memory up for
 /// good: big blocks go back to the system once freed, and one pool serves both threads.

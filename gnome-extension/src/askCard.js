@@ -9,7 +9,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {agentLogo} from './agentMarks.js';
-import {PROVIDERS} from './agentRules.js';
+import {appName} from './agentRules.js';
 import * as Rules from './askRules.js';
 import {VERTICAL, px} from './compat.js';
 import {label, pillButton, wrapLines} from './widgets.js';
@@ -102,7 +102,7 @@ class AskCard extends St.BoxLayout {
         const {provider, account, project, helper} = this._question;
         const head = new St.BoxLayout({style_class: 'isle-ask-head'});
         head.add_child(agentLogo(provider, 16));
-        head.add_child(label(project || PROVIDERS[provider], 'isle-ask-project'));
+        head.add_child(label(project || appName(provider), 'isle-ask-project'));
         head.add_child(label([helper && `${helper} (subagent)`, does, account && `· ${account}`].filter(Boolean).join(' '), 'isle-ask-note', {x_expand: true}));
         const right = label(note, 'isle-ask-note', {visible: Boolean(note)});
         head.add_child(right);

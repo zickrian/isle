@@ -208,7 +208,7 @@ const DEFAULT_PAGE_ORDER = ['call', 'notifications', 'music', 'focus'];
 /** With Home on, only these come before it as the island opens. */
 const URGENT_PAGES = ['call', 'notifications'];
 /** The AI agents Isle can hear from (see `Agents1` in the daemon). */
-const AGENT_PROVIDERS = ['claude', 'codex'];
+const AGENT_PROVIDERS = ['claude', 'codex', 'opencode'];
 
 /** Whether `alert` waits on screen while no one is there, its time counted once they are back: a reminder,
  * or a notification, as GNOME's banner does. */

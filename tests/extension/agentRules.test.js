@@ -2,6 +2,7 @@
 // Copyright (C) 2026 zickrian
 
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 
 import * as Agents from '../../gnome-extension/src/agentRules.js';
@@ -101,4 +102,12 @@ test('the ring is the plan limit nearest to running out', () => {
 
 test('time is short', () => {
     assert.deepEqual([-5, 42000, 125000, 7300000].map(Agents.lasted), ['0s', '42s', '2m', '2h']);
+});
+
+test('every agent isled tells of has a name, and one it does not know yet too', async () => {
+    const source = await readFile(new URL('../../crates/isle-core/src/agents/mod.rs', import.meta.url), 'utf8');
+    const known = JSON.parse(source.match(/pub const PROVIDERS: \[&str; \d+\] = (\[[^\]]+\]);/)[1]);
+    assert.deepEqual(known, Object.keys(Agents.PROVIDERS));
+    assert.ok(known.every(provider => Agents.appName(provider) !== Agents.appName('newer')));
+    assert.equal(Agents.appName('newer'), 'An agent');
 });

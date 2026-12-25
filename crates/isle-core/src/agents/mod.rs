@@ -37,7 +37,7 @@ pub const MAX_TOOL: usize = 60;
 
 pub const KINDS: [&str; 3] = ["permission", "waiting", "done"];
 /// The AIs whose hooks Isle puts in; Grok has none of its own: it runs Claude's, and the hook says so.
-pub const PROVIDERS: [&str; 3] = ["claude", "codex", "grok"];
+pub const PROVIDERS: [&str; 4] = ["claude", "codex", "grok", "opencode"];
 
 /// What an AI hook reports, and the island shows.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -176,7 +176,9 @@ pub fn hides(c: char) -> bool {
 /// `error` logged.
 pub fn refusal(name: &str, error: &str) -> String {
     let said = |words: &[&str]| words.iter().any(|word| error.contains(word));
-    if said(&["already sends its notifications"]) {
+    if said(&["has not set itself up yet"]) {
+        format!("Open {name} once, and Isle connects to it.")
+    } else if said(&["already sends its notifications"]) {
         format!("{name} already sends its alerts to another app.")
     } else if said(&[
         "not valid JSON",

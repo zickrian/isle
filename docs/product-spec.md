@@ -1349,14 +1349,15 @@ computer slept through is dropped once the event has started (the one at the
 start a minute after it). Between alarms the wait sleeps (naps of at most 30
 seconds, so a computer waking from sleep is caught); nothing polls.
 
-**AI agents.** Claude Code and Codex are connected as soon as Isle finds
+**AI agents.** Claude Code, Codex and OpenCode 1 (GNOME) are connected as soon as Isle finds
 them (installed later too), once announced by an alert; Settings → AI Usage
 → AI Agents turns each off. Connecting adds Isle's hooks to the agent's own
 settings: `PermissionRequest` (timeout 600 s), `Notification` and `Stop` in
 Claude Code's `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`, as
 isled's service sees it), and in each `~/.claude-<name>` Claude Code was
 run with, a file they share only once; `PermissionRequest` and `Stop` in Codex's
-`~/.codex/hooks.json` (an older Codex: `notify` in its `config.toml`). The
+`~/.codex/hooks.json` (an older Codex: `notify` in its `config.toml`); for OpenCode, a plugin of Isle's own,
+`~/.config/opencode/plugins/isle.js`, with the same alerts, cards, questions and sessions and no Always. The
 user's own hooks, keys, comments and order are kept; turning the switch
 off, or uninstalling, takes out Isle's entries only. Codex permission cards, under Codex's switch (on by default,
 #151): off, what Codex asks goes straight back to it, one waiting too, and it asks or approves by itself; its alert

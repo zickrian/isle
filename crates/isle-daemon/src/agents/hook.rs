@@ -34,6 +34,7 @@ pub async fn run(args: &[String]) {
     let rest = args.get(1..).unwrap_or_default();
     let payload = payload::payload_of(ai, rest, || payload::read_payload(std::io::stdin()));
     let Some(payload) = payload else { return };
+    let at = told_at(ai, &payload, at);
     if let Some(step) = step(ai.unwrap_or_default(), &payload, at) {
         let _ = tokio::time::timeout(STEP_WITHIN, tell("Signal", &step)).await;
     }
@@ -55,6 +56,13 @@ pub async fn run(args: &[String]) {
     }
 }
 
+/// When this happened: OpenCode's plugin says, as it runs a hook for each step and knows their order; never later
+/// than `now`, but for the steps of one instant.
+fn told_at(ai: Option<&str>, payload: &Value, now: u64) -> u64 {
+    let told = payload["at"].as_u64().filter(|_| ai == Some("opencode"));
+    told.map_or(now, |at| at.min(now + 1000))
+}
+
 /// Which of the user's accounts this agent runs on: Claude Code tells its hooks its folder.
 fn account(ai: &str) -> String {
     if ai != "claude" {
@@ -69,7 +77,10 @@ fn account(ai: &str) -> String {
 fn origin(ai: &str, payload: &Value, at: u64) -> Option<Origin> {
     let text = |field: &str| payload[field].as_str().unwrap_or_default().to_owned();
     // Where the session started, which it may have left since.
-    let folder = std::env::var("CLAUDE_PROJECT_DIR").unwrap_or_else(|_| text("cwd"));
+    let started = std::env::var("CLAUDE_PROJECT_DIR").ok();
+    let folder = started
+        .filter(|_| ai != "opencode")
+        .unwrap_or_else(|| text("cwd"));
     let project = Path::new(&folder).file_name();
     let from = Origin {
         provider: ai.to_owned(),
@@ -98,9 +109,9 @@ fn step(ai: &str, payload: &Value, at: u64) -> Option<Sent> {
     })
 }
 
-/// The question or plan in `payload`, if the island can show it whole. Claude Code alone takes its answer from a hook.
+/// The question or plan in `payload`, if the island can show it whole. Codex takes no answer from a hook.
 fn question(ai: &str, payload: &Value, at: u64) -> Option<Asked> {
-    if ai != "claude" {
+    if !matches!(ai, "claude" | "opencode") {
         return None;
     }
     Ask::read(payload)?;
@@ -324,5 +335,15 @@ mod tests {
         // Where the hook runs: so its window is told from others that name the project.
         assert_eq!(done.pids, ancestors());
         assert_eq!(done.project, "site");
+    }
+
+    #[test]
+    fn opencode_alone_says_when_a_step_was() {
+        let payload = serde_json::json!({"at": 500});
+        assert_eq!(told_at(Some("opencode"), &payload, 900), 500);
+        assert_eq!(told_at(Some("claude"), &payload, 900), 900);
+        let ahead = serde_json::json!({"at": u64::MAX});
+        assert_eq!(told_at(Some("opencode"), &ahead, 900), 1900);
+        assert_eq!(told_at(Some("opencode"), &Value::Null, 900), 900);
     }
 }

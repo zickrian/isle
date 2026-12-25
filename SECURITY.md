@@ -98,13 +98,16 @@ Codex's own logs on this computer, with no network at all.
 - Meeting links: read from the event in your desktop calendars (Evolution
   Data Server) on this computer, and opened in your browser only when you
   click Join.
-- AI agents: for each of Claude Code and Codex it finds (unless turned off
+- AI agents: for each of Claude Code, Codex and OpenCode it finds (unless turned off
   in Settings), Isle adds its hooks to `~/.claude/settings.json` or
   `~/.codex/hooks.json`, keeping a copy of the file as it was
   (`*.isle-backup`) the first time. Folders of yours named
   `~/.claude-<name>` that Claude Code itself was run with
   (`CLAUDE_CONFIG_DIR`) get the same hooks in their `settings.json`, and
-  their name says whose session it is. The hook runs `isled --agent-hook`,
+  their name says whose session it is. OpenCode has no hooks: Isle puts a
+  plugin of its own in `~/.config/opencode/plugins/isle.js`, which runs
+  inside OpenCode, only starts the same command, and hands OpenCode your
+  answer for the very request it was asked about. The hook runs `isled --agent-hook`,
   which passes what the agent asks (the project's folder name, the tool and
   its command or file) or its last message to the island over the session
   bus, and for a permission waits for your answer and prints it for the
@@ -118,7 +121,7 @@ Codex's own logs on this computer, with no network at all.
   number and compare them. **Allow** takes a press only once you have seen
   them to the end; a change too long, or with hidden characters, is asked
   by its file's name alone. While **Questions and plans** is on, Claude
-  Code's questions and its plans are passed too, whole or not at all, and
+  Code's and OpenCode's questions and Claude Code's plans are passed too, whole or not at all, and
   your answer goes back the same way. A plan is approved only by you, once
   read to its end, and approving it never lets edits through unasked.
   While **Live sessions** is on, each step of a

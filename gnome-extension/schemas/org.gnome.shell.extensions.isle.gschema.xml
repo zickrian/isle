@@ -484,6 +484,11 @@
       <summary>Answer Codex from the island</summary>
       <description>When on, Isle adds hooks to Codex's hooks.json so it hears when Codex needs you or is done; off removes them.</description>
     </key>
+    <key name="agent-alerts-opencode" type="b">
+      <default>true</default>
+      <summary>Answer OpenCode from the island</summary>
+      <description>When on, Isle adds a plugin of its own to OpenCode so it hears when OpenCode needs you or is done; off removes it.</description>
+    </key>
     <key name="agent-asks-codex" type="b">
       <default>true</default>
       <summary>Codex's permission cards on the island</summary>
@@ -497,7 +502,7 @@
     <key name="agent-questions" type="b">
       <default>true</default>
       <summary>Answer the AI agents' questions and plans from the island</summary>
-      <description>Claude Code's questions and plans come to the island as well as its terminal; the first answer counts.</description>
+      <description>Claude Code's questions and plans, and OpenCode's questions, come to the island as well as its terminal; the first answer counts.</description>
     </key>
     <key name="agent-marks" type="s">
       <choices>

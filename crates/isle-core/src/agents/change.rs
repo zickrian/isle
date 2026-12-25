@@ -49,12 +49,14 @@ pub enum Found {
     Unread,
 }
 
-/// What Claude Code's `Edit` or `Write`, given `input`, would change; `at` looks at a path. `None` when it cannot be
+/// What Claude Code's `Edit` or `Write`, given `input`, would change, or the `diff` OpenCode sends of an edit; `at` looks
+/// at a path. `None` when it cannot be
 /// shown whole, or for another tool.
 pub fn of(tool: &str, input: &Value, at: impl FnOnce(&Path) -> Found) -> Option<Change> {
     let text = |key: &str| input[key].as_str();
     let path = Path::new(text("file_path")?);
     match tool {
+        "Edit" if input["diff"].is_string() => from_diff(text("diff")?),
         "Edit" => {
             let (old, new) = (text("old_string")?, text("new_string")?);
             let every = input["replace_all"] == true;
@@ -147,6 +149,50 @@ fn change(old: Option<&str>, new: &str, first: Option<usize>) -> Option<Change> 
             })
             .collect(),
     })
+}
+
+/// A unified diff of one file with one block of changes, whole: every line its header counts is there and no other.
+fn from_diff(diff: &str) -> Option<Change> {
+    let at = diff.find("@@ ")?;
+    let (head, block) = diff[at..].split_once('\n')?;
+    let named = |mark| diff[..at].lines().filter(|l| l.starts_with(mark)).count();
+    if named("--- ") > 1 || named("+++ ") > 1 {
+        return None;
+    }
+    let mut ranges = head.strip_prefix("@@ -")?.split(" @@").next()?.split(" +");
+    let range = |text: &str| {
+        let (from, count) = text.split_once(',').unwrap_or((text, "1"));
+        Some((from.parse::<usize>().ok()?, count.parse::<usize>().ok()?))
+    };
+    let (_, before) = range(ranges.next()?)?;
+    let (from, after) = range(ranges.next()?)?;
+    let mut lines = Vec::new();
+    for line in block.strip_suffix('\n').unwrap_or(block).split('\n') {
+        let kind = match line.as_bytes().first() {
+            Some(b' ') => Kind::Same,
+            Some(b'-') => Kind::Removed,
+            Some(b'+') => Kind::Added,
+            // "\ No newline at end of file", or an empty line whose space was trimmed.
+            Some(b'\\') => continue,
+            None => Kind::Same,
+            _ => return None,
+        };
+        lines.push(Line {
+            kind,
+            text: line.get(1..).unwrap_or_default().to_owned(),
+        });
+    }
+    let count = |but| lines.iter().filter(|line| line.kind != but).count();
+    let whole = count(Kind::Added) == before && count(Kind::Removed) == after;
+    whole
+        .then_some(Change {
+            from: Some(from.max(1)),
+            lines,
+            added: 0,
+            removed: 0,
+            every: false,
+        })?
+        .checked()
 }
 
 /// The number of the line where `part` starts in `file`; `None` unless it is there exactly once.
@@ -327,5 +373,41 @@ mod tests {
             sent(vec![line(Kind::Added, "a"); MAX_LINES + 1]).checked(),
             None
         );
+    }
+
+    #[test]
+    fn a_diff_shows_whole_or_not_at_all() {
+        let of = |diff: &str| {
+            let input = json!({"file_path": "/p/a.txt", "diff": diff});
+            super::of("Edit", &input, |_| Found::Unread)
+        };
+        let head = "Index: /p/a.txt\n=====\n--- /p/a.txt\n+++ /p/a.txt\n";
+        let one = of(&format!(
+            "{head}@@ -3,3 +3,4 @@\n one\n-two\n+2\n+2b\n three\n"
+        ))
+        .unwrap();
+        assert_eq!((one.from, one.added, one.removed), (Some(3), 2, 1));
+        assert_eq!(one.lines.len(), 5);
+        assert_eq!(one.lines[1].text, "two");
+        let new = of(&format!(
+            "{head}@@ -0,0 +1,2 @@\n+one\n+two\n\\ No newline at end of file\n"
+        ))
+        .unwrap();
+        assert_eq!((new.from, new.added), (Some(1), 2));
+        for wrong in [
+            // A second block, or a second file, would go unseen.
+            format!("{head}@@ -1,1 +1,1 @@\n-a\n+b\n@@ -9,1 +9,1 @@\n-c\n+d\n"),
+            format!("{head}{head}@@ -1,1 +1,1 @@\n-a\n+b\n"),
+            // Lines missing, or more than it says.
+            format!("{head}@@ -1,3 +1,3 @@\n-a\n+b\n"),
+            format!("{head}@@ -1,1 +1,1 @@\n-a\n+b\n+c\n"),
+            // What hides or reorders text.
+            format!("{head}@@ -1,1 +1,1 @@\n-a\n+b\u{202e}\n"),
+            format!("{head}@@ -1,1 +1,1 @@\n a\n"),
+            format!("{head}@@ nonsense"),
+            String::new(),
+        ] {
+            assert!(of(&wrong).is_none(), "{wrong}");
+        }
     }
 }
