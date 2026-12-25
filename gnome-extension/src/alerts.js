@@ -610,7 +610,7 @@ export function agentAsks(request, look, answer) {
         title: `${request.project || AGENT_APPS[request.provider]} needs permission`,
         // An edit asked here had a change that could not be shown whole: Allow would be blind to it.
         subtitle: /^(Edit|Write)$/.test(request.tool) ? 'Its change can’t be shown here: see the terminal'
-            : request.project ? AGENT_APPS[request.provider] : '',
+            : request.project || request.account ? [AGENT_APPS[request.provider], request.account].filter(Boolean).join(' · ') : '',
         code: toolLine(request.tool, request.input),
         tone: 'warn',
         // Read as it is drawn: the theme may change while it shows.

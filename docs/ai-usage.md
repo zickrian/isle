@@ -24,6 +24,8 @@ On Windows, Isle shows Claude, ChatGPT and Antigravity.
 - **When it asks.** Opening the Usage page asks sooner, at most every two minutes (Antigravity as above). Nothing is
   asked on its own while the screen is locked, and nothing at all with AI usage turned off. Offline, as at login before
   the network is up, Isle tries Claude again within a minute; when its server fails it waits longer each time.
+- **Several Claude accounts** (GNOME). Claude Code run with a folder of its own (`CLAUDE_CONFIG_DIR=~/.claude-work claude`) keeps
+  another sign-in there. Isle shows each account's limits apart, "Claude · work"; two folders of one account show once.
 - **Sign-ins.** Isle never signs in or refreshes a sign-in itself.
 - **ChatGPT offline.** When ChatGPT can't be asked (offline, or Codex's sign-in ran out), its numbers come from Codex's
   own logs, as of your last use of Codex.
@@ -47,6 +49,10 @@ where it suggests a rule. It also says when an agent is done.
 - `~/.claude/settings.json`: PermissionRequest, Notification and Stop;
 - `~/.codex/hooks.json`: PermissionRequest and Stop. Codex asks once, at its next start, whether to trust them (or trust
   them in `/hooks`). A Codex older than 0.124 gets `notify` in its `config.toml` instead, for done alerts only.
+
+**Several accounts.** Each folder named `~/.claude-<name>` that Claude Code was run with (`CLAUDE_CONFIG_DIR`) is connected
+too (GNOME), once where they share a `settings.json`. Its sessions, questions and alerts say its name, and the ring round the logo is
+that account's plan. Take Isle's hooks out of one by hand and they stay out until Isle's service starts again; the switch in Settings is for all.
 
 **Live sessions.** Isle also follows what each session is doing: its steps, subagents and tasks. This adds hooks that run
 beside the agent, which never waits for them, in Claude Code 2.1.335 or later and Codex 0.177 or later; an older one, or

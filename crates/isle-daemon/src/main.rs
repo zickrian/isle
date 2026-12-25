@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
+mod accounts;
 mod agents;
 mod app_usage;
 mod assistant;

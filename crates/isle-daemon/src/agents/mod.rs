@@ -121,9 +121,17 @@ impl Ai {
         }
     }
 
-    /// Puts Isle's hooks in its config, pointing at this isled, with each step of its sessions if `live`;
-    /// whether that changed them.
-    fn hook(self, live: bool) -> anyhow::Result<bool> {
+    /// The configs of the user's other accounts.
+    fn others(self) -> Vec<PathBuf> {
+        match self {
+            Ai::Claude => claude::other_settings(),
+            Ai::Codex => Vec::new(),
+        }
+    }
+
+    /// Puts Isle's hooks in its config, pointing at this isled, with each step of its sessions if `live`, and in
+    /// those of `others`; whether that changed them. One of those that can't be written is only logged.
+    fn hook(self, live: bool, others: &[PathBuf]) -> anyhow::Result<bool> {
         let isled = isled_path()?;
         let isled = isled
             .to_str()
@@ -131,7 +139,15 @@ impl Ai {
         match self {
             Ai::Claude => {
                 let command = claude::command(isled, "claude");
-                claude::install(&self.config(), &command, claude::spec(live))
+                let spec = claude::spec(live);
+                let mut changed = claude::install(&self.config(), &command, spec)?;
+                for path in others {
+                    changed |= claude::install(path, &command, spec).unwrap_or_else(|err| {
+                        warn!("could not add the hooks of another account: {err:#}");
+                        false
+                    });
+                }
+                Ok(changed)
             }
             Ai::Codex => {
                 let command = claude::command(isled, "codex");
@@ -143,7 +159,12 @@ impl Ai {
     /// Whether there was a hook to take out.
     fn unhook(self) -> anyhow::Result<bool> {
         match self {
-            Ai::Claude => claude::remove(&self.config()),
+            Ai::Claude => {
+                // Each on its own: one that can't be read keeps no other from being cleaned.
+                let files = std::iter::once(self.config()).chain(self.others());
+                let done: Vec<_> = files.map(|path| claude::remove(&path)).collect();
+                done.into_iter().try_fold(false, |any, one| Ok(any | one?))
+            }
             Ai::Codex => codex::remove(&self.config()),
         }
     }
@@ -229,8 +250,9 @@ pub struct AgentsService {
     limiter: std::sync::Mutex<Limiter>,
     asks: std::sync::Mutex<Asks>,
     live: Arc<Live>,
-    /// Held while the AIs' configs are written, one change at a time.
-    configs: tokio::sync::Mutex<()>,
+    /// Held while the AIs' configs are written, one change at a time: the other accounts' given hooks so far, so one
+    /// the user takes them out of by hand is let be.
+    configs: tokio::sync::Mutex<Vec<PathBuf>>,
 }
 
 impl AgentsService {
@@ -298,24 +320,44 @@ impl AgentsService {
         Ok(answer)
     }
 
+    /// Whether another account was found since the last `refresh`.
+    async fn unhooked(&self) -> bool {
+        let given = self.configs.lock().await;
+        claude::other_settings()
+            .iter()
+            .any(|path| !given.contains(path))
+    }
+
     /// Gives the AIs already hooked the hooks they should have now: the sessions wanted or not, or an AI
     /// updated. The ids of those whose hooks changed.
     async fn refresh(&self) -> Vec<String> {
-        let _turn = self.configs.lock().await;
+        let mut given = self.configs.lock().await;
         let live = self.live.on();
+        let before = given.clone();
         let changed = tokio::task::spawn_blocking(move || {
+            let mut after = Vec::new();
             let hooked = Ai::ALL.into_iter().filter(|ai| ai.hooked());
-            hooked
+            let changed = hooked
                 .filter(|ai| {
-                    ai.hook(live).unwrap_or_else(|err| {
+                    let mut others = ai.others();
+                    others.retain(|path| !before.contains(path) || claude::hooked(path));
+                    after.extend(others.iter().cloned());
+                    ai.hook(live, &others).unwrap_or_else(|err| {
                         warn!("could not change {}'s hooks: {err:#}", ai.name());
                         false
                     })
                 })
                 .map(|ai| ai.id().to_owned())
-                .collect()
+                .collect();
+            (changed, after)
         });
-        changed.await.unwrap_or_default()
+        let (changed, after) = changed.await.unwrap_or_default();
+        for path in after {
+            if !given.contains(&path) {
+                given.push(path);
+            }
+        }
+        changed
     }
 }
 
@@ -336,9 +378,15 @@ impl AgentsService {
         let live = self.live.on();
         let done = {
             let _turn = self.configs.lock().await;
-            tokio::task::spawn_blocking(move || if on { ai.hook(live) } else { ai.unhook() })
-                .await
-                .map_err(|err| fdo::Error::Failed(err.to_string()))?
+            tokio::task::spawn_blocking(move || {
+                if on {
+                    ai.hook(live, &ai.others())
+                } else {
+                    ai.unhook()
+                }
+            })
+            .await
+            .map_err(|err| fdo::Error::Failed(err.to_string()))?
         };
         if let Err(err) = self.agents_changed(&emitter).await {
             warn!("could not publish the AI alerts: {err}");
@@ -590,6 +638,13 @@ pub async fn watch(iface: InterfaceRef<AgentsService>) {
     }
 }
 
+/// Whether a folder in home may be another account's of Claude Code.
+fn is_account(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
+        .and_then(isle_core::agents::account::named)
+        .is_some()
+}
+
 /// Returns when a config folder came or went, to watch afresh.
 async fn watch_configs(
     iface: &InterfaceRef<AgentsService>,
@@ -601,6 +656,7 @@ async fn watch_configs(
         .into_iter()
         .map(Ai::config)
         .chain([codex::hooks_path()])
+        .chain(claude::other_settings())
         .collect();
     // Also where their programs land when installed (npm, nvm, volta, bun…), so a new one is found at once.
     // A folder not there yet is watched through its nearest parent until it appears.
@@ -643,6 +699,26 @@ async fn watch_configs(
             WatchMask::CREATE | WatchMask::MOVED_TO | WatchMask::MASK_ADD,
         )
         .ok();
+    // Another account's folder, as Claude Code is first run with it or signs in there.
+    let at_home = watches
+        .add(
+            &home,
+            WatchMask::CREATE | WatchMask::MOVED_TO | WatchMask::MASK_ADD,
+        )
+        .ok();
+    // One is an account's once Claude Code's state is in it; written all the time from then on, it is watched only
+    // until it is there.
+    let state = std::ffi::OsStr::new(".claude.json");
+    let empty: Vec<_> = std::fs::read_dir(&home)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| is_account(&entry.file_name()) && !entry.path().join(state).exists())
+        .filter_map(|entry| {
+            let appear = WatchMask::CREATE | WatchMask::MOVED_TO | WatchMask::ONLYDIR;
+            watches.add(entry.path(), appear | WatchMask::MASK_ADD).ok()
+        })
+        .collect();
     let mut watched = false;
     for file in &files {
         let Some(dir) = file.parent() else { continue };
@@ -652,7 +728,8 @@ async fn watch_configs(
             | WatchMask::CREATE
             | WatchMask::DELETE
             | WatchMask::DELETE_SELF
-            | WatchMask::MOVE_SELF;
+            | WatchMask::MOVE_SELF
+            | WatchMask::MASK_ADD;
         if watches.add(dir, changes).is_ok() {
             watched = true;
         } else if let Some(parent) = dir.parent()
@@ -686,7 +763,9 @@ async fn watch_configs(
                 let event = event.context("inotify stopped")??;
                 let gone = EventMask::DELETE_SELF | EventMask::MOVE_SELF | EventMask::IGNORED | EventMask::Q_OVERFLOW;
                 let named = event.name.as_deref().is_some_and(|name| names.contains(&name));
-                let new_node = nodes.as_ref() == Some(&event.wd);
+                let new_node = nodes.as_ref() == Some(&event.wd)
+                    || (at_home.as_ref() == Some(&event.wd) && event.name.as_deref().is_some_and(is_account))
+                    || (empty.contains(&event.wd) && event.name.as_deref() == Some(state));
                 let appeared = ahead
                     .iter()
                     .any(|(wd, name)| *wd == event.wd && event.name.as_deref() == Some(name.as_os_str()));
@@ -700,8 +779,8 @@ async fn watch_configs(
             () = sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
                 due = None;
                 let service = iface.get().await;
-                // Another version may know more of a session's steps, or fewer.
-                if service.live.on() {
+                // Another version may know more of a session's steps, or fewer; another account has none yet.
+                if service.live.on() || service.unhooked().await {
                     service.refresh().await;
                 }
                 let now = Agents::read();

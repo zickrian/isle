@@ -3895,9 +3895,9 @@ export class Controller {
             this._setKeyboard(false);
             this._withdrawAlert(key);
         };
-        const {provider, project, cwd, input, always, change} = request;
+        const {provider, account, project, cwd, input, always, change} = request;
         return Alerts.agentCard(key, {
-            question: {provider, project, ask: {kind: 'change', path: pathIn(cwd, input), always, change}},
+            question: {provider, account, project, ask: {kind: 'change', path: pathIn(cwd, input), always, change}},
             hide: () => done(''),
             show: null,
             resized: () => this._presentation === 'peek' && this._render(),

@@ -41,13 +41,31 @@ pub fn remove(path: &Path) -> anyhow::Result<bool> {
 
 /// `$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`.
 pub fn settings_path() -> PathBuf {
-    std::env::var_os("CLAUDE_CONFIG_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map_or_else(
-            || dirs::home_dir().unwrap_or_default().join(".claude"),
-            PathBuf::from,
-        )
-        .join("settings.json")
+    crate::accounts::Account::usual().settings()
+}
+
+/// The settings of the user's other accounts, a file they share once and not when it is the usual one's.
+pub fn other_settings() -> Vec<PathBuf> {
+    let files = crate::accounts::folders();
+    distinct(
+        files
+            .iter()
+            .map(crate::accounts::Account::settings)
+            .collect(),
+    )
+}
+
+/// `files` without the first and those that are the same file as an earlier one.
+fn distinct(files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let mut seen = Vec::new();
+    let kept = files.into_iter().filter(|path| {
+        let real = real(path);
+        let new = !seen.contains(&real);
+        seen.push(real);
+        new
+    });
+    kept.skip(1).collect()
 }
 
 /// The command each hook runs for `ai` ("claude", "codex"): `isled` quoted for the shell it runs in.
@@ -221,6 +239,25 @@ mod tests {
         let mut settings = json!({"hooks": {"Stop": []}});
         assert!(!remove_hooks(&mut settings, &SPEC));
         assert_eq!(settings, json!({"hooks": {"Stop": []}}));
+    }
+
+    #[test]
+    fn settings_two_accounts_share_are_written_once() {
+        let dir = scratch("claude-shared");
+        let path = |name: &str| dir.join(name).join("settings.json");
+        for name in ["usual", "linked", "own", "none"] {
+            fs::create_dir_all(dir.join(name)).unwrap();
+        }
+        fs::write(path("usual"), "{}").unwrap();
+        fs::write(path("own"), "{}").unwrap();
+        std::os::unix::fs::symlink(path("usual"), path("linked")).unwrap();
+        let files = ["usual", "linked", "own", "none"].map(path).to_vec();
+        assert_eq!(distinct(files), [path("own"), path("none")]);
+        // Through a link, the shared file changes and the link stays.
+        assert!(install(&path("linked"), COMMAND, &SPEC).unwrap());
+        assert!(hooked(&path("usual")));
+        assert!(path("linked").symlink_metadata().unwrap().is_symlink());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

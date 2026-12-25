@@ -15,6 +15,8 @@ All notable changes to Isle are listed here. The format follows
   questions come to the island with their choices and a field for your own words, and its plans to read and approve or
   send back. Its terminal asks as well; the first answer counts.
 - **See an edit before you allow it** (GNOME): the lines that go and those that come, on the island.
+- **Several Claude accounts** (GNOME): each folder Claude Code is signed in with (`CLAUDE_CONFIG_DIR=~/.claude-work`) has its
+  own limits on the Usage page, and its sessions, questions and alerts say whose they are.
 - **Tasks from your online accounts** (GNOME, Settings → Pages → Reminders, #120): Google, Nextcloud and the other
   accounts in GNOME's Online Accounts, beside your reminders on the Reminders page and Home. Tick, add, rename and
   delete them there, give them another day, choose the list and the day of a new one, and drag the lists into the

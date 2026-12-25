@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
+pub mod account;
 pub mod ask;
 pub mod change;
 pub mod hooks;
@@ -106,6 +107,9 @@ pub struct Request {
     pub input: String,
     /// Whether the AI offers to keep it for next time (Claude's "always").
     pub always: bool,
+    /// Which of the user's accounts (see account.rs); "" for the usual one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub account: String,
     /// What an edit would change, when all of it can be shown (see change.rs).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub change: Option<change::Change>,
@@ -141,6 +145,7 @@ impl Request {
         self.session = event.session;
         self.pids = event.pids;
         self.helper = cut(&self.helper, MAX_SESSION);
+        self.account = cut(&self.account, session::MAX_ACCOUNT);
         self.tool = cut(&self.tool, MAX_TOOL);
         self.input = clip(&self.input, MAX_INPUT);
         if let Some(change) = self.change.take() {

@@ -55,6 +55,16 @@ pub async fn run(args: &[String]) {
     }
 }
 
+/// Which of the user's accounts this agent runs on: Claude Code tells its hooks its folder.
+fn account(ai: &str) -> String {
+    if ai != "claude" {
+        return String::new();
+    }
+    let folder = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
+    let usual = dirs::home_dir().unwrap_or_default().join(".claude");
+    isle_core::agents::account::of(folder.as_deref(), &usual)
+}
+
 /// Whose session `payload` is from; `None` for one Isle does not follow.
 fn origin(ai: &str, payload: &Value, at: u64) -> Option<Origin> {
     let text = |field: &str| payload[field].as_str().unwrap_or_default().to_owned();
@@ -63,7 +73,7 @@ fn origin(ai: &str, payload: &Value, at: u64) -> Option<Origin> {
     let project = Path::new(&folder).file_name();
     let from = Origin {
         provider: ai.to_owned(),
-        account: String::new(),
+        account: account(ai),
         session: text("session_id"),
         helper: text("agent_id"),
         project: project.map_or(String::new(), |name| name.to_string_lossy().into_owned()),
@@ -110,6 +120,7 @@ async fn answer(ai: &str, payload: &Value, at: u64) -> Option<String> {
         return ask::output(payload, &serde_json::from_str(&reply).ok()?);
     }
     let mut request = payload::request(ai, payload, ancestors)?;
+    request.account = account(ai);
     request.change = change::of(&request.tool, &payload["tool_input"], found);
     decision(ai, &wait("Decide", &request).await.ok()?, payload)
 }

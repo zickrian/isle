@@ -15,7 +15,7 @@ const MAX_SESSIONS: usize = 24;
 const MAX_STEPS: usize = 12;
 const MAX_HELPERS: usize = 16;
 const MAX_TASKS: usize = 200;
-const MAX_ACCOUNT: usize = 40;
+pub(super) const MAX_ACCOUNT: usize = 40;
 const MAX_ASKS: usize = 8;
 /// Tools called together start within this (ms); one called later means what was asked before is over: a tool
 /// the user denied says nothing more.

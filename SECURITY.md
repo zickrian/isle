@@ -47,7 +47,7 @@ connects to the network only for these:
 | Synced lyrics | [LRCLIB](https://lrclib.net) (`lrclib.net/api`) | The playing song's title, artist, album and length, once per song (then cached) |
 | Synced lyrics, only with Settings → Pages → Music → Lyrics from NetEase too (off by default) | NetEase Cloud Music (`music.163.com/api`, its public web API) | The playing song's title and artist, and then the id NetEase gives the song, once per song LRCLIB has no lyrics for (then cached) |
 | Cover art | The address the music player gives for the song's cover | A plain download of that picture, once per song (then cached) |
-| Claude plan usage | `api.anthropic.com/api/oauth/usage` | Claude Code's own sign-in token, read from Claude Code's credentials; Isle never signs in or refreshes it. Off when AI usage, or Claude in it, is turned off |
+| Claude plan usage | `api.anthropic.com/api/oauth/usage` | Claude Code's own sign-in token, read from Claude Code's credentials; Isle never signs in or refreshes it. With Claude Code signed in to other accounts in folders of their own (`~/.claude-<name>`), each one's token asks for its own limits. Off when AI usage, or Claude in it, is turned off |
 | ChatGPT plan usage | `chatgpt.com/backend-api/wham/usage` | Codex's own sign-in token and account id, read from Codex's `auth.json`; Isle never signs in or refreshes it. Off when AI usage, or ChatGPT in it, is turned off |
 | Antigravity plan usage, only with Settings → AI Usage → Antigravity (off by default) | Google, by the official `agy` itself (`agy --print /usage`), run in Isle's own home for agy with your agy sign-in | Whatever agy sends to read its own quota; Isle reads only its answer and never your token. Asked only when the Usage page opens, at most every 30 minutes |
 | Grok plan usage | Grok's own billing (`cli-chat-proxy.grok.com/v1`, or the address set in Grok's own config; https only) | Grok's own sign-in token and user id, read from Grok's sign-in; Isle never signs in or refreshes it. Off when AI usage, or Grok in it, is turned off |
@@ -101,7 +101,10 @@ Codex's own logs on this computer, with no network at all.
 - AI agents: for each of Claude Code and Codex it finds (unless turned off
   in Settings), Isle adds its hooks to `~/.claude/settings.json` or
   `~/.codex/hooks.json`, keeping a copy of the file as it was
-  (`*.isle-backup`) the first time. The hook runs `isled --agent-hook`,
+  (`*.isle-backup`) the first time. Folders of yours named
+  `~/.claude-<name>` that Claude Code itself was run with
+  (`CLAUDE_CONFIG_DIR`) get the same hooks in their `settings.json`, and
+  their name says whose session it is. The hook runs `isled --agent-hook`,
   which passes what the agent asks (the project's folder name, the tool and
   its command or file) or its last message to the island over the session
   bus, and for a permission waits for your answer and prints it for the

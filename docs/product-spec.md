@@ -1354,7 +1354,8 @@ them (installed later too), once announced by an alert; Settings → AI Usage
 → AI Agents turns each off. Connecting adds Isle's hooks to the agent's own
 settings: `PermissionRequest` (timeout 600 s), `Notification` and `Stop` in
 Claude Code's `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`, as
-isled's service sees it); `PermissionRequest` and `Stop` in Codex's
+isled's service sees it), and in each `~/.claude-<name>` Claude Code was
+run with, a file they share only once; `PermissionRequest` and `Stop` in Codex's
 `~/.codex/hooks.json` (an older Codex: `notify` in its `config.toml`). The
 user's own hooks, keys, comments and order are kept; turning the switch
 off, or uninstalling, takes out Isle's entries only. Codex permission cards, under Codex's switch (on by default,
