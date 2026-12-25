@@ -5,6 +5,7 @@ import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 import Pango from 'gi://Pango';
 import PangoCairo from 'gi://PangoCairo';
@@ -15,6 +16,7 @@ import {DesktopAppInfo} from './src/appInfo.js';
 import {Bot, COLORS, NATURAL, SHAPES, paletteFor} from './src/bot.js';
 import {paintRim} from './src/glow.js';
 import {CARD_PAGES} from './src/homeRules.js';
+import {iconSide} from './src/hostRules.js';
 import {PROVIDER_ORDER, moveAmong, movePage, pageOrder, storedOrder} from './src/pageOrder.js';
 import {listenForSuperV} from './src/shortcutRecorder.js';
 import * as WorldClocks from './src/worldClocks.js';
@@ -100,7 +102,7 @@ export default class IslePreferences extends ExtensionPreferences {
             action: 'Reset',
         }, () => {
             // Not Isle's state: which update was announced, the page asked for, and a focus session's Do Not Disturb.
-            const state = ['update-shown', 'prefs-page', 'focus-dnd-owned', 'focus-dnd-declined'];
+            const state = ['update-shown', 'prefs-page', 'focus-dnd-owned', 'focus-dnd-declined', 'bar-icons'];
             for (const key of settings.settings_schema.list_keys().filter(key => !state.includes(key)))
                 settings.reset(key);
             // The timer's lengths, kept by isled: an empty config is its defaults.
@@ -612,7 +614,7 @@ export default class IslePreferences extends ExtensionPreferences {
         behaviour.add(hideDelay);
         behaviour.add(switchRow(settings, 'reveal-in-fullscreen', 'Reveal in full screen',
             'Push the pointer up against the top of a full-screen app to show the island'));
-        behaviour.add(switchRow(settings, 'privacy-indicators', 'Privacy indicators', 'Dots when the camera, microphone or screen sharing is in use'));
+        behaviour.add(switchRow(settings, 'privacy-indicators', 'Privacy indicators', 'Dots when the camera, microphone or screen sharing is in use; always on with the top bar in the island'));
         behaviour.add(choiceRow(settings, 'island-monitor', 'Display', 'With more than one display, where the island is', [
             ['primary', 'Main display'],
             ['active', 'Display in use'],
@@ -673,7 +675,7 @@ export default class IslePreferences extends ExtensionPreferences {
         });
         wholeSync();
         bar.add(switchRow(settings, 'standalone-island', 'Hide the top bar',
-            'Let windows fill the screen and open Quick Settings from the island. Panel indicators will be hidden.'));
+            'Let windows fill the screen and open Quick Settings from the island. Panel indicators will be hidden. With the top bar in the island, it adds the Quick Settings button to the open island.'));
         bar.add(whole);
         colour.add(switchRow(settings, 'top-bar-color', 'Colour the top bar',
             'Turn off to let your theme or another extension style the bar'));
@@ -757,16 +759,17 @@ export default class IslePreferences extends ExtensionPreferences {
 
         const sync = () => {
             const standalone = settings.get_boolean('standalone-island');
-            hidden.visible = standalone;
-            whole.sensitive = !standalone;
+            const hosted = settings.get_string('bar-in-island') !== 'off';
+            hidden.visible = standalone && !hosted;
+            whole.sensitive = !standalone && !hosted;
             for (const group of [colour, items, clock])
-                group.sensitive = !standalone;
+                group.sensitive = !standalone && !hosted;
             both.sensitive = settings.get_string('top-bar-clock') !== 'off' && settings.get_boolean('island-clock');
             // Off for another extension's panel, the dock still takes the switch: it shows once that is gone.
             dockOn.subtitle = settings.get_string('dock-blocked') ? DOCK_BLOCKED : DOCK_ABOUT;
             autoHide.sensitive = magnify.sensitive = settings.get_boolean('dock');
         };
-        const changed = ['standalone-island', 'top-bar-clock', 'island-clock', 'dock', 'dock-blocked'].map(key => settings.connect(`changed::${key}`, sync));
+        const changed = ['standalone-island', 'bar-in-island', 'top-bar-clock', 'island-clock', 'dock', 'dock-blocked'].map(key => settings.connect(`changed::${key}`, sync));
         window.connect('close-request', () => {
             changed.forEach(id => settings.disconnect(id));
             return false;
@@ -775,6 +778,8 @@ export default class IslePreferences extends ExtensionPreferences {
         const overview = new Adw.PreferencesGroup({title: 'Overview'});
         overview.add(switchRow(settings, 'overview-blur', 'Blur the overview’s background',
             'Behind Activities, your wallpaper blurred in place of the plain grey. Blurred once, not every frame; left to Blur My Shell while that is on'));
+        // GNOME's bar in the island takes the place of all that goes on the top bar, "Hide the top bar" included.
+        page.add(barInIslandGroup(settings, window));
         for (const group of [bar, hidden, items, clock, colour, dock, overview])
             page.add(group);
         return page;
@@ -1613,6 +1618,104 @@ function pagesGroup(settings, window) {
 
 /** The pages whose tab has a switch of its own, by the key that turns it on (the others go by `hidden-pages`). */
 const TAB_KEYS = {apps: 'app-usage', devices: 'devices-page', usage: 'usage-enabled', system: 'system-enabled'};
+
+/** GNOME's icons that only show at times, in its bar as on the island. */
+const PIN_NOTES = {
+    'system:network': 'While connected',
+    'system:bluetooth': 'While Bluetooth is on',
+    'system:power-mode': 'Only in a mode other than Balanced',
+};
+
+/** GNOME's bar inside the island: how it shows there, and which of its icons stay on the closed island. `bar`, the
+ * settings of a bar along the top, has nothing to style meanwhile. */
+function barInIslandGroup(settings, window) {
+    const group = new Adw.PreferencesGroup({
+        title: 'Top Bar in the Island',
+        description: 'Puts GNOME’s own top bar, with every icon and menu in it, inside the island and frees the top of the ' +
+            'screen. With the island open, keep the pointer at its top edge for the bar; move down and the tabs are back. ' +
+            'The wheel over the closed island, the bar or the clock turns the volume.',
+    });
+    group.add(choiceRow(settings, 'bar-in-island', 'Show it', 'Off leaves the top bar where it is', [
+        ['off', 'Off'],
+        ['full', 'Island first'],
+        ['strip', 'Bar first'],
+    ]));
+    const hold = spinRow(settings, 'bar-hold', 'Hold at the top edge', 'Milliseconds before the bar shows over the tabs', 200, 2000);
+    group.add(hold);
+    const back = spinRow(settings, 'bar-back', 'Back to the tabs', 'Milliseconds after moving down from the bar', 0, 2000);
+    group.add(back);
+    const workspaces = switchRow(settings, 'bar-workspaces', 'Workspace dots',
+        'At the left of the bar; without them it is only as wide as its clock and icons');
+    group.add(workspaces);
+    const space = switchRow(settings, 'bar-keeps-space', 'Keep windows below the island',
+        'Maximized windows start under it, as under the top bar; off, they fill the screen and the island covers a bit of them');
+    group.add(space);
+    // Its switch is whether they show; the list, which ones.
+    const notes = choiceRow(settings, 'bar-notification-icons', 'Notification icons',
+        'The apps with notifications, left of the clock, as on a phone', [
+            [0, 'Off'],
+            [-1, 'As many as look even'],
+            ...[1, 2, 3, 4, 5, 6].map(most => [most, `Up to ${most}`]),
+        ]);
+    group.add(notes);
+    const signs = choiceRow(settings, 'bar-signs-side', 'Camera, microphone and screen signs',
+        'Shown by themselves while in use', [['start', 'Left of the clock'], ['end', 'Right of the clock']]);
+    group.add(signs);
+    const white = switchRow(settings, 'bar-icons-white', 'White app icons',
+        'Notification and tray icons in white like GNOME’s; off, in their own colours');
+    group.add(white);
+    const icons = new Adw.ExpanderRow({title: 'Pinned icons', show_enable_switch: true,
+        subtitle: 'At both sides of the closed island’s clock; click one for its menu'});
+    settings.bind('bar-icons-at-rest', icons, 'enable-expansion', Gio.SettingsBindFlags.DEFAULT);
+    group.add(icons);
+    let rows = [];
+    // The icons there are, as the island last found them; one pinned and not there now stays, to be taken off.
+    const fill = () => {
+        const pinned = settings.get_strv('pinned-icons');
+        const known = new Map(settings.get_value('bar-icons').deepUnpack());
+        for (const id of pinned) {
+            if (!known.has(id))
+                known.set(id, id.slice(id.indexOf(':') + 1));
+        }
+        rows.forEach(row => icons.remove(row));
+        rows = [...known].map(([id, label]) => {
+            // An app's own words: never read as markup.
+            const row = new Adw.SwitchRow({use_markup: false, title: label, subtitle: PIN_NOTES[id] ?? '', active: pinned.includes(id)});
+            row.connect('notify::active', () => {
+                const others = settings.get_strv('pinned-icons').filter(other => other !== id);
+                settings.set_strv('pinned-icons', row.active ? [...others, id] : others);
+            });
+            // Its side of the clock, pressed for the other.
+            const side = new Gtk.Button({valign: Gtk.Align.CENTER, css_classes: ['flat'], tooltip_text: 'Side of the clock',
+                visible: row.active});
+            const sides = () => settings.get_value('pinned-sides').deepUnpack();
+            const syncSide = () => (side.label = iconSide(id, sides()) === 'start' ? 'Left' : 'Right');
+            side.connect('clicked', () => {
+                settings.set_value('pinned-sides', new GLib.Variant('a{ss}',
+                    {...sides(), [id]: iconSide(id, sides()) === 'start' ? 'end' : 'start'}));
+                syncSide();
+            });
+            syncSide();
+            row.bind_property('active', side, 'visible', GObject.BindingFlags.DEFAULT);
+            row.add_suffix(side);
+            icons.add_row(row);
+            return row;
+        });
+    };
+    const sync = () => {
+        const on = settings.get_string('bar-in-island') !== 'off';
+        hold.sensitive = back.sensitive = workspaces.sensitive = space.sensitive = notes.sensitive = signs.sensitive = white.sensitive = icons.sensitive = on;
+    };
+    const changed = [settings.connect('changed::bar-in-island', sync),
+        settings.connect('changed::bar-icons', fill)];
+    window.connect('close-request', () => {
+        changed.forEach(id => settings.disconnect(id));
+        return false;
+    });
+    fill();
+    sync();
+    return group;
+}
 
 /** A switch per page that can have a card on Home (`home-cards`), grey while the page has no tab; then how the System
  * card looks. */

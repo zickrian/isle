@@ -527,6 +527,64 @@ with the wheel or touchpad and never show a scrollbar.
   in the middle of the gap between the left sign and the time (within a pixel), and the island keeps
   its width. With the clock alone it hangs 6 px before the time, the island as wide as that needs.
 
+### The top bar in the island
+
+There is one bar: while it is in the island (Settings → Bar and Dock → Top Bar in the Island) it takes the place of
+Isle's items, clock and colour in the bar, whose settings are kept and greyed out. With *Hide the top bar* on as well,
+the open island keeps that option's Quick Settings button, which opens GNOME's Quick Settings under it. Isle's dock
+stays. A click on the open island's clock shows the bar, as holding at the top edge does.
+
+Settings → Bar and Dock → Top Bar in the Island → Show it (`bar-in-island`, Off by default) moves GNOME's own bar, the same
+actor with all its items, menus and shortcuts, into the island; the main display then counts as one without a top bar.
+
+| Design | Pointer resting on the middle | Closed island |
+|---|---|---|
+| The island first, on hover (`full`) | The whole island, without the bar | The clock; pinned icons if switched on |
+| The bar first, on hover (`strip`) | The bar alone | The same |
+
+- The bar over the pages: the pointer within 3 px of the open island's top edge for `bar-hold` (500 ms; Settings → Hold at
+  the top edge, 200–2000) brings it where the tabs were, in the same row, so nothing below moves. Meanwhile a line (at
+  most 72 × 3 px) grows between the tabs and the status, never over either. An island opened by a pointer already at the
+  edge takes twice as long. Moving down to the pages brings the tabs back after `bar-back` (450 ms;
+  Settings → Back to the tabs, 0–2000), the bar's clock at once; an open
+  menu or the keyboard in the bar holds it.
+- The pinned icons open the bar alone, the middle the whole island; the side pointed at lights up. Resting on the icons
+  takes at least 700 ms, so there is time to press one or turn the wheel. With Open on click, a click does what resting
+  would. From the bar alone, resting on its handle, or a click on it or on the clock, opens the pages.
+- The wheel over the closed island, the bar or the open island's clock turns the volume by 5% a notch. Closed, the island
+  shows the volume's alert and opens under the pointer only 1.7 s after the last notch; open, the level takes the clock's
+  place for 1.5 s. The bar's workspace dots, microphone and app icons keep their own wheel.
+- The bar is 32 px, alone with a 14 px handle below it, both sides of its clock as wide as the wider, so the clock
+  is in the middle, however many icons, until the display has no more room. Workspace dots
+  (`bar-workspaces`, on) can be left out: the bar is then only as wide as its clock and icons, and over the pages the
+  clock is at the start and the icons at the end.
+- Menus open centred under their icon, 2 px below the island's edge, and hold it open. Where there is no battery the
+  system menu shows sliders instead of GNOME's power button, as it opens the settings. A menu asked for with the bar
+  away (Super+S, an app) shows the bar first; Ctrl+Alt+Tab reaches it too.
+- Pinned icons (`pinned-icons`, shown with `bar-icons-at-rest`): GNOME's status icons after the clock, the workspaces,
+  tray and other extensions' icons before it; Left or Right on an icon's row moves it (`pinned-sides`). Each side takes
+  at most 20% of the display. They are live pictures of the bar's, 30 px apart; one not in use (Bluetooth off) takes no
+  room. A click opens the icon's menu below it, the island staying as it is (the workspaces, the overview; an item with no
+  menu, the bar). They take the pointer up to the display's edge, the nearest one lit; the wheel over an app's icon goes to that app, and
+  over GNOME's own turns the volume, shown in the clock's place with the island closed until the pointer moves on.
+- Both sides are as wide as the wider, so the clock keeps the middle. Isle's own signs are
+  between the icons and the clock: the song's cover and bars always one at each side of it, as far from it as each other,
+  whatever is outside them. On a call the green phone is the first at the left, before
+  the notifications; with a song too, its cover goes right of the clock, with no bars, and the icons at the left may
+  take as much room as those at the right; the phone alone there is by the clock, as far from it as the cover. 10 px set the icons off from Isle's own
+  signs.
+- What is in use (camera, microphone, screen sharing) shows as GNOME's own sign in its orange, left or right of the clock
+  (`bar-signs-side`, left), whatever Privacy indicators says: GNOME's are put away with the bar. The
+  microphone's is drawn as GNOME's own is then (by how loud it is set); on a call it shows too, in red while muted.
+- Notification icons (`bar-notification-icons`, off): the apps with notifications left of the clock, newest first, as many
+  as keep both sides even (one at least) or up to 1–6. Resting on them or a click opens Notifications; the unread dot
+  goes meanwhile. White app icons (`bar-icons-white`, off) draws these and the tray's in white: the app's symbolic icon,
+  else its own without colour.
+- Maximized windows take the whole screen unless Keep windows below the island (`bar-keeps-space`) is on. In the
+  overview the closed island rests as the small tab, clear of the search.
+- The bar is back in its place, as it was, when this is turned off, the screen locks or Isle stops. If another
+  extension takes the bar, Isle leaves it there until the setting is changed or Isle starts again.
+
 ## 5. Pages
 
 Every page shares the header row inside the top bar. On
