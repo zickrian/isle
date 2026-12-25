@@ -386,11 +386,14 @@ impl Session {
                 .filter(|phone| phone.present() && phone.id != me)
                 .count()
         };
-        let known = inner.phones.iter().position(|phone| {
-            phone.ip == ip
-                && (cookie.is_some_and(|secret| ct_eq(&phone.secret, secret))
-                    || phone.status == Status::Asking)
-        });
+        // By its cookie first: another browser at the address may be asking too.
+        let from_here = |known: &dyn Fn(&Phone) -> bool| {
+            let mut phones = inner.phones.iter();
+            phones.position(|phone| phone.ip == ip && known(phone))
+        };
+        let known = cookie
+            .and_then(|secret| from_here(&|phone| ct_eq(&phone.secret, secret)))
+            .or_else(|| from_here(&|phone| phone.status == Status::Asking));
         if let Some(index) = known {
             let id = inner.phones[index].id.clone();
             let room = others(&inner, &id) < MAX_PHONES;
@@ -631,11 +634,10 @@ impl Session {
     /// The page goes behind the phone's file picker: it stays here meanwhile (up to `CHOOSING_FOR`).
     pub fn choosing(&self, secret: &str, ip: IpAddr) {
         let mut inner = self.inner();
-        if let Some(phone) = inner
-            .phones
-            .iter_mut()
-            .find(|phone| phone.ip == ip && ct_eq(&phone.secret, secret))
-        {
+        // Only a phone let in has files to pick: one still asking, or taken off, keeps nothing going.
+        if let Some(phone) = inner.phones.iter_mut().find(|phone| {
+            phone.status == Status::Allowed && phone.ip == ip && ct_eq(&phone.secret, secret)
+        }) {
             phone.choosing = Some(Instant::now() + CHOOSING_FOR);
             // Picking files to send is something done: sharing goes on.
             inner.last_active = Instant::now();
@@ -941,6 +943,36 @@ mod tests {
         );
         // Answered once only.
         assert!(!session.answer(&phone.id, true));
+    }
+
+    #[test]
+    fn a_cookie_goes_before_another_browsers_ask() {
+        let session = session(Limits::default());
+        let ip: IpAddr = "127.0.0.9".parse().unwrap();
+        let (first, _) = session.hello(None, ip, "x".into()).unwrap();
+        assert!(session.answer(&first.id, true));
+        // A second browser at the address asks (its wait between asks over).
+        session.inner().made.clear();
+        let (second, new) = session.hello(None, ip, "y".into()).unwrap();
+        assert!(new);
+        // Listed first, its ask doesn't stand in for the phone let in.
+        session.inner().phones.reverse();
+        let (again, _) = session.hello(Some(&first.secret), ip, "x".into()).unwrap();
+        assert_eq!(again.id, first.id);
+        let (again, _) = session.hello(None, ip, "y".into()).unwrap();
+        assert_eq!(again.id, second.id);
+    }
+
+    #[test]
+    fn only_a_phone_let_in_picks_files() {
+        let session = session(Limits::default());
+        let ip: IpAddr = "127.0.0.9".parse().unwrap();
+        let (phone, _) = session.hello(None, ip, "x".into()).unwrap();
+        session.choosing(&phone.secret, ip);
+        assert!(session.inner().phones[0].choosing.is_none());
+        assert!(session.answer(&phone.id, true));
+        session.choosing(&phone.secret, ip);
+        assert!(session.inner().phones[0].choosing.is_some());
     }
 
     #[test]

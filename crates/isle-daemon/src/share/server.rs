@@ -660,7 +660,7 @@ async fn land<H: Host>(host: H, landing: Landing) -> Result<String, (u16, &'stat
 
 /// Why an upload stopped part way.
 enum Cut {
-    /// The disk ran low as it came.
+    /// The disk ran low as it came, or didn't take it.
     Disk,
     /// The phone went quiet, too slow, or away.
     Short(io::Error),
@@ -680,7 +680,12 @@ async fn receive(
     if body_start.len() as u64 > length {
         return Err(Cut::Short(io::ErrorKind::InvalidData.into()));
     }
-    file.write_all(body_start).await.map_err(Cut::Short)?;
+    // The file not taking it is this computer's doing, never the phone's.
+    let unsaved = |err: io::Error| {
+        debug!("could not save a file from a phone: {err}");
+        Cut::Disk
+    };
+    file.write_all(body_start).await.map_err(unsaved)?;
     let mut done = body_start.len() as u64;
     let mut checked = 0u64;
     let mut chunk = vec![0u8; 64 * 1024];
@@ -695,7 +700,7 @@ async fn receive(
         if read == 0 {
             return Err(Cut::Short(io::ErrorKind::UnexpectedEof.into()));
         }
-        file.write_all(&chunk[..read]).await.map_err(Cut::Short)?;
+        file.write_all(&chunk[..read]).await.map_err(unsaved)?;
         done += read as u64;
         pace.check(done).map_err(Cut::Short)?;
         if done - checked >= FREE_CHECK_EVERY {
@@ -705,7 +710,9 @@ async fn receive(
             }
         }
     }
-    file.sync_all().await.map_err(Cut::Short)
+    // tokio writes behind: the last piece's error comes only here, `sync_all` keeps it to itself.
+    file.flush().await.map_err(unsaved)?;
+    file.sync_all().await.map_err(unsaved)
 }
 
 /// A file on its way in, deleted unless it arrives whole (`disarm`).
