@@ -15,7 +15,7 @@ pub struct LyricLine {
 /// timestamp, metadata tags and timestamps too large to be real are skipped.
 pub fn parse(source: &str) -> Vec<LyricLine> {
     let mut offset_ms = 0;
-    let mut lines = Vec::new();
+    let mut lines: Vec<LyricLine> = Vec::new();
 
     for raw in source.lines() {
         let mut rest = raw.trim();
@@ -34,12 +34,16 @@ pub fn parse(source: &str) -> Vec<LyricLine> {
 
         let text = rest.trim();
         lines.extend(times.into_iter().map(|time_ms| LyricLine {
-            // Saturating: the offset comes from the file and may be absurd.
-            time_ms: time_ms.saturating_sub(offset_ms).max(0),
+            time_ms,
             text: text.to_owned(),
         }));
     }
 
+    // Once all is read: the offset goes for the whole song, wherever its tag stands.
+    for line in &mut lines {
+        // Saturating: the offset comes from the file and may be absurd.
+        line.time_ms = line.time_ms.saturating_sub(offset_ms).max(0);
+    }
     lines.sort_by_key(|line| line.time_ms);
     lines
 }
@@ -109,6 +113,10 @@ mod tests {
     fn offset_shifts_lines_earlier() {
         let lines = parse("[offset:+500]\n[00:02.00]Line");
         assert_eq!(lines[0].time_ms, 1500);
+        // The tag goes for every line, those before it too.
+        let lines = parse("[00:01.00]First\n[offset:+500]\n[00:02.00]Line");
+        let times: Vec<_> = lines.iter().map(|l| l.time_ms).collect();
+        assert_eq!(times, [500, 1500]);
     }
 
     #[test]

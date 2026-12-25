@@ -40,31 +40,46 @@ pub async fn watch(system: Connection, iface: InterfaceRef<SystemService>) -> an
     let mut changes = properties
         .receive_properties_changed_with_args(&[(0, INTERFACE)])
         .await?;
-    let mut previous: Option<Network> = None;
+    let mut seen = Seen::default();
     let mut sleeps = super::sleep::sleeps();
 
     loop {
         let current = read(&system, &properties).await?;
-        // Going to sleep and waking drop the connection until it is back: no alert for that.
-        if sleeps.has_changed().unwrap_or(false) {
+        let slept = sleeps.has_changed().unwrap_or(false);
+        if slept {
             sleeps.mark_unchanged();
-            previous = None;
         }
-        let event = previous
-            .as_ref()
-            .filter(|before| {
-                before.connected != current.connected
-                    || (current.connected && before.name != current.name)
-            })
-            .map(|_| SystemEvent::Network(current.clone()));
-
-        let network = current.clone();
-        publish(&iface, |state| state.network = network, event).await;
-        previous = Some(current);
+        let event = seen
+            .changed(&current, slept)
+            .then(|| SystemEvent::Network(current.clone()));
+        publish(&iface, |state| state.network = current, event).await;
 
         if !settled(&mut changes).await {
             return Ok(());
         }
+    }
+}
+
+/// The network last seen, for telling what is worth an alert.
+#[derive(Default)]
+struct Seen {
+    last: Option<Network>,
+    /// Asleep since, and not connected again yet: `last` is the network from before.
+    waking: bool,
+}
+
+impl Seen {
+    /// Whether `current` is news: connected, dropped or switched. Going to sleep and waking (`slept`) drop the
+    /// connection until it is back: no alert for that, but for another network than before it.
+    fn changed(&mut self, current: &Network, slept: bool) -> bool {
+        self.waking = (self.waking || slept) && !current.connected;
+        if self.waking {
+            return false;
+        }
+        let last = self.last.replace(current.clone());
+        last.is_some_and(|last| {
+            last.connected != current.connected || (current.connected && last.name != current.name)
+        })
     }
 }
 
@@ -111,4 +126,33 @@ async fn read(system: &Connection, properties: &PropertiesProxy<'_>) -> zbus::Re
         connection: connection.into(),
         name,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sleeping_and_waking_are_no_news() {
+        let on = |name: &str| Network {
+            connected: true,
+            connection: "wifi".into(),
+            name: name.into(),
+        };
+        let off = Network::default();
+        let mut seen = Seen::default();
+        assert!(!seen.changed(&on("Home"), false));
+        assert!(seen.changed(&off, false));
+        assert!(seen.changed(&on("Home"), false));
+        // Dropped as it sleeps, off still as it wakes, back a moment after.
+        assert!(!seen.changed(&off, true));
+        assert!(!seen.changed(&off, true));
+        assert!(!seen.changed(&off, false));
+        assert!(!seen.changed(&on("Home"), false));
+        // Awake again, all is news as before; so is another network after a sleep.
+        assert!(seen.changed(&off, false));
+        assert!(seen.changed(&on("Home"), false));
+        assert!(!seen.changed(&off, true));
+        assert!(seen.changed(&on("Cafe"), false));
+    }
 }

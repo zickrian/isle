@@ -17,7 +17,7 @@ const CACHED: usize = 256;
 
 type Key = (String, String);
 
-/// The links already looked up, so an event's alert asks EDS once.
+/// The links already found, so an event's alerts ask EDS once.
 #[derive(Default)]
 pub struct MeetingLinks {
     found: Mutex<HashMap<Key, (Instant, String)>>,
@@ -38,9 +38,12 @@ impl MeetingLinks {
         }
         match read_event(bus, source, event).await {
             Ok(ical) => {
-                let link = find_link(&ical).unwrap_or_default();
-                self.remember(key, link.clone(), Instant::now());
-                link
+                let link = find_link(&ical);
+                // None isn't kept: one may be added before the event's next alert.
+                if let Some(link) = &link {
+                    self.remember(key, link.clone(), Instant::now());
+                }
+                link.unwrap_or_default()
             }
             Err(err) => {
                 debug!("could not read calendar event {event}: {err}");

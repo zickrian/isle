@@ -135,7 +135,10 @@ pub fn shows_whole(text: &str, max: usize) -> bool {
     let hidden = |c: char| {
         c.is_control()
             || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}'
-                | '\u{061C}' | '\u{FEFF}' | '\u{00AD}')
+                | '\u{061C}' | '\u{FEFF}' | '\u{00AD}'
+                // Line breaks of Unicode's own, blank Hangul letters, and tags, which draw nothing.
+                | '\u{2028}' | '\u{2029}' | '\u{115F}' | '\u{1160}' | '\u{3164}' | '\u{FFA0}'
+                | '\u{E0000}'..='\u{E007F}')
     };
     text.chars().count() <= max && !text.chars().any(hidden)
 }
@@ -235,6 +238,16 @@ mod tests {
         assert!(!shows_whole("echo ok\nrm -rf ~", 400));
         assert!(!shows_whole("ls \u{202E}fdp.exe", 400));
         assert!(!shows_whole("ls\u{200B}", 400));
+        for hidden in [
+            '\u{2028}',
+            '\u{2029}',
+            '\u{115F}',
+            '\u{3164}',
+            '\u{E0001}',
+            '\u{E0072}',
+        ] {
+            assert!(!shows_whole(&format!("ls{hidden}"), 400), "{hidden:?}");
+        }
         assert!(!shows_whole("abc", 2));
     }
 

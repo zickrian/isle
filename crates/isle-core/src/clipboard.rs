@@ -259,7 +259,8 @@ impl ClipboardHistory {
         true
     }
 
-    /// Pins or unpins an item; pinning past `MAX_PINNED` fails, unpinning never does.
+    /// Pins or unpins an item; pinning past `MAX_PINNED` fails, unpinning never does. An unpinned one counts
+    /// among the unpinned again: [`Self::prune`] then lets the oldest past `MAX_UNPINNED` go.
     pub fn set_pinned(&mut self, id: u64, pinned: bool) -> Result<(), PinError> {
         let index = self.index_of(id).ok_or(PinError::NotFound)?;
         let count = self.items.iter().filter(|item| item.pinned).count();
@@ -529,6 +530,20 @@ mod tests {
         history.set_pinned(ids[0], true).unwrap();
         history.set_pinned(ids[0], false).unwrap();
         history.set_pinned(ids[MAX_PINNED], true).unwrap();
+    }
+
+    #[test]
+    fn an_unpinned_item_counts_towards_the_cap_again() {
+        let mut history = ClipboardHistory::default();
+        let old = history.add(image("old"), "", 0).id;
+        history.set_pinned(old, true).unwrap();
+        for n in 0..MAX_UNPINNED {
+            history.add(text(&format!("copy {n}")), "", n as i64 + 1);
+        }
+        assert_eq!(history.items().len(), MAX_UNPINNED + 1);
+        history.set_pinned(old, false).unwrap();
+        assert_eq!(history.prune(), ["old"]);
+        assert_eq!(history.items().len(), MAX_UNPINNED);
     }
 
     #[test]

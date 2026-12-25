@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use isle_core::battery::DeviceBatteries;
-use zbus::fdo::{ObjectManagerProxy, PropertiesProxy};
+use zbus::fdo::{DBusProxy, ObjectManagerProxy, PropertiesProxy};
 use zbus::message::Type as MessageType;
 use zbus::names::InterfaceName;
 use zbus::object_server::InterfaceRef;
@@ -40,6 +40,11 @@ pub async fn watch(system: Connection, iface: InterfaceRef<SystemService>) -> an
         properties_changed(&system, BATTERY).await?,
     );
     let mut added = manager.receive_interfaces_added().await?;
+    let mut removed = manager.receive_interfaces_removed().await?;
+    let dbus = DBusProxy::new(&system).await?;
+    let mut owners = dbus
+        .receive_name_owner_changed_with_args(&[(0, BLUEZ)])
+        .await?;
 
     // Devices that were already connected when Isle started.
     let mut connected = Vec::new();
@@ -93,6 +98,25 @@ pub async fn watch(system: Connection, iface: InterfaceRef<SystemService>) -> an
                     .and_then(|v| u8::try_from(v).ok());
                 if let Some(percent) = percent {
                     set_battery(&iface, &mut lows, args.object_path().as_str(), percent).await;
+                }
+            }
+            // Forgotten (unpaired), or its adapter unplugged: no word on `Connected` need come first.
+            Some(signal) = removed.next() => {
+                let Ok(args) = signal.args() else { continue };
+                if args.interfaces().iter().any(|name| name.as_str() == DEVICE) {
+                    let path = args.object_path().to_owned();
+                    lows.forget(path.as_str());
+                    connection_changed(&system, &iface, &generations, path, false).await;
+                }
+            }
+            // BlueZ stopped or crashed, and says nothing of its devices: they go with it, and it is followed
+            // anew once back.
+            Some(signal) = owners.next() => {
+                if signal.args().is_ok_and(|args| args.old_owner().is_some()) {
+                    // Nor is one still being announced.
+                    generations.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                    publish(&iface, |state| state.bluetooth.clear(), None).await;
+                    return Ok(());
                 }
             }
             else => return Ok(()),

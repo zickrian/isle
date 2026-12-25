@@ -378,6 +378,7 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
             next = None;
             opencode = QuotaReader::default();
             qwen = QuotaReader::default();
+            codex = CodexReader::default();
             publish(&iface, Usage::default()).await;
             continue;
         }
@@ -483,6 +484,9 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
                 codex = back;
                 providers.extend(read);
             }
+        } else {
+            // Turned off: turned on again, it is read at once.
+            codex = CodexReader::default();
         }
         // Not on a timer: only on opening the page, at most every 30 minutes, with nobody looking never.
         let agy_from = providers.len();
@@ -1212,11 +1216,19 @@ impl CodexReader {
     /// The newest of what ChatGPT said and what Codex logged, with the plan as ChatGPT says it now (an
     /// upgrade shows at once); `None` without Codex. `forced`: the page opened; `paused`: the screen is locked.
     fn read(&mut self, forced: bool, paused: bool) -> Option<Provider> {
+        let sign_in = codex_sign_in(&crate::assistant::codex_home().join("auth.json"));
+        if sign_in.is_none() {
+            // Signed out: what ChatGPT said goes with the account; the next sign-in is asked for at once.
+            self.live = None;
+            self.asked = None;
+        }
         let due = |every| self.asked.is_none_or(|at: Instant| at.elapsed() >= every);
-        if (forced && due(CLAUDE_AT_MOST)) || (!paused && due(CLAUDE_EVERY)) {
+        if let Some(sign_in) = sign_in
+            && ((forced && due(CLAUDE_AT_MOST)) || (!paused && due(CLAUDE_EVERY)))
+        {
             self.asked = Some(Instant::now());
-            // Failed (offline, signed out), the last answer stands and the logs fill in.
-            if let Some(fresh) = read_codex_live() {
+            // Failed (offline, refused), the last answer stands and the logs fill in.
+            if let Some(fresh) = read_codex_live(&sign_in) {
                 // Another plan than the assistant knows: it looks at the models again.
                 crate::assistant::plan_seen("codex", &fresh.plan);
                 self.live = Some(fresh);
@@ -1263,11 +1275,17 @@ impl CodexReader {
     }
 }
 
-/// ChatGPT's plan and limits now, with Codex's sign-in (read, never refreshed: that is Codex's to do);
-/// `None` when signed out, offline or refused.
-fn read_codex_live() -> Option<Provider> {
-    let text = std::fs::read_to_string(crate::assistant::codex_home().join("auth.json")).ok()?;
-    let sign_in: Value = serde_json::from_str(&text).ok()?;
+/// Codex's sign-in to ChatGPT, kept in `file`; `None` when signed out.
+fn codex_sign_in(file: &Path) -> Option<Value> {
+    let sign_in: Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+    sign_in["tokens"]["access_token"]
+        .is_string()
+        .then_some(sign_in)
+}
+
+/// ChatGPT's plan and limits now, with Codex's `sign_in` (read, never refreshed: that is Codex's to do);
+/// `None` when offline or refused.
+fn read_codex_live(sign_in: &Value) -> Option<Provider> {
     let token = sign_in["tokens"]["access_token"].as_str()?;
     let mut request = crate::http::get(CODEX_USAGE, CLAUDE_TIMEOUT)
         .header("Authorization", &format!("Bearer {token}"))
@@ -1426,6 +1444,17 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn codex_is_signed_in_only_with_a_token() {
+        let file = std::env::temp_dir().join(format!("isle-codex-auth-{}", std::process::id()));
+        assert!(codex_sign_in(&file).is_none());
+        std::fs::write(&file, r#"{"tokens": null, "OPENAI_API_KEY": "x"}"#).unwrap();
+        assert!(codex_sign_in(&file).is_none());
+        std::fs::write(&file, r#"{"tokens": {"access_token": "x"}}"#).unwrap();
+        assert!(codex_sign_in(&file).is_some());
+        std::fs::remove_file(file).unwrap();
+    }
 
     #[test]
     fn antigravity_on_but_unreadable_keeps_its_card_and_says_why() {

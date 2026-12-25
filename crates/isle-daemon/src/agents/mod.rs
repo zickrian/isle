@@ -368,7 +368,11 @@ impl AgentsService {
             asks.island.shell()
         };
         let shown = serde_json::to_string(&request).unwrap_or_default();
-        Self::asking(&emitter, &shown).await?;
+        if let Err(err) = Self::asking(&emitter, &shown).await {
+            // Never shown, so never answered: it takes up no place.
+            self.asks().waiting.remove(&request.id);
+            return Err(err.into());
+        }
         let asker = header.sender().map(|name| name.to_owned());
         let watched: Vec<UniqueName<'static>> = asker.into_iter().chain(shell).collect();
         let decision = wait_for_answer(dbus.as_ref(), &watched, answered).await;

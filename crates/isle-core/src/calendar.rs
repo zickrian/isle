@@ -267,21 +267,30 @@ pub fn parse(text: &str) -> Option<Parsed> {
         };
         let mut last = found.end;
         let mut next = i + found.words;
+        let mut first = found.start;
         if last.is_none()
             && let Some(word) = words.get(next)
             && RANGE_WORDS.contains(&word.to_lowercase().as_str())
             && let Some(TimeWords {
                 start: second,
                 end: None,
-                words,
+                words: count,
             }) = time_at(&words, next + 1, true)
         {
+            let (start_word, end_words) = (words[i], &words[next + 1..=next + count]);
+            // "7 to 9pm": as in one word, the end's am/pm goes for the start too.
+            first = shared_meridiem(
+                &bare(start_word),
+                &bare(end_words.last().unwrap_or(&"")),
+                second,
+            )
+            .unwrap_or(first);
             last = Some(second);
-            next += 1 + words;
+            next += 1 + count;
         }
-        start = Some(found.start);
+        start = Some(first);
         // An end before the start is not meant as one.
-        end = last.filter(|&last| last > found.start);
+        end = last.filter(|&last| last > first);
         let from = if after_word { i - 1 } else { i };
         used[from..next].iter_mut().for_each(|used| *used = true);
         break;
@@ -313,20 +322,31 @@ struct TimeWords {
     words: usize,
 }
 
+/// A word of a time in small letters, without the comma after it.
+fn bare(word: &str) -> String {
+    word.to_lowercase().trim_end_matches([',', ';']).to_owned()
+}
+
+/// The start `first` of a range ending at `end`, written `second`, when the am/pm there goes for it too; `None`
+/// when it has its own, or that would put it after the end ("11-1pm").
+fn shared_meridiem(first: &str, second: &str, end: u32) -> Option<u32> {
+    let meridiem = ["am", "pm"].into_iter().find(|m| second.ends_with(m))?;
+    clock(&format!("{first}{meridiem}"), true, false).filter(|&start| start < end)
+}
+
 /// A time (or a range written as one word, "9-10am") starting at word `i`.
 /// A bare hour counts only when `bare_ok`.
 fn time_at(words: &[&str], i: usize, bare_ok: bool) -> Option<TimeWords> {
     let all = words;
-    let word = words.get(i)?.to_lowercase();
-    let word = word.trim_end_matches([',', ';']);
+    let word = bare(words.get(i)?);
     // "pm" as a word of its own: "7 pm".
     let suffix = words
         .get(i + 1)
-        .map(|next| next.to_lowercase())
+        .map(|next| bare(next))
         .filter(|next| next == "am" || next == "pm");
     let text = match &suffix {
         Some(suffix) => format!("{word}{suffix}"),
-        None => word.to_owned(),
+        None => word,
     };
     let words = if suffix.is_some() { 2 } else { 1 };
     // "1800" as 18:00: where a bare hour is, or last ("Dinner 1930", "Shift 1800 - 2200"), but not a
@@ -347,17 +367,8 @@ fn time_at(words: &[&str], i: usize, bare_ok: bool) -> Option<TimeWords> {
             return None;
         }
         let end = clock(second, true, false)?;
-        // "7-9pm": the end's am/pm goes for the start too, unless that puts
-        // the start after the end ("11-1pm").
-        let meridiem = ["am", "pm"].into_iter().find(|m| second.ends_with(m));
-        let start = match meridiem {
-            Some(meridiem) if !first.ends_with('m') => {
-                clock(&format!("{first}{meridiem}"), true, false)
-                    .filter(|&start| start < end)
-                    .or_else(|| clock(first, true, false))
-            }
-            _ => clock(first, true, false),
-        }?;
+        // "7-9pm": the end's am/pm goes for the start too.
+        let start = shared_meridiem(first, second, end).or_else(|| clock(first, true, false))?;
         return Some(TimeWords {
             start,
             end: Some(end),
@@ -455,6 +466,7 @@ mod tests {
         assert_eq!(read("Dinner 8pm"), event("Dinner", Some("20:00"), None));
         assert_eq!(read("Gym at 7pm"), event("Gym", Some("19:00"), None));
         assert_eq!(read("Gym 7 pm"), event("Gym", Some("19:00"), None));
+        assert_eq!(read("7 pm, Dinner"), event("Dinner", Some("19:00"), None));
         assert_eq!(read("Call 9:45am"), event("Call", Some("09:45"), None));
         assert_eq!(
             read("Midnight snack 12am"),
@@ -508,6 +520,21 @@ mod tests {
             read("Workshop 13:00 to 17:00"),
             event("Workshop", Some("13:00"), Some("17:00"))
         );
+        // The end's am/pm goes for the start too, unless it has its own or would come after the end.
+        for (text, start, end) in [
+            ("Dinner from 7 to 9pm", "19:00", "21:00"),
+            ("Dinner from 7 to 9 pm, Sara", "19:00", "21:00"),
+            ("Lunch from 11 to 1pm", "11:00", "13:00"),
+            ("Class from 9am to 1pm", "09:00", "13:00"),
+            ("Class from 13:00 to 3pm", "13:00", "15:00"),
+        ] {
+            let (_, from, to) = read(text);
+            assert_eq!(
+                (from.as_deref(), to.as_deref()),
+                (Some(start), Some(end)),
+                "{text}"
+            );
+        }
         // An end before the start is dropped, not swapped.
         assert_eq!(read("Late 22:00-01:00"), event("Late", Some("22:00"), None));
         assert_eq!(
