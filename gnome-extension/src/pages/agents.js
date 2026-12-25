@@ -13,7 +13,7 @@ import {VERTICAL} from '../compat.js';
 import * as Format from '../format.js';
 import * as Palette from '../palette.js';
 import * as Theme from '../theme.js';
-import {label} from '../widgets.js';
+import {label, pressable} from '../widgets.js';
 import {Page} from './page.js';
 import {Bar} from './usage.js';
 
@@ -81,11 +81,11 @@ export const AgentsPage = GObject.registerClass({
         const foot = new St.BoxLayout({style_class: 'isle-agent-foot'});
         this._stats = new St.BoxLayout({style_class: 'isle-agent-stats', x_expand: true, y_align: Clutter.ActorAlign.END});
         this._stats.layout_manager.homogeneous = true;
-        this._open = new St.Button({style_class: 'isle-pill isle-pill-small', label: 'Open', can_focus: true, track_hover: true,
-            y_align: Clutter.ActorAlign.CENTER});
+        this._open = pressable(new St.Button({style_class: 'isle-pill isle-pill-small', label: 'Open', can_focus: true, track_hover: true,
+            y_align: Clutter.ActorAlign.CENTER}));
         this._open.connect('clicked', () => this.emit('open-session', this._session));
-        this._answer = new St.Button({style_class: 'isle-pill isle-pill-small isle-pill-white', label: 'Answer', can_focus: true, track_hover: true,
-            y_align: Clutter.ActorAlign.CENTER});
+        this._answer = pressable(new St.Button({style_class: 'isle-pill isle-pill-small isle-pill-white', label: 'Answer', can_focus: true, track_hover: true,
+            y_align: Clutter.ActorAlign.CENTER}));
         this._answer.connect('clicked', () => this.emit('answer-session', this._session));
         for (const part of [this._stats, this._open, this._answer])
             foot.add_child(part);
@@ -194,7 +194,7 @@ export const AgentsPage = GObject.registerClass({
 
     _row(session) {
         const content = new St.BoxLayout({style_class: 'isle-agent-row-content', x_expand: true, x_align: Clutter.ActorAlign.FILL});
-        const row = new St.Button({style_class: 'isle-task-list', child: content, can_focus: true, toggle_mode: true, x_expand: true});
+        const row = pressable(new St.Button({style_class: 'isle-task-list', child: content, can_focus: true, toggle_mode: true, x_expand: true}), {dims: true});
         row._key = keyOf(session);
         row._mark = new AgentMark();
         row._name = label('', 'isle-task-list-name', {x_expand: true});

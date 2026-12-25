@@ -12,7 +12,7 @@ import {agentLogo} from './agentMarks.js';
 import {appName} from './agentRules.js';
 import * as Rules from './askRules.js';
 import {VERTICAL, px} from './compat.js';
-import {label, pillButton, walkByKeys, wrapLines} from './widgets.js';
+import {label, pillButton, pressable, walkByKeys, wrapLines} from './widgets.js';
 
 /** The card's width, wider with something to read; how tall what scrolls in it gets (CSS px). */
 const WIDTH = 480;
@@ -181,8 +181,8 @@ class AskCard extends St.BoxLayout {
         if (description)
             words.add_child(whole(description, 'isle-ask-description'));
         content.add_child(words);
-        const button = new St.Button({style_class: 'isle-ask-choice', child: content, can_focus: true, track_hover: true, x_expand: true,
-            accessible_name: [text, description].filter(Boolean).join(', ')});
+        const button = pressable(new St.Button({style_class: 'isle-ask-choice', child: content, can_focus: true, track_hover: true, x_expand: true,
+            accessible_name: [text, description].filter(Boolean).join(', ')}), {dims: true});
         button.connect('clicked', () => this._pick(index));
         return button;
     }
