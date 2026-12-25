@@ -196,8 +196,16 @@ impl Updates {
 
     /// Downloads, checks and runs `version`'s setup; once only, however often asked while it does.
     pub fn install(&self, version: String) {
-        if !matches!(self.status(), Status::Downloading(_)) {
-            let _ = self.work.send(Work::Install(version));
+        let Ok(mut status) = self.status.lock() else {
+            return;
+        };
+        if matches!(*status, Status::Downloading(_)) {
+            return;
+        }
+        // Said before the thread takes it up: asked again while it waits behind a look, it is not queued twice.
+        let before = std::mem::replace(&mut *status, Status::Downloading(version.clone()));
+        if self.work.send(Work::Install(version)).is_err() {
+            *status = before;
         }
     }
 
@@ -253,10 +261,6 @@ impl Worker {
         }
     }
 
-    fn status(&self) -> Status {
-        self.status.lock().map(|s| s.clone()).unwrap_or_default()
-    }
-
     /// Looks at GitHub if a look is due (or `asked` for now, and not within the last minute), then offers what was
     /// found: told once per version, as GNOME's.
     fn look(&mut self, asked: bool) {
@@ -306,15 +310,21 @@ impl Worker {
                 told.limited = limited;
             });
         }
-        if matches!(self.status(), Status::Downloading(_)) {
-            return;
-        }
-        if !is_newer(&looked.latest, CURRENT) {
-            self.set(Status::Current);
-            return;
-        }
-        if !matches!(self.status(), Status::Failed(ref v) if *v == looked.latest) {
-            self.set(Status::Out(looked.latest.clone()));
+        {
+            // Held from the check to the change: an update asked for meanwhile is not written over.
+            let Ok(mut status) = self.status.lock() else {
+                return;
+            };
+            if matches!(*status, Status::Downloading(_)) {
+                return;
+            }
+            if !is_newer(&looked.latest, CURRENT) {
+                *status = Status::Current;
+                return;
+            }
+            if !matches!(*status, Status::Failed(ref v) if *v == looked.latest) {
+                *status = Status::Out(looked.latest.clone());
+            }
         }
         if looked.told != looked.latest {
             looked.told = looked.latest.clone();

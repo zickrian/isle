@@ -806,7 +806,7 @@ fn land<H: Host>(
     Ok(saved)
 }
 
-/// Why an upload stopped part way: the disk ran low as it came, or the phone went quiet, too slow, or away.
+/// Why an upload stopped part way: the disk ran low or failed as it came, or the phone went quiet, too slow, or away.
 enum Cut {
     Disk,
     Short,
@@ -826,7 +826,7 @@ fn receive(
     if body_start.len() as u64 > length {
         return Err(Cut::Short);
     }
-    file.write_all(body_start).map_err(|_| Cut::Short)?;
+    file.write_all(body_start).map_err(|_| Cut::Disk)?;
     let mut done = body_start.len() as u64;
     let mut checked = 0u64;
     let mut chunk = vec![0u8; 64 * 1024];
@@ -838,7 +838,7 @@ fn receive(
         if read == 0 {
             return Err(Cut::Short);
         }
-        file.write_all(&chunk[..read]).map_err(|_| Cut::Short)?;
+        file.write_all(&chunk[..read]).map_err(|_| Cut::Disk)?;
         done += read as u64;
         pace.check(done).map_err(|_| Cut::Short)?;
         if done - checked >= FREE_CHECK_EVERY {
@@ -848,7 +848,7 @@ fn receive(
             }
         }
     }
-    file.sync_all().map_err(|_| Cut::Short)
+    file.sync_all().map_err(|_| Cut::Disk)
 }
 
 /// A file on its way in, deleted unless it arrives whole (`disarm`).

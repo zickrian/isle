@@ -748,16 +748,7 @@ impl App {
             Ask::Deny => self.assistant_answer_offer(false),
             Ask::Stop => {
                 self.assistant.stop();
-                self.assistant_unoffer();
-                let report = Report {
-                    phase: Phase::Reply,
-                    heard: self.island.voice.report.heard.clone(),
-                    reply: "Stopped.".into(),
-                    turn: self.assistant.handled,
-                    ..Report::default()
-                };
-                self.assistant.set_report(report.clone());
-                self.island.voice.set_report(report);
+                self.assistant_stopped();
                 self.refit();
                 self.close_later(crate::voice::ERROR_MS);
             }
@@ -790,7 +781,15 @@ impl App {
                 // The old one goes, though Undo brings it back for a moment; then it is deleted.
                 let old = std::mem::take(&mut self.assistant.chat);
                 self.assistant.drop_conversation(false);
-                self.assistant.undone = Some(old);
+                self.assistant_stopped();
+                // One put away a moment before can't come back any more: deleted now.
+                if let Some(older) = self.assistant.undone.replace(old) {
+                    forget_conversation(
+                        &self.assistant.local,
+                        &older.provider,
+                        &older.conversation,
+                    );
+                }
                 self.island.voice.undo = true;
                 self.island.voice.set_history(Vec::new());
                 self.island.voice.start_typing("");
@@ -810,6 +809,12 @@ impl App {
                     let _ = KillTimer(Some(self.island.hwnd), UNDO_TIMER);
                 }
                 if let Some(old) = self.assistant.undone.take() {
+                    // The new one goes, with what it is being answered: neither may end up in the old one.
+                    self.assistant.drop_conversation(true);
+                    if self.assistant.report().phase.working() {
+                        self.assistant_stopped();
+                        self.island.voice.start_typing("");
+                    }
                     self.assistant.chat = old;
                     self.assistant.save();
                 }
@@ -822,6 +827,21 @@ impl App {
             }
             Ask::Close => self.assistant_close(),
         }
+    }
+
+    /// The request at work was stopped: the report says so, or it would stand at work for good.
+    fn assistant_stopped(&mut self) {
+        self.assistant_unoffer();
+        let report = Report {
+            phase: Phase::Reply,
+            heard: self.island.voice.report.heard.clone(),
+            reply: "Stopped.".into(),
+            turn: self.assistant.handled,
+            ..Report::default()
+        };
+        self.assistant.set_report(report.clone());
+        self.island.voice.set_report(report);
+        self.assistant_sign();
     }
 
     /// Fits the island to the view again.
@@ -842,8 +862,12 @@ impl App {
         }
     }
 
-    /// The conversation is over (its day, its quiet, its length): it goes, with the AI's copy.
+    /// The conversation is over (its day, its quiet, its length): it goes, with the AI's copy; not while a request
+    /// is at work in it.
     fn expire_chat(&mut self) {
+        if self.assistant.report().phase.working() {
+            return;
+        }
         let (_, today) = now_and_today();
         let keep = Keep::parse(&self.settings.voice_keep_chat);
         if self
@@ -867,10 +891,17 @@ impl App {
             forget_conversation(&self.assistant.local, &old.provider, &old.conversation);
         }
         self.assistant.drop_conversation(true);
+        let working = self.assistant.report().phase.working();
+        if working {
+            self.assistant_stopped();
+        }
         self.assistant.chat = Chat::default();
         self.assistant.save();
         self.island.voice.undo = false;
         self.island.voice.set_history(Vec::new());
+        if working {
+            self.close_later(crate::voice::ERROR_MS);
+        }
         self.refit();
     }
 

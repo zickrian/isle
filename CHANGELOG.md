@@ -6,6 +6,12 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Windows**: New chat and Undo during an answer no longer leave the island on "Thinking", the startup check no
+  longer stops on some names, Update starts one install, and a phone upload that fails to reach the disk is reported
+  as such.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a
