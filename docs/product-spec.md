@@ -1387,7 +1387,9 @@ press itself. A plan: its text, headings and lists told apart, **Ask for changes
 edit: its path (from the project's folder), its lines numbered, those that go red with −, those that come green with +, then **Deny**, **Always** and **Allow**. Under an edit, "Always keeps: ‹rule›". Approve, Always
 and Allow are off until the end has been on screen ("Read to the end to approve"). On the left, **In terminal** goes to the agent's window, or **Later**
 puts the card away; a question or plan then still waits, in the terminal and on the Agents page, with what was picked and typed kept, and the
-first answer counts. With Do Not Disturb, or the agent's window in front, no card comes.
+first answer counts. With Do Not Disturb, or the agent's window in front, no card comes. Codex waits for the island before it asks in its
+terminal: its card always has **In terminal**, and put away in any way, or with no card, its question goes there at once; opening the island only
+puts it behind, and **Answer** on the Agents page brings it back.
 Tab and the arrows go round the card's buttons; what is typed scrolls past 110 px; and while the card has the keyboard, every other alert waits
 behind it (volume and the like are let pass), so that no key meant for it answers another or reaches a window. Settings → AI Agents → Questions and plans (on by default) turns
 questions and plans off; an edit that can't be shown whole asks as below.
@@ -1402,7 +1404,13 @@ the island. Put away unanswered, with the agent's window in front (then or
 later), during Do Not Disturb, or with the island hidden, the agent asks in
 its own terminal instead; answered there first, the alert goes. A finished
 agent's alert has the bot with a green tick, the first sentence of what it
-said, and Open terminal.
+said, and Open terminal (with its window known), Reply (with the field below) and OK.
+
+**Writing to an agent.** Settings → AI Agents → Write to them (on by default, with Live sessions). Under the session on the Agents page, a field,
+"Message Claude Code"; the page is 40 px taller for it. A click or Reply gives it the keyboard, Enter sends and Esc leaves it. What is
+being written belongs to its session: another picked, or one that needs the user, never gets it, and it goes with its session. For 6 s
+beside it: "Sent", "Sent, for when its turn ends", "It reads it once you write in its terminal", or why it was not taken, with the
+words kept. At most 4000 characters.
 
 ### Voice assistant
 

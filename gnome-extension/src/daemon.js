@@ -176,6 +176,8 @@ const INTERFACES = {
             <signal name="SessionsChanged"/>
             <method name="SetQuestions"><arg name="on" type="b" direction="in"/></method>
             <method name="Answer"><arg name="id" type="s" direction="in"/><arg name="reply" type="s" direction="in"/></method>
+            <method name="SetMessages"><arg name="on" type="b" direction="in"/></method>
+            <method name="Send"><arg name="provider" type="s" direction="in"/><arg name="session" type="s" direction="in"/><arg name="text" type="s" direction="in"/><arg name="reads" type="s" direction="out"/></method>
             <signal name="Questioned"><arg name="question" type="s"/></signal>
             <signal name="Event"><arg name="event" type="s"/></signal>
             <signal name="Asking"><arg name="request" type="s"/></signal>

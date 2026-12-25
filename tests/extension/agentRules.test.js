@@ -26,6 +26,18 @@ test('says what it is doing', () => {
     assert.equal(Agents.progress({done: 0, total: 0}), '');
 });
 
+test('says when a message is read', () => {
+    assert.equal(Agents.sent('now'), 'Sent');
+    assert.match(Agents.sent('later'), /turn ends/);
+    assert.match(Agents.sent('next'), /terminal/);
+    assert.equal(Agents.sent('a newer word'), 'Sent');
+});
+
+test('a message is no longer than isled takes', async () => {
+    const rust = await readFile(new URL('../../crates/isle-core/src/agents/message.rs', import.meta.url), 'utf8');
+    assert.equal(Agents.MAX_MESSAGE, Number(/MAX_MESSAGE: usize = ([\d_]+)/.exec(rust)[1].replaceAll('_', '')));
+});
+
 const codex = (id, phase, more) => ({...session(id, phase, more), provider: 'codex'});
 
 const mark = (state, share = null) => ({state, share});

@@ -60,7 +60,8 @@ terminal alone. **Plan in the ring** picks one account's plan for it, or draws a
 
 **Live sessions.** Isle also follows what each session is doing: its steps, subagents and tasks. This adds hooks that run
 beside the agent, which never waits for them, in Claude Code 2.1.335 or later and Codex 0.177 or later; an older one, or
-one whose version Isle can't tell, keeps only those above. Codex asks once more to trust the new ones.
+one whose version Isle can't tell, keeps only those above. Codex asks once more to trust the new ones. One more hook waits beside each Claude
+Code session, without holding it up, for what you write to it, and one makes Codex wait for the island when it asks you something.
 
 They show beside the closed island's clock, also while music, a call or the timer shows (then the one agent that needs you most), a dot each: blue at work, green when done, red when an error stopped it; an
 amber "?" when it asks you something, and "!" when it waits for your OK. The Agents page (GNOME) calls each by its title,
@@ -82,9 +83,24 @@ your own answer. A plan comes whole: read it to the end, then **Approve**, or **
 approved, Claude Code still asks before each edit. Its terminal asks at the same time, and the first answer counts: **Later**, or Esc,
 only puts the card away, and **Answer** on the Agents page brings it back (with **Live sessions** off there is no such page: answer in the
 terminal). A subagent's question shows in the terminal only once the island lets it go. While you type in a card, every other alert
-waits behind it. **Settings → AI Agents → Questions and plans** turns it off. Codex
-takes no answer to its questions from a hook, so you answer in its terminal: with **Live sessions** on, an alert says what it asks, and the
-Agents page shows it with its choices. OpenCode's questions work the same way as Claude Code's.
+waits behind it. **Settings → AI Agents → Questions and plans** turns it off. OpenCode's questions work the same way.
+
+**Codex's questions** come to the island too, with **Live sessions** on. Codex shows nothing in its terminal while the island asks, so
+the card always has **In terminal**, which gives the question back; so do Esc, putting the card away, Do Not Disturb, and going to its window. Codex takes no
+answer as such from outside: Isle stops the question and says there what you answered, so its terminal reads "Blocked by hook" and then
+your answer, and it goes on with it. One that asks for a secret stays in its terminal.
+
+**Writing to an agent.** With **Live sessions** on, the Agents page has a field under each session (GNOME): Enter sends what you type to it, and **Reply**
+on the alert when one is done opens it there. What it says goes to that session as if typed in its terminal; it never answers a
+permission, and changes no mode.
+
+| Agent | When it reads it |
+|---|---|
+| Claude Code | At once, also with nothing going on; at work, between two steps. More than one while it works wait for its turn to end. It takes 8 in a row, a limit of its own: then write once in its terminal |
+| Codex | Within some 10 seconds, or when its turn ends. Stopped with Esc, once you write in its terminal |
+| OpenCode | At once, or when its turn ends, with the agent (Build, Plan) you last wrote to. One it does not take is left in its own field |
+
+A session open since before Isle connected may have to be started again to take them. **Settings → AI Agents → Write to them** turns it off.
 
 **Answering.** Each hook runs `isled --agent-hook` (Isle itself on Windows), which asks the island and waits for your
 answer. With no answer (the alert put away, the agent's window in front, Do Not Disturb, Isle not running) it says

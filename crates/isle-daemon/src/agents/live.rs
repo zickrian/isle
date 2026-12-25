@@ -7,7 +7,7 @@ use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use isle_core::agents::session::{Origin, Sessions};
+use isle_core::agents::session::{Origin, Phase, Sessions};
 use isle_core::agents::signal::Signal;
 use log::debug;
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,9 @@ pub struct Sent {
     /// The agent's own process, if the hook found it: the session goes with it.
     #[serde(default)]
     pub agent: Option<u32>,
+    /// A prompt that nobody typed: something woke the agent.
+    #[serde(default)]
+    pub woken: bool,
 }
 
 impl Sent {
@@ -42,6 +45,7 @@ impl Sent {
             from: sent.from.checked()?,
             signal: sent.signal.checked(),
             agent: sent.agent.filter(|&pid| pid > 1),
+            woken: sent.woken,
         })
     }
 }
@@ -128,6 +132,14 @@ impl Live {
         serde_json::to_string(self.state().sessions.list()).unwrap_or_else(|_| "[]".into())
     }
 
+    /// What `session` is at; `None` for one not known.
+    pub fn phase(&self, provider: &str, session: &str) -> Option<Phase> {
+        let state = self.state();
+        let mut list = state.sessions.list().iter();
+        list.find(|s| s.provider == provider && s.session == session)
+            .map(|s| s.phase)
+    }
+
     /// Takes one step of a session.
     pub fn take(self: &Arc<Self>, sent: Sent) {
         let mut state = self.state();
@@ -138,6 +150,7 @@ impl Live {
             from,
             signal,
             agent,
+            ..
         } = sent;
         let changed = state.sessions.apply(&from, signal, now());
         state.tidy();
@@ -271,6 +284,7 @@ mod tests {
             from,
             signal,
             agent,
+            woken: false,
         }
     }
 

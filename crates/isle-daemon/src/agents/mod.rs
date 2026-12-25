@@ -8,6 +8,7 @@ mod file;
 pub mod hook;
 mod json_hooks;
 mod live;
+mod messages;
 mod opencode;
 mod version;
 
@@ -27,6 +28,7 @@ use zbus::{fdo, interface};
 
 use self::asks::{Asks, Island, Turn, on_bus, screen_locked, wait_for_answer};
 use self::live::Live;
+use self::messages::{Messages, Reads};
 use crate::assistant::{Installed, Provider};
 
 /// A config file is looked at again once it has been quiet this long.
@@ -34,9 +36,10 @@ const SETTLE: Duration = Duration::from_millis(250);
 
 // What a hook sends and how it is checked are every system's: isle-core's agents.
 use isle_core::agents::ask::Ask;
-use isle_core::agents::session::Origin;
+use isle_core::agents::session::{Origin, Phase};
+use isle_core::agents::signal::Signal;
 pub use isle_core::agents::{Event, Request};
-use isle_core::agents::{Limiter, cut, signal};
+use isle_core::agents::{Limiter, cut, message, signal};
 
 /// The AIs whose alerts Isle can show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -296,6 +299,7 @@ impl Asked {
 pub struct AgentsService {
     limiter: std::sync::Mutex<Limiter>,
     asks: std::sync::Mutex<Asks>,
+    messages: std::sync::Mutex<Messages>,
     live: Arc<Live>,
     /// Held while the AIs' configs are written, one change at a time: the other accounts' given hooks so far, so one
     /// the user takes them out of by hand is let be.
@@ -306,6 +310,12 @@ impl AgentsService {
     /// The asks waiting, and the island.
     fn asks(&self) -> std::sync::MutexGuard<'_, Asks> {
         self.asks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn messages(&self) -> std::sync::MutexGuard<'_, Messages> {
+        self.messages
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -466,6 +476,14 @@ impl AgentsService {
     async fn signal(&self, json: &str) -> fdo::Result<()> {
         let sent = live::Sent::read(json).map_err(fdo::Error::InvalidArgs)?;
         self.asks().passed(&sent);
+        if sent.from.helper.is_empty() {
+            let (provider, session) = (&sent.from.provider, &sent.from.session);
+            match sent.signal {
+                Signal::Prompted if !sent.woken => self.messages().prompted(provider, session),
+                Signal::Ended => self.messages().over(provider, session),
+                _ => {}
+            }
+        }
         self.live.take(sent);
         Ok(())
     }
@@ -602,6 +620,92 @@ impl AgentsService {
             .map_err(fdo::Error::InvalidArgs)
     }
 
+    /// From `isled --listen --agent-hook`: waits for what the user writes on the island to the session of an `Origin`,
+    /// as JSON. "" once another waits for it, or with messages off. An isled's only: what the user writes is for the agent.
+    async fn listen(
+        &self,
+        json: &str,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> fdo::Result<String> {
+        crate::caller::isled_only(connection, &header, &isled_path()).await?;
+        let from: Origin = read_sent(json)?;
+        let from = from.checked().map_err(fdo::Error::InvalidArgs)?;
+        let Some(name) = header.sender().map(|name| name.to_owned()) else {
+            return Ok(String::new());
+        };
+        let dbus = fdo::DBusProxy::new(connection).await?;
+        let mut leaves = dbus
+            .receive_name_owner_changed_with_args(&[(0, name.as_str())])
+            .await?;
+        let listening = self.messages().listen(&from.provider, &from.session);
+        let Some((number, given)) = listening else {
+            return Ok(String::new());
+        };
+        // Gone before that was watched for.
+        let left = !on_bus(Some(&dbus), &name).await;
+        let heard = tokio::select! {
+            biased;
+            heard = given => heard.unwrap_or_default(),
+            _ = async { if left { None } else { leaves.next().await } } => String::new(),
+        };
+        self.messages().left(number);
+        Ok(heard)
+    }
+
+    /// Sends what the user wrote to a session of `provider`'s: whether it reads it "now", "later" (its turn over) or
+    /// "next" (Codex stopped by the user: once they write in its terminal).
+    /// GNOME Shell's only.
+    async fn send(
+        &self,
+        provider: &str,
+        session: &str,
+        text: &str,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> fdo::Result<String> {
+        crate::caller::shell_only(connection, &header).await?;
+        let text = message::checked(text)
+            .ok_or_else(|| fdo::Error::InvalidArgs("Too long, or nothing to send".into()))?;
+        let refused = |why: &str| fdo::Error::Failed(why.into());
+        if !self.messages().on() {
+            return Err(refused("Messages are off in Settings"));
+        }
+        let phase = self.live.phase(provider, session);
+        let phase = phase.ok_or_else(|| refused("That session is over"))?;
+        let reads = match provider {
+            "claude" | "opencode" => self
+                .messages()
+                .give(provider, session, text, phase == Phase::Working)
+                .map_err(refused)?,
+            "codex" => {
+                messages::to_codex(session, &text).await.map_err(|err| {
+                    warn!("could not send Codex a message: {err:#}");
+                    refused("Codex did not take it")
+                })?;
+                match phase {
+                    Phase::Working => Reads::Later,
+                    Phase::Idle => Reads::Next,
+                    _ => Reads::Now,
+                }
+            }
+            _ => return Err(refused("It takes no messages from here")),
+        };
+        Ok(reads.word().into())
+    }
+
+    /// Whether the user writes to the agents from the island; off, none waits for it. GNOME Shell's only.
+    async fn set_messages(
+        &self,
+        on: bool,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> fdo::Result<()> {
+        crate::caller::shell_only(connection, &header).await?;
+        self.messages().set(on);
+        Ok(())
+    }
+
     /// To GNOME Shell alone: an agent has a question or a plan, as JSON `{id, provider, account, session, project,
     /// pids, helper, ask}`, with its `id` for `Answer`.
     #[zbus(signal)]
@@ -624,7 +728,8 @@ impl AgentsService {
         Ok(())
     }
 
-    /// The island's answer to permission `id`: "allow", "always" or "deny" ("" lets the AI ask itself).
+    /// The island's answer to permission `id`: "allow", "always" or "deny" ("" lets the AI ask itself, a question or a
+    /// plan too).
     async fn resolve(
         &self,
         id: &str,

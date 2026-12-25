@@ -28,6 +28,7 @@ mod usage;
 
 use anyhow::{Context, bail};
 use futures_util::StreamExt;
+use isle_core::agents::hooks::{ANSWERS, LISTENS};
 use log::{info, warn};
 use tokio::signal::unix::{SignalKind, signal};
 use zbus::connection;
@@ -96,6 +97,15 @@ async fn run() -> anyhow::Result<()> {
         // Run by an AI's hook: says nothing and always succeeds.
         Some("--agent-hook") => {
             agents::hook::run(&args[2..]).await;
+            return Ok(());
+        }
+        // As that, but only to wait for the user: their answer, or a message of theirs.
+        Some(ANSWERS) if args.get(2).is_some_and(|arg| arg == "--agent-hook") => {
+            agents::hook::answer_only(&args[3..]).await;
+            return Ok(());
+        }
+        Some(LISTENS) if args.get(2).is_some_and(|arg| arg == "--agent-hook") => {
+            agents::hook::listen(&args[3..]).await;
             return Ok(());
         }
         Some("--unhook-all") => {

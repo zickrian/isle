@@ -8,7 +8,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {AgentMark, agentLogo} from '../agentMarks.js';
-import {agentOf, appName, doing, helpers, keyOf, lasted, limits, markOf, mostUsed, nameOf, progress, share, sorted} from '../agentRules.js';
+import {MAX_MESSAGE, TAKES_MESSAGES, agentOf, appName, doing, helpers, keyOf, lasted, limits, markOf, mostUsed, nameOf, progress, sent, share, sorted} from '../agentRules.js';
 import {VERTICAL} from '../compat.js';
 import * as Format from '../format.js';
 import * as Palette from '../palette.js';
@@ -20,6 +20,9 @@ import {Bar} from './usage.js';
 /** The lines of what a session does, each this tall, and what is over and under them, in CSS pixels. */
 const LINE_HEIGHT = 20;
 const AROUND_LINES = 64;
+/** The field to write to it, with the space over it; and how long what became of a message shows (ms). */
+const FIELD_HEIGHT = 40;
+const TOLD_FOR = 6000;
 /** Its tasks and its plan's limits, in numbers, at most this many together; coloured as the rings that show them closed. */
 const MAX_STATS = 3;
 const LEVELS = {normal: Palette.WHITE, warn: Palette.ORANGE, critical: Palette.RED};
@@ -29,7 +32,7 @@ const lastOf = (list, count) => (count > 0 ? list.slice(-count) : []);
 
 /** The Agents page: the sessions at the left, and at the right what the one picked is doing. There only while an agent has
  * a session open. Signals: `seen`, what is over has been looked at; `open-session`, to go to the session's window;
- * `answer-session`, to answer what it asks. */
+ * `answer-session`, to answer what it asks. `send(session, text)` sends it a message: {reads} or {error}. */
 export const AgentsPage = GObject.registerClass({
     Signals: {
         'seen': {},
@@ -38,7 +41,7 @@ export const AgentsPage = GObject.registerClass({
     },
 }, class AgentsPage extends Page {
     /** `windowOf` gives a session's window, or null when not sure of it. */
-    _init(daemon, settings, windowOf, {height}) {
+    _init(daemon, settings, {windowOf, send}, {height}) {
         super._init(daemon, {
             style_class: 'isle-page isle-agents',
             layout_manager: new Clutter.BinLayout(),
@@ -47,6 +50,11 @@ export const AgentsPage = GObject.registerClass({
         this.name = 'agents';
         this._settings = settings;
         this._windowOf = windowOf;
+        this._sendTo = send;
+        /** What is being written to each session, by its key, and what became of the last message to it. */
+        this._drafts = new Map();
+        this._told = new Map();
+        this._sending = new Set();
         this._sessions = [];
         this._picked = null;
         this._available = false;
@@ -90,12 +98,114 @@ export const AgentsPage = GObject.registerClass({
         for (const part of [this._stats, this._open, this._answer])
             foot.add_child(part);
         this._detail.add_child(foot);
+        this._detail.add_child(this._buildField());
 
         this.watch(['agentSessions'], () => this._update());
         this.watch(['usage'], () => this.active && this._session && this._drawStats(this._session));
         for (const key of ['agent-numbers', 'usage-resets'])
             settings.connectObject(`changed::${key}`, () => this.active && this._session && this._drawStats(this._session), this);
+        settings.connectObject('changed::agent-messages', () => this.active && this._draw(), this);
         this._update();
+    }
+
+    /** A message to the session picked: Enter sends it. */
+    _buildField() {
+        this._write = new St.BoxLayout({style_class: 'isle-agent-write', visible: false});
+        this._entry = new St.Entry({style_class: 'isle-entry isle-agent-field', can_focus: true, x_expand: true});
+        this._note = label('', 'isle-agent-note', {visible: false});
+        this._write.add_child(this._entry);
+        this._write.add_child(this._note);
+        const text = this._entry.clutter_text;
+        text.max_length = MAX_MESSAGE;
+        // Whoever it is written to stays picked, whichever session needs the user meanwhile.
+        text.connect('key-focus-in', () => (this._picked = this._writesTo ?? this._picked));
+        text.connect('text-changed', () => {
+            if (this._entry.text && this._writesTo)
+                this._drafts.set(this._writesTo, this._entry.text);
+            else
+                this._drafts.delete(this._writesTo);
+        });
+        text.connect('activate', () => this._sendMessage());
+        // A click takes the keyboard (see the controller's `_onFieldPress`); Esc gives it back.
+        text.connect('key-press-event', (_text, event) => {
+            if (event.get_key_symbol() !== Clutter.KEY_Escape)
+                return Clutter.EVENT_PROPAGATE;
+            this.emit('request-keyboard', false);
+            return Clutter.EVENT_STOP;
+        });
+        return this._write;
+    }
+
+    /** Whether `session` can be written to from here. */
+    _takes(session) {
+        return this._settings.get_boolean('agent-messages') && TAKES_MESSAGES.includes(session.provider);
+    }
+
+    /** Whether the session of `key` is here and can be written to. */
+    canWrite(key) {
+        const session = this._sessions.find(each => keyOf(each) === key);
+        return Boolean(session && this._takes(session));
+    }
+
+    /** Shows the session of `key`: the page opens on it, or turns to it. */
+    pick(key) {
+        this._picked = key;
+        if (this.active)
+            this._draw();
+    }
+
+    focusField() {
+        if (this._write.visible)
+            this._entry.grab_key_focus();
+    }
+
+    _drawField(session) {
+        const key = keyOf(session);
+        const takes = this._takes(session);
+        if (takes !== this._write.visible) {
+            this._write.visible = takes;
+            this.emit('extra-height-changed');
+        }
+        // What was written to one never goes to another.
+        if (this._writesTo !== key) {
+            this._writesTo = key;
+            this._entry.text = this._drafts.get(key) ?? '';
+        }
+        this._entry.hint_text = `Message ${appName(session.provider)}`;
+        this._entry.accessible_name = `Message ${nameOf(session)}`;
+        const told = this._told.get(key);
+        this._note.text = told ?? '';
+        this._note.visible = Boolean(told);
+    }
+
+    async _sendMessage() {
+        const session = this._session;
+        const key = session && keyOf(session);
+        const text = this._entry.text.trim();
+        if (!text || key !== this._writesTo || this._sending.has(key) || !this._takes(session))
+            return;
+        this._sending.add(key);
+        const {reads, error} = await this._sendTo(session, text);
+        this._sending.delete(key);
+        if (this._destroyed)
+            return;
+        // Not taken, it stays to be sent again; nor does what was typed since go.
+        if (!error && this._drafts.get(key)?.trim() === text) {
+            this._drafts.delete(key);
+            if (this._writesTo === key)
+                this._entry.text = '';
+        }
+        this._told.set(key, error ?? sent(reads));
+        this.later(`told:${key}`, TOLD_FOR, () => {
+            this._told.delete(key);
+            this._redrawField();
+        });
+        this._redrawField();
+    }
+
+    _redrawField() {
+        if (this.active && this._session)
+            this._drawField(this._session);
     }
 
     /** The sessions (their keys) with a question or a plan the island can answer. */
@@ -128,6 +238,12 @@ export const AgentsPage = GObject.registerClass({
     onDeactivate() {
         // Next time it opens on the one that matters most by then.
         this._picked = null;
+        this._told.clear();
+    }
+
+    /** The field takes no room from what the session does. */
+    get extraHeight() {
+        return this._write?.visible ? FIELD_HEIGHT : 0;
     }
 
     onPageHeight() {
@@ -142,6 +258,9 @@ export const AgentsPage = GObject.registerClass({
 
     _update() {
         this._sessions = sorted(this.daemon.state.agentSessions ?? []);
+        const here = new Set(this._sessions.map(keyOf));
+        for (const key of [...this._drafts.keys()].filter(each => !here.has(each)))
+            this._drafts.delete(key);
         const available = this._sessions.length > 0;
         if (available !== this._available) {
             this._available = available;
@@ -160,6 +279,7 @@ export const AgentsPage = GObject.registerClass({
         if (!session)
             return;
         this._drawHead(session);
+        this._drawField(session);
         this._drawLines(session);
         this._tick();
     }
@@ -272,7 +392,7 @@ export const AgentsPage = GObject.registerClass({
 
     /** Its last steps, its subagents and, when no step says it, what it is at; or what it asks in its terminal. */
     _drawLines(session) {
-        const room = Math.max(3, Math.floor((this.pageHeight - AROUND_LINES) / LINE_HEIGHT));
+        const room = Math.max(3, Math.floor((this.pageHeight - AROUND_LINES - (this._write.visible ? FIELD_HEIGHT : 0)) / LINE_HEIGHT));
         const working = session.state === 'working';
         const questions = session.questions ?? [];
         const subagents = session.helpers.slice(0, Math.max(1, Math.floor(room / 2)));

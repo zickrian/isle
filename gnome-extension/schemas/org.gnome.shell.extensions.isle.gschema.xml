@@ -502,7 +502,12 @@
     <key name="agent-questions" type="b">
       <default>true</default>
       <summary>Answer the AI agents' questions and plans from the island</summary>
-      <description>Claude Code's questions and plans, and OpenCode's questions, come to the island as well as its terminal; the first answer counts.</description>
+      <description>Claude Code's questions and plans, and OpenCode's questions, come to the island as well as its terminal; the first answer counts. Codex's, with its live sessions on, come to the island alone until answered or given back.</description>
+    </key>
+    <key name="agent-messages" type="b">
+      <default>true</default>
+      <summary>Write to the AI agents from the island</summary>
+      <description>A field on the Agents page, and Reply when one is done: what is written goes to that session as if typed in its terminal. It needs the live sessions.</description>
     </key>
     <key name="agent-marks" type="s">
       <choices>

@@ -7,7 +7,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{hidden, shows_whole};
+use super::signal::CODEX_ASKS;
+use super::{clip, hidden, shows_whole};
 
 const MAX_QUESTIONS: usize = 4;
 const MAX_CHOICES: usize = 8;
@@ -16,10 +17,13 @@ const MAX_PREVIEW: usize = 4_000;
 const MAX_PLAN: usize = 32_000;
 /// The longest answer or comment typed on the island.
 pub const MAX_OWN: usize = 2_000;
+/// How much of its own question Codex is told back: past some 10 KB it puts what a hook says in a file, so the room is
+/// for the answers.
+const CODEX_QUESTION: usize = 120;
 
 /// Whether `tool` asks the user something of its own: allowing it, as a permission, answers nothing.
 pub fn asks_itself(tool: &str) -> bool {
-    matches!(tool, "AskUserQuestion" | "ExitPlanMode")
+    matches!(tool, "AskUserQuestion" | "ExitPlanMode" | CODEX_ASKS)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,18 +82,22 @@ fn absent(value: &Value) -> bool {
 }
 
 impl Ask {
-    /// The question or plan in a `PermissionRequest` payload; `None` for any other tool, or one to leave
-    /// to the terminal.
+    /// The question or plan in a `PermissionRequest` payload, or Codex's question before it asks it; `None` for any
+    /// other tool, or one to leave to the terminal.
     pub fn read(payload: &Value) -> Option<Self> {
         let tool = payload["tool_name"].as_str()?;
-        (payload["hook_event_name"] == "PermissionRequest")
-            .then(|| Self::of(tool, &payload["tool_input"]))?
+        let asked_in = if tool == CODEX_ASKS {
+            "PreToolUse"
+        } else {
+            "PermissionRequest"
+        };
+        (payload["hook_event_name"] == asked_in).then(|| Self::of(tool, &payload["tool_input"]))?
     }
 
     /// The question or plan `tool` asks with `input`.
     pub fn of(tool: &str, input: &Value) -> Option<Self> {
         match tool {
-            "AskUserQuestion" => {
+            "AskUserQuestion" | CODEX_ASKS => {
                 questions(&input["questions"]).map(|questions| Ask::Questions { questions })
             }
             "ExitPlanMode" => lines(&input["plan"], MAX_PLAN)
@@ -157,6 +165,10 @@ fn questions(value: &Value) -> Option<Vec<Question>> {
 }
 
 fn question(value: &Value) -> Option<Question> {
+    // A password or the like is typed in Codex's terminal, which hides it.
+    if value["isSecret"].as_bool().unwrap_or(false) {
+        return None;
+    }
     let choices: Vec<Choice> = value["options"]
         .as_array()?
         .iter()
@@ -210,6 +222,9 @@ pub fn output(payload: &Value, reply: &Reply) -> Option<String> {
     if !ask.takes(reply) {
         return None;
     }
+    if payload["tool_name"] == CODEX_ASKS {
+        return codex_output(&ask, reply);
+    }
     let decision = match (&ask, reply) {
         (Ask::Questions { questions }, Reply::Answers { answers }) => {
             let mut input = payload["tool_input"].as_object()?.clone();
@@ -237,6 +252,33 @@ pub fn output(payload: &Value, reply: &Reply) -> Option<String> {
         json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}})
             .to_string(),
     )
+}
+
+/// Codex takes no answer to its question from a hook, but hears why a hook stopped a call: the answer is told there.
+fn codex_output(ask: &Ask, reply: &Reply) -> Option<String> {
+    let (Ask::Questions { questions }, Reply::Answers { answers }) = (ask, reply) else {
+        return None;
+    };
+    let told: String = questions
+        .iter()
+        .zip(answers)
+        .map(|(question, answer)| {
+            let words = question.words(answer);
+            let words = words
+                .as_str()
+                .map_or_else(|| words.to_string(), str::to_owned);
+            format!("\n{} → {words}", clip(&question.text, CODEX_QUESTION))
+        })
+        .collect();
+    let reason = format!(
+        "The user already answered this, in Isle. Go on with their answer; do not ask again.{told}"
+    );
+    let output = json!({
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": reason,
+    });
+    Some(json!({"hookSpecificOutput": output}).to_string())
 }
 
 #[cfg(test)]
@@ -356,6 +398,56 @@ mod tests {
         ] {
             assert_eq!(Ask::read(&payload), None, "{payload}");
         }
+    }
+
+    #[test]
+    fn codex_hears_the_answer_as_why_its_question_was_stopped() {
+        let mut asked = json!({"hook_event_name": "PreToolUse", "tool_name": "request_user_input", "tool_input": {"questions": [
+            {"id": "a", "header": "When", "question": "Day or night?", "options": [
+                {"label": "Day", "description": "Light"}, {"label": "Night", "description": "Dark"}]},
+            {"id": "b", "header": "Where", "question": "Where?", "options": [{"label": "Home", "description": ""}]}]}});
+        let reply = Reply::Answers {
+            answers: vec![
+                Answer {
+                    picked: vec![1],
+                    own: None,
+                },
+                Answer {
+                    picked: vec![],
+                    own: Some("The office".into()),
+                },
+            ],
+        };
+        let out: Value = serde_json::from_str(&output(&asked, &reply).unwrap()).unwrap();
+        let said = &out["hookSpecificOutput"];
+        assert_eq!(said["hookEventName"], "PreToolUse");
+        assert_eq!(said["permissionDecision"], "deny");
+        let why = said["permissionDecisionReason"].as_str().unwrap();
+        assert!(
+            why.ends_with("\nDay or night? → Night\nWhere? → The office"),
+            "{why}"
+        );
+        assert_eq!(output(&asked, &picked(&[&[1]])), None);
+        assert_eq!(output(&asked, &Reply::Approve), None);
+        // The longest there can be is still short enough for Codex to tell whole.
+        let mut long = asked.clone();
+        let question = |i: usize| {
+            json!({"question": format!("{i}{}", "q".repeat(MAX_LINE - 1)), "options": [
+                {"label": "Day", "description": ""}, {"label": "Night", "description": ""}]})
+        };
+        long["tool_input"]["questions"] = (0..MAX_QUESTIONS).map(question).collect();
+        let own = Answer {
+            picked: vec![],
+            own: Some("x".repeat(MAX_OWN)),
+        };
+        let answers = vec![own; MAX_QUESTIONS];
+        assert!(output(&long, &Reply::Answers { answers }).unwrap().len() < 10_000);
+        // What its terminal hides as it is typed, and what is only told of, stay there.
+        asked["hook_event_name"] = json!("PostToolUse");
+        assert_eq!(Ask::read(&asked), None);
+        asked["hook_event_name"] = json!("PreToolUse");
+        asked["tool_input"]["questions"][1]["isSecret"] = json!(true);
+        assert_eq!(Ask::read(&asked), None);
     }
 
     #[test]

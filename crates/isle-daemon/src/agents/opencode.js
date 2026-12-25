@@ -27,6 +27,8 @@ export const Isle = async ({client, directory}) => {
     const calls = new Map(); // a tool call under way: its session, and what isled was told of it
     const asking = new Map(); // a request: the isled that waits for its answer
     const saying = new Map(); // a session: its last message, and what it says
+    const listening = new Set(); // sessions with an isled that waits for what the user writes on the island
+    const asked = new Map(); // a session: the agent and the model the user last wrote to
     let last = 0; // when the last step was: each comes after it, however long its isled takes to start
 
     const from = id => {
@@ -37,8 +39,8 @@ export const Isle = async ({client, directory}) => {
     };
 
     /** Runs isled with what it is told; `answered` gets what it prints. */
-    const run = (told, answered = null) => {
-        const child = spawn(ISLED, ['--agent-hook', 'opencode'], {stdio: ['pipe', answered ? 'pipe' : 'ignore', 'ignore']});
+    const run = (told, answered = null, before = []) => {
+        const child = spawn(ISLED, [...before, '--agent-hook', 'opencode'], {stdio: ['pipe', answered ? 'pipe' : 'ignore', 'ignore']});
         let said = '';
         child.stdout?.on('data', data => (said += data));
         child.on('error', () => {});
@@ -110,15 +112,37 @@ export const Isle = async ({client, directory}) => {
         });
         asking.set(id, {child, tool_name, tool_input});
     };
+    /** Says `text` to session `id` as the user would: to the same agent, so one that only plans still does. OpenCode puts
+     * it after its turn if it is at work. One it does not take is left in its terminal's own field, not lost. */
+    const say = async (id, text) => {
+        const parts = [{type: 'text', text}];
+        const {error} = await client.session.promptAsync({path: {id}, body: {...asked.get(id), parts}}).catch(error => ({error}));
+        if (error)
+            await client.tui?.appendPrompt?.({body: {text}}).catch(() => {});
+    };
+    /** Waits for what the user writes on the island to session `id`. */
+    const listen = id => {
+        if (!LIVE || !client.session.promptAsync || parents.has(id) || listening.has(id))
+            return;
+        listening.add(id);
+        run(from(id), said => {
+            listening.delete(id);
+            // Isle is not there, or messages are off: looked at again at its next turn.
+            if (!said)
+                return;
+            say(id, said);
+            listen(id);
+        }, ['--listen']);
+    };
     const settled = ({sessionID, requestID}, stopped) => {
-        const asked = asking.get(requestID);
+        const request = asking.get(requestID);
         asking.delete(requestID);
-        asked?.child.kill();
+        request?.child.kill();
         if (stopped)
             over.add(sessionID);
         // In the terminal: what it allowed may take long to be done.
-        else if (asked)
-            step(sessionID, 'PermissionReplied', {tool_name: asked.tool_name, tool_input: asked.tool_input});
+        else if (request)
+            step(sessionID, 'PermissionReplied', {tool_name: request.tool_name, tool_input: request.tool_input});
     };
 
     const permission = request => {
@@ -181,8 +205,10 @@ export const Isle = async ({client, directory}) => {
 
     const events = {
         'session.created': ({info}) => {
-            if (!info.parentID)
-                return step(info.id, 'SessionStart');
+            if (!info.parentID) {
+                step(info.id, 'SessionStart');
+                return listen(info.id);
+            }
             parents.set(info.id, info.parentID);
             step(info.id, 'SubagentStart', {agent_type: info.agent ?? ''});
         },
@@ -196,6 +222,7 @@ export const Isle = async ({client, directory}) => {
         'session.deleted': ({info}) => {
             titles.delete(info.id);
             models.delete(info.id);
+            asked.delete(info.id);
             if (!parents.delete(info.id))
                 step(info.id, 'SessionEnd');
         },
@@ -206,8 +233,10 @@ export const Isle = async ({client, directory}) => {
                 return;
             busy.add(sessionID);
             over.delete(sessionID);
-            if (!parents.has(sessionID))
+            if (!parents.has(sessionID)) {
                 step(sessionID, 'UserPromptSubmit');
+                listen(sessionID);
+            }
         },
         'session.error': ({sessionID, error}) => {
             if (!busy.has(sessionID))
@@ -223,6 +252,8 @@ export const Isle = async ({client, directory}) => {
             const model = info.modelID ?? info.model?.modelID;
             if (model)
                 models.set(info.sessionID, model);
+            if (info.role === 'user' && info.agent)
+                asked.set(info.sessionID, {agent: info.agent, ...info.model && {model: {providerID: info.model.providerID, modelID: info.model.modelID}}});
             if (info.role === 'assistant' && saying.get(info.sessionID)?.message !== info.id)
                 saying.set(info.sessionID, {message: info.id, text: ''});
         },

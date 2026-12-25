@@ -12,9 +12,27 @@ use serde_json::{Map, Value, json};
 pub struct Spec {
     pub events: &'static [(&'static str, Option<u64>)],
     pub quiet: &'static [&'static str],
+    pub waits: &'static [Wait],
     pub mark: &'static str,
     pub retired: &'static [&'static str],
 }
+
+/// A hook of its own beside the others of its event, that waits for the user: told apart by the `flag` in its command.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Wait {
+    pub event: &'static str,
+    /// The only tool it is for.
+    pub matcher: Option<&'static str>,
+    pub flag: &'static str,
+    pub timeout: u64,
+    /// The agent goes on without it, and hears what it says whenever that comes, though its turn is over.
+    pub wakes: bool,
+}
+
+/// Runs isled to have the island answer what a hook says is asked.
+pub const ANSWERS: &str = "--answer";
+/// Runs isled to wait for a message the user writes on the island.
+pub const LISTENS: &str = "--listen";
 
 /// Claude Code: `PermissionRequest` (its permission prompt, answered from the island), `Notification` (it waits
 /// for the user) and `Stop` (done); a permission waits for the user's answer up to ten minutes.
@@ -25,6 +43,7 @@ pub const CLAUDE: Spec = Spec {
         ("Stop", None),
     ],
     quiet: &[],
+    waits: &[],
     mark: "--agent-hook claude",
     retired: CLAUDE_STEPS,
 };
@@ -48,9 +67,22 @@ const CLAUDE_STEPS: &[&str] = &[
     "SessionEnd",
 ];
 
+/// A session waits a day at most for a message, from its start and after each turn: the latest to wait is the one
+/// that hears it, at work or not.
+const fn listens(event: &'static str) -> Wait {
+    Wait {
+        event,
+        matcher: None,
+        flag: LISTENS,
+        timeout: 24 * 60 * 60,
+        wakes: true,
+    }
+}
+
 /// `CLAUDE`, and each step of its sessions.
 pub const CLAUDE_LIVE: Spec = Spec {
     quiet: CLAUDE_STEPS,
+    waits: &[listens("SessionStart"), listens("Stop")],
     retired: &[],
     ..CLAUDE
 };
@@ -59,6 +91,7 @@ pub const CLAUDE_LIVE: Spec = Spec {
 pub const CODEX: Spec = Spec {
     events: &[("PermissionRequest", Some(600)), ("Stop", None)],
     quiet: &[],
+    waits: &[],
     mark: "--agent-hook codex",
     retired: CODEX_STEPS,
 };
@@ -80,19 +113,71 @@ const CODEX_STEPS: &[&str] = &[
 /// `CODEX` are the same here.
 pub const CODEX_LIVE: Spec = Spec {
     quiet: CODEX_STEPS,
+    waits: &[Wait {
+        event: "PreToolUse",
+        matcher: Some("^request_user_input$"),
+        flag: ANSWERS,
+        timeout: 600,
+        wakes: false,
+    }],
     retired: &[],
     ..CODEX
 };
 
+/// One hook to put in.
+struct Wanted {
+    event: &'static str,
+    timeout: Option<u64>,
+    /// The agent goes on without it.
+    quiet: bool,
+    wait: Option<&'static Wait>,
+}
+
+impl Wanted {
+    fn flag(&self) -> Option<&'static str> {
+        self.wait.map(|wait| wait.flag)
+    }
+
+    fn wakes(&self) -> bool {
+        self.wait.is_some_and(|wait| wait.wakes)
+    }
+}
+
 impl Spec {
-    /// Every hook to put in: its event, the time (s) it may take, and whether the agent goes on without it.
-    fn wanted(&self) -> impl Iterator<Item = (&'static str, Option<u64>, bool)> {
+    /// Every hook to put in.
+    fn wanted(&self) -> impl Iterator<Item = Wanted> {
+        let plain = |event, timeout, quiet| Wanted {
+            event,
+            timeout,
+            quiet,
+            wait: None,
+        };
         let asked = self
             .events
             .iter()
-            .map(|(event, timeout)| (*event, *timeout, false));
-        asked.chain(self.quiet.iter().map(|event| (*event, None, true)))
+            .map(move |(event, timeout)| plain(*event, *timeout, false));
+        let steps = self
+            .quiet
+            .iter()
+            .map(move |event| plain(*event, None, true));
+        asked
+            .chain(steps)
+            .chain(self.waits.iter().map(|wait| Wanted {
+                event: wait.event,
+                timeout: Some(wait.timeout),
+                quiet: wait.wakes,
+                wait: Some(wait),
+            }))
     }
+}
+
+/// Which of Isle's hooks one of them is, by the flag before the mark in its command; `None` for a plain one.
+fn flag_of(hook: &Value, spec: &Spec) -> Option<&'static str> {
+    let command = hook["command"].as_str()?.trim_end();
+    let before = command.strip_suffix(spec.mark)?.trim_end();
+    [ANSWERS, LISTENS]
+        .into_iter()
+        .find(|flag| before.ends_with(&format!(" {flag}")))
 }
 
 /// The hook Isle puts in: the command, run by the AI's shell (`args` empty), or a program run as it is with
@@ -109,19 +194,26 @@ impl<'a> Hook<'a> {
         Self { command, args: &[] }
     }
 
-    /// The hook's entry, with the time it may take, or run beside the agent (`quiet`).
-    fn entry(&self, timeout: Option<u64>, quiet: bool) -> Value {
-        let mut wanted = json!({"type": "command", "command": self.command});
+    /// The hook's entry as `wanted`.
+    fn entry(&self, wanted: &Wanted, spec: &Spec) -> Value {
+        let mut entry = json!({"type": "command", "command": self.command});
+        if let Some(flag) = wanted.flag() {
+            let program = self.command.strip_suffix(spec.mark).unwrap_or(self.command);
+            entry["command"] = json!(format!("{} {flag} {}", program.trim_end(), spec.mark));
+        }
         if !self.args.is_empty() {
-            wanted["args"] = json!(self.args);
+            entry["args"] = json!(self.args);
         }
-        if let Some(timeout) = timeout {
-            wanted["timeout"] = json!(timeout);
+        if let Some(timeout) = wanted.timeout {
+            entry["timeout"] = json!(timeout);
         }
-        if quiet {
-            wanted["async"] = json!(true);
+        if wanted.quiet {
+            entry["async"] = json!(true);
         }
-        wanted
+        if wanted.wakes() {
+            entry["asyncRewake"] = json!(true);
+        }
+        entry
     }
 }
 
@@ -185,13 +277,26 @@ fn hooks_of<'a>(settings: &'a Value, event: &str) -> impl Iterator<Item = &'a Va
 
 /// Every event has Isle's hook, with the right timeout and a program still there.
 pub fn has_hooks(settings: &Value, spec: &Spec) -> bool {
-    spec.wanted().all(|(event, timeout, quiet)| {
-        hooks_of(settings, event).any(|hook| {
-            is_ours(hook, spec)
-                && hook["timeout"].as_u64() == timeout
-                && hook["async"].as_bool().unwrap_or(false) == quiet
-                && runs_something(hook)
+    spec.wanted().all(|wanted| has(settings, &wanted, spec))
+}
+
+/// Whether the file's `text` has all of `spec` but its waits: as an Isle from before them left it.
+pub fn follows_in(text: Option<&str>, spec: &Spec) -> bool {
+    text.and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .is_some_and(|settings| {
+            let mut plain = spec.wanted().filter(|wanted| wanted.wait.is_none());
+            plain.all(|wanted| has(&settings, &wanted, spec))
         })
+}
+
+fn has(settings: &Value, wanted: &Wanted, spec: &Spec) -> bool {
+    hooks_of(settings, wanted.event).any(|hook| {
+        is_ours(hook, spec)
+            && flag_of(hook, spec) == wanted.flag()
+            && hook["timeout"].as_u64() == wanted.timeout
+            && hook["async"].as_bool().unwrap_or(false) == wanted.quiet
+            && hook["asyncRewake"].as_bool().unwrap_or(false) == wanted.wakes()
+            && runs_something(hook)
     })
 }
 
@@ -230,9 +335,26 @@ pub fn add_hooks(settings: &mut Value, hook: &Hook, spec: &Spec) -> Result<bool,
     };
     let mut changed = false;
     for event in spec.retired {
-        changed |= take_out(hooks, event, spec);
+        changed |= take_out(hooks, event, spec, |_| true);
     }
-    for (event, timeout, quiet) in spec.wanted() {
+    // Those that wait, where they are not wanted now.
+    for event in spec
+        .events
+        .iter()
+        .map(|(event, _)| *event)
+        .chain(spec.quiet.iter().copied())
+    {
+        changed |= take_out(hooks, event, spec, |hook| {
+            let flag = flag_of(hook, spec);
+            flag.is_some()
+                && !spec
+                    .waits
+                    .iter()
+                    .any(|w| w.event == event && Some(w.flag) == flag)
+        });
+    }
+    for wanted in spec.wanted() {
+        let event = wanted.event;
         let Some(list) = hooks
             .entry(event)
             .or_insert_with(|| json!([]))
@@ -244,21 +366,25 @@ pub fn add_hooks(settings: &mut Value, hook: &Hook, spec: &Spec) -> Result<bool,
             .iter_mut()
             .filter_map(|entry| entry.get_mut("hooks").and_then(Value::as_array_mut))
             .flatten()
-            .find(|each| is_ours(each, spec));
-        let wanted = hook.entry(timeout, quiet);
+            .find(|each| is_ours(each, spec) && flag_of(each, spec) == wanted.flag());
+        let entry = hook.entry(&wanted, spec);
         match ours {
             Some(found)
-                if found["command"] == wanted["command"]
-                    && found["args"] == wanted["args"]
-                    && found["async"] == wanted["async"]
-                    && found["timeout"].as_u64() == timeout => {}
+                if ["command", "args", "async", "asyncRewake", "timeout"]
+                    .iter()
+                    .all(|field| found[*field] == entry[*field]) => {}
             // Kept, but run by this program (an older one may be gone), with the time it may take.
             Some(found) => {
-                *found = wanted;
+                *found = entry;
                 changed = true;
             }
             None => {
-                list.push(json!({"hooks": [wanted]}));
+                let mut group = json!({});
+                if let Some(matcher) = wanted.wait.and_then(|wait| wait.matcher) {
+                    group["matcher"] = json!(matcher);
+                }
+                group["hooks"] = json!([entry]);
+                list.push(group);
                 changed = true;
             }
         }
@@ -282,7 +408,7 @@ pub fn remove_hooks(settings: &mut Value, spec: &Spec) -> bool {
         .map(|(event, _)| *event)
         .chain(spec.quiet.iter().chain(spec.retired).copied())
     {
-        removed |= take_out(hooks, event, spec);
+        removed |= take_out(hooks, event, spec, |_| true);
     }
     if removed && hooks.is_empty() {
         settings.shift_remove("hooks");
@@ -290,8 +416,13 @@ pub fn remove_hooks(settings: &mut Value, spec: &Spec) -> bool {
     removed
 }
 
-/// Takes Isle's hooks out of `event`'s list, and the list if that empties it; whether there were any.
-fn take_out(hooks: &mut Map<String, Value>, event: &str, spec: &Spec) -> bool {
+/// Takes Isle's hooks that match `which` out of `event`'s list, and the list if that empties it; whether there were any.
+fn take_out(
+    hooks: &mut Map<String, Value>,
+    event: &str,
+    spec: &Spec,
+    which: impl Fn(&Value) -> bool,
+) -> bool {
     let Some(list) = hooks.get_mut(event).and_then(Value::as_array_mut) else {
         return false;
     };
@@ -301,7 +432,7 @@ fn take_out(hooks: &mut Map<String, Value>, event: &str, spec: &Spec) -> bool {
             return true;
         };
         let count = inner.len();
-        inner.retain(|hook| !is_ours(hook, spec));
+        inner.retain(|hook| !(is_ours(hook, spec) && which(hook)));
         found |= inner.len() < count;
         !(inner.is_empty() && count > 0)
     });
@@ -393,6 +524,48 @@ mod tests {
         add_hooks(&mut settings, &Hook::shell(COMMAND), &CLAUDE_LIVE).unwrap();
         assert!(remove_hooks(&mut settings, &CLAUDE));
         assert_eq!(settings, json!({"hooks": {"PreToolUse": mine}}));
+    }
+
+    #[test]
+    fn those_that_wait_go_in_beside_the_step_of_their_event_and_out_alone() {
+        let codex = "/bin/sh --agent-hook codex";
+        let mut settings = json!({});
+        add_hooks(&mut settings, &Hook::shell(codex), &CODEX_LIVE).unwrap();
+        let both = &settings["hooks"]["PreToolUse"];
+        assert_eq!(
+            both[0],
+            json!({"hooks": [{"type": "command", "command": codex, "async": true}]})
+        );
+        assert_eq!(
+            both[1],
+            json!({"matcher": "^request_user_input$", "hooks": [
+                {"type": "command", "command": "/bin/sh --answer --agent-hook codex", "timeout": 600}]})
+        );
+        let mut settings = json!({});
+        add_hooks(&mut settings, &Hook::shell(COMMAND), &CLAUDE).unwrap();
+        let before = settings.clone();
+        add_hooks(&mut settings, &Hook::shell(COMMAND), &CLAUDE_LIVE).unwrap();
+        assert_eq!(
+            settings["hooks"]["Stop"][1]["hooks"][0],
+            json!({"type": "command", "command": "/bin/sh --listen --agent-hook claude",
+                "timeout": 86400, "async": true, "asyncRewake": true})
+        );
+        assert_eq!(settings["hooks"]["Stop"][0], before["hooks"]["Stop"][0]);
+        assert!(!add_hooks(&mut settings, &Hook::shell(COMMAND), &CLAUDE_LIVE).unwrap());
+        // One from before them is known by the rest.
+        let mut older = settings.clone();
+        older["hooks"]["Stop"].as_array_mut().unwrap().pop();
+        #[cfg(unix)]
+        {
+            assert!(has_hooks(&settings, &CLAUDE_LIVE) && !has_hooks(&older, &CLAUDE_LIVE));
+            assert!(follows_in(Some(&older.to_string()), &CLAUDE_LIVE));
+            assert!(!follows_in(Some(&before.to_string()), &CLAUDE_LIVE));
+        }
+        add_hooks(&mut settings, &Hook::shell(COMMAND), &CLAUDE).unwrap();
+        assert_eq!(settings, before);
+        add_hooks(&mut settings, &Hook::shell(COMMAND), &CLAUDE_LIVE).unwrap();
+        assert!(remove_hooks(&mut settings, &CLAUDE));
+        assert_eq!(settings, json!({}));
     }
 
     #[test]

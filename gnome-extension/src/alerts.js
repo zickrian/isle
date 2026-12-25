@@ -642,7 +642,8 @@ export function agentCard(key, card) {
 }
 
 /** An AI agent finished ({provider, project, message: its last words}); `show` brings its window up. */
-export function agentDone(event, look, show) {
+/** `reply`, where it can be written to, opens the field for it. */
+export function agentDone(event, look, show, reply = null) {
     const summary = firstSentence(event.message) || 'Finished';
     return {
         key: `agent:${event.provider}:${event.session || event.project}`,
@@ -656,6 +657,7 @@ export function agentDone(event, look, show) {
         },
         actions: [
             ...show ? [{label: 'Open terminal', callback: show}] : [],
+            ...reply ? [{label: 'Reply', callback: reply}] : [],
             {label: 'OK', primary: true, callback: () => {}},
         ],
         duration: REMINDER_DURATION,

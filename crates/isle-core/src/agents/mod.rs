@@ -5,6 +5,7 @@ pub mod account;
 pub mod ask;
 pub mod change;
 pub mod hooks;
+pub mod message;
 pub mod model;
 pub mod payload;
 pub mod session;

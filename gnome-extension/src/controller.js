@@ -508,7 +508,10 @@ export class Controller {
             () => new NotificationsPage(this._daemon, this._notifications, size),
             () => new TimerPage(this._daemon, size),
             () => new TasksPage(this._daemon, this._settings, size),
-            () => new AgentsPage(this._daemon, this._settings, session => this._agentWindow(session), size),
+            () => new AgentsPage(this._daemon, this._settings, {
+                windowOf: session => this._agentWindow(session),
+                send: (session, text) => this._sendToAgent(session, text),
+            }, size),
             () => new ShelfPage(this._daemon, this._clipboard, this._settings, size),
             () => new CalendarPage(this._daemon, this._settings, size),
             () => new AppsPage(this._daemon, this._appUsage, size),
@@ -790,6 +793,7 @@ export class Controller {
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncEventAlerts()));
         this._settingsChanged.push(this._settings.connect('changed::agent-sessions', () => this._syncLive()));
         this._settingsChanged.push(this._settings.connect('changed::agent-questions', () => this._syncQuestions()));
+        this._settingsChanged.push(this._settings.connect('changed::agent-messages', () => this._syncMessages()));
         this._settingsChanged.push(this._settings.connect('changed::agent-hidden-accounts', () => this._syncAccounts()));
         for (const key of ['hidden-pages', 'world-clocks', 'app-usage', 'devices-page', 'system-enabled', 'agent-sessions', 'open-size'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncPages()));
@@ -916,6 +920,7 @@ export class Controller {
                 this._takeBackAsks(({key}) => key?.startsWith('agent-ask:'));
                 this._syncLive();
                 this._syncQuestions();
+                this._syncMessages();
                 this._syncAgents(true);
                 this._sayPresent(true);
             }
@@ -1922,8 +1927,8 @@ export class Controller {
             !this._settings.get_boolean(event.kind === 'done' ? 'agent-alert-done' : 'agent-alert-waiting'))
             return;
         // A permission the island asked for itself needs no second alert; one it could not ask (a long
-        // command, too many waiting) does. Its ask may come a moment after this.
-        if (event.kind === 'permission') {
+        // command, too many waiting) does. Its ask may come a moment after this. So does Codex's question.
+        if (event.kind === 'permission' || (event.kind === 'waiting' && event.provider === 'codex')) {
             const key = `${event.provider}:${event.session}`;
             this._later(`agent-permission:${key}`, ASK_SETTLE_MS, () => {
                 if (Date.now() - (this._askedAt.get(key) ?? 0) > ASKED_RECENTLY_MS)
@@ -1940,7 +1945,37 @@ export class Controller {
         if (window && window === global.display.focus_window)
             return;
         const show = window ? () => Main.activateWindow(window) : null;
-        this._post(event.kind === 'done' ? Alerts.agentDone(event, this._botLook, show) : Alerts.agent(event, show));
+        this._post(event.kind === 'done' ? Alerts.agentDone(event, this._botLook, show, this._replyTo(event)) : Alerts.agent(event, show));
+    }
+
+    /** What opens the Agents page to write to the session of `event`; null when it can't be. */
+    _replyTo(event) {
+        const page = this._expanded.pageNamed('agents');
+        const key = keyOf(event);
+        if (!page.available || !page.canWrite(key))
+            return null;
+        return () => {
+            // Over since, or left out: nobody to write to.
+            if (!this._island.visible || !page.available || !page.canWrite(key))
+                return;
+            page.pick(key);
+            this.expand('agents');
+            this._holdOpen();
+            if (this._keyboardGrab)
+                page.focusField();
+        };
+    }
+
+    /** Sends `text` to an agent's `session`: {reads}, when it reads it, or {error}, in words for the user. */
+    async _sendToAgent({provider, session}, text) {
+        const {result, error} = await this._daemon.attemptQuietly('agents', 'Send', provider, session, text);
+        // With isled away there is neither.
+        return result ? {reads: result[0]} : {error: error ?? 'Not sent: Isle’s service is not running'};
+    }
+
+    /** Has isled take what is written to the agents here, or not, as Settings say. */
+    _syncMessages() {
+        this._daemon.attemptQuietly('agents', 'SetMessages', this._settings.get_boolean('agent-messages'));
     }
 
     /** The window (a terminal, VS Code) the agent runs in: one of the hook's parent processes (`pids`), else the
@@ -2745,7 +2780,7 @@ export class Controller {
         if (target)
             this._expanded.showPage(target, {animate: this._expandWanted});
         // Opening the island takes over from the alert being shown; one asking for an answer waits its turn.
-        if (this._alert?.key?.startsWith('agent-ask:') || this._alert?.key?.startsWith('task-ask:'))
+        if (this._alert?.key?.startsWith('agent-ask:') || this._alert?.key?.startsWith('task-ask:') || (this._alert?.card && this._alert.onDismissed))
             this._shelveAlert();
         else
             this._dismissAlert(false);
@@ -3953,7 +3988,7 @@ export class Controller {
         if (!focus)
             return;
         this._takeBackAsks(alert => alert.agentWindow === focus);
-        // A question is on screen there too: its card goes, and the Agents page keeps it.
+        // Another's question is on screen there too: its card goes, and the Agents page keeps it.
         for (const question of this._questions.values()) {
             if (this._agentWindow(question) === focus)
                 this._withdrawAlert(`agent-question:${question.id}`);
@@ -3966,7 +4001,8 @@ export class Controller {
     }
 
     // An agent has a question or a plan: a card to answer it, unless the user would not see it. It waits on the Agents page
-    // and in its terminal either way, and the first answer counts.
+    // and in its terminal either way, and the first answer counts. But Codex's terminal shows it only once Isle lets go: seen
+    // here or there, as its permissions.
     _onAgentQuestion(question) {
         if (this._leftOut(question))
             return;
@@ -3978,6 +4014,16 @@ export class Controller {
         if (this._alertsOn(question.provider) && !this._notifications.dnd && this._alertsAllowed &&
             !(window && window === global.display.focus_window))
             this._showQuestion(question);
+        else if (question.provider === 'codex')
+            this._passQuestion(question);
+    }
+
+    /** Has `question` asked in its terminal instead; its card, if it has one, is put away by whoever calls. */
+    _passQuestion({id}) {
+        if (!this._questions.delete(id))
+            return;
+        this._daemon.attemptQuietly('agents', 'Resolve', id, '');
+        this._syncAnswerable();
     }
 
     /** Puts up the card of `question`; with `keyboard`, to answer from it. */
@@ -3988,23 +4034,37 @@ export class Controller {
             this._withdrawAlert(key);
         };
         const window = this._agentWindow(question);
-        this._post(Alerts.agentCard(key, {
+        const held = question.provider === 'codex';
+        const pass = () => this._passQuestion(question);
+        const giveBack = () => {
+            pass();
+            hide();
+        };
+        const alert = Alerts.agentCard(key, {
             question,
-            hide,
-            show: window ? () => {
-                hide();
-                Main.activateWindow(window);
+            hide: held ? giveBack : hide,
+            show: window || held ? () => {
+                (held ? giveBack : hide)();
+                if (window)
+                    Main.activateWindow(window);
             } : null,
             resized: () => this._presentation === 'peek' && this._render(),
             reply: async reply => {
                 const {error} = await this._daemon.attemptQuietly('agents', 'Answer', question.id, JSON.stringify(reply));
-                // isled refused it: it still waits, in its terminal too.
-                if (error)
+                // isled refused it: it still waits, in its terminal too, or there from now on.
+                if (error) {
                     console.warn(`Isle: an answer was refused: ${error}`);
+                    if (held)
+                        pass();
+                }
                 if (!this._destroying)
                     this._dropQuestion(question.id);
             },
-        }));
+        });
+        alert.asker = {provider: question.provider, account: question.account};
+        if (held)
+            Object.assign(alert, {onDismissed: pass, agentWindow: window});
+        this._post(alert);
         if (keyboard && this._presentation === 'peek' && this._alert?.key === key) {
             // The open island closed for it with the pointer elsewhere: that is no reason to let the keys go again.
             this._cancel('collapse');

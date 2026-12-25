@@ -16,6 +16,9 @@ All notable changes to Isle are listed here. The format follows
 - **Answer your agent's questions and plans** (GNOME, Settings → AI Agents → Questions and plans): Claude Code's
   questions come to the island with their choices and a field for your own words, and its plans to read and approve or
   send back. Its terminal asks as well; the first answer counts.
+- **Answer Codex's questions** (GNOME): with their choices, as Claude Code's; **In terminal** gives one back.
+- **Write to your agents** (GNOME, Settings → AI Agents → Write to them): a field under each session on the Agents page, and **Reply** when one is
+  done. Claude Code, Codex and OpenCode read it as if typed in their terminal, also when they are waiting for you.
 - **See an edit before you allow it** (GNOME): the lines that go and those that come, on the island.
 - **OpenCode on the island** (GNOME): its permissions, questions, edits and sessions, as Claude Code's.
 - **Several Claude accounts** (GNOME): each folder Claude Code is signed in with (`CLAUDE_CONFIG_DIR=~/.claude-work`) has its

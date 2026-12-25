@@ -21,9 +21,10 @@ pub fn hooked(path: &Path, spec: &Spec) -> bool {
 }
 
 /// Whether an AI of version `found` knows every hook of `spec`, as those from `since` on do. One that did not say its
-/// version (a slow start) keeps those already in the file at `path`.
+/// version (a slow start) keeps those already in the file at `path`, an older Isle's too.
 pub fn knows(found: Option<Version>, since: Version, path: &Path, spec: &Spec) -> bool {
-    found.map_or_else(|| hooked(path, spec), |found| found >= since)
+    let there = || hooks::follows_in(file::read(path).ok().flatten().as_deref(), spec);
+    found.map_or_else(there, |found| found >= since)
 }
 
 /// Adds Isle's hooks (or points them at `command`); whether that changed the file. One that is not JSON is

@@ -18,8 +18,8 @@ const MAX_QUESTION: usize = 160;
 const MAX_CHOICE: usize = 40;
 const MAX_QUESTIONS: usize = 4;
 const MAX_CHOICES: usize = 4;
-/// Codex's tool that asks the user, in its terminal alone: a hook can't answer it.
-const CODEX_ASKS: &str = "request_user_input";
+/// Codex's tool that asks the user.
+pub(super) const CODEX_ASKS: &str = "request_user_input";
 
 /// A question to show, not to answer: its words and its choices'.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

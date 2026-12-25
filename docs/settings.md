@@ -309,11 +309,12 @@ Only the agents found on this computer are listed. See [AI agents](ai-usage.md#a
 | Claude Code, Codex, OpenCode | Answer it from the island and see what it does. Off, Isle takes its hooks out | On |
 | Accounts | With several of Claude Code's: off, nothing of that account shows, its plan's usage neither, and it asks in its terminal alone | On |
 | Codex permission cards | Off, what Codex asks goes straight back to it, so it asks or approves by itself. Its alert when it is done stays | On |
-| Questions and plans | Answer Claude Code's and OpenCode's questions and approve Claude Code's plans from the island | On |
+| Questions and plans | Answer the agents' questions and approve Claude Code's plans from the island; Codex's with Live sessions on | On |
 | When one waits for you | An alert, for what you answer in its terminal | On |
 | When one is done | An alert, with how its last message begins | On |
 | Live sessions | What each session is doing, on an Agents page and the closed island | On |
 | Numbers on the page | A session's tasks, and how much of its plan's limits is used | On |
+| Write to them | A field on the Agents page to write to each session, and Reply when one is done | On |
 | Sessions (Closed island) | A dot each (blue at work, green when done, red on an error; one that needs you keeps its sign), a mark each, how many, or nothing | A dot each |
 | Ring | Round the agent's logo: the plan used, the tasks done, or no ring | Plan used |
 | Plan in the ring | With several accounts: the session's own, one account's, or a ring for each | The session's own |

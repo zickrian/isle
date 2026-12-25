@@ -170,9 +170,9 @@ export default class IslePreferences extends ExtensionPreferences {
             settings.bind('agent-alerts-codex', cards, 'visible', Gio.SettingsBindFlags.GET);
             alerts.add(cards);
         }
-        if (has('claude') || has('opencode')) {
+        if (has('claude') || has('codex') || has('opencode')) {
             alerts.add(switchRow(settings, 'agent-questions', 'Questions and plans',
-                'Answer what Claude Code and OpenCode ask, and approve Claude Code’s plans, from the island'));
+                'Answer what they ask, and approve Claude Code’s plans, from the island'));
         }
         alerts.add(switchRow(settings, 'agent-alert-waiting', 'When one waits for you', 'An alert, for what you answer in its terminal'));
         alerts.add(switchRow(settings, 'agent-alert-done', 'When one is done', 'An alert, with how its last message begins'));
@@ -182,6 +182,8 @@ export default class IslePreferences extends ExtensionPreferences {
         live.add(switchRow(settings, 'agent-sessions', 'Live sessions', 'What each session is doing, on an Agents page and the closed island'));
         const numbers = switchRow(settings, 'agent-numbers', 'Numbers on the page', 'A session’s tasks, and how much of its plan’s limits is used');
         live.add(numbers);
+        const messages = switchRow(settings, 'agent-messages', 'Write to them', 'A field on the page, and Reply when one is done');
+        live.add(messages);
         page.add(live);
 
         const closed = new Adw.PreferencesGroup({title: 'Closed island'});
@@ -201,7 +203,7 @@ export default class IslePreferences extends ExtensionPreferences {
         const sync = () => {
             const on = settings.get_boolean('agent-sessions');
             const shows = settings.get_string('agent-marks') !== 'none';
-            numbers.visible = closed.visible = on;
+            numbers.visible = messages.visible = closed.visible = on;
             ring.visible = shows;
             whose.visible = shows && accounts.length > 1 && settings.get_string('agent-ring') === 'usage';
         };

@@ -9,7 +9,7 @@ use isle_core::agents::change::{self, Found};
 use isle_core::agents::payload::{
     self, ANSWER, ANSWERED_EVERY, FIND_CALL_FOR, ai_of, decision, has_result, pending_call, read_on,
 };
-use isle_core::agents::{model, session::Origin, shown, signal, title};
+use isle_core::agents::{message, model, session::Origin, shown, signal, title};
 use serde_json::Value;
 use zbus::proxy::{CacheProperties, MethodFlags};
 
@@ -18,6 +18,8 @@ use super::live::{Sent, ended, now};
 
 /// All a hook may take to tell of something, connecting included: the agent may wait for it.
 const TELL_WITHIN: Duration = Duration::from_millis(700);
+/// A hook waits this long for a message: as long as Claude Code lets it (see isle-core's hooks.rs).
+const HOOK_LISTENS: Duration = Duration::from_secs(24 * 60 * 60);
 /// The biggest file read to show what would change in it.
 const MAX_COMPARED: u64 = 1024 * 1024;
 /// Between an agent and its hook, or what an orphan is left with: never the agent.
@@ -48,17 +50,58 @@ pub async fn run(args: &[String]) {
     }
     let at = told_at(ai, payload, at);
     if payload::asks(payload) {
-        // Answered in its terminal first, the AI leaves its hook waiting: it ends itself, and with it the
-        // island's alert.
-        tokio::select! {
-            answer = tokio::time::timeout(ANSWER, answer(ai.unwrap_or_default(), payload, at)) => {
-                if let Ok(Some(output)) = answer {
-                    println!("{output}");
-                }
+        print_answer(ai, payload, at).await;
+    }
+}
+
+/// Has the island answer what `payload` asks. Answered in its terminal first, the AI leaves its hook waiting: it ends
+/// itself, and with it the island's alert.
+async fn print_answer(ai: Option<&str>, payload: &Value, at: u64) {
+    tokio::select! {
+        answer = tokio::time::timeout(ANSWER, answer(ai.unwrap_or_default(), payload, at)) => {
+            if let Ok(Some(output)) = answer {
+                println!("{output}");
             }
-            () = answered_elsewhere(payload), if payload::watches_transcript(ai) => {}
-            () = gone(agent(&ancestors())) => {}
         }
+        () = answered_elsewhere(payload), if payload::watches_transcript(ai) => {}
+        () = gone(agent(&ancestors())) => {}
+    }
+}
+
+/// `isled --answer --agent-hook codex`: Codex waits for this one alone as it asks the user something, which another
+/// hook tells of. Nothing printed, it asks in its terminal.
+pub async fn answer_only(args: &[String]) {
+    let at = now();
+    let ai = ai_of(args.first().map(String::as_str), &parent_names());
+    let payload = payload::payload_of(ai, &[], || payload::read_payload(std::io::stdin()));
+    if let Some(payload) = payload.filter(|_| ai == Some("codex")) {
+        print_answer(ai, &payload, at).await;
+    }
+}
+
+/// `isled --listen --agent-hook claude|opencode`: waits for a message the user writes on the island to this session.
+/// Claude Code hears a hook that ends with 2, by what it wrote as an error; OpenCode's plugin reads it as it is.
+pub async fn listen(args: &[String]) {
+    let at = now();
+    let ai = ai_of(args.first().map(String::as_str), &parent_names());
+    let payload = payload::payload_of(None, &[], || payload::read_payload(std::io::stdin()));
+    let (Some(ai @ ("claude" | "opencode")), Some(payload)) = (ai, payload) else {
+        return;
+    };
+    let Some(from) = origin(ai, &payload, at).filter(|from| from.helper.is_empty()) else {
+        return;
+    };
+    let heard = tokio::select! {
+        heard = wait("Listen", &from, HOOK_LISTENS) => heard.unwrap_or_default(),
+        () = gone(agent(&from.pids)) => return,
+    };
+    match ai {
+        _ if heard.is_empty() => {}
+        "claude" => {
+            eprintln!("{}", message::to_claude(&heard));
+            std::process::exit(2);
+        }
+        _ => print!("{heard}"),
     }
 }
 
@@ -183,6 +226,7 @@ fn step(ai: &str, payload: &Value, at: u64) -> Option<Sent> {
         from,
         signal,
         agent,
+        woken: message::woke(payload),
     })
 }
 
@@ -202,9 +246,9 @@ async fn gone(agent: Option<u32>) {
     }
 }
 
-/// The question or plan in `payload`, if the island can show it whole. Codex takes no answer from a hook.
+/// The question or plan in `payload`, if the island can show it whole.
 fn question(ai: &str, payload: &Value, at: u64) -> Option<Asked> {
-    if !matches!(ai, "claude" | "opencode") {
+    if !matches!(ai, "claude" | "codex" | "opencode") {
         return None;
     }
     Ask::read(payload)?;
@@ -220,7 +264,7 @@ fn question(ai: &str, payload: &Value, at: u64) -> Option<Asked> {
 /// What the island answers to `payload`, as the hook prints it; `None` for no answer.
 async fn answer(ai: &str, payload: &Value, at: u64) -> Option<String> {
     if let Some(asked) = question(ai, payload, at) {
-        let reply = wait("Ask", &asked).await.ok()?;
+        let reply = wait("Ask", &asked, ANSWER).await.ok()?;
         return ask::output(payload, &serde_json::from_str(&reply).ok()?);
     }
     let mut request = payload::request(ai, payload, ancestors)?;
@@ -244,7 +288,7 @@ async fn answer(ai: &str, payload: &Value, at: u64) -> Option<String> {
         "opencode" => input["diff"].as_str().and_then(change::from_diff),
         _ => change::of(&request.tool, input, found),
     };
-    decision(ai, &wait("Decide", &request).await.ok()?, payload)
+    decision(ai, &wait("Decide", &request, ANSWER).await.ok()?, payload)
 }
 
 /// Whether `path`, for an agent at work in `folder`, is where it says.
@@ -275,9 +319,9 @@ fn found(path: &Path) -> Found {
     }
 }
 
-/// Asks the island and waits; "" for no answer. Never starts isled.
-async fn wait(method: &str, what: &impl serde::Serialize) -> zbus::Result<String> {
-    let proxy = connect(zbus::conn::Builder::session().method_timeout(ANSWER)).await?;
+/// Asks the island and waits `most`; "" for no answer. Never starts isled.
+async fn wait(method: &str, what: &impl serde::Serialize, most: Duration) -> zbus::Result<String> {
+    let proxy = connect(zbus::conn::Builder::session().method_timeout(most)).await?;
     let json = serde_json::to_string(what).unwrap_or_default();
     proxy
         .call_with_flags::<_, _, String>(method, MethodFlags::NO_AUTO_START, &(json,))

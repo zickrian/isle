@@ -154,9 +154,11 @@ impl Asks {
         Some((id, answered))
     }
 
-    /// The user's `decision` on permission `id`; nothing for one no longer waiting, or that is no permission.
+    /// The user's `decision` on permission `id`; nothing for one no longer waiting, or that is no permission. "" gives
+    /// a question or a plan back to its terminal too.
     pub fn resolve(&mut self, id: &str, decision: &str) {
-        if self.waiting.get(id).is_some_and(|w| w.ask.is_none()) {
+        let permission = |waiting: &Waiting| waiting.ask.is_none();
+        if decision.is_empty() || self.waiting.get(id).is_some_and(permission) {
             self.give(id, decision.to_owned());
         }
     }
@@ -294,6 +296,7 @@ mod tests {
             },
             signal,
             agent: None,
+            woken: false,
         }
     }
 

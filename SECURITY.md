@@ -121,7 +121,7 @@ Codex's own logs on this computer, with no network at all.
   number and compare them. **Allow** takes a press only once you have seen
   them to the end; a change too long, or with hidden characters, is asked
   by its file's name alone. While **Questions and plans** is on, Claude
-  Code's and OpenCode's questions and Claude Code's plans are passed too, whole or not at all, and
+  Code's, Codex's and OpenCode's questions and Claude Code's plans are passed too, whole or not at all, and
   your answer goes back the same way. A plan is approved only by you, once
   read to its end, and approving it never lets edits through unasked.
   While **Live sessions** is on, each step of a
@@ -130,8 +130,12 @@ Codex's own logs on this computer, with no network at all.
   an address or what a tool returned. So are the session's title and
   model, as the agent keeps them: the hook looks for them alone in the end of Claude Code's
   transcript or of Codex's `session_index.jsonl`, and OpenCode's plugin says
-  them. What Codex asks you in its terminal is passed with its choices, to
-  show; it is answered there. isled keeps the sessions in memory
+  them. What Codex asks you is passed with its choices, to show; one that
+  asks for a secret is answered in its terminal alone. While **Write to them** is on, what you write
+  to a session on the island goes to that session, which sends it to its own service as anything
+  typed there. Only GNOME Shell can send one, and only isled's own program can wait for it; isled keeps it in memory until it is read,
+  and never logs it. It answers no permission and changes no mode. Codex takes it as an argument of its own command
+  (`codex queue`), which for that instant other users of this computer may see among the running programs. isled keeps the sessions in memory
   only, for GNOME Shell alone, and forgets each as it ends. **Always** keeps only the rule the agent suggests
   for that command or folder, shown to you first, never a change of its
   permission mode. A command that asks to run outside the agent's sandbox,
@@ -361,7 +365,7 @@ Areas where a report is especially welcome:
   hidden or private files, or gain root without GNOME's password dialog.
 - The AI agents' hooks: a way for another program to answer an agent's
   permission, question or plan, for a card to show less than what it
-  allows, or to read what the agents ask.
+  allows, or to read what the agents ask; or to write to an agent as you, or read what you write to it.
 - The AI usage page: a sign-in token (Claude Code's, Codex's, Grok's or an
   OpenCode Go key) sent anywhere but its own service, or written anywhere.
 - The calendar: an event sent to a calendar you didn't pick, or one you

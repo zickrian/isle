@@ -22,6 +22,23 @@ pub async fn shell_only(connection: &Connection, header: &Header<'_>) -> fdo::Re
     }
 }
 
+/// Refuses the call unless `isled`, the program at that path, makes it.
+pub async fn isled_only(
+    connection: &Connection,
+    header: &Header<'_>,
+    isled: &anyhow::Result<std::path::PathBuf>,
+) -> fdo::Result<()> {
+    let refused = || fdo::Error::AccessDenied("only isled may call this".into());
+    let sender = header.sender().ok_or_else(refused)?.to_owned();
+    let dbus = fdo::DBusProxy::new(connection).await?;
+    let pid = dbus.get_connection_unix_process_id(sender.into()).await?;
+    let exe = std::fs::read_link(format!("/proc/{pid}/exe")).map_err(|_| refused())?;
+    match isled {
+        Ok(isled) if *isled == exe => Ok(()),
+        _ => Err(refused()),
+    }
+}
+
 /// `emitter` for GNOME Shell alone; `None` with no GNOME Shell to tell. A signal sent to nobody in particular
 /// reaches every program that listens on the bus.
 pub async fn to_shell<'a>(emitter: &SignalEmitter<'a>) -> Option<SignalEmitter<'a>> {

@@ -12,6 +12,10 @@ export const DONE_FOR = 5 * 60 * 1000;
 /** More sessions of one agent than this are a number. */
 export const MAX_MARKS = 3;
 
+/** Those that take a message from the island, and the longest, as isle-core has it (`MAX_MESSAGE`). */
+export const TAKES_MESSAGES = ['claude', 'codex', 'opencode'];
+export const MAX_MESSAGE = 4000;
+
 const ORDER = ['waiting', 'working', 'failed', 'done', 'idle'];
 const FAILURES = {
     rate_limit: 'Reached its limit',
@@ -37,6 +41,11 @@ export function nameOf({title, project, provider}) {
 /** Whose sessions they are: an agent on one of the user's accounts ("claude", "claude:pro"), as its plan's id. */
 export function agentOf({provider, account}) {
     return account ? `${provider}:${account}` : provider;
+}
+
+/** What became of a message, by when isled says the agent reads it. */
+export function sent(reads) {
+    return {later: 'Sent, for when its turn ends', next: 'It reads it once you write in its terminal'}[reads] ?? 'Sent';
 }
 
 /** Those whose account the user did not leave out (`hidden`, by `agentOf`). */
