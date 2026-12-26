@@ -1124,8 +1124,8 @@ With every plan on the page a limit is 12 px type over its bar. When it resets s
 in a column. A plan's bars keep its colour and turn red from the second warning's share, as its number does.
 Nothing scrolls, and scrolling over the page does nothing.
 
-**System** (only with its switch on, in Settings → Pages): four cards side by side, as wide as each other, one each
-for CPU, memory, GPU and network, each with its own switch there (the cards left share the width). A card has its
+**System** (only with its switch on, in Settings → Pages): five cards side by side, as wide as each other, one each
+for CPU, memory, GPU, network and disk, each with its own switch there (the cards left share the width). A card has its
 name, its figure large (16 px bold, 18 on Large), a quieter line under it, and its last minute as a small graph:
 
 | Card | Figure | Under it | Graph on Black |
@@ -1134,6 +1134,7 @@ name, its figure large (16 px bold, 18 on Large), a quieter line under it, and i
 | Memory | share used, "7%" | "2.3 of 31.7 GB" | green |
 | GPU | use, "34%" | — | purple |
 | Network | download, "↓ 1.2 MB/s" | upload, "↑ 84 KB/s" | orange, the upload a dimmer line over it |
+| Disk | space left where the user's home is, "32.2 GB" | "free of 180 GB" (amber from 90% full, red from 95%) | mint, the share in use |
 
 A graph is a line with the area under it faintly filled, the newest sample at the right edge, each sample placed by
 when it was taken (so another interval keeps the minute); with under two samples, a flat line along the bottom. The
@@ -1142,7 +1143,7 @@ background chatter stays flat. On the glass looks every graph is white and the c
 pages. One repaint per sample, none for a sample that draws the same. Settings → Pages → System Monitor → Graphs
 (`system-network-graph`, on by default) turns them off: figures alone, no samples kept. A card with no reading (a GPU
 no source reads: "Not supported"; else "Not available") shows "—" and is dimmed. The cards fill the page: nothing is written under them. They are read from
-`/proc/stat`, `/proc/meminfo`, `/proc/net/dev`, the processor's hwmon or thermal
+`/proc/stat`, `/proc/meminfo`, `/proc/net/dev`, the home folder's file system, the processor's hwmon or thermal
 sensor, and the GPU's own counters: AMD's `gpu_busy_percent`, Intel's sleep counter (rc6) or else its frequency (an
 estimate), or `nvidia-smi` where NVIDIA's driver is loaded. Every 1 to 10 seconds (Settings → Pages → System
 Monitor), only while the page is open (or Home shows its System card), the first reading once the page has slid in;
@@ -1150,7 +1151,7 @@ closed, nothing is read, and a reopened card keeps its last value until the new 
 when the page was away less than a minute, and otherwise start empty before the page shows. With every
 card off, the page says so.
 
-On Windows the page has the disk too, in two rows: CPU, GPU and memory over the disk (a bar, as how full it is hardly
+On Windows the page is in two rows: CPU, GPU and memory over the disk (a bar, as how full it is hardly
 moves in a minute) and the network, twice as wide. A card has its icon and name with the quieter words at their right
 (the processor's temperature, the graphics card's name, "7.4 of 15.9 GB", the upload), its figure under them (20 px
 bold) and its graph beside it. Without a graphics card the others share the row. Its switches and its interval

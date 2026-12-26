@@ -81,7 +81,7 @@ Isle on GNOME in its Crystal look; it starts out black (Settings → Island → 
   GNOME, volume and brightness show on the lock screen too.
 - **AI:** an [assistant](docs/assistant.md) that does what you ask, [how much of your plans is left](docs/ai-usage.md),
   and Claude Code's and Codex's questions answered on the island.
-- **Optional pages:** time in each app, Bluetooth batteries, and CPU, GPU, memory and network.
+- **Optional pages:** time in each app, Bluetooth batteries, and CPU, GPU, memory, network and disk.
 - **Your look:** a notch or a floating pill, black or glass, on one display or all, opening as fast as you like.
 - **Optional on GNOME:** items and a clock in the top bar, a black or white bar, a dock, a blurred overview, Hide the
   top bar, and a look that follows Blur My Shell.
@@ -94,7 +94,7 @@ Isle on GNOME in its Crystal look; it starts out black (Settings → Island → 
 | Dock | Isle's dock, off at first | The taskbar stays as it is |
 | Assistant | Spoken or typed to; Claude Code, Codex, Grok, opencode, Pi or Antigravity | Typed to; Claude Code, Codex or Antigravity |
 | AI usage | Claude, ChatGPT, Grok, Antigravity, OpenCode Go, Qwen Code | Claude, ChatGPT, Antigravity |
-| System Monitor | CPU, GPU, memory, network | CPU, GPU, memory, disk, network |
+| System Monitor | CPU, GPU, memory, network, disk | CPU, GPU, memory, disk, network |
 | Notifications | In place of GNOME's banners | Once turned on, beside Windows' own banners |
 | Volume and brightness | In place of GNOME's | Beside Windows' own, which no app can hide |
 | Calendar | Isle's events and GNOME Online Accounts | Isle's own events; Windows' calendars once releases are signed |

@@ -11,10 +11,11 @@ import {VERTICAL, px} from '../compat.js';
 import * as Theme from '../theme.js';
 import {label} from '../widgets.js';
 import * as Monitor from '../systemMonitor.js';
+import {diskLevel} from '../systemTileRules.js';
 import {Page} from './page.js';
 
-const SETTINGS_KEYS = ['system-enabled', 'system-cpu', 'system-gpu', 'system-memory', 'system-network', 'system-network-graph',
-    'system-interval', 'system-card-look'];
+const SETTINGS_KEYS = ['system-enabled', 'system-cpu', 'system-gpu', 'system-memory', 'system-network', 'system-disk',
+    'system-network-graph', 'system-interval', 'system-card-look'];
 const SAMPLE = 'system-sample';
 /** The first two samples come this close (ms): a rate needs two, and a dash for a whole interval reads as broken. */
 const FIRST_GAP_MS = 500;
@@ -31,6 +32,7 @@ const CARDS = {
     memory: ['Memory', [0.19, 0.82, 0.35]],
     gpu: ['GPU', [0.75, 0.35, 0.95]],
     network: ['Network', [1, 0.62, 0.04]],
+    disk: ['Disk', [0.4, 0.83, 0.81]],
 };
 
 // A horizontal meter: the fill is `level` (0..1) of its width, amber when loaded and red when nearly full.
@@ -263,8 +265,9 @@ export const SystemPage = GObject.registerClass({
         this._previous = {cpu: null, net: null, gpuIdle: null, mono: null, wall: null};
         /** Each card's samples of the last minute, `[at, ...values]` (µs, monotonic): kept between showings, so a
          * graph reopens as it was and carries on. */
-        this._history = {cpu: [], memory: [], gpu: [], network: []};
-        /** The processor's temperature (°C) when last read, and the disk's reading, which only Home's tiles show. */
+        this._history = {cpu: [], memory: [], gpu: [], network: [], disk: []};
+        /** The processor's temperature (°C) when last read, and the disk's reading for Home's tiles: how full it
+         * is, where its card here has the space left. */
         this._degrees = null;
         this._disk = UNREAD;
         /** How the GPU's use is read, once found (see `_probeGpu`); `probed` stops rescanning once nothing is. */
@@ -295,7 +298,7 @@ export const SystemPage = GObject.registerClass({
         this._build();
     }
 
-    /** Four cards side by side, a line under them, and a centred note when nothing is selected (or the switch is
+    /** Five cards side by side, a line under them, and a centred note when nothing is selected (or the switch is
      * off). */
     _build() {
         this._rows = Object.fromEntries(Object.entries(CARDS).map(([name, [title, color]]) => [name, new SystemCard(title, color)]));
@@ -364,6 +367,7 @@ export const SystemPage = GObject.registerClass({
             gpu: this._settings.get_boolean('system-gpu'),
             memory: this._settings.get_boolean('system-memory'),
             network: this._settings.get_boolean('system-network'),
+            disk: this._settings.get_boolean('system-disk'),
         };
         this._interval = Monitor.clampInterval(this._settings.get_int('system-interval'));
     }
@@ -384,21 +388,21 @@ export const SystemPage = GObject.registerClass({
      * on this computer tells it; null while it is switched off in Settings. The processor's has its temperature too
      * (`degrees`, or null). */
     reading(name) {
-        if (name === 'disk')
-            return this._disk;
         if (!this._flags[name])
             return null;
+        if (name === 'disk')
+            return this._disk;
         const reading = this._rows?.[name].reading ?? UNREAD;
         return name === 'cpu' ? {...reading, degrees: this._degrees} : reading;
     }
 
     /** What a sample reads: the page's own metrics; while Home shows its card instead, the GPU (which may take running
-     * a program) and the temperature only for its tiles, and the disk, which nothing else shows. */
+     * a program), the temperature and the disk only for its tiles. */
     _reads() {
-        const {cpu, memory, gpu, network} = this._flags;
+        const {cpu, memory, gpu, network, disk} = this._flags;
         const tiles = this._tiles && !this.active;
         const all = this.active || tiles;
-        return {cpu, memory, network, gpu: gpu && all, temperature: cpu && all, disk: tiles};
+        return {cpu, memory, network, gpu: gpu && all, temperature: cpu && all, disk: disk && all};
     }
 
     _hasMetrics() {
@@ -419,7 +423,7 @@ export const SystemPage = GObject.registerClass({
         if (!any) {
             this._emptyTitle.text = this._enabled ? 'No metrics selected' : 'System monitor off';
             this._emptyHint.text = this._enabled
-                ? 'Turn on CPU, memory, GPU or network in Settings.'
+                ? 'Turn on CPU, memory, GPU, network or disk in Settings.'
                 : 'Turn it on in Settings.';
         }
         this.markCold();
@@ -538,8 +542,18 @@ export const SystemPage = GObject.registerClass({
 
         if (reads.temperature)
             this._degrees = degrees;
-        if (reads.disk)
-            this._disk = disk === null ? {...UNREAD, missing: true} : {share: disk, text: `${Math.round(disk * 100)}%`, missing: false};
+        if (reads.disk) {
+            if (disk) {
+                this._disk = {share: disk.share, text: `${Math.round(disk.share * 100)}%`, missing: false};
+                this._rows.disk.setLevel(disk.share, Monitor.formatBytes(disk.free),
+                    {detail: `free of ${Monitor.formatBytes(disk.total)}`, detailLevel: diskLevel(disk.share)});
+                this._record('disk', startedMono, [disk.share]);
+            } else {
+                this._disk = {...UNREAD, missing: true};
+                this._rows.disk.setLevel(0, '—', {detail: 'Not available', missing: true});
+                this._record('disk', startedMono, null);
+            }
+        }
 
         if (reads.cpu) {
             const cpu = Monitor.parseCpuStat(statText);

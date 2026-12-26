@@ -6,6 +6,12 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The disk on the System Monitor page** (GNOME, Settings → Pages → System Monitor → Disk): a fifth card with the space
+  left where your files are, its line amber from 90% full and red from 95%, as Home's disk tile. Its switch, on at
+  first, is that tile's too.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a

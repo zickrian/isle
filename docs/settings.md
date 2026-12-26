@@ -152,7 +152,7 @@ island keeps at least one page.
 | Apps | Time spent in each app, kept on this computer for 30 days. Nothing is timed while it is off | Off |
 | Devices | Connected Bluetooth devices and their batteries. Its tab shows while one is connected | Off |
 | AI Usage | Your AI plans' limits. Its tab shows once a plan is found | On |
-| System Monitor | CPU, GPU, memory and network | Off |
+| System Monitor | CPU, GPU, memory, network and disk | Off |
 | AI Assistant | The sparkle in the open island, and the assistant's shortcut | On |
 
 ### Home
@@ -212,7 +212,7 @@ unless a video keeps the screen awake.
 
 | Setting | What it does | Default |
 |---|---|---|
-| CPU, GPU, Memory, Network | A switch for each card. The GPU's needs a driver that reports its use | On |
+| CPU, GPU, Memory, Network, Disk | A switch for each metric. The GPU's needs a driver that reports its use; Disk shows the space left where your files are | On |
 | Graphs | Each card's last minute as a small graph | On |
 | Refresh interval | Seconds between samples, 1 to 10. Isle samples only while the page, or its card on Home, shows | 2 |
 
