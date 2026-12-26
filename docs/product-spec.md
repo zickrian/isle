@@ -1119,6 +1119,8 @@ says how more than one plan shows; one plan always shows as the first:
   rest of the line equally (one limit takes it whole).
 - **All, side by side**: a column per plan, all as wide, its logo, name and plan, then its limits below.
 
+On Large the plan's block sits in the vertical centre of the taller page. The standard page keeps it under the header.
+
 With every plan on the page a limit is 12 px type over its bar. When it resets shows (the time alone,
 "2h 15m") only with room: with two plans, or on a Large island; under the bar in a row, before the share
 in a column. A plan's bars keep its colour and turn red from the second warning's share, as its number does.
