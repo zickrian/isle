@@ -6,6 +6,12 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **No streak at the island's top corners** (GNOME, Glass and Clear Glass): where the glass bends what is behind it
+  beside a shoulder, its red came out too dark near the top of the screen, a purple streak over a red wallpaper and a
+  blue one over a grey.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a
