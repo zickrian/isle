@@ -14,7 +14,7 @@ import * as Format from '../format.js';
 import {MonthGrid, dayKey, startOfDay} from '../monthGrid.js';
 import {Reorder} from '../reorder.js';
 import {allows, dueChoices, dueLabel} from '../taskRules.js';
-import {icon, iconButton, label, listDot, walkByKeys} from '../widgets.js';
+import {icon, iconButton, label, listDot, pressable, walkByKeys} from '../widgets.js';
 
 /** The room the month's weeks share is the page's less this (CSS px): its name and the weekdays'. */
 const MONTH_HEAD = 40;
@@ -63,7 +63,7 @@ class Picker extends St.BoxLayout {
 function choice(content, {name, checked, onPick}) {
     const line = new St.BoxLayout({style_class: 'isle-task-list-content', x_expand: true});
     content.forEach(actor => line.add_child(actor));
-    const button = new St.Button({style_class: 'isle-task-list', child: line, can_focus: true, x_expand: true, checked, accessible_name: name});
+    const button = pressable(new St.Button({style_class: 'isle-task-list', child: line, can_focus: true, x_expand: true, checked, accessible_name: name}), {dims: true});
     button.connect('clicked', onPick);
     return button;
 }
@@ -189,7 +189,7 @@ class DayPicker extends Picker {
 /** A chip that opens a picker: a list's dot when it has a `color`, words and ⌄; `say` changes them. */
 export function pickerChip(onClick) {
     const line = new St.BoxLayout({style_class: 'isle-task-chip-content'});
-    const button = new St.Button({style_class: 'isle-task-chip', child: line, can_focus: true, y_align: Clutter.ActorAlign.CENTER});
+    const button = pressable(new St.Button({style_class: 'isle-task-chip', child: line, can_focus: true, y_align: Clutter.ActorAlign.CENTER}));
     button.connect('clicked', onClick);
     button.say = (words, name, color = null) => {
         button.accessible_name = name;

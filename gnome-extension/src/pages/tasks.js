@@ -13,7 +13,7 @@ import {allows, drawn, dueLabel, holds, isTracked, layoutOf, LOCAL, mayChange, o
     shownTasks, spentNow, stateWord, withPending} from '../taskRules.js';
 import {Reorder} from '../reorder.js';
 import {TaskStore} from '../taskStore.js';
-import {Lines, icon, iconButton, label, listDot, pillButton, scrollSideways, setEnabled, underGear, walkByKeys, wrapLines} from '../widgets.js';
+import {Lines, icon, iconButton, label, listDot, pillButton, pressable, scrollSideways, setEnabled, underGear, walkByKeys, wrapLines} from '../widgets.js';
 import {Page} from './page.js';
 import {DayPicker, ListPicker, dayWords, pickerChip} from './taskPickers.js';
 
@@ -234,7 +234,7 @@ class TasksPage extends Page {
         this._space = new St.Widget({x_expand: true});
         header.add_child(this._space);
         // In one list, of one account with several: each click goes on to the next.
-        this._filter = new St.Button({style_class: 'isle-task-filter', can_focus: true, y_align: Clutter.ActorAlign.CENTER, visible: false});
+        this._filter = pressable(new St.Button({style_class: 'isle-task-filter', can_focus: true, y_align: Clutter.ActorAlign.CENTER, visible: false}));
         this._filter.connect('clicked', () => {
             const ids = [null, ...this._groups.map(({id}) => id)];
             this._pick(ids[(ids.indexOf(this._picked) + 1) % ids.length]);
@@ -654,8 +654,8 @@ class TasksPage extends Page {
                     y_align: Clutter.ActorAlign.CENTER}));
             content.add_child(label(name, 'isle-task-list-name', {x_expand: box === this._side}));
             content.add_child(label(String(count), 'isle-task-list-count'));
-            const button = new St.Button({style_class: 'isle-task-list', child: content, can_focus: true, toggle_mode: true,
-                checked: id === this._picked, x_expand: box === this._side, accessible_name: `${name}, ${count}`});
+            const button = pressable(new St.Button({style_class: 'isle-task-list', child: content, can_focus: true, toggle_mode: true,
+                checked: id === this._picked, x_expand: box === this._side, accessible_name: `${name}, ${count}`}), {dims: true});
             button._list = id;
             button.connect('clicked', () => {
                 button.checked = true;
@@ -902,8 +902,8 @@ class TasksPage extends Page {
             return {actor: label(text, style, props), hover: () => {}};
         const face = text ? label(text, '', {x_expand: true, x_align: Clutter.ActorAlign.END})
             : new St.Icon({gicon: icon('isle-calendar'), icon_size: iconSize(12), x_expand: true, x_align: Clutter.ActorAlign.END});
-        const actor = new St.Button({style_class: `${style} isle-task-due-button`, child: face, can_focus: true,
-            y_align: Clutter.ActorAlign.CENTER, accessible_name: text ? `Due ${text}: choose another day` : 'Choose a day', ...props});
+        const actor = pressable(new St.Button({style_class: `${style} isle-task-due-button`, child: face, can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER, accessible_name: text ? `Due ${text}: choose another day` : 'Choose a day', ...props}));
         actor.connect('clicked', () => this._pickDayOf(task));
         const show = shown => face.ease({opacity: shown ? 255 : 0, duration: 120});
         if (!text) {
