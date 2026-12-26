@@ -117,7 +117,8 @@ smoked, clear, or rippled crystal"); Black is the default:
   thin rainbow), and the edge catches the light: a bright line about a pixel
   wide with a soft glow inside it, brightest where the edge faces up and left,
   again (less) down and right. The edge is the outline's: beside a shoulder it follows the shoulder's
-curve up to the screen's top, one line with no other where the shoulder meets the body. All in the one pass, so it costs no more than
+curve up to the screen's top, one line with no other where the shoulder meets the body, and the colours it bends there
+  stay even though the blur thins out at the screen's top. All in the one pass, so it costs no more than
   the blur; nothing is redrawn while it is still. What is behind the glass is blurred again in the frame it
   changes in; a window is behind it by the part that is seen, not by the clear margin its shadow is drawn in.
   Opening, it is blurred at the size the island goes to, and closing it follows the island down in

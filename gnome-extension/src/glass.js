@@ -173,7 +173,7 @@ if (max(body, flare) <= 0.0) {
     vec2 uv = cogl_tex_coord_in[0].xy, shift = vec2(0.0), fringe = vec2(0.0);
     // Glass has nothing behind it past its own edge: Crystal holds to what is there.
     vec2 low = vec2(-1.0), high = vec2(2.0);
-    bool moved = false;
+    bool moved = false, evened = false;
     if (frost > 0.0 && p.x > left && p.x < right && p.y > 0.0 && p.y < bottom) {
         low = 2.5 / size;
         high = 1.0 - low;
@@ -209,14 +209,26 @@ if (max(body, flare) <= 0.0) {
             } else {
                 // Inwards across the edge, most at the rim: there it shows what lies a little further in, as thick glass.
                 shift = inward * lens * pow(1.0 - edgeIn / band, 2.0) / size;
+                // Beside a shoulder that is up to the screen's top, where the blur thins out to nothing.
+                if (shoulder > 0.0 && p.y < shoulder && nearest < bottom - p.y) {
+                    low = 2.5 / size;
+                    high = 1.0 - low;
+                    evened = true;
+                }
             }
             moved = true;
         }
     }
     if (moved) {
         vec4 bent = texture2D(cogl_sampler0, clamp(uv + shift, low, high));
-        cogl_color_out = vec4(texture2D(cogl_sampler0, clamp(uv + shift * (1.0 + apart) - fringe, low, high)).r, bent.g,
-            texture2D(cogl_sampler0, clamp(uv + shift * (1.0 - apart) + fringe, low, high)).b, bent.a) * cogl_color_in;
+        vec4 red = texture2D(cogl_sampler0, clamp(uv + shift * (1.0 + apart) - fringe, low, high));
+        vec4 blue = texture2D(cogl_sampler0, clamp(uv + shift * (1.0 - apart) + fringe, low, high));
+        // Each colour made up for as much as it thinned where it was read: red, read furthest out, came out dark.
+        if (evened) {
+            red *= bent.a / max(red.a, 0.0001);
+            blue *= bent.a / max(blue.a, 0.0001);
+        }
+        cogl_color_out = vec4(red.r, bent.g, blue.b, bent.a) * cogl_color_in;
     }
     float alpha = max(cogl_color_out.a, 0.0001);
     vec3 rgb = cogl_color_out.rgb / alpha;
