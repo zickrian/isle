@@ -2322,7 +2322,8 @@ export class Controller {
                 this._cancel('alert');
             // One that waits for an answer (Allow) or a reminder (Join) keeps its own time; a notification goes
             // soon, its button with it, as one without does.
-            else if (this._alert.sticky || this._alert.actions?.length || (this._alert.action && this._alert.kind !== 'notification'))
+            else if (this._alert.sticky || this._alert.actions?.length || (this._alert.action && this._alert.kind !== 'notification') ||
+                isEyeBreak(this._alert))
                 this._timeAlert();
             else
                 this._later('alert', Math.min(ALERT_LEAVE_MS, this._alert.duration ?? ALERT_LEAVE_MS),
@@ -3014,7 +3015,8 @@ export class Controller {
     // An alert goes after its time; a reminder or a notification only counts it while someone is there.
     _timeAlert() {
         const alert = this._alert;
-        if (!alert)
+        // An eye break has no time of its own here: isled ends it, and put away by a timer it would count as skipped.
+        if (!alert || isEyeBreak(alert))
             return;
         // No one there: it waits on screen, a notification unread (see `_watchIdle`).
         if (waitsWhileAway(alert) && this._compact.idle) {

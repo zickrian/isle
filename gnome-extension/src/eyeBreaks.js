@@ -110,8 +110,12 @@ export class EyeBreaks extends Signals.EventEmitter {
 
     _sync() {
         const state = this._daemon.state.eyeBreak;
-        if (!state)
+        // isled gone, perhaps in the middle of a break: nothing is left dark.
+        if (!state) {
+            this._watchPause(false);
+            this._syncVeils(false);
             return;
+        }
         const phase = state.phase;
         const reason = holdReason({
             call: this._call.active,

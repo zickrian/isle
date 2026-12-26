@@ -15,8 +15,6 @@ import {deviceIcon} from './widgets.js';
 const OSD_DURATION = 1500;
 const STATUS_DURATION = 2600;
 const REMINDER_DURATION = 8000;
-/** Longer than any eye break: isled ends them. One due longer than this starts without the word before. */
-const EYE_BREAK_DURATION = 20 * 60 * 1000;
 /** As long as GNOME's own banner: Isle's own news, and an app's notification by default (Settings → Alerts → Show
  * for, `notification-seconds`); a passing one (a screenshot taken) less. The pointer on it holds it. */
 const NOTIFICATION_DURATION = 4000;
@@ -217,9 +215,8 @@ export function pomodoroFinished(finished, next, state, daemon) {
 
 /** An eye break coming up, under way or done. `state` is isled's; `onSkip` runs when it is put away by hand. */
 export function eyeBreak(state, {guided, snoozeMinutes, onSnooze, onSkip}) {
-    const base = {key: 'eye-break', tone: 'good', wide: true, closable: true, page: 'eyes', onDismissed: onSkip,
-        // Until isled says otherwise: the controller takes it away (see `_onEyeBreak`).
-        duration: EYE_BREAK_DURATION};
+    // No duration: it shows until isled says otherwise (see the controller's `_onEyeBreak`).
+    const base = {key: 'eye-break', tone: 'good', wide: true, closable: true, page: 'eyes', onDismissed: onSkip};
     if (state.phase === 'due') {
         return {
             ...base,

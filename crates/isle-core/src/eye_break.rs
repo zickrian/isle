@@ -134,6 +134,8 @@ pub struct EyeBreaks {
     resume_at: Option<i64>,
     /// A break ran to its end during this absence: it is that one rest, not another.
     rested_away: bool,
+    /// When the last break ran to its end. An absence is told of minutes after it began.
+    finished_at: Option<i64>,
     paused_until: Option<i64>,
     /// The end of the quiet hours under way, kept when they are resumed by hand: they pause once.
     quiet_until: Option<i64>,
@@ -219,6 +221,7 @@ impl EyeBreaks {
                     self.tally.done += 1;
                     self.tally.long_done += u32::from(self.long);
                     self.rested_away = self.away_since.is_some();
+                    self.finished_at = Some(now);
                     self.rested(self.resting_ms, now);
                 }
                 self.restart(now);
@@ -238,7 +241,7 @@ impl EyeBreaks {
             (Some(since), None) => {
                 self.count(since.min(now));
                 self.away_since = Some(since);
-                self.rested_away = false;
+                self.rested_away = self.finished_at.is_some_and(|at| at > since);
                 if matches!(self.phase, Phase::Working | Phase::Due) {
                     self.resume_at = self.ends_at.filter(|_| self.phase == Phase::Working);
                     self.phase = Phase::Away;
@@ -641,6 +644,22 @@ mod tests {
             assert!(!eyes.view().long);
             eyes.tick(eyes.deadline().unwrap());
         }
+    }
+
+    #[test]
+    fn a_break_over_before_the_absence_is_told_of_is_the_same_rest() {
+        let mut eyes = due();
+        eyes.input_paused(EVERY);
+        assert!(eyes.tick(EVERY + REST));
+        // Told of three minutes later: away since the break came up.
+        eyes.set_away(Some(EVERY), EVERY + 3 * MINUTE_MS);
+        eyes.set_away(None, EVERY + 10 * MINUTE_MS);
+        let tally = eyes.take_tally(EVERY + 10 * MINUTE_MS);
+        assert_eq!((tally.done, tally.away), (1, 0));
+        // The next absence is one of its own.
+        eyes.set_away(Some(EVERY + 11 * MINUTE_MS), EVERY + 14 * MINUTE_MS);
+        eyes.set_away(None, EVERY + 20 * MINUTE_MS);
+        assert_eq!(eyes.take_tally(EVERY + 20 * MINUTE_MS).away, 1);
     }
 
     #[test]
