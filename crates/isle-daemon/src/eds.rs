@@ -145,7 +145,12 @@ fn unanswered(err: &zbus::Error) -> bool {
         "org.freedesktop.DBus.Error.Timeout",
         "org.freedesktop.DBus.Error.TimedOut",
     ];
-    matches!(err, zbus::Error::MethodError(name, ..) if NONE.contains(&name.as_str()))
+    use zbus::DBusError;
+    match err {
+        zbus::Error::MethodError(name, ..) => NONE.contains(&name.as_str()),
+        zbus::Error::FDO(standard) => NONE.contains(&standard.name().as_str()),
+        _ => false,
+    }
 }
 
 /// Opens the calendar `source` for isled: its object path and bus name.

@@ -460,14 +460,17 @@ impl TasksService {
     }
 
     /// Shows Super Productivity's projects too, as lists after the others; or stops. Its access token is read from
-    /// the keyring, where Settings put it: it never comes this way.
+    /// the keyring, where Settings put it: it never comes this way. `timer`: the task it times shows on the closed
+    /// island, so it is asked for with the page closed too.
     async fn set_super_productivity(
         &self,
         on: bool,
+        timer: bool,
         #[zbus(connection)] connection: &Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
         shell_only(connection, &header).await?;
+        self.hub.sp.show_timer(timer);
         self.hub.sp.turn(on);
         Ok(())
     }

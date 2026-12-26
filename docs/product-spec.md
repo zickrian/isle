@@ -1060,7 +1060,7 @@ access token pasted in Settings, which is kept in the keyring.
   After a recording or a call, its mark and its time are on the right, without the title. Without isled it goes.
 - A task with subtasks is not deleted from Isle, as they would go with it.
 - *When it is asked*, as it tells of nothing by itself: every 5 s while the Reminders page is open; every 15 s, only for
-  what is being timed, while something is; as Home opens; as its app opens, closes or its window is left or come back to;
+  what is being timed, while something is and the closed island shows it; as Home opens; as its app opens, closes or its window is left or come back to;
   as something in the keyring changes; and after a change made here. At rest, never. While it starts, five more times in the first minute.
 - Closed, or its API off, its lists stay as they were, their rings faint, and the page says so. Without a token, or with
   one it no longer takes, the page says to paste it in Settings; with the keyring locked, to unlock it. Isle never has the

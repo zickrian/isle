@@ -11,14 +11,14 @@ export class SuperProductivity {
     constructor(daemon, settings) {
         this._daemon = daemon;
         this._settings = settings;
-        settings.connectObject('changed::super-productivity', () => this.sync(), this);
+        settings.connectObject('changed::super-productivity', () => this.sync(), 'changed::tasks-timer', () => this.sync(), this);
         this.sync();
     }
 
     /** Tells isled, which forgets it as it restarts. */
     sync() {
         const on = this._settings.get_boolean('super-productivity');
-        this._daemon.attemptQuietly('onlineTasks', 'SetSuperProductivity', on);
+        this._daemon.attemptQuietly('onlineTasks', 'SetSuperProductivity', on, this._settings.get_string('tasks-timer') !== 'off');
         if (on)
             this._listen();
         else
@@ -59,6 +59,6 @@ export class SuperProductivity {
     destroy() {
         this._stop();
         this._settings.disconnectObject(this);
-        this._daemon.attemptQuietly('onlineTasks', 'SetSuperProductivity', false);
+        this._daemon.attemptQuietly('onlineTasks', 'SetSuperProductivity', false, false);
     }
 }

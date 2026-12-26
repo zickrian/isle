@@ -52,6 +52,8 @@ struct Shared {
     /// Kept while it works, so the keyring is not asked each time.
     token: Mutex<Option<Secret>>,
     watching: AtomicBool,
+    /// The task being timed shows on the closed island.
+    timer: AtomicBool,
     look: Notify,
     changed: Arc<Notify>,
 }
@@ -99,6 +101,7 @@ impl SuperProductivity {
             known: Mutex::default(),
             token: Mutex::default(),
             watching: AtomicBool::new(false),
+            timer: AtomicBool::new(false),
             look: Notify::new(),
             changed,
         }))
@@ -128,6 +131,13 @@ impl SuperProductivity {
     pub fn watch(&self, watching: bool) {
         self.0.watching.store(watching, Ordering::Relaxed);
         if watching {
+            self.look();
+        }
+    }
+
+    /// Whether the task it times shows with the page closed too: asked for meanwhile, or else not at all.
+    pub fn show_timer(&self, shows: bool) {
+        if self.0.timer.swap(shows, Ordering::Relaxed) != shows {
             self.look();
         }
     }
@@ -274,7 +284,7 @@ impl SuperProductivity {
         if self.0.watching.load(Ordering::Relaxed) {
             Some(OPEN)
         } else {
-            (ready && timing).then_some(TIMING)
+            (ready && timing && self.0.timer.load(Ordering::Relaxed)).then_some(TIMING)
         }
     }
 
@@ -526,6 +536,19 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("asked {} times", app.asked().len());
+    }
+
+    #[tokio::test]
+    async fn a_timed_task_that_does_not_show_is_not_asked_for() {
+        let bus = private_bus!();
+        let app = app(true);
+        let sp = on(&bus, app.port, Some("good")).await;
+        once(&sp, |lists| lists[0].tracked.is_some()).await;
+        assert_eq!(sp.take(sp.read(false).await, &mut 0), None);
+        sp.show_timer(true);
+        assert_eq!(sp.take(sp.read(false).await, &mut 0), Some(TIMING));
+        sp.watch(true);
+        assert_eq!(sp.take(sp.read(false).await, &mut 0), Some(OPEN));
     }
 
     #[tokio::test]
