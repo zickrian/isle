@@ -45,7 +45,7 @@ pub const CLAUDE: Spec = Spec {
     quiet: &[],
     waits: &[],
     mark: "--agent-hook claude",
-    retired: CLAUDE_STEPS,
+    retired: CLAUDE_MORE,
 };
 
 /// Claude Code's steps in a session. One a Claude Code does not know stops it at its start with a warning, so
@@ -65,7 +65,20 @@ const CLAUDE_STEPS: &[&str] = &[
     "StopFailure",
     "Interrupt",
     "SessionEnd",
+    "ElicitationResult",
+    "PermissionDenied",
 ];
+
+/// What only `CLAUDE_LIVE` listens to: its steps, and what a connector asks, in as new a Claude Code.
+const CLAUDE_MORE: &[&str] = &{
+    let mut all = ["Elicitation"; CLAUDE_STEPS.len() + 1];
+    let mut at = 0;
+    while at < CLAUDE_STEPS.len() {
+        all[at] = CLAUDE_STEPS[at];
+        at += 1;
+    }
+    all
+};
 
 /// A session waits a day at most for a message, from its start and after each turn: the latest to wait is the one
 /// that hears it, at work or not.
@@ -79,8 +92,14 @@ const fn listens(event: &'static str) -> Wait {
     }
 }
 
-/// `CLAUDE`, and each step of its sessions.
+/// `CLAUDE`, each step of its sessions, and what a connector asks: Claude shows its dialog only once this lets go.
 pub const CLAUDE_LIVE: Spec = Spec {
+    events: &[
+        ("PermissionRequest", Some(600)),
+        ("Notification", None),
+        ("Stop", None),
+        ("Elicitation", Some(600)),
+    ],
     quiet: CLAUDE_STEPS,
     waits: &[listens("SessionStart"), listens("Stop")],
     retired: &[],

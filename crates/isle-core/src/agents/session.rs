@@ -85,11 +85,16 @@ impl Origin {
     fn link(&self) -> String {
         match self.provider.as_str() {
             _ if !self.in_app => String::new(),
-            "claude" if !self.host.is_empty() => format!("claude://code/{}", self.host),
+            "claude" if !self.host.is_empty() => claude_link(&self.host),
             "codex" if is_thread(&self.session) => format!("codex://threads/{}", self.session),
             _ => String::new(),
         }
     }
+}
+
+/// Opens the session Claude Desktop knows as `host`.
+fn claude_link(host: &str) -> String {
+    format!("claude://code/{host}")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -143,6 +148,8 @@ pub struct Session {
     /// Whether what it waits for is a question's answer; `questions`, those only its terminal takes an answer to.
     pub asking: bool,
     pub questions: Vec<Shown>,
+    /// What it wants the user's leave for in its app alone, after "wants to" (see app_log.rs); "" for nothing.
+    pub wants: String,
     pub steps: VecDeque<Step>,
     pub helpers: Vec<Helper>,
     pub done: u16,
@@ -152,6 +159,9 @@ pub struct Session {
     /// What it waits on the user for: the call, the subagent that asks and since when.
     #[serde(skip)]
     asks: Vec<(u64, String, u64)>,
+    /// What its app asks by itself: each one's id, what it wants and since when.
+    #[serde(skip)]
+    app_asks: Vec<(String, String, u64)>,
     /// What was over before word of its start came.
     #[serde(skip)]
     early: VecDeque<String>,
@@ -242,6 +252,43 @@ impl Sessions {
         session.waiting != waited
     }
 
+    /// The app of the session it knows as `host` asks the user by itself: `id`, for what it `wants`.
+    pub fn app_asked(&mut self, host: &str, id: &str, wants: &str, now: u64) -> bool {
+        let link = claude_link(host);
+        let Some(session) = self.list.iter_mut().find(|s| s.link == link) else {
+            return false;
+        };
+        if session.app_asks.len() >= MAX_ASKS || session.app_asks.iter().any(|(own, ..)| own == id)
+        {
+            return false;
+        }
+        session
+            .app_asks
+            .push((id.to_owned(), wants.to_owned(), now));
+        session.settle();
+        true
+    }
+
+    /// What an app asked as `id` is answered, or taken back.
+    pub fn app_answered(&mut self, id: &str) -> bool {
+        let mut changed = false;
+        for session in &mut self.list {
+            let had = session.app_asks.len();
+            session.app_asks.retain(|(own, ..)| own != id);
+            if session.app_asks.len() != had {
+                session.settle();
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Whether a session at work in Claude Desktop may have its app ask by itself.
+    pub fn app_may_ask(&self) -> bool {
+        let mut list = self.list.iter();
+        list.any(|s| s.provider == "claude" && s.phase == Phase::Working && !s.link.is_empty())
+    }
+
     /// A step of `session` from up to `when`, told late, does not bring it back.
     fn over(&mut self, provider: &str, session: &str, when: u64) {
         if self.ended.len() == MAX_SESSIONS {
@@ -318,12 +365,14 @@ impl Session {
             waiting: false,
             asking: false,
             questions: Vec::new(),
+            wants: String::new(),
             steps: VecDeque::new(),
             helpers: Vec::new(),
             done: 0,
             total: 0,
             tasks: Vec::new(),
             asks: Vec::new(),
+            app_asks: Vec::new(),
             early: VecDeque::new(),
             seen: now,
         }
@@ -396,6 +445,7 @@ impl Session {
                 if helper.is_empty() =>
             {
                 self.asks.retain(|(.., at)| now < *at);
+                self.app_asks.retain(|(.., at)| now < *at);
             }
             _ => {}
         }
@@ -404,7 +454,12 @@ impl Session {
 
     /// What it shows of its asks, once they changed.
     fn settle(&mut self) {
-        self.waiting = !self.asks.is_empty();
+        self.waiting = !self.asks.is_empty() || !self.app_asks.is_empty();
+        self.wants = self
+            .app_asks
+            .first()
+            .map(|(_, wants, _)| wants.clone())
+            .unwrap_or_default();
         // The one that waits longest is the one its terminal shows.
         self.asking = self
             .asks
@@ -463,6 +518,7 @@ impl Session {
                 });
             }
             Signal::ToolDone { id, failed, .. } => {
+                let mut known = false;
                 if let Some(step) = self
                     .steps
                     .iter_mut()
@@ -470,8 +526,20 @@ impl Session {
                 {
                     step.ended = Some(now);
                     step.failed = failed;
+                    known = true;
                 } else if !self.steps.iter().any(|step| step.id == id) {
                     self.remember(id);
+                }
+                // What its app or a connector asks holds the tool it is for: with none running, word of its end was missed.
+                if known
+                    && self.helpers.is_empty()
+                    && self.steps.iter().all(|step| step.ended.is_some())
+                {
+                    self.app_asks.retain(|(.., at)| now < *at);
+                    self.asks.retain(|(call, by, at)| {
+                        !by.is_empty() || !signal::is_question(*call) || now < *at
+                    });
+                    self.settle();
                 }
             }
             Signal::Helper { id, name } => self.helper(id, name),
@@ -1019,5 +1087,78 @@ mod tests {
         assert!(all.list()[0].waiting);
         all.apply(&at(4), Signal::Answered { call: 7 }, 4);
         assert!(!all.list()[0].waiting);
+    }
+
+    #[test]
+    fn a_connectors_form_given_up_is_no_longer_asked() {
+        let payload = serde_json::json!({"hook_event_name": "Elicitation", "mcp_server_name": "s"});
+        let read = |event: &str| {
+            let mut payload = payload.clone();
+            payload["hook_event_name"] = event.into();
+            signal::read(&payload).unwrap()
+        };
+        let at = |at| Origin {
+            at,
+            ..from("a", "")
+        };
+        let mut all = Sessions::default();
+        all.apply(&at(1), tool("1"), 1);
+        all.apply(&at(2), read("Elicitation"), 2);
+        assert!(all.list()[0].waiting && all.list()[0].asking);
+        all.apply(&at(3), read("ElicitationResult"), 3);
+        assert!(!all.list()[0].waiting);
+        // The tool ends with no word of an answer.
+        all.apply(&at(4), read("Elicitation"), 4);
+        all.apply(&at(5), done("1"), 5);
+        assert!(!all.list()[0].waiting);
+    }
+
+    #[test]
+    fn what_its_app_asks_by_itself_waits_for_the_user() {
+        let host = "local_97f26afe-1d1f-413b-ba8f-17f17e40e829";
+        let at = |at| Origin {
+            in_app: true,
+            host: host.into(),
+            at,
+            ..from("a", "")
+        };
+        let tool = |id: &str| Signal::Tool {
+            id: id.into(),
+            label: "Using Claude_Browser".into(),
+            asks: Vec::new(),
+        };
+        let done = |id: &str| Signal::ToolDone {
+            id: id.into(),
+            failed: false,
+            call: 9,
+        };
+        let shows = |all: &Sessions| (all.list()[0].waiting, all.list()[0].wants.clone());
+        let nothing = (false, String::new());
+        let mut all = Sessions::default();
+        assert!(!all.app_asked(host, "1", "click", 5) && !all.app_may_ask());
+        all.apply(&at(10), tool("t1"), 10);
+        all.apply(&at(10), tool("t2"), 10);
+        assert!(all.app_may_ask());
+        assert!(!all.app_asked("local_other", "1", "click", 20));
+        assert!(all.app_asked(host, "1", "click", 20) && !all.app_asked(host, "1", "click", 21));
+        assert!(all.app_asked(host, "2", "type", 22));
+        assert_eq!(shows(&all), (true, "click".into()));
+        // Another tool called or done beside it is no answer.
+        all.apply(&at(3000), tool("t3"), 3000);
+        all.apply(&at(3001), done("t3"), 3001);
+        assert!(all.app_answered("1") && !all.app_answered("1"));
+        assert_eq!(shows(&all), (true, "type".into()));
+        assert!(all.app_answered("2"));
+        assert_eq!(shows(&all), nothing);
+        // Its answer never told: over with its tools, or its turn.
+        all.app_asked(host, "3", "click", 3100);
+        all.apply(&at(3200), done("t1"), 3200);
+        assert!(shows(&all).0);
+        all.apply(&at(3201), done("t2"), 3201);
+        assert_eq!(shows(&all), nothing);
+        all.app_asked(host, "4", "click", 3300);
+        all.apply(&at(3400), Signal::Interrupted, 3400);
+        assert_eq!(shows(&all), nothing);
+        assert!(!all.app_may_ask());
     }
 }

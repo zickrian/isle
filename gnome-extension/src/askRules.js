@@ -43,21 +43,51 @@ export function answered({picked, own}) {
     return picked.length > 0 || own !== null;
 }
 
+/** Whether the answer to question `at` can go: there is one, or, in a connector's form, one its field takes (isled checks it
+ * anew). */
+export function fits(ask, draft, at) {
+    const answer = draft.answers[at];
+    const field = ask.fields?.[at];
+    if (!field || !answered(answer))
+        return answered(answer) || Boolean(field?.optional);
+    const {kind, least, most} = field;
+    const {picked, own} = answer;
+    const within = value => value >= (least ?? -Infinity) && value <= (most ?? Infinity);
+    if (kind === 'words')
+        return own !== null && within([...own].length);
+    if (kind === 'number' || kind === 'integer') {
+        const number = (kind === 'integer' ? /^-?(0|[1-9]\d*)$/ : /^-?(0|[1-9]\d*)(\.\d+)?$/).test(own?.trim() ?? '') ? Number(own) : NaN;
+        return within(number);
+    }
+    return own === null && (!ask.questions[at].many || within(picked.length));
+}
+
+/** What a field takes, in a few words under it: "" for nothing to say. */
+export function takes({kind, optional, least, most}) {
+    const some = least !== null || most !== null;
+    const range = least !== null && most !== null ? `${least} to ${most}` : least !== null ? `at least ${least}` : `up to ${most}`;
+    const limits = !some ? '' : kind === 'words' ? `${range} characters` : kind === 'choice' ? `pick ${range}` : range;
+    const what = {number: 'a number', integer: 'a whole number'}[kind] ?? '';
+    const text = [what, limits, optional && 'optional'].filter(Boolean).join(', ');
+    return text && text[0].toUpperCase() + text.slice(1);
+}
+
 /** Moves by `step` questions, no further than the first with no answer. */
-export function move(draft, step) {
-    const open = draft.answers.findIndex(each => !answered(each));
+export function move(ask, draft, step) {
+    const open = draft.answers.findIndex((_each, at) => !fits(ask, draft, at));
     const last = open < 0 ? draft.answers.length - 1 : open;
     return {...draft, at: Math.max(0, Math.min(last, draft.at + step))};
 }
 
-/** Whether one press answers all: a single question where one is picked, and nothing to look at first. */
+/** Whether one press answers all: a single question where one is picked, with nothing to look at first, which can't be left
+ * out. */
 export function answersAtOnce(ask) {
-    return ask.questions?.length === 1 && !ask.questions[0].many && !ask.questions[0].choices.some(choice => choice.preview);
+    return ask.questions?.length === 1 && !ask.fields?.[0].optional && ask.questions[0].choices.length > 0 && !ask.questions[0].many && !ask.questions[0].choices.some(choice => choice.preview);
 }
 
 /** What `Answer` takes, or null while a question has no answer. */
-export function reply(draft) {
-    return draft.answers.length && draft.answers.every(answered) ? {kind: 'answers', answers: draft.answers} : null;
+export function reply(ask, draft) {
+    return draft.answers.length && draft.answers.every((_each, at) => fits(ask, draft, at)) ? {kind: 'answers', answers: draft.answers} : null;
 }
 
 /** Whether the end of a plan has been on screen: only then can it be approved. */
@@ -174,6 +204,8 @@ const fileName = path => path.split('/').at(-1);
 export function brief(ask) {
     if (ask.kind === 'questions')
         return `Asks: ${ask.questions[0].text}`;
+    if (ask.kind === 'form')
+        return `Asks: ${ask.text.trim().split('\n')[0]}`;
     if (ask.kind === 'command' && isShell(ask)) {
         const program = ask.input.trim().split(/\s+/).find(word => !word.includes('='))?.split('/').at(-1) ?? '';
         return /^[\w.+-]{1,32}$/.test(program) ? `Wants to run ${program}` : wants(ask);

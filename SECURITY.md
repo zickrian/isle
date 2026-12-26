@@ -127,7 +127,11 @@ Codex's own logs on this computer, with no network at all.
   While **Live sessions** is on, each step of a
   session is passed too, as a short label: a file's name, a command's
   program or a page's site, never a command's arguments, a file's contents,
-  an address or what a tool returned. When its turn ends, the start of its last
+  an address or what a tool returned. While a session of Claude Desktop is at work, isled also reads what the app adds to its
+  log (`~/.config/Claude/logs/main.log`, and `Claude-<name>`), for the permissions it asks by itself: which session, and what
+  kind of thing (a click, a page read). It keeps no other line and writes nothing there. When sessions are turned on it
+  also runs `claude agents --json`, for those open already, and reads in each one's environment which app started it and its id
+  there, no other variable. When its turn ends, the start of its last
   message is kept with it (400 characters at most, code blocks left out), in memory, until the next prompt. So are the session's title and
   model, as the agent keeps them: the hook looks for them alone in the end of Claude Code's
   transcript or of Codex's `session_index.jsonl`, and OpenCode's plugin says

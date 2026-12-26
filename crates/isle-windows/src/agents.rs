@@ -246,7 +246,9 @@ pub fn event_words(event: &Event) -> Words {
     let name = agent_name(&event.provider);
     let title = match event.kind.as_str() {
         "permission" => format!("{name} needs your OK"),
-        "waiting" => format!("{name} is waiting for you"),
+        "waiting" | "paused" => format!("{name} is waiting for you"),
+        "asks" => format!("{name} asks you"),
+        "resumed" => format!("{name} goes on"),
         _ => format!("{name} is done"),
     };
     // Said once: the title already says it needs an OK; the tool it asks for, as a question.
@@ -254,7 +256,7 @@ pub fn event_words(event: &Event) -> Words {
         "permission" => permission_tool(&event.message)
             .map(|tool| format!("Allow {tool}?"))
             .unwrap_or_default(),
-        "waiting" => String::new(),
+        "waiting" | "asks" => String::new(),
         _ => event.message.trim().to_owned(),
     };
     Words {
@@ -265,7 +267,10 @@ pub fn event_words(event: &Event) -> Words {
 
 /// Whether an event waits on the user (it shows longer, and rings).
 pub fn waits(event: &Event) -> bool {
-    matches!(event.kind.as_str(), "permission" | "waiting")
+    matches!(
+        event.kind.as_str(),
+        "permission" | "waiting" | "asks" | "paused"
+    )
 }
 
 /// Whether the island asks `provider`'s permissions; else each goes back at once, and the AI asks or decides itself.

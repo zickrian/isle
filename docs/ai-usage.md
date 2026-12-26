@@ -96,6 +96,17 @@ your answer, and it goes on with it. One that asks for a secret stays in its ter
 on the alert when one is done opens it there. What it says goes to that session as if typed in its terminal; it never answers a
 permission, and changes no mode. Claude Code does not show it as yours: it is asked to begin its reply with it, quoted.
 
+**What Claude Desktop asks by itself.** To use its browser or the computer, the app asks on its own, and Claude Code's hooks do not hear of it. isled reads it in
+the app's log, after a second and a half: the session shows as waiting, with what it wants, and an alert has **Open Claude**. It is answered in the app. When the app
+sends a notification of its own, that one shows instead, with the app's buttons. The log is not a format the app promises: should it change, this stops, and the rest goes on.
+
+**What a connector asks.** An MCP server can have Claude Code show a form. Its `Elicitation` hook brings it to a card, for up to 9 and a half minutes: Claude shows its own
+dialog only once the card lets go, with **In terminal** (or **In Claude**), **Later**, Do Not Disturb, or the agent's window in front. The card takes choices, yes or no, words and
+numbers, with their limits; a form with anything else, or a page to open, goes straight to Claude. It follows **Questions and plans** in Settings.
+
+**Claude Desktop's own places.** Beside a session of the app, **New**, **Last** and **Waiting** (when another session of that account waits) open what the app's launcher
+offers; an app without those actions shows none.
+
 **Going to a session.** **Open terminal** on the Agents page, and on the alert when one is done, brings its window forward; with several of one
 terminal, the last used if none names the project. For a session in Claude Desktop or Codex's app it is **Open Claude** or **Open Codex**, and opens
 that very session there (in a second Claude Desktop, of another account, it is that one's window).

@@ -1406,6 +1406,17 @@ Tab and the arrows go round the card's buttons; what is typed scrolls past 110 p
 behind it (volume and the like are let pass), so that no key meant for it answers another or reaches a window. Several questions come in the order they were asked, none over another, and one's answer lets go of no other. Settings → AI Agents → Questions and plans (on by default) turns
 questions and plans off.
 
+A form a connector (an MCP server) has Claude Code show has a card too: the connector's name on the right, what it asks, then its
+fields one after another, "1 of 3": choices, yes or no, words or a number, with what it takes said under it ("A whole number, 1 to 30",
+"optional"). **Decline** on the left, **Back** past the first, **Next** or **Send** off until the answer fits; one choice alone that must
+be made is sent by the press itself. Claude shows its own dialog only once the card lets go. A form with a rule Isle does not check, or a page to open, never
+comes to the island.
+
+What Claude Desktop asks by itself, to use its browser or the computer, comes 1.5 s later as an alert: "Claude wants to click in the browser",
+the session's title and **Open Claude**, where it is answered; it goes once it is. None with Do Not Disturb, its window in front, or a notification
+of the app's own about it. Beside a session of the app, the Agents page has **New**, **Last** and, when another session of that account waits,
+**Waiting**: what the app's own launcher offers, and none of them without it. Sessions open before Isle are on the page too.
+
 The card of a command, or of an edit that can't be shown whole, has the bot (46 px)
 with an amber "!" badge, "‹project› needs permission", the session's title and the agent's name,
 the whole command or file in a box, what Always would keep, and **Deny**, **Later**, **Always** (Claude Code and OpenCode) and

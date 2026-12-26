@@ -54,7 +54,7 @@ class AskCard extends St.BoxLayout {
         walkByKeys(this);
         // Pressed beside its buttons, it takes the keyboard: only then do letters answer, and they show.
         this.connect('button-press-event', () => {
-            if (this._question.ask.kind !== 'questions') {
+            if (!this._question.ask.questions) {
                 this.ask.keyboard();
                 this.focus();
             }
@@ -76,7 +76,7 @@ class AskCard extends St.BoxLayout {
 
     /** Its width and height, in stage pixels. */
     fit() {
-        const wide = this._question.ask.kind !== 'questions' || this._asked?.choices.some(({preview}) => preview);
+        const wide = !this._question.ask.questions || this._asked?.choices.some(({preview}) => preview);
         const width = px(wide ? WIDE : WIDTH);
         this.ensure_style();
         return [width, Math.ceil(this.get_preferred_height(width)[1])];
@@ -84,7 +84,7 @@ class AskCard extends St.BoxLayout {
 
     /** Takes the keyboard's focus: the first choice, what is to read, or what should change. */
     focus() {
-        (this._choices?.[0] ?? this._scroll ?? this._field.clutter_text).grab_key_focus();
+        ((this._choices?.length ? this._choices[0] : null) ?? this._scroll ?? this._field.clutter_text).grab_key_focus();
     }
 
     /** Whether what is pressed is for the card: the keyboard is on it, and not in a field. */
@@ -267,10 +267,18 @@ class AskCard extends St.BoxLayout {
 
     _drawQuestion() {
         const {ask, draft} = this._question;
-        const {text, choices, many} = this._asked;
+        const {text, header, choices, many} = this._asked;
         const count = ask.questions.length;
-        this._head([many && 'Pick any', count > 1 && `${draft.at + 1} of ${count}`].filter(Boolean).join(' · '));
-        this._column.add_child(this._scrolled(whole(text, 'isle-ask-title'), {style: `max-height: ${TITLE_HEIGHT}px;`}));
+        // A connector's: who asks and what for, then each thing it wants to know.
+        const field = ask.fields?.[draft.at];
+        this._head([field && ask.server, many && 'Pick any', count > 1 && `${draft.at + 1} of ${count}`].filter(Boolean).join(' · '));
+        this._column.add_child(this._scrolled(whole(field ? ask.text : text, 'isle-ask-title'), {style: `max-height: ${TITLE_HEIGHT}px;`}));
+        if (field) {
+            for (const [line, styleClass] of [[text, 'isle-ask-text'], [header, 'isle-ask-note'], [Rules.takes(field), 'isle-ask-note']]) {
+                if (line)
+                    this._column.add_child(whole(line, styleClass));
+            }
+        }
         const list = new St.BoxLayout({...VERTICAL, style_class: 'isle-ask-body', x_expand: true});
         this._choices = choices.map((choice, index) => this._choice(choice, index));
         this._choices.forEach(choice => list.add_child(choice));
@@ -286,11 +294,16 @@ class AskCard extends St.BoxLayout {
         } else {
             this._column.add_child(this._scrolled(list));
         }
-        this._field = this._entry('Or type your own answer', draft.answers[draft.at].own ?? '', () => this._next());
+        this._field = this._entry(field ? 'Type your answer' : 'Or type your own answer', draft.answers[draft.at].own ?? '', () => this._next());
+        // One picked from what a form offers is no other.
+        this._field._view.visible = !field || !choices.length;
         this._column.add_child(this._field._view);
         const last = draft.at === count - 1;
         [this._send] = this._foot([[last ? 'Send' : 'Next', () => this._next(), true]],
-            {back: draft.at > 0 ? ['Back', () => this._move(-1)] : null});
+            {back: draft.at > 0 ? ['Back', () => this._move(-1)] : null,
+                deny: field ? ['Decline', () => this._finish({kind: 'decline'}), false] : null});
+        // Picking is all it takes, with nothing to type.
+        this._send.visible = !field || !Rules.answersAtOnce(ask);
         this._field.clutter_text.connect('text-changed', () => {
             this._question.draft = Rules.type(ask, this._question.draft, this._field.text);
             this._question.cards.forEach(card => card._sync());
@@ -352,7 +365,7 @@ class AskCard extends St.BoxLayout {
         this._question.draft = Rules.pick(ask, this._question.draft, index);
         this._question.cards.forEach(card => card._sync());
         if (Rules.answersAtOnce(ask))
-            this._finish(Rules.reply(this._question.draft));
+            this._finish(Rules.reply(ask, this._question.draft));
     }
 
     get _answer() {
@@ -361,17 +374,17 @@ class AskCard extends St.BoxLayout {
     }
 
     _next() {
-        const {draft} = this._question;
-        if (!this._settled || !Rules.answered(this._answer))
+        const {ask, draft} = this._question;
+        if (!this._settled || !Rules.fits(ask, draft, draft.at))
             return;
         if (draft.at < draft.answers.length - 1)
             this._move(1);
         else
-            this._finish(Rules.reply(draft));
+            this._finish(Rules.reply(ask, draft));
     }
 
     _move(step) {
-        this._question.draft = Rules.move(this._question.draft, step);
+        this._question.draft = Rules.move(this._question.ask, this._question.draft, step);
         this._redraw();
     }
 
@@ -387,7 +400,8 @@ class AskCard extends St.BoxLayout {
             choice.checked = picked.includes(index);
             choice[picked.includes(index) ? 'add_accessible_state' : 'remove_accessible_state'](Atk.StateType.CHECKED);
         });
-        this._enable(this._send, Rules.answered(this._answer));
+        const {ask, draft} = this._question;
+        this._enable(this._send, Rules.fits(ask, draft, draft.at));
         if (this._preview) {
             const {choices} = this._asked;
             this._preview.text = (choices[picked.at(-1)] ?? choices.find(({preview}) => preview)).preview ?? '';

@@ -2,8 +2,10 @@
 // Copyright (C) 2026 zickrian
 
 pub mod account;
+pub mod app_log;
 pub mod ask;
 pub mod change;
+pub mod form;
 pub mod hooks;
 pub mod message;
 pub mod model;
@@ -39,7 +41,9 @@ pub const STILL_ASKING: Duration = Duration::from_secs(2);
 pub const MAX_INPUT: usize = 300;
 pub const MAX_TOOL: usize = 60;
 
-pub const KINDS: [&str; 3] = ["permission", "waiting", "done"];
+/// "asks": a connector does, in the agent's own dialog. A plan's limit that stopped it is back: "resumed", it went on by
+/// itself; "paused", it did not.
+pub const KINDS: [&str; 6] = ["permission", "waiting", "done", "asks", "resumed", "paused"];
 /// The AIs whose hooks Isle puts in; Grok has none of its own: it runs Claude's, and the hook says so.
 pub const PROVIDERS: [&str; 4] = ["claude", "codex", "grok", "opencode"];
 

@@ -23,6 +23,12 @@ All notable changes to Isle are listed here. The format follows
   done. Claude Code, Codex and OpenCode read it as if typed in their terminal, also when they are waiting for you.
 - **Answer a permission later** (GNOME): **Later** puts its card away, and it waits on the Agents page, with the whole command, **Deny**, **Always** and
   **Allow**. With the keyboard on it, A allows, D denies and Esc is Later. **Always** says in words what it allows.
+- **What a connector asks** (GNOME): a form an MCP server has Claude Code show (choices, words, numbers) comes on a card, to fill in or decline.
+- **Claude Desktop from the Agents page** (GNOME): **New** session, the **Last** one, and those **Waiting** for you; sessions open before Isle are listed too.
+- Claude Code's notifications are told as what they are: a plan's limit that is back says so, and what is only over no longer says "waiting for you".
+  A call that auto mode stops no longer shows as running.
+- **What Claude Desktop asks by itself** (GNOME): a session that waits for your OK to use the app's browser or the computer says so,
+  with **Open Claude** to answer it there.
 - **What each agent said last** (GNOME), on the Agents page, and when a plan's limit that stopped one resets.
 - **See an edit before you allow it** (GNOME): the lines that go and those that come, on the island.
 - **OpenCode on the island** (GNOME): its permissions, questions, edits and sessions, as Claude Code's.

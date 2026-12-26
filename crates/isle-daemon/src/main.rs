@@ -191,6 +191,7 @@ async fn run() -> anyhow::Result<()> {
     tokio::spawn(updates::run(updates, updates_wake));
     let agents = server.interface::<_, AgentsService>(OBJECT_PATH).await?;
     tokio::spawn(agents::tell_sessions(agents.clone()));
+    tokio::spawn(agents::follow_apps(agents.clone()));
     tokio::spawn(agents::watch(agents));
     tokio::spawn(shelf::prune(
         server.interface::<_, ShelfService>(OBJECT_PATH).await?,

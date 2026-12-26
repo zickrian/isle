@@ -8,10 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::signal::CODEX_ASKS;
-use super::{clip, hidden, shows_whole};
+use super::{clip, form, hidden, shows_whole};
 
 const MAX_QUESTIONS: usize = 4;
-const MAX_CHOICES: usize = 8;
+pub(super) const MAX_CHOICES: usize = 8;
 const MAX_LINE: usize = 300;
 const MAX_PREVIEW: usize = 4_000;
 const MAX_PLAN: usize = 32_000;
@@ -44,8 +44,19 @@ pub struct Question {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Ask {
-    Questions { questions: Vec<Question> },
-    Plan { text: String },
+    Questions {
+        questions: Vec<Question>,
+    },
+    Plan {
+        text: String,
+    },
+    /// What a connector asks (see form.rs): `text`, then a question for each of its `fields`.
+    Form {
+        server: String,
+        text: String,
+        questions: Vec<Question>,
+        fields: Vec<form::Field>,
+    },
 }
 
 /// Choices by position, never by their words: the hook writes the agent's own words back.
@@ -61,23 +72,29 @@ pub struct Answer {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Reply {
-    Answers { answers: Vec<Answer> },
+    Answers {
+        answers: Vec<Answer>,
+    },
     Approve,
-    Change { note: String },
+    Change {
+        note: String,
+    },
+    /// A connector's form is turned down.
+    Decline,
 }
 
-fn line(value: &Value, max: usize) -> Option<String> {
+pub(super) fn line(value: &Value, max: usize) -> Option<String> {
     let text = value.as_str()?;
     shows_whole(text, max).then(|| text.to_owned())
 }
 
-fn lines(value: &Value, max: usize) -> Option<String> {
+pub(super) fn lines(value: &Value, max: usize) -> Option<String> {
     let text = value.as_str()?;
     let whole = text.chars().count() <= max && !text.split(['\n', '\t']).any(hidden);
     whole.then(|| text.to_owned())
 }
 
-fn absent(value: &Value) -> bool {
+pub(super) fn absent(value: &Value) -> bool {
     value.is_null() || value.as_str() == Some("")
 }
 
@@ -85,6 +102,9 @@ impl Ask {
     /// The question or plan in a `PermissionRequest` payload, or Codex's question before it asks it; `None` for any
     /// other tool, or one to leave to the terminal.
     pub fn read(payload: &Value) -> Option<Self> {
+        if payload["hook_event_name"] == form::ASKS {
+            return form::read(payload);
+        }
         let tool = payload["tool_name"].as_str()?;
         let asked_in = if tool == CODEX_ASKS {
             "PreToolUse"
@@ -100,6 +120,7 @@ impl Ask {
             "AskUserQuestion" | CODEX_ASKS => {
                 questions(&input["questions"]).map(|questions| Ask::Questions { questions })
             }
+            form::ASKS => form::read(input),
             "ExitPlanMode" => lines(&input["plan"], MAX_PLAN)
                 .filter(|text| !text.trim().is_empty())
                 .map(|text| Ask::Plan { text }),
@@ -119,6 +140,13 @@ impl Ask {
             }
             (Ask::Plan { .. }, Reply::Approve) => true,
             (Ask::Plan { .. }, Reply::Change { note }) => typed(note),
+            (
+                Ask::Form {
+                    questions, fields, ..
+                },
+                Reply::Answers { answers },
+            ) => form::content(questions, fields, answers).is_some(),
+            (Ask::Form { .. }, Reply::Decline) => true,
             _ => false,
         }
     }
@@ -160,7 +188,7 @@ fn typed(text: &str) -> bool {
 }
 
 impl Question {
-    fn takes(&self, answer: &Answer) -> bool {
+    pub(super) fn takes(&self, answer: &Answer) -> bool {
         let count = answer.picked.len() + usize::from(answer.own.is_some());
         let distinct = answer
             .picked
@@ -252,6 +280,9 @@ pub fn output(payload: &Value, reply: &Reply) -> Option<String> {
     let ask = Ask::read(payload)?;
     if !ask.takes(reply) {
         return None;
+    }
+    if matches!(ask, Ask::Form { .. }) {
+        return form::output(&ask, reply);
     }
     if payload["tool_name"] == CODEX_ASKS {
         return codex_output(&ask, reply);

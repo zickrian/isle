@@ -11,7 +11,7 @@ use isle_core::agents::change::{self, Found};
 use isle_core::agents::payload::{
     self, ANSWER, ANSWERED_EVERY, FIND_CALL_FOR, ai_of, decision, has_result, pending_call, read_on,
 };
-use isle_core::agents::{message, model, session::Origin, shown, signal, title};
+use isle_core::agents::{form, message, model, session::Origin, shown, signal, title};
 use serde_json::Value;
 use zbus::proxy::{CacheProperties, MethodFlags};
 
@@ -65,9 +65,14 @@ async fn print_answer(ai: Option<&str>, payload: &Value, at: u64) {
                 println!("{output}");
             }
         }
-        () = answered_elsewhere(payload), if payload::watches_transcript(ai) => {}
+        () = answered_elsewhere(payload), if payload::watches_transcript(ai) && !of_connector(payload) => {}
         () = gone(agent(&ancestors())) => {}
     }
+}
+
+/// Whether a connector asks: Claude shows its dialog only after this hook, so it is answered nowhere else meanwhile.
+fn of_connector(payload: &Value) -> bool {
+    payload["hook_event_name"] == form::ASKS
 }
 
 /// `isled --answer --agent-hook codex`: Codex waits for this one alone as it asks the user something, which another
@@ -315,11 +320,21 @@ fn question(ai: &str, payload: &Value, at: u64) -> Option<Asked> {
     }
     Ask::read(payload)?;
     let text = |field: &str| payload[field].as_str().unwrap_or_default().to_owned();
+    let (tool, input) = if of_connector(payload) {
+        let fields = ["mcp_server_name", "message", "mode", "requested_schema"];
+        let input = fields.map(|field| (field.to_owned(), payload[field].clone()));
+        (
+            form::ASKS.to_owned(),
+            Value::Object(input.into_iter().collect()),
+        )
+    } else {
+        (text("tool_name"), payload["tool_input"].clone())
+    };
     Some(Asked {
         from: origin(ai, payload, at)?,
         name: text("agent_type"),
-        tool: text("tool_name"),
-        input: payload["tool_input"].clone(),
+        tool,
+        input,
     })
 }
 
@@ -469,7 +484,7 @@ fn ancestors() -> Vec<u32> {
 }
 
 /// `pid` and those over it.
-fn ancestors_from(mut pid: u32) -> Vec<u32> {
+pub(super) fn ancestors_from(mut pid: u32) -> Vec<u32> {
     let mut pids = Vec::new();
     while pid > 1 && pids.len() < 32 {
         pids.push(pid);

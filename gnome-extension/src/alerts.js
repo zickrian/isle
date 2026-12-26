@@ -3,7 +3,7 @@
 
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 
-import {appName} from './agentRules.js';
+import {appName, nameOf} from './agentRules.js';
 import * as Format from './format.js';
 import * as Playback from './playback.js';
 import {shownText} from './notificationRules.js';
@@ -475,14 +475,15 @@ const agentTone = provider => ['codex', 'grok', 'opencode'].includes(provider) ?
 /** An AI agent needs the user, or is done ({provider, kind, project, message}); `show` brings its window up. */
 export function agent(event, show) {
     const name = shortName(event.provider);
-    const waiting = event.kind === 'permission' || event.kind === 'waiting';
+    const waiting = ['permission', 'waiting', 'asks', 'paused'].includes(event.kind);
     // Codex says it waits only for a question, and says which; the others' message is but that they wait.
     const question = event.kind === 'waiting' && event.provider === 'codex' ? event.message?.trim() : '';
     const title = question ? `${name} asks you`
-        : {permission: `${name} needs your OK`, waiting: `${name} is waiting for you`}[event.kind] ?? `${name} is done`;
+        : {permission: `${name} needs your OK`, waiting: `${name} is waiting for you`, asks: `${name} asks you`,
+            paused: `${name} is waiting for you`, resumed: `${name} goes on`}[event.kind] ?? `${name} is done`;
     // Said once: the title already says it needs an OK; the tool it asks for, as a question.
     const tool = /permission to use (.+?)\.?$/i.exec(event.message ?? '')?.[1];
-    const detail = {permission: tool ? `Allow ${tool}?` : '', waiting: question}[event.kind] ?? event.message?.trim();
+    const detail = {permission: tool ? `Allow ${tool}?` : '', waiting: question, asks: ''}[event.kind] ?? event.message?.trim();
     return {
         // One per session: a newer word from the same one replaces it.
         key: `agent:${event.provider}:${event.session || event.project}`,
@@ -496,6 +497,22 @@ export function agent(event, show) {
         // It waits on the user: it stays until they are there to see it.
         sticky: waiting,
         action: show ? {label: 'Show', callback: show} : null,
+    };
+}
+
+/** The app `session` runs in asks the user by itself, and only there it is answered: `show` goes to it, in `where`. */
+export function agentWants(key, session, show, where) {
+    return {
+        key,
+        icon: agentIcon(session.provider),
+        plainBadge: COLOURED_MARKS.includes(agentIcon(session.provider)),
+        motion: 'ring',
+        title: `${shortName(session.provider)} wants to ${session.wants}`,
+        subtitle: nameOf(session),
+        tone: agentTone(session.provider),
+        duration: REMINDER_DURATION + 4000,
+        sticky: true,
+        action: show ? {label: `Open ${where}`, callback: show, primary: true} : null,
     };
 }
 

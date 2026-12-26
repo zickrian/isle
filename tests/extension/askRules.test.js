@@ -14,21 +14,27 @@ test('one question is answered by one press', () => {
     assert.ok(!Ask.answersAtOnce(two));
     // With something to look at, picking shows it first.
     assert.ok(!Ask.answersAtOnce({questions: [{many: false, choices: [{label: 'a', preview: 'x'}]}]}));
-    assert.equal(Ask.reply(Ask.begin(one)), null);
-    assert.deepEqual(Ask.reply(Ask.pick(one, Ask.begin(one), 1)), {kind: 'answers', answers: [{picked: [1], own: null}]});
+    assert.equal(Ask.reply(one, Ask.begin(one)), null);
+    assert.deepEqual(Ask.reply(one, Ask.pick(one, Ask.begin(one), 1)), {kind: 'answers', answers: [{picked: [1], own: null}]});
+});
+
+test('a choice that may be left out is not sent by a press alone: Send stays, to send it empty', () => {
+    const {questions} = one;
+    assert.ok(!Ask.answersAtOnce({questions, fields: [{kind: 'choice', optional: true}]}));
+    assert.ok(Ask.answersAtOnce({questions, fields: [{kind: 'choice', optional: false}]}));
 });
 
 test('several are sent only once all have an answer', () => {
     let draft = Ask.begin(two);
-    assert.equal(Ask.move(draft, 1).at, 0);
-    draft = Ask.move(Ask.pick(two, draft, 0), 1);
+    assert.equal(Ask.move(two, draft, 1).at, 0);
+    draft = Ask.move(two, Ask.pick(two, draft, 0), 1);
     assert.equal(draft.at, 1);
-    assert.equal(Ask.reply(draft), null);
+    assert.equal(Ask.reply(two, draft), null);
     draft = Ask.pick(two, Ask.pick(two, Ask.pick(two, draft, 2), 0), 1);
     draft = Ask.pick(two, draft, 1);
-    assert.deepEqual(Ask.reply(draft).answers[1].picked, [0, 2]);
-    assert.equal(Ask.move(draft, 1).at, 1);
-    assert.deepEqual(Ask.move(draft, -5).answers, draft.answers);
+    assert.deepEqual(Ask.reply(two, draft).answers[1].picked, [0, 2]);
+    assert.equal(Ask.move(two, draft, 1).at, 1);
+    assert.deepEqual(Ask.move(two, draft, -5).answers, draft.answers);
 });
 
 test('own words take the place of one choice and join several', () => {
@@ -37,7 +43,7 @@ test('own words take the place of one choice and join several', () => {
     assert.deepEqual(Ask.pick(one, draft, 1).answers[0], {picked: [1], own: null});
     const many = {questions: [two.questions[1]]};
     assert.deepEqual(Ask.type(many, Ask.pick(many, Ask.begin(many), 1), 'mine').answers[0], {picked: [1], own: 'mine'});
-    assert.equal(Ask.reply(Ask.type(one, Ask.begin(one), '  ')), null);
+    assert.equal(Ask.reply(one, Ask.type(one, Ask.begin(one), '  ')), null);
     assert.equal([...Ask.type(one, Ask.begin(one), '😀'.repeat(3000)).answers[0].own].length, Ask.MAX_OWN);
 });
 
@@ -169,4 +175,24 @@ test('a letter answers only what has that button', () => {
     assert.equal(Ask.letter({kind: 'plan'}, 'd'), null);
     assert.equal(Ask.letter({kind: 'questions'}, 'a'), null);
     assert.equal(Ask.letter({kind: 'command'}, 'l'), null);
+});
+
+test('a connector\'s form goes once each field has what it takes', () => {
+    const field = (kind, more = {}) => ({kind, optional: false, least: null, most: null, ...more});
+    const ask = {kind: 'form', server: 'tickets', text: 'Where to?\nSay it', questions: [
+        {text: 'Team', header: '', many: false, choices: [{label: 'A'}, {label: 'B'}]},
+        {text: 'Days', header: '', many: false, choices: []},
+        {text: 'Note', header: '', many: false, choices: []},
+    ], fields: [field('choice'), field('integer', {least: 1, most: 30}), field('words', {most: 3, optional: true})]};
+    assert.equal(Ask.brief(ask), 'Asks: Where to?');
+    let draft = Ask.move(ask, Ask.pick(ask, Ask.begin(ask), 1), 1);
+    assert.equal(draft.at, 1);
+    for (const wrong of ['0', '31', '7.5', 'seven', '0x7'])
+        assert.equal(Ask.move(ask, Ask.type(ask, draft, wrong), 1).at, 1, wrong);
+    draft = Ask.move(ask, Ask.type(ask, draft, ' 7 '), 1);
+    assert.equal(draft.at, 2);
+    assert.deepEqual(Ask.reply(ask, draft).answers.map(({picked, own}) => [picked, own]), [[[1], null], [[], ' 7 '], [[], null]]);
+    assert.equal(Ask.reply(ask, Ask.type(ask, draft, 'four')), null);
+    assert.deepEqual(ask.fields.map(Ask.takes), ['', 'A whole number, 1 to 30', 'Up to 3 characters, optional']);
+    assert.ok(!Ask.answersAtOnce({questions: [ask.questions[1]], fields: [ask.fields[1]]}));
 });

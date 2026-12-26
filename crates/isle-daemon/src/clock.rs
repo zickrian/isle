@@ -58,6 +58,14 @@ pub(crate) fn local_now() -> ZonedDateTime {
     ZonedDateTime::now()
 }
 
+/// The local time `ago`, as an app's log has it: "2026-12-25 18:27:41", which sorts as it goes.
+pub(crate) fn log_time(ago: std::time::Duration) -> String {
+    let then = Timestamp::now() - ago;
+    then.to_zoned_datetime(zone())
+        .strftime("%Y-%m-%d %H:%M:%S")
+        .to_string()
+}
+
 /// Today's date in local time.
 pub(crate) fn local_today() -> Date {
     local_now().date()

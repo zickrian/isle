@@ -14,7 +14,7 @@ use log::debug;
 use serde::{Deserialize, Serialize};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::task::AbortHandle;
 
 use super::messages::Messages;
@@ -122,6 +122,8 @@ pub struct Live {
     /// What the user writes to them. Locked after `state`, never before it.
     messages: Mutex<Messages>,
     changed: Notify,
+    /// Whether a session's app may ask the user by itself (see app_log.rs).
+    app_may_ask: watch::Sender<bool>,
 }
 
 impl Live {
@@ -173,9 +175,23 @@ impl Live {
             .map(|s| s.phase)
     }
 
+    /// Takes a session found open, unless its own hooks have told of it.
+    pub fn opened(self: &Arc<Self>, sent: Sent) {
+        // Looked for and taken at once, or a hook in between would be undone by what is older.
+        let state = self.state();
+        let mut known = state.sessions.list().iter();
+        let (provider, session) = (&sent.from.provider, &sent.from.session);
+        if !known.any(|s| s.provider == *provider && s.session == *session) {
+            self.take_in(state, sent);
+        }
+    }
+
     /// Takes one step of a session.
     pub fn take(self: &Arc<Self>, sent: Sent) {
-        let mut state = self.state();
+        self.take_in(self.state(), sent);
+    }
+
+    fn take_in(self: &Arc<Self>, mut state: MutexGuard<'_, State>, sent: Sent) {
         if !state.on {
             return;
         }
@@ -196,6 +212,25 @@ impl Live {
             self.messages().over(&from.provider, &from.session);
         }
         if changed {
+            self.changed.notify_one();
+        }
+    }
+
+    /// Whether a session's app may ask the user by itself, as it changes.
+    pub fn app_may_ask(&self) -> watch::Receiver<bool> {
+        self.app_may_ask.subscribe()
+    }
+
+    /// The app of the session it knows as `host` asks by itself, for what it `wants`.
+    pub fn app_asked(&self, host: &str, id: &str, wants: &str) {
+        if self.state().sessions.app_asked(host, id, wants, now()) {
+            self.changed.notify_one();
+        }
+    }
+
+    /// What an app asked by itself is answered, or taken back.
+    pub fn app_answered(&self, id: &str) {
+        if self.state().sessions.app_answered(id) {
             self.changed.notify_one();
         }
     }
@@ -282,7 +317,14 @@ impl Live {
     /// Waits until the sessions change, or some go for being quiet too long.
     pub async fn next_change(&self) {
         loop {
-            let (went, next) = self.state().sweep(now());
+            let (went, next) = {
+                let mut state = self.state();
+                let swept = state.sweep(now());
+                let may = state.sessions.app_may_ask();
+                self.app_may_ask
+                    .send_if_modified(|on| std::mem::replace(on, may) != may);
+                swept
+            };
             if went {
                 return;
             }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
+mod app_log;
 mod asks;
 mod claude;
 mod codex;
@@ -10,6 +11,7 @@ pub mod hook;
 mod json_hooks;
 mod live;
 mod messages;
+mod open;
 mod opencode;
 mod version;
 
@@ -483,7 +485,11 @@ impl AgentsService {
     ) -> fdo::Result<Vec<String>> {
         crate::caller::shell_only(connection, &header).await?;
         self.live.set(on);
-        Ok(self.refresh().await)
+        let changed = self.refresh().await;
+        if on {
+            tokio::spawn(open::tell(self.live.clone()));
+        }
+        Ok(changed)
     }
 
     /// From `isled --agent-hook`: one step of a session, as JSON `{from, signal, agent}`.
@@ -609,7 +615,7 @@ impl AgentsService {
             let shown = serde_json::json!({
                 "id": id, "provider": from.provider, "account": from.account, "session": from.session,
                 "project": from.project, "pids": from.pids, "helper": asked.name, "ask": ask,
-                "stays": server.is_some(),
+                "stays": server.is_some(), "held": matches!(ask, Ask::Form { .. }),
             });
             Self::questioned(emitter, &shown.to_string()).await
         };
@@ -830,6 +836,12 @@ pub async fn tell_sessions(iface: InterfaceRef<AgentsService>) {
             debug!("could not tell of the agents' sessions: {err}");
         }
     }
+}
+
+/// Tells of what the agents' apps ask by themselves, for which there is no hook.
+pub async fn follow_apps(iface: InterfaceRef<AgentsService>) {
+    let live = iface.get().await.live.clone();
+    app_log::follow(live).await;
 }
 
 /// Publishes `Agents` again whenever an AI's config file changes (the user, or the AI, edited it).

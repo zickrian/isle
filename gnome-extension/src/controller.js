@@ -56,7 +56,8 @@ import {TaskStore} from './taskStore.js';
 import {TimerPage} from './pages/timer.js';
 import {UsagePage} from './pages/usage.js';
 import {AgentsPage} from './pages/agents.js';
-import {agentOf, keyOf, opensIn} from './agentRules.js';
+import {DesktopAppInfo} from './appInfo.js';
+import {agentOf, appAsks, appLinks, keyOf, opensIn, toldByApp} from './agentRules.js';
 import {begin, pathIn} from './askRules.js';
 import {SystemPage} from './pages/system.js';
 import {ReminderWatcher} from './reminders.js';
@@ -513,6 +514,7 @@ export class Controller {
             () => new AgentsPage(this._daemon, this._settings, {
                 canOpen: session => Boolean(this._wayTo(session)),
                 send: (session, text) => this._sendToAgent(session, text),
+                links: () => this._claudeLinks(),
             }, size),
             () => new ShelfPage(this._daemon, this._clipboard, this._settings, size),
             () => new CalendarPage(this._daemon, this._settings, size),
@@ -559,6 +561,13 @@ export class Controller {
             this.collapse();
             if (question)
                 this._showQuestion(question, {keyboard, chosen: true});
+        });
+        agents.connect('open-link', (_page, session, link) => {
+            const window = this._likelyWindow(session);
+            this.collapse();
+            if (window)
+                Main.activateWindow(window);
+            this._openLink(link, window);
         });
         agents.connect('open-session', (_page, session) => {
             const open = this._wayTo(session);
@@ -944,8 +953,10 @@ export class Controller {
                 this._onLatest();
             else if (key === 'agents')
                 this._agentsUnsynced ? this._syncAgents() : this._hookNewAgents();
-            else if (key === 'agentSessions')
+            else if (key === 'agentSessions') {
                 this._seeAgentWindow();
+                this._onAppAsks();
+            }
             // Back online: an "Offline" still waiting its turn, or on screen, is no longer so.
             else if (key === 'system' && daemon.state.system?.network?.connected)
                 this._withdrawAlert('network');
@@ -1926,11 +1937,11 @@ export class Controller {
     /** Claude Code, Codex or Grok needs the user, or is done: an alert, unless its window is the one in front. */
     _onAgentEvent(event) {
         if (!this._alertsOn(event.provider) || this._notifications.dnd || this._leftOut(event) ||
-            !this._settings.get_boolean(event.kind === 'done' ? 'agent-alert-done' : 'agent-alert-waiting'))
+            !this._settings.get_boolean(['done', 'resumed'].includes(event.kind) ? 'agent-alert-done' : 'agent-alert-waiting'))
             return;
         // A permission the island asked for itself needs no second alert; one it could not ask (a long
-        // command, too many waiting) does. Its ask may come a moment after this. So does Codex's question.
-        if (event.kind === 'permission' || (event.kind === 'waiting' && event.provider === 'codex')) {
+        // command, too many waiting) does. Its ask may come a moment after this. So does Codex's question, and a connector's.
+        if (['permission', 'asks'].includes(event.kind) || (event.kind === 'waiting' && event.provider === 'codex')) {
             const key = `${event.provider}:${event.session}`;
             this._later(`agent-permission:${key}`, ASK_SETTLE_MS, () => {
                 if (Date.now() - (this._askedAt.get(key) ?? 0) > ASKED_RECENTLY_MS)
@@ -1948,6 +1959,23 @@ export class Controller {
             return;
         const show = this._wayTo(event);
         this._post(event.kind === 'done' ? Alerts.agentDone(event, this._botLook, show, this._replyTo(event), opensIn(this._sessionOf(event))) : Alerts.agent(event, show));
+    }
+
+    /** An agent's app asks by itself, which no hook tells of: an alert, until it is answered there, unless the app sent a
+     * notification of its own, which the island shows with its buttons. */
+    _onAppAsks() {
+        const sessions = this._daemon.state.agentSessions ?? [];
+        const {fresh, gone} = appAsks(sessions, this._appAsks ?? new Map());
+        this._appAsks = new Map(sessions.filter(({wants}) => wants).map(session => [keyOf(session), session.wants]));
+        gone.forEach(key => this._withdrawAlert(`agent-app:${key}`));
+        if (this._notifications.dnd || !this._settings.get_boolean('agent-alert-waiting') ||
+            toldByApp(this._notifications.senders, Date.now()))
+            return;
+        for (const session of fresh.filter(({provider}) => this._alertsOn(provider))) {
+            const window = this._agentWindow(session);
+            if (!window || window !== global.display.focus_window)
+                this._post(Alerts.agentWants(`agent-app:${keyOf(session)}`, session, this._wayTo(session), opensIn(session)));
+        }
     }
 
     /** What opens the Agents page to write to the session of `event`; null when it can't be. */
@@ -1998,6 +2026,12 @@ export class Controller {
             if (link)
                 this._openLink(link, window);
         };
+    }
+
+    /** The links (by its name for each) that Claude Desktop has in its launcher: which it has depends on its version. */
+    _claudeLinks() {
+        const id = Gio.AppInfo.get_default_for_uri_scheme('claude')?.get_id();
+        return appLinks((id && DesktopAppInfo.new(id)?.list_actions()) ?? []);
     }
 
     /** Opens `link` in the app whose `window` the session runs in: a second Claude, of another account, is an app of its own,
@@ -4030,8 +4064,12 @@ export class Controller {
     // and in its terminal either way, and the first answer counts. But Codex's terminal shows it only once Isle lets go: seen
     // here or there, as its permissions.
     _onAgentQuestion(question) {
-        if (this._leftOut(question))
+        if (this._leftOut(question)) {
+            // Its agent waits for this one alone.
+            if (question.held)
+                this._daemon.attemptQuietly('agents', 'Resolve', question.id, '');
             return;
+        }
         // A session asks its next with the last behind it: what was left in its terminal is over.
         for (const last of [...this._questions.values()].filter(each => each.passed && keyOf(each) === keyOf(question)))
             this._dropQuestion(last.id);
@@ -4043,8 +4081,8 @@ export class Controller {
     }
 
     /** Whether the agent asks on the island alone until that lets go: its terminal does not show it meanwhile. */
-    _held({provider, passed}) {
-        return ['codex', 'grok'].includes(provider) && !passed;
+    _held({provider, held, passed}) {
+        return (held || ['codex', 'grok'].includes(provider)) && !passed;
     }
 
     /** Puts up the card of `question`, unless the user would not see it, or sees it in the agent's own window. */
@@ -4053,8 +4091,12 @@ export class Controller {
         if (this._alertsOn(question.provider) && !this._notifications.dnd && this._alertsAllowed &&
             !(window && window === global.display.focus_window))
             this._showQuestion(question);
-        else if (this._held(question))
+        else if (this._held(question)) {
             this._passQuestion(question);
+            // Not seen here: when Claude says that it asks, that is news.
+            if (question.held)
+                this._askedAt.delete(`${question.provider}:${question.session}`);
+        }
     }
 
     /** Has `question` asked in its terminal instead; its card, if it has one, is put away by whoever calls. One that `stays`

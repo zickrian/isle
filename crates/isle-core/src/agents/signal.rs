@@ -9,7 +9,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{cut, payload, shows_whole};
+use super::{cut, form, payload, shows_whole};
 
 const MAX_ID: usize = 100;
 const MAX_LABEL: usize = 80;
@@ -211,6 +211,11 @@ pub fn label(tool: &str, input: &Value) -> String {
 pub fn call(tool: &str, input: &Value) -> u64 {
     let mut hasher = DefaultHasher::new();
     tool.hash(&mut hasher);
+    if tool == form::ASKS {
+        // All that the word of its answer says of it, too.
+        input["mcp_server_name"].as_str().hash(&mut hasher);
+        return hasher.finish() | 1;
+    }
     if tool == "AskUserQuestion" {
         for question in input["questions"].as_array().into_iter().flatten() {
             question["question"].as_str().hash(&mut hasher);
@@ -284,6 +289,18 @@ pub fn read(payload: &Value) -> Option<Signal> {
             asks: asks(tool, &payload["tool_input"]),
         },
         "PermissionRequest" => Signal::Asked {
+            call: call(tool, &payload["tool_input"]),
+        },
+        form::ASKS => Signal::Asked {
+            call: call(form::ASKS, payload),
+        },
+        "ElicitationResult" => Signal::Answered {
+            call: call(form::ASKS, payload),
+        },
+        // Auto mode stopped the call: nothing else tells of its end.
+        "PermissionDenied" => Signal::ToolDone {
+            id: id("tool_use_id"),
+            failed: true,
             call: call(tool, &payload["tool_input"]),
         },
         // OpenCode's alone (see isled's opencode.js).

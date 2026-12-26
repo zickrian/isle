@@ -80,7 +80,7 @@ export function doing(session) {
     if (session.over)
         return 'This session is over';
     switch (session.state) {
-    case 'waiting': return session.asking ? 'Asking you' : 'Waiting for you';
+    case 'waiting': return session.asking ? 'Asking you' : session.wants ? `Wants to ${session.wants}` : 'Waiting for you';
     case 'failed': return FAILURES[session.why] ?? 'Stopped by an error';
     case 'done': return 'Finished';
     case 'idle': return 'Ready';
@@ -89,6 +89,44 @@ export function doing(session) {
         return 'Tidying its memory';
     return session.steps.findLast(step => step.ended === null)?.label ??
         (session.helpers.length ? helpers(session.helpers.length) : 'Thinking');
+}
+
+/** Of `sessions`, those whose app asks the user by itself for something not `told` yet (what each wants, by `keyOf`), and
+ * the keys of those told of that ask no more. */
+export function appAsks(sessions, told) {
+    const asks = sessions.filter(({wants}) => wants);
+    const keys = new Set(asks.map(keyOf));
+    return {fresh: asks.filter(session => told.get(keyOf(session)) !== session.wants), gone: [...told.keys()].filter(key => !keys.has(key))};
+}
+
+/** A notification of Claude Desktop's this new (ms) is of what it has just asked. */
+const JUST_TOLD = 10_000;
+
+/** Whether Claude Desktop has just sent a notification of its own (`{app, at}`: whose, by its id, and when, in ms): it
+ * says what is asked, often with a button to allow it, so an alert of Isle's would only say it again. */
+export function toldByApp(notifications, now) {
+    return notifications.some(({app, at}) => /^com\.anthropic\.Claude(-|$)/.test(app ?? '') && now - at < JUST_TOLD);
+}
+
+/** What Claude Desktop's launcher can do that is of use beside a session, by the name of its action, and the link behind it. */
+const APP_LINKS = [
+    ['NeedsInput', 'Waiting', 'claude://code/needs-input'],
+    ['ContinueLast', 'Last', 'claude://code/continue?session=last'],
+    ['NewCode', 'New', 'claude://code/new'],
+];
+
+/** Those of its launcher's `actions`: {name, text, link}. */
+export function appLinks(actions) {
+    return APP_LINKS.filter(([name]) => actions.includes(name)).map(([name, text, link]) => ({name, text, link}));
+}
+
+/** Of `links`, those to show beside `session`: only in Claude's app, and the ones that wait only with another there that does
+ * (each account has an app of its own). */
+export function linksFor(session, sessions, links) {
+    if (session.provider !== 'claude' || !session.in_app || session.over)
+        return [];
+    const waits = sessions.some(each => each !== session && agentOf(each) === agentOf(session) && each.in_app && each.state === 'waiting');
+    return links.filter(({name}) => name !== 'NeedsInput' || waits);
 }
 
 /** `text` without the marks of its code and its bold. */

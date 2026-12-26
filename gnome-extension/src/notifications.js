@@ -151,7 +151,7 @@ export class NotificationCenter extends Signals.EventEmitter {
     /** Whether `notification` is a calendar reminder Isle's own event alert stands in for: clicked, they opened a
      * window of their own, and came on top of Isle's, which has the meeting's Join. */
     _standsInFor(source, notification) {
-        const app = source.policy?.id ?? source.app?.get_id?.()?.replace(/\.desktop$/, '');
+        const app = appOf(source);
         if (!CALENDAR_REMINDERS.includes(app) || !this._isleSettings.get_boolean('event-alerts') || this.dnd)
             return false;
         // Their id: the calendar, the event, its recurrence (if any) and the alarm's time, a line each.
@@ -188,6 +188,12 @@ export class NotificationCenter extends Signals.EventEmitter {
                     this.emit('updated');
             });
         }
+    }
+
+    /** Whose each notification there is, by its app's id, and when it came (ms). */
+    get senders() {
+        return [...this._sources.keys()].flatMap(source => source.notifications.map(({datetime}) =>
+            ({app: appOf(source), at: (datetime?.to_unix() ?? 0) * 1000})));
     }
 
     /** Whether it is still in the list, not dismissed meanwhile. */
@@ -272,6 +278,11 @@ export function holdBanners(held, blocking = false) {
         blockBanners(Main.messageTray);
     else if (!held && block.on && block.centres === 0)
         unblockBanners(Main.messageTray);
+}
+
+/** The id of the app `source` is of. */
+function appOf(source) {
+    return source.policy?.id ?? source.app?.get_id?.()?.replace(/\.desktop$/, '');
 }
 
 /** Plain text of a notification body that may contain Pango markup. */

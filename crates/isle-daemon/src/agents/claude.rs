@@ -35,6 +35,11 @@ pub fn hooked(path: &Path) -> bool {
     json_hooks::hooked(path, &SPEC)
 }
 
+/// Whether the settings file has the hooks for each step of its sessions too.
+pub fn follows(path: &Path) -> bool {
+    json_hooks::hooked(path, &LIVE)
+}
+
 /// Adds Isle's hooks beside the user's own, keeping a backup of the file; whether that changed it.
 pub fn install(path: &Path, command: &str, spec: &Spec) -> anyhow::Result<bool> {
     json_hooks::install(path, command, spec)

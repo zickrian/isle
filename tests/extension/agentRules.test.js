@@ -207,6 +207,8 @@ test('a row says what its session is at', () => {
     assert.equal(under('working', {waiting: true}, {kind: 'command', tool: 'Bash', input: 'rm x'}), 'Wants to run rm');
     assert.equal(under('working', {waiting: true, asking: true, questions: [{text: 'Which?', choices: []}]}), 'Asks: Which?');
     assert.equal(under('working', {waiting: true}), 'Waiting for you');
+    assert.equal(under('working', {waiting: true, wants: 'click in the browser'}), 'Wants to click in the browser');
+    assert.equal(under('working', {waiting: true, asking: true, wants: 'click in the browser'}), 'Asking you');
     assert.equal(under('failed', {why: 'rate_limit'}), 'Reached its limit');
 });
 
@@ -237,4 +239,37 @@ test('a plan is told short, and when it resets only near its end', () => {
     const limit = (label, share, level) => ({label, share, level, resets: 5});
     assert.deepEqual(Agents.short([limit('5-hour limit', 0.42, 'normal'), limit('Weekly limit', 0.86, 'warn'), limit('Opus', 0.97, 'critical')]),
         [{name: '5-hour', value: '42%', share: 0.42, level: 'normal', resets: 0}, {name: 'Weekly', value: '86%', share: 0.86, level: 'warn', resets: 0}, {name: 'Opus', value: '97%', share: 0.97, level: 'critical', resets: 5}]);
+});
+
+test('what the app tells of in a notification of its own is not told twice', () => {
+    const now = 100_000;
+    const told = (app, at) => Agents.toldByApp([{app: 'org.gnome.Ptyxis', at: now}, {app, at}], now);
+    assert.equal(told('com.anthropic.Claude', now - 1500), true);
+    assert.equal(told('com.anthropic.Claude-pro', now - 1500), true);
+    assert.equal(told('com.anthropic.Claude', now - 60_000), false);
+    assert.equal(told('com.example.Claude', now), false);
+    assert.equal(told(undefined, now), false);
+});
+
+test('what an app asks by itself is told once, and taken back once answered', () => {
+    const wants = (id, what) => session(id, 'working', {waiting: Boolean(what), wants: what});
+    const news = (sessions, told) => {
+        const {fresh, gone} = Agents.appAsks(sessions, new Map(told));
+        return [fresh.map(({session: id}) => id), gone];
+    };
+    assert.deepEqual(news([wants('a', 'type'), wants('b', ''), session('c', 'working')], []), [['a'], []]);
+    assert.deepEqual(news([wants('a', 'type')], [['claude:a', 'type']]), [[], []]);
+    assert.deepEqual(news([wants('a', 'click')], [['claude:a', 'type']]), [['a'], []]);
+    assert.deepEqual(news([wants('a', '')], [['claude:a', 'type'], ['claude:z', 'click']]), [[], ['claude:a', 'claude:z']]);
+});
+
+test('what else Claude\'s app opens shows beside its own sessions alone', () => {
+    const links = Agents.appLinks(['NewChat', 'NewCode', 'NeedsInput']);
+    assert.deepEqual(links.map(({name}) => name), ['NeedsInput', 'NewCode']);
+    const app = session('a', 'working', {in_app: true});
+    const names = (from, all) => Agents.linksFor(from, all, links).map(({name}) => name);
+    assert.deepEqual(names(app, [app]), ['NewCode']);
+    assert.deepEqual(names(app, [app, session('b', 'working', {in_app: true, state: 'waiting'})]), ['NeedsInput', 'NewCode']);
+    assert.deepEqual(names(app, [app, session('b', 'working', {in_app: true, state: 'waiting', account: 'pro'})]), ['NewCode']);
+    assert.deepEqual(names(session('c', 'working'), [app]), []);
 });

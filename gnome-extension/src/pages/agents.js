@@ -8,7 +8,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {AgentMark, agentLogo} from '../agentMarks.js';
-import {MAX_MESSAGE, TAKES_MESSAGES, agentOf, appName, backAt, doing, helpers, keyOf, lasted, limits, markOf, mostUsed, nameOf, opensIn, progress, sent, share, short, sorted, turn, under,
+import {MAX_MESSAGE, TAKES_MESSAGES, agentOf, appName, backAt, doing, helpers, keyOf, lasted, limits, linksFor, markOf, mostUsed, nameOf, opensIn, progress, sent, share, short, sorted, turn, under,
     withWritten} from '../agentRules.js';
 import {Bar} from './usage.js';
 import {AskCard} from '../askCard.js';
@@ -41,11 +41,12 @@ export const AgentsPage = GObject.registerClass({
         'seen': {},
         'open-session': {param_types: [GObject.TYPE_JSOBJECT]},
         'answer-session': {param_types: [GObject.TYPE_JSOBJECT]},
+        'open-link': {param_types: [GObject.TYPE_JSOBJECT, GObject.TYPE_STRING]},
         'reply': {param_types: [GObject.TYPE_JSOBJECT, GObject.TYPE_STRING]},
     },
 }, class AgentsPage extends Page {
-    /** `canOpen` says whether there is a way to a session. */
-    _init(daemon, settings, {canOpen, send}, {height}) {
+    /** `canOpen` says whether there is a way to a session; `links`, what else Claude's app opens. */
+    _init(daemon, settings, {canOpen, send, links}, {height}) {
         super._init(daemon, {
             style_class: 'isle-page isle-agents',
             layout_manager: new Clutter.BinLayout(),
@@ -55,6 +56,7 @@ export const AgentsPage = GObject.registerClass({
         this._settings = settings;
         this._canOpen = canOpen;
         this._sendTo = send;
+        this._linksOf = links;
         /** What is being written to each session, by its key, and what became of the last message to it. */
         this._drafts = new Map();
         this._told = new Map();
@@ -76,7 +78,10 @@ export const AgentsPage = GObject.registerClass({
             x_expand: false,
         });
         this._scroll.set_child(this._list);
-        columns.add_child(this._scroll);
+        // Under the list, what Claude's app opens (see `_drawLinks`).
+        this._side = new St.BoxLayout({...VERTICAL, style_class: 'isle-agent-side', x_expand: false});
+        this._side.add_child(this._scroll);
+        columns.add_child(this._side);
 
         this._detail = new St.BoxLayout({...VERTICAL, style_class: 'isle-agent-detail', x_expand: true, y_expand: true});
         columns.add_child(this._detail);
@@ -100,7 +105,8 @@ export const AgentsPage = GObject.registerClass({
         this._answer = pressable(new St.Button({style_class: 'isle-pill isle-pill-small isle-pill-white', label: 'Answer', can_focus: true, track_hover: true,
             y_align: Clutter.ActorAlign.CENTER}));
         this._answer.connect('clicked', () => this.emit('answer-session', this._session));
-        for (const part of [this._stats, this._open, this._answer])
+        this._links = new St.BoxLayout({style_class: 'isle-agent-links', y_align: Clutter.ActorAlign.CENTER});
+        for (const part of [this._stats, this._links, this._open, this._answer])
             foot.add_child(part);
         this._detail.add_child(foot);
         this._detail.add_child(this._buildField());
@@ -257,6 +263,7 @@ export const AgentsPage = GObject.registerClass({
     }
 
     onActivate() {
+        this._appLinks = this._linksOf();
         this._draw();
         this.emit('seen');
     }
@@ -358,7 +365,7 @@ export const AgentsPage = GObject.registerClass({
     _drawList() {
         const picked = this._session && keyOf(this._session);
         // One alone needs no list: what it does has the page's width.
-        this._scroll.visible = this._sessions.length > 1;
+        this._side.visible = this._sessions.length > 1;
         const key = JSON.stringify([picked, this._sessions.map(session =>
             [keyOf(session), session.account, nameOf(session), markOf(session), session.done, session.total, this._under(session)])]);
         if (key === this._listKey)
@@ -436,7 +443,31 @@ export const AgentsPage = GObject.registerClass({
         this._answer.label = asked?.ask.kind === 'change' ? 'Review' : 'Answer';
         this._answer.accessible_name = `${this._answer.label} ${nameOf(session)}`;
         this._open.accessible_name = `Open ${this._title.text} in its ${session.in_app ? 'app' : 'terminal'}`;
+        this._drawLinks(session);
         this._drawStats(session);
+    }
+
+    /** What else its app opens: another session, the last one, those that wait. */
+    _drawLinks(session) {
+        const links = linksFor(session, this._sessions, this._appLinks ?? []);
+        // The foot has room for them beside its numbers only with the page's whole width.
+        const [place, under] = this._sessions.length > 1 ? [this._side, this._scroll] : [this._foot, this._stats];
+        if (this._links.get_parent() !== place) {
+            this._links.get_parent()?.remove_child(this._links);
+            place.insert_child_above(this._links, under);
+        }
+        const key = links.map(({name}) => name).join();
+        if (key === this._linksKey)
+            return;
+        this._linksKey = key;
+        this._links.destroy_all_children();
+        for (const {name, text, link} of links) {
+            const button = pressable(new St.Button({style_class: 'isle-pill isle-pill-small', label: text, can_focus: true, track_hover: true,
+                accessible_name: {NeedsInput: 'Sessions waiting for you, in Claude', ContinueLast: 'Continue the last session, in Claude', NewCode: 'New session, in Claude'}[name]}));
+            button.connect('clicked', () => this.emit('open-link', this._session, link));
+            this._links.add_child(button);
+        }
+        this._links.visible = links.length > 0;
     }
 
     /** What its rings show, in numbers: its tasks, and how much of each of its plan's limits is used and until when. */

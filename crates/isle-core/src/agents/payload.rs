@@ -82,15 +82,17 @@ pub fn read_payload(input: impl Read) -> Vec<u8> {
 
 /// Whether the payload asks a permission (rather than telling of something).
 pub fn asks(payload: &Value) -> bool {
-    payload["hook_event_name"] == "PermissionRequest"
+    let event = &payload["hook_event_name"];
+    event == "PermissionRequest" || event == super::form::ASKS
 }
 
 /// What the island shows of a permission: the tool, and what it would run or touch; `pids` the hook's
 /// parent processes.
 pub fn request(ai: &str, payload: &Value, pids: impl FnOnce() -> Vec<u32>) -> Option<Request> {
     let text = |key: &str| payload[key].as_str().unwrap_or_default();
-    // A question or a plan is no permission (see ask.rs).
-    if !super::PROVIDERS.contains(&ai) || asks_itself(text("tool_name")) {
+    // A question or a plan is no permission (see ask.rs), nor is what a connector asks.
+    let asked = text("hook_event_name") == super::form::ASKS;
+    if asked || !super::PROVIDERS.contains(&ai) || asks_itself(text("tool_name")) {
         return None;
     }
     let input = &payload["tool_input"];
@@ -240,16 +242,19 @@ pub fn from_named(
     )
 }
 
-/// "permission" or "waiting" for a Claude Code notification; `None` for one the island ignores.
+/// Which of the island's events (`KINDS`) a Claude Code notification is; `None` for one it ignores, as any type it does
+/// not know: most tell of what is over.
 pub fn notification_kind(kind: &str, message: &str) -> Option<&'static str> {
     match kind {
         "permission_prompt" => Some("permission"),
-        "idle_prompt" | "elicitation_dialog" => Some("waiting"),
-        // Signed in again: nothing to do.
-        "auth_success" => None,
+        "idle_prompt" | "agent_needs_input" => Some("waiting"),
+        "elicitation_dialog" | "elicitation_url_dialog" => Some("asks"),
+        "quota_auto_resume_fired" => Some("resumed"),
+        "quota_auto_resume_stale" | "quota_auto_resume_disabled" => Some("paused"),
         // Older Claude Codes send only the message.
-        _ if message.to_lowercase().contains("permission") => Some("permission"),
-        _ => Some("waiting"),
+        "" if message.to_lowercase().contains("permission") => Some("permission"),
+        "" => Some("waiting"),
+        _ => None,
     }
 }
 
@@ -631,6 +636,26 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn each_type_of_notification_is_told_as_what_it_is() {
+        let kind = |kind| notification_kind(kind, "It needs permission");
+        assert_eq!(kind("agent_needs_input"), Some("waiting"));
+        assert_eq!(kind("elicitation_url_dialog"), Some("asks"));
+        assert_eq!(kind("quota_auto_resume_fired"), Some("resumed"));
+        assert_eq!(kind("quota_auto_resume_stale"), Some("paused"));
+        // Over, or not for the island, or not known: never "waiting for you".
+        for over in [
+            "auth_success",
+            "agent_completed",
+            "elicitation_complete",
+            "elicitation_response",
+            "plugin_notification",
+            "something_new",
+        ] {
+            assert_eq!(kind(over), None, "{over}");
+        }
     }
 
     #[test]
