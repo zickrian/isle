@@ -79,6 +79,25 @@ each is written.
 | `Config` | `s` | `{focus_minutes, short_break_minutes, long_break_minutes, sessions_before_long_break, auto_start_breaks, auto_start_focus}` |
 | `PhaseFinished(s finished, s next)` | signal | A phase ran out (not emitted for `Skip` or `Stop`). |
 
+## io.github.zickrian.isle.EyeBreak1
+
+The settings are the extension's (GSettings), sent whenever either side starts; until then the phase is `off`. Only the
+last 30 days' figures are kept, in `eye-breaks.json`.
+
+| Member | Signature | |
+|---|---|---|
+| `SetConfig(s json)` | | `{enabled, every_minutes, rest_seconds, wait_for_pause, long_breaks, long_every_minutes, long_rest_minutes, quiet}`, each kept to its range in Settings; `quiet` is `{from, to}` in minutes past local midnight, or null. The same again changes nothing. |
+| `SetAway(x idle_ms)` | | Nobody has been there for `idle_ms`; a negative number says somebody is again. |
+| `SetHeld(b held)` | | Whether something (a call, a shared screen) holds breaks back. |
+| `InputPaused()` | | The user stopped typing: a break that is due starts. |
+| `RestNow()`, `Skip()` | | Start a break; leave the one due or under way out. |
+| `Snooze(u minutes)` | | Put the break due or under way off, as often as called. |
+| `Pause(u minutes)` | | No breaks for so long, two days at most; 0 resumes them, quiet hours too. |
+| `History() → s json` | | The last seven days, today last: `[{date, done, long_done, skipped, put_off, away, screen_ms, longest_ms}]`. |
+| `ClearHistory()` | | Forgets every day's figures. |
+| `State` | `s` | `{phase, ends_at_ms, duration_ms, long, held, quiet, today_done}`; `phase` is `off`, `working`, `away`, `paused`, `due` or `resting`; `ends_at_ms` is null while it waits for something other than the clock; `long` says the break to come or under way is a longer one, `quiet` that quiet hours paused it. |
+| `Finished()` | signal | A break ran to its end, sent before `State` changes (not for one skipped, put off or slept through). |
+
 ## io.github.zickrian.isle.Todo1
 
 | Member | Signature | |

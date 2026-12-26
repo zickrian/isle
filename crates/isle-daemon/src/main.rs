@@ -9,6 +9,7 @@ mod caller;
 mod clipboard;
 mod clock;
 mod eds;
+mod eye_break;
 mod http;
 mod login_env;
 mod media;
@@ -36,6 +37,7 @@ use crate::app_usage::AppUsageService;
 use crate::assistant::AssistantService;
 use crate::calendar::CalendarService;
 use crate::clipboard::ClipboardService;
+use crate::eye_break::EyeBreakService;
 use crate::media::MediaService;
 use crate::pomodoro::PomodoroService;
 use crate::reminders::RemindersService;
@@ -150,6 +152,7 @@ async fn run() -> anyhow::Result<()> {
     let server = session.object_server();
     server.at(OBJECT_PATH, media).await?;
     server.at(OBJECT_PATH, PomodoroService::load()).await?;
+    server.at(OBJECT_PATH, EyeBreakService::load()).await?;
     server.at(OBJECT_PATH, TodoService::load()).await?;
     server.at(OBJECT_PATH, ShelfService::load()).await?;
     server.at(OBJECT_PATH, ShareService::default()).await?;
@@ -165,6 +168,7 @@ async fn run() -> anyhow::Result<()> {
 
     let media = server.interface::<_, MediaService>(OBJECT_PATH).await?;
     let pomodoro = server.interface::<_, PomodoroService>(OBJECT_PATH).await?;
+    let eye_break = server.interface::<_, EyeBreakService>(OBJECT_PATH).await?;
     let todo = server.interface::<_, TodoService>(OBJECT_PATH).await?;
     let system = server.interface::<_, SystemService>(OBJECT_PATH).await?;
     let app_usage = server.interface::<_, AppUsageService>(OBJECT_PATH).await?;
@@ -217,6 +221,7 @@ async fn run() -> anyhow::Result<()> {
     // Started only now: a restored phase that ran out while isled was down finishes at once,
     // and clients only see its PhaseFinished signal if it comes from the claimed name.
     tokio::spawn(pomodoro::run(pomodoro));
+    tokio::spawn(eye_break::run(eye_break));
 
     // Runs until the session bus goes (the session ended) or the name is lost; never outlives its
     // session, which would leave it polling with nobody to tell.
