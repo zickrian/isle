@@ -11,6 +11,7 @@ disagrees with this document is a bug in one or the other; fix both together.
 | control music without switching windows | open on hover with cover, scrubber, controls; sing along with synced lyrics |
 | keep an eye on a call while I work in another window | show calls from any app or browser: a green phone in the closed island, their length in the open one, a live preview of the call, mute and a way back |
 | focus in blocks | run a Pomodoro timer that stays visible while closed (its ring beside the clock, running down with the phase, and the time left) and chimes at the end |
+| rest my eyes from the screen | remind me every 20 minutes, if I turn it on, to look far away for 20 seconds, at a moment that suits: between two sentences, never over a call; let me put it off or turn it down for as long as I want, and show how the week went |
 | know where my time goes | time the app in front, if I turn it on, and show it today, over the last seven days or the last 30 |
 | not forget small tasks | write them down in one line, tick them off; tasks survive reboots and power cuts |
 | move files between apps | park files on the island and drag them out later |
@@ -318,7 +319,7 @@ call starts → Call during a call → Notifications if some arrived unseen
 plays → Timer if the timer runs → the first tab.
 
 Pages, in order: **Call** (only during a call) **· Home · Music · Notifications ·
-Timer · Reminders · Shelf · Calendar · Apps · Devices · Usage · System** (Apps, Devices and
+Timer · Eyes · Reminders · Shelf · Calendar · Apps · Devices · Usage · System** (Eyes, Apps, Devices and
 System only with their switches on, Usage only with an AI plan found), one tab each in the header. Lists scroll
 with the wheel or touchpad and never show a scrollbar.
 
@@ -540,7 +541,7 @@ tall, 3 px from the band's top and bottom, the open one's name on the clock's li
 the status together need more than 600, the island grows to fit them, by the same amount on both
 sides so it stays centred. The Call tab, its phone in green, only shows during a call, and the
 Devices tab only while a Bluetooth device is connected. The Call tab always comes first; the others are
-in Isle's order (Home, Music, Notifications, Timer, Reminders, Shelf, Calendar, Apps, Devices, Usage, System) unless
+in Isle's order (Home, Music, Notifications, Timer, Eyes, Reminders, Shelf, Calendar, Apps, Devices, Usage, System) unless
 Settings → Pages → Tabs moves them: its arrows move a tab left or right, at once, the open page staying
 open, and Reset Order puts Isle's order back. Ctrl+1–9 and Ctrl+Tab follow the order shown. Scrolling or swiping over the header changes
 the page (see §3).
@@ -816,6 +817,57 @@ Disturb was already on, it is left alone, and turned off mid-session it stays
 off until that session ends, past pauses and the lock screen. It stays on
 across the lock screen, and is turned off on the next start if the shell
 stopped mid-session. (Settings → Pages → Timer → Do Not Disturb.)
+
+**Eyes** (GNOME; off until turned on in Settings → Pages → Tabs, `eye-breaks`): a reminder to rest the eyes, for 20
+seconds every 20 minutes and for 5 minutes after an hour at the screen, as Isle comes. The first is the 20-20-20 rule
+optometrists suggest; the second is what field studies of screen work found to lessen eyestrain. A reminder, not medical
+advice, and nothing here says otherwise: no score, no streak, no praise.
+
+*The page* is the Timer's in shape: the 104 px ring on the left, green, lit for the time left to the next break
+with the countdown inside ("12:41", "To next"; "14s", "Resting"; "–", "Break due" or "Paused"). Beside it
+**Next break at 10:42** ("Longer break at 11:22"), under it "20 s every 20 min · 3 today" (the breaks finished today,
+none said at 0), and four buttons as wide as each other: **Rest now** (green; **Skip** during a break), **Not now**
+(**Resume** while paused), **Insights** and **Set up**. While something holds a break the line says what ("Waits for
+your call to end").
+
+*Not now* takes the whole page: no breaks for 15 or 30 min, 1, 2 or 4 h or until tomorrow (5:00) at a tap, or any
+length from 5 min to a day with − and +; the button that starts it says when it ends ("No breaks until 19:51").
+**Quiet hours** (Settings, off as Isle comes, 22:00 to 7:00 once on) do the same every day; Resume ends them until the
+next day's. A break taken by hand meanwhile leaves the pause on.
+
+*Insights* is the last seven days: a bar a day (green for its rests, breaks and absences alike, grey on top for the
+breaks skipped, both a share of the fullest day) and five figures: breaks taken of those that came up, breaks away from
+the computer, put off, time at the screen a day (over the days with any) and the longest without a rest. Counted only
+while eye breaks are on, kept 30 days on this computer, and cleared in Settings.
+
+*Set up* takes the whole page and asks four things, one at a time, with four dots at the top right, Back and Next
+(Done at the last): **How often?** (20 min · 20 s of rest, 30 min · 30 s, 45 min · 1 min; none lit for another pair,
+set in Settings), **A longer one too?** (5 min every hour, 10 min every 90, Short ones only), **How should a break
+look?** (On the island, Dim the screen too) and **See how it feels** (Try a break). Each pick is kept at once. The
+island opens on it the first time eye breaks are turned on, and the page shows it until it was finished once.
+
+*A break*: once the time is up the island says **Time to rest your eyes** (or **Time for a longer break**) **/ Starts
+as you stop typing**, with **In 5 min**, which puts it off as often as it is pressed (Settings: Put off by, 1–120). It
+starts 3 s after the last key or pointer move, or 30 s later at most (Settings: Wait until I stop typing; off, at once).
+Then an eye in a ring that runs down, the time left, and what to do: **Look far away / 20 feet (6 m) or more**, and for
+the last 40% **Blink fully / Close, squeeze gently, open**, the eye blinking along; a longer one says **Step away for a
+while / Stand up, stretch, look into the distance** until its last 30 s, time for some fifteen blinks (Settings: Guide
+me; off, the first throughout). At its end, **Eyes rested / Next break in 20 min** ("Paused until 19:51" after one taken by hand during a pause), with a chime (Settings: Sound when
+it ends). The × under the pointer skips it, before or during. Nothing is ever locked: keys and clicks go where they
+went. Dim the screen (off as Isle comes) puts a black veil at 59% over every display, under the island, in 900 ms, gone
+in 350.
+
+*A longer break* is the first one due after 60 minutes since the last (Settings: 30–180; it lasts 5 min, 1–15), so with
+Isle's rhythm every third; skipped, the next one is long again. Leaving the desk doesn't end it.
+
+*Held back*: a call, a shared or recorded screen, a full-screen window, Do Not Disturb (not the one a focus session
+turned on), the open island and another alert on it hold a break until they end; one that begins during a break puts it
+off the same way, but for the last two: the break runs on, an alert shows over it, and what is left of it shows after.
+A focus session doesn't, unless Settings → During focus sessions too is off. Rest now goes over all of them.
+
+*Away*: three minutes without a key or the pointer, a locked screen or a suspended computer count as a break (a longer
+one from 5 min; a break that ended meanwhile is that same one), and the time starts over once somebody is back; a shorter lock goes on counting. A video watched in a
+window without touching anything counts as away too.
 
 **Shelf** (title "Shelf"): things to keep close, in two tabs on a
 segmented control (switching crossfades), and a third, Phone, while sharing
@@ -1181,6 +1233,9 @@ banner does. Right-clicking an alert puts it away without opening it.
 | Caps Lock (instant) | ⇪ | Caps Lock on / off | – | 1.5 s |
 | New song (Settings: New songs; only a song that changed, not one still playing as the screen unlocks or the island is built anew for Text Size or a display; at least 300 px wide; it waits up to 400 ms for the new song's own cover, and a cover later still fades into it over 160 ms, never the last song's) | cover | title / artist | – | 2.6 s |
 | Timer phase ends (+ chime) | timer | Focus session done… | Start break | 8 s |
+| Eye break due (off until turned on) | eye, green | Time to rest your eyes / Starts as you stop typing (a longer one: Time for a longer break) | In 5 min (Settings: 1–120) | until it starts, 30 s at most |
+| Eye break (off until turned on) | an eye in a ring running down, green | Look far away / 20 feet (6 m) or more; then Blink fully / Close, squeeze gently, open (a longer one: Step away for a while first) | 14s | 20 s (Settings: 10–120 s); a longer one 5 min (1–15) |
+| Eye break over (+ chime) | tick, green | Eyes rested / Next break in 20 min | – | 2.6 s |
 | Screen recording started | red record icon | Recording screen | Stop | 2.6 s |
 | Notification (GNOME's sound) | app icon, large | title / first line (only who it is from while the screen is shared) | its first button ("Mark as read") | 4 s (Settings → Alerts → Show for: 4–8 s); passing (a screenshot taken) 2.5 s; critical 20 s, instant and sticky |
 | Reminder (+ chime) | bell | the reminder | – | 8 s, sticky |
@@ -1394,8 +1449,8 @@ hovering opens the Notifications page.
 
 ## 7. Data and reliability
 
-- Reminders, shelf, clipboard history (images in `clips/`) and timer settings
-  live in `~/.local/share/isle/*.json`,
+- Reminders, shelf, clipboard history (images in `clips/`), timer settings
+  and 30 days of eye breaks' figures live in `~/.local/share/isle/*.json`,
   written atomically and flushed to disk (file and folder), so they survive
   reboots and power cuts. A corrupt file is set aside, never lost silently.
 - Lyrics and cover art are cached in `~/.cache/isle`.
@@ -1405,7 +1460,7 @@ hovering opens the Notifications page.
 
 - Idle, nothing playing: one wake-up per minute (the clock, GNOME's own WallClock, which also catches
   waking from suspend and time-zone changes; each second while GNOME's "seconds" is on, as GNOME's own clock). No polling.
-- `isled` sleeps until its next real deadline (a timer phase, a reminder, midnight) and re-checks the
+- `isled` sleeps until its next real deadline (a timer phase, an eye break, a reminder, midnight) and re-checks the
   clock on waking from suspend; AI usage asks nothing while it is off, nor Claude while the screen is
   locked.
 - Speech recognition runs only while a request is heard. The assistant's AI starts as the assistant
