@@ -1098,7 +1098,8 @@ page, open or not.
 
 **Usage** (only with an AI plan found): how much of each plan's limits is used (Claude, ChatGPT, Grok,
 Antigravity when turned on, OpenCode Go and Qwen Code's plans), in the order of Settings → AI Usage → Order (Isle's
-own: Claude, ChatGPT, Grok, Antigravity, OpenCode, Qwen Code). OpenCode shows Go's 5-hour, weekly and monthly
+own: Claude, ChatGPT, Grok, Antigravity, OpenCode, Qwen Code). Grok's limits are read with `grok usage --json`,
+and with Grok's billing when that command is missing or cannot answer. OpenCode shows Go's 5-hour, weekly and monthly
 limits, read with `opencode` or Go's usage API and its key; Qwen Code shows a Token Plan's or Coding Plan's
 5-hour, weekly and monthly quota, read with the Bailian CLI (`bl`) when Qwen Code's settings point at one. Both
 are read every 5 minutes at most, every 15 after a failure. Without `bl`, or signed out of it, Qwen Code's card

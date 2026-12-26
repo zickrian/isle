@@ -962,9 +962,167 @@ fn grok_page_wait(last: Option<GrokError>) -> Option<Duration> {
     page_wait(last.map(GrokError::as_claude))
 }
 
-/// Grok's allowance now, with Grok's sign-in (read, never refreshed: that is Grok's to do).
+/// Grok's allowance now. Current Grok prints the plan's windows from `grok usage --json`, and that
+/// command renews an expired sign-in itself. Older Grok still answers on the billing endpoint.
 fn read_grok() -> Result<Provider, GrokError> {
+    if crate::assistant::Provider::Grok.program().is_some() {
+        match grok_cli_usage() {
+            Ok(provider) => return Ok(provider),
+            Err(cli_err) => {
+                return match grok_billing() {
+                    Ok(response) => Ok(grok_live(&response, now_ms())),
+                    Err(_) => Err(cli_err),
+                };
+            }
+        }
+    }
     Ok(grok_live(&grok_billing()?, now_ms()))
+}
+
+/// The plan's usage as `grok usage --json` prints it.
+fn grok_cli_usage() -> Result<Provider, GrokError> {
+    let program = crate::assistant::Provider::Grok
+        .program()
+        .ok_or(GrokError::Busy)?;
+    let mut command = Command::new(program);
+    command.args(["usage", "--json"]);
+    let output = run_quota_cli(&mut command).map_err(|err| {
+        warn!("could not run Grok's usage command: {err}");
+        GrokError::Busy
+    })?;
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
+        warn!("Grok's usage command failed");
+        if err.contains("not signed in") || err.contains("sign in") || err.contains("login") {
+            return Err(GrokError::SignIn);
+        }
+        return Err(GrokError::Busy);
+    }
+    let response: Value = serde_json::from_slice(&output.stdout).map_err(|_| GrokError::Busy)?;
+    grok_from_cli(&response, now_ms()).ok_or(GrokError::Busy)
+}
+
+/// Plan usage from `grok usage --json`. Older Grok printed session tokens instead, which this skips.
+fn grok_from_cli(response: &Value, now: i64) -> Option<Provider> {
+    if !grok_cli_plan_usage(response) {
+        return None;
+    }
+    let mut windows = Vec::new();
+    let resets = grok_cli_reset(response);
+    if let Some(percent) = grok_percent(response, "usedPercent") {
+        windows.push(Window {
+            label: grok_period(response["period"].as_str().unwrap_or_default()),
+            percent,
+            resets_at_ms: resets,
+        });
+    }
+    if let Some(window) = grok_payg(&response["payAsYouGo"], resets) {
+        windows.push(window);
+    }
+    let status = response["status"].as_str().unwrap_or("ok");
+    let empty = if windows.is_empty() {
+        grok_cli_empty(status)
+    } else {
+        String::new()
+    };
+    let note = match &response["partialFailure"] {
+        Value::String(text) if !text.is_empty() => text.clone(),
+        _ => String::new(),
+    };
+    let plan = response["plan"]
+        .as_str()
+        .filter(|plan| !plan.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| grok_shell().plan);
+    Some(Provider {
+        plan,
+        windows,
+        updated_ms: now,
+        note,
+        empty,
+        ..grok_shell()
+    })
+}
+
+/// Whether `response` is the plan-limit JSON, rather than a session's token totals.
+fn grok_cli_plan_usage(response: &Value) -> bool {
+    response.get("usedPercent").is_some()
+        || response.get("period").is_some()
+        || response.get("plan").is_some()
+        || response.get("payAsYouGo").is_some()
+        || matches!(
+            response["status"].as_str(),
+            Some(
+                "ok" | "managedByTeam"
+                    | "noBillingData"
+                    | "apiKey"
+                    | "selfMetered"
+                    | "modelEndpoint"
+                    | "noPersonalLimit"
+                    | "onDemandOnly"
+            )
+        )
+}
+
+fn grok_cli_reset(response: &Value) -> i64 {
+    response["resetsAtMs"]
+        .as_i64()
+        .or_else(|| response["resets_at_ms"].as_i64())
+        .unwrap_or_else(|| {
+            response["resetsAt"]
+                .as_str()
+                .or(response["resets_at"].as_str())
+                .map_or(0, rfc3339_ms)
+        })
+}
+
+fn grok_percent(value: &Value, key: &str) -> Option<f64> {
+    value[key]
+        .as_f64()
+        .or_else(|| value[key].as_i64().map(|n| n as f64))
+}
+
+/// On-demand spend, once Grok reports a cap that is actually in use.
+fn grok_payg(value: &Value, resets: i64) -> Option<Window> {
+    let body = if value.get("usedCents").is_some() || value.get("limitCents").is_some() {
+        value
+    } else if value["limited"].is_object() {
+        &value["limited"]
+    } else {
+        return None;
+    };
+    let mode = value["mode"]
+        .as_str()
+        .or_else(|| value.get("limited").map(|_| "limited"))
+        .unwrap_or_default();
+    if mode != "limited" && mode != "onDemandOnly" {
+        return None;
+    }
+    let used = body["usedCents"]
+        .as_i64()
+        .or_else(|| body["usedCents"].as_f64().map(|n| n as i64))?;
+    let cap = body["limitCents"]
+        .as_i64()
+        .or_else(|| body["limitCents"].as_f64().map(|n| n as i64))?;
+    if cap <= 0 || used <= 0 {
+        return None;
+    }
+    Some(Window {
+        label: "On demand".into(),
+        percent: used as f64 / cap as f64 * 100.0,
+        resets_at_ms: resets,
+    })
+}
+
+fn grok_cli_empty(status: &str) -> String {
+    match status {
+        "managedByTeam" => "Usage limits are managed by your team".into(),
+        "noBillingData" => "No billing data available".into(),
+        "apiKey" | "selfMetered" | "modelEndpoint" => {
+            "Grok doesn’t share how much of this plan is used".into()
+        }
+        _ => "Grok doesn’t share how much of this plan is used".into(),
+    }
 }
 
 /// What Grok's billing says for this sign-in, as its CLI's /usage asks.
@@ -1556,6 +1714,53 @@ mod tests {
     }
 
     #[test]
+    fn reads_groks_plan_usage_from_the_cli() {
+        // As `grok usage --json` answered on 2026-12-22: a weekly Premium limit, pay-as-you-go unused.
+        let response = json!({
+            "status": "ok",
+            "plan": "Premium",
+            "period": "weekly",
+            "usedPercent": 36.57638136511376,
+            "resetsAt": "2026-12-23T23:44:39Z",
+            "payAsYouGo": {"mode": "unlimited", "usedCents": 0},
+            "partialFailure": null
+        });
+        let grok = grok_from_cli(&response, 1_000).unwrap();
+        assert_eq!(
+            (grok.id.as_str(), grok.name.as_str(), grok.plan.as_str()),
+            ("grok", "Grok", "Premium")
+        );
+        assert_eq!(grok.updated_ms, 1_000);
+        assert_eq!(grok.windows.len(), 1);
+        assert_eq!(grok.windows[0].label, "Week");
+        assert_eq!(grok.windows[0].percent, 36.57638136511376);
+        assert_eq!(
+            grok.windows[0].resets_at_ms,
+            rfc3339_ms("2026-12-23T23:44:39Z")
+        );
+        assert!(grok.empty.is_empty());
+        // A capped on-demand pool shows once it is used.
+        let over = json!({
+            "status": "ok",
+            "plan": "Premium",
+            "period": "monthly",
+            "usedPercent": 100,
+            "resetsAtMs": 1_800_000_000_000i64,
+            "payAsYouGo": {"mode": "limited", "usedCents": 125, "limitCents": 500}
+        });
+        let grok = grok_from_cli(&over, 0).unwrap();
+        let labels: Vec<&str> = grok.windows.iter().map(|w| w.label.as_str()).collect();
+        assert_eq!(labels, ["Month", "On demand"]);
+        assert_eq!(grok.windows[1].percent, 25.0);
+        // Older `grok usage --json` dumped session tokens, which are not a plan window.
+        assert!(grok_from_cli(&json!({"inputTokens": 12, "outputTokens": 3}), 0).is_none());
+        let team =
+            grok_from_cli(&json!({"status": "managedByTeam", "plan": "Premium"}), 0).unwrap();
+        assert!(team.windows.is_empty());
+        assert_eq!(team.empty, "Usage limits are managed by your team");
+    }
+
+    #[test]
     fn sleeps_until_something_is_due() {
         let minutes = |m: u64| Duration::from_secs(m * 60);
         // Codex signed in: its logs each minute.
@@ -1817,14 +2022,20 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "asks Grok's server with this computer's sign-in"]
+    #[ignore = "asks Grok with this computer's sign-in"]
     fn reads_the_real_grok_usage() {
-        match grok_billing() {
-            Ok(response) => println!(
-                "grok billing: {response}\ngrok: {:?}",
-                grok_live(&response, now_ms())
-            ),
-            Err(err) => println!("grok: {err:?}"),
-        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            match tokio::task::spawn_blocking(read_grok).await.unwrap() {
+                Ok(provider) => println!(
+                    "grok plan={} windows={:?} empty={:?} note={:?}",
+                    provider.plan, provider.windows, provider.empty, provider.note
+                ),
+                Err(err) => println!("grok: {err:?}"),
+            }
+        });
     }
 }
