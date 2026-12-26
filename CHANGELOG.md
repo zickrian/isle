@@ -141,7 +141,7 @@ fresh Isle starts simpler: a black notch, with GNOME's own bar and dock, or with
 - **Open and close speed** (GNOME and Windows, Settings → Island): how long the island takes to open and close, from
   0.25 s to 1 s; 0.55 s, as it always was, until changed. It is the same motion played faster or slower, never past
   its size, and what fades and slides along keeps in step.
-- **Codex permission cards** (GNOME, Settings → AI Agents; Windows, Settings → Alerts, #151): turned off, what Codex asks to
+- **Codex permission cards** (GNOME and Windows, Settings → Alerts → AI Agents, #151): turned off, what Codex asks to
   do goes straight back to it, so its own "Approve for me" is not kept waiting; its alert when it is done stays.
 - **Volume and brightness on the lock screen** (GNOME, #150): Isle's own level shows there too, and while the screen
   unlocks, in place of GNOME's. Nothing else of Isle's is on the lock screen.

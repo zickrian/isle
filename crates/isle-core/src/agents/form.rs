@@ -14,22 +14,7 @@ use super::ask::{Answer, Ask, Choice, Question, Reply};
 pub const ASKS: &str = "Elicitation";
 const MAX_FIELDS: usize = 8;
 /// What a field may say of itself: with anything else, a limit perhaps, an answer from here could be wrong.
-const KNOWN: [&str; 14] = [
-    "type",
-    "title",
-    "description",
-    "default",
-    "enum",
-    "enumNames",
-    "oneOf",
-    "items",
-    "minLength",
-    "maxLength",
-    "minimum",
-    "maximum",
-    "minItems",
-    "maxItems",
-];
+const KNOWN: [&str; 4] = ["type", "title", "description", "default"];
 
 /// The same of the form itself, and of the values of a list.
 const KNOWN_OF_FORM: [&str; 7] = [
@@ -144,7 +129,15 @@ fn choice(label: &str) -> Choice {
 
 fn field(key: &str, about: &Value, optional: bool) -> Option<(Question, Field)> {
     let said = about.as_object()?;
-    if !says_only(said, &KNOWN) {
+    let rules: &[&str] = match about["type"].as_str()? {
+        "string" if said.contains_key("oneOf") => &["oneOf"],
+        "string" if said.contains_key("enum") => &["enum", "enumNames"],
+        "string" => &["minLength", "maxLength"],
+        "number" | "integer" => &["minimum", "maximum"],
+        "array" => &["items", "minItems", "maxItems"],
+        _ => &[],
+    };
+    if !says_only(said, &[&KNOWN, rules].concat()) {
         return None;
     }
     let mut many = false;
@@ -418,6 +411,21 @@ mod tests {
         assert!(Ask::read(&tags(json!({"type": "string", "enum": ["a", "b"]}))).is_some());
         let ruled = json!({"type": "string", "enum": ["a", "b"], "pattern": "^a"});
         assert!(Ask::read(&tags(ruled)).is_none());
+    }
+
+    #[test]
+    fn a_rule_of_another_kind_of_field_leaves_the_form_to_claude() {
+        for field in [
+            json!({"type": "integer", "enum": [1, 2]}),
+            json!({"type": "boolean", "oneOf": [{"const": true, "title": "Yes"}]}),
+            json!({"type": "string", "enum": ["a", "long"], "minLength": 3}),
+            json!({"type": "string", "enum": ["a"], "oneOf": [{"const": "b", "title": "B"}]}),
+            json!({"type": "string", "enumNames": ["A"]}),
+            json!({"type": "number", "minLength": 2}),
+        ] {
+            let form = asked(json!({"type": "object", "properties": {"x": field.clone()}}));
+            assert_eq!(read(&form), None, "{field}");
+        }
     }
 
     #[test]
