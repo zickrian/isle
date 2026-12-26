@@ -71,12 +71,14 @@ export function settled(shownAt, now) {
 
 /** A plan's lines as what they are, marks taken off headings and lists alone: {kind: heading | item | code | text, text,
  * mark, depth}. Text in a row is one block, so a long plan is few; past `most` blocks, the rest is
- * as written, `ROWS` lines a block (a label taller than a texture is not drawn). */
+ * as written. None is over `ROWS` lines: a label taller than a texture is not drawn. */
 export function planBlocks(text, most = 120) {
     const blocks = [];
+    let rows = 0; // of the last block
     const add = (kind, line, more = {}) => {
         const last = blocks.at(-1);
-        if (last?.kind === kind && ['code', 'text'].includes(kind))
+        rows = last?.kind === kind && ['code', 'text'].includes(kind) && rows < ROWS ? rows + 1 : 1;
+        if (rows > 1)
             last.text += `\n${line}`;
         else
             blocks.push({kind, text: line, ...more});

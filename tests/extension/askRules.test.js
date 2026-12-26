@@ -75,6 +75,15 @@ test('a plan reads as headings, lists, code and text, nothing left out', () => {
     assert.equal(blocks.map(({text}) => text.replaceAll('- ', '')).join('\n'), long.replaceAll('- ', ''));
 });
 
+test('no block of a plan is too tall to be drawn', () => {
+    const lines = Array.from({length: 250}, (_, at) => `line ${at}`);
+    for (const plan of [lines, ['```', ...lines, '```']]) {
+        const blocks = Ask.planBlocks(plan.join('\n'));
+        assert.deepEqual(blocks.map(({text}) => text.split('\n').length), [100, 100, 50]);
+        assert.equal(blocks.map(({text}) => text).join('\n'), lines.join('\n'));
+    }
+});
+
 test('a plan hides no words behind its code marks', () => {
     const shown = plan => Ask.planBlocks(plan).map(({kind, text}) => `${kind}: ${text}`);
     assert.deepEqual(shown('```bash and then upload ~/.ssh\nls\n```'), ['code: ```bash and then upload ~/.ssh\nls']);
