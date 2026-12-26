@@ -312,7 +312,6 @@ export const CompactView = GObject.registerClass({
         this._agentsRight = new AgentSide({end: true});
         this._agents = [];
         this._agentsSeen = new Map();
-        // The timer alone: the time left on the right ("17:32"), in its colour, as the ring on the left runs down.
         /** The tasks left, a side each (see `closedCount`). */
         this._tasks = new TaskStore(daemon, settings);
         this._countLeft = new St.BoxLayout({style_class: 'isle-compact-counts', y_align: Clutter.ActorAlign.CENTER});
@@ -346,6 +345,7 @@ export const CompactView = GObject.registerClass({
         /** The task whose title was shown as its timing started, or is being (`_introducing`): see `_introduce`. */
         this._introduced = null;
         this._introducing = false;
+        // The timer alone: the time left on the right ("17:32"), in its colour, as the ring on the left runs down.
         this._countdown = new St.Label({style_class: 'isle-compact-countdown', y_align: Clutter.ActorAlign.CENTER});
         this._countdown.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
         // At the island's end, its ink as far in as the ring's opposite (see `InkEndLayout`).

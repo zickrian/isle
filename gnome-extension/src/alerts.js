@@ -600,8 +600,8 @@ export function agentCard(key, card) {
     };
 }
 
-/** An AI agent finished ({provider, project, message: its last words}); `show` brings its window up. */
-/** `reply`, where it can be written to, opens the field for it; `where`, the terminal or app `show` goes to. */
+/** An AI agent finished ({provider, project, message: its last words}); `show` brings its window up, `where` the terminal
+ * or app that goes to; `reply`, where it can be written to, opens the field for it. */
 export function agentDone(event, look, show, reply = null, where = 'terminal') {
     const summary = firstSentence(event.message) || 'Finished';
     return {

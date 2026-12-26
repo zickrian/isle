@@ -25,6 +25,7 @@ const LINE = 2;
 const LOGOS = {claude: 'isle-claude', codex: 'isle-openai', grok: 'isle-grok', agy: 'isle-agy', opencode: 'isle-opencode',
     qwen: 'isle-qwen'};
 const COLOURS = {asking: Palette.ORANGE, waiting: Palette.ORANGE, working: Palette.BLUE, done: Palette.GREEN, failed: Palette.RED};
+const LEVELS = {normal: Palette.WHITE, warn: Palette.ORANGE, critical: Palette.RED};
 /** Those that wait for the user keep their sign where the others are dots: it is what matters most. */
 const NEEDS_USER = ['asking', 'waiting'];
 /** The marks that turn now, by one timer between them, which runs only while one does. */
@@ -43,7 +44,6 @@ function syncTurnTimer() {
         turnTimer = 0;
     }
 }
-const LEVELS = {normal: Palette.WHITE, warn: Palette.ORANGE, critical: Palette.RED};
 
 /** An agent's logo, `size` CSS px. */
 export function agentLogo(provider, size) {
@@ -69,8 +69,6 @@ class AgentMark extends St.DrawingArea {
             turning.delete(this);
             syncTurnTimer();
         });
-        // What draws it is let go of with it.
-        this.connect('destroy', () => this.remove_all_transitions());
     }
 
     /** `share` (0 to 1) of its tasks, or null with no list; `dot`, drawn as one. */

@@ -872,12 +872,8 @@ impl ClaudeReader {
 
 /// Claude with its plan on `account`, before any limits are read.
 fn claude_shell(account: &Account) -> Provider {
-    let id = match account.name.as_str() {
-        "" => "claude".into(),
-        name => format!("claude:{name}"),
-    };
     Provider {
-        id,
+        id: account.id(),
         name: "Claude".into(),
         account: account.name.clone(),
         // As the assistant's Settings and Claude Code name it ("Team").

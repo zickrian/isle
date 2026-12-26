@@ -148,7 +148,7 @@ island keeps at least one page.
 | Notifications | The list to look back at. Alerts show either way | On |
 | Timer | Focus sessions and breaks | On |
 | Reminders | Your to-do list | On |
-| Agents | What your coding agents are doing; the same switch as **Live sessions** under Alerts. Its tab shows while one is open | On |
+| Agents | What your coding agents are doing; the same switch as **Live sessions** under AI Agents. Its tab shows while one is open | On |
 | Shelf | Clipboard history, the files tray, and sharing with a phone | On |
 | Calendar | The month, its events and world clocks | On |
 | Apps | Time spent in each app, kept on this computer for 30 days. Nothing is timed while it is off | Off |

@@ -301,9 +301,10 @@ export class Daemon extends Signals.EventEmitter {
                 if (proxy.g_name_owner)
                     this.emit('appeared', name);
             });
-            // Whatever it was doing for the voice assistant is lost with it; not when it first starts.
+            // The sessions it kept go with it.
             if (name === 'agents')
                 proxy.connect('notify::g-name-owner', () => this._update('agentSessions', null));
+            // Whatever it was doing for the voice assistant is lost with it; not when it first starts.
             if (name === 'assistant') {
                 let owner = proxy.g_name_owner;
                 proxy.connect('notify::g-name-owner', () => {

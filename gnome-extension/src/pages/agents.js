@@ -89,6 +89,8 @@ export const AgentsPage = GObject.registerClass({
             head.add_child(part);
         this._detail.add_child(head);
         this._lines = new St.BoxLayout({...VERTICAL, y_expand: true});
+        /** What it asks, as a button, while it can be answered from here. */
+        this._question = null;
         this._detail.add_child(this._lines);
         const foot = this._foot = new St.BoxLayout({style_class: 'isle-agent-foot'});
         this._stats = new St.BoxLayout({style_class: 'isle-agent-stats', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
@@ -497,8 +499,8 @@ export const AgentsPage = GObject.registerClass({
         if (key === this._linesKey)
             return;
         this._linesKey = key;
-        this._lines.destroy_all_children();
-        this._running = [];
+        const focused = this._question?.has_key_focus();
+        this._clearLines();
         // What it asks is a way to answer it, as Answer is.
         let asking = null;
         if (questions.length && this._answerable.has(keyOf(session))) {
@@ -532,8 +534,17 @@ export const AgentsPage = GObject.registerClass({
                 this._lines.add_child(this._question);
             asking.add_child(line);
         }
+        // Drawn anew under the keyboard, it keeps it.
+        if (focused)
+            this._question?.grab_key_focus();
         if (note)
             this._lines.add_child(codeLabel(note, 'isle-agent-note'));
+    }
+
+    _clearLines() {
+        this._question = null;
+        this._lines.destroy_all_children();
+        this._running = [];
     }
 
     /** What it said last, its turn over: as many lines as there is `room` for, and how long it took. */
@@ -543,8 +554,7 @@ export const AgentsPage = GObject.registerClass({
         if (key === this._linesKey)
             return;
         this._linesKey = key;
-        this._lines.destroy_all_children();
-        this._running = [];
+        this._clearLines();
         this._lines.add_child(codeLabel(session.said.replace(/\*\*([^*]+)\*\*/g, '$1'), 'isle-agent-said',
             {ellipsize: Pango.EllipsizeMode.END, style: `max-height: ${(room - 1) * LINE_HEIGHT}px;`}));
         if (took)
