@@ -9,8 +9,8 @@ import St from 'gi://St';
 
 import {VERTICAL, iconSize} from '../compat.js';
 import * as Format from '../format.js';
-import {allows, drawn, dueLabel, holds, isTracked, layoutOf, LOCAL, mayChange, outOfReach,
-    shownTasks, spentNow, stateWord, withPending} from '../taskRules.js';
+import {allows, countsOf, drawn, dueLabel, holds, isTracked, layoutOf, LOCAL, mayChange, outOfReach,
+    shownTasks, spentNow} from '../taskRules.js';
 import {Reorder} from '../reorder.js';
 import {TaskStore} from '../taskStore.js';
 import {Lines, icon, iconButton, label, listDot, pillButton, pressable, scrollSideways, setEnabled, underGear, walkByKeys, wrapLines} from '../widgets.js';
@@ -610,11 +610,9 @@ class TasksPage extends Page {
         this._filter.label = group?.name ?? 'All lists';
         this._filter.accessible_name = `Showing ${group?.name ?? 'all lists'}: show the next`;
 
-        const pending = new Map(withPending(groups, view).map(({group: {id}, count}) => [id, count]));
-        const total = [...pending.values()].reduce((sum, count) => sum + count, 0);
-        const entries = [{id: null, name: every, count: total}, ...groups.map(({id, name, color, state, tasks}) =>
-            ({id, name, color, count: ['ready', 'loading'].includes(state) ? (id === picked ? tasks.length : pending.get(id) ?? 0)
-                : stateWord({id, state})}))];
+        const counts = countsOf(groups, view, this._gone);
+        const entries = [{id: null, name: every, count: counts.every},
+            ...groups.map(({id, name, color}, at) => ({id, name, color, count: counts.lists[at]}))];
         const box = layout === 'split' ? this._side : cards ? this._chips : null;
         const key = JSON.stringify([layout, picked, entries]);
         if (box && key !== this._entriesKey) {

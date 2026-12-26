@@ -160,6 +160,16 @@ export function stateWord({id, state}) {
     return state === 'signed-out' ? 'Sign in' : 'Offline';
 }
 
+/** The figures beside the lists: `every`, how many `view` shows of them all; `lists`, for each, all it has left, as
+ * looking into it shows, or why it is out. `gone` holds the keys of those done here and not yet in their account. */
+export function countsOf(groups, {show, today}, gone = new Set()) {
+    const left = tasks => tasks.filter(({key}) => !gone.has(key)).length;
+    return {
+        every: left(shownTasks(groups, {show, today})),
+        lists: groups.map(group => (isOut(group) ? stateWord(group) : left(group.tasks))),
+    };
+}
+
 /** What to say of the lists that are out of reach; empty with none. */
 export function outOfReach(groups) {
     const out = groups.filter(isOut);

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {closedCount, countTotal, drawn, dueChoices, dueLabel, holds, groupsOf, isSuperProductivity, layoutOf, listsOn, mayChange, outOfReach, readable, shownTasks, spentNow, stateWord,
+import {closedCount, countTotal, countsOf, drawn, dueChoices, dueLabel, holds, groupsOf, isSuperProductivity, layoutOf, listsOn, mayChange, outOfReach, readable, shownTasks, spentNow, stateWord,
     target, trackedOf, withPending, timedParts, titleRoom,
 } from '../../gnome-extension/src/taskRules.js';
 
@@ -146,6 +146,24 @@ test('the closed island\'s count has something on both sides or on neither', () 
 test('lists with nothing to show are not counted', () => {
     const groups = groupsOf([], [list('eds:a', [task('1', TODAY)]), list('eds:b', [])]);
     assert.deepEqual(withPending(groups, {show: 'today', today: TODAY}).map(({group, count}) => [group.id, count]), [['eds:a', 1]]);
+});
+
+test('each list counts all it has left, whichever is looked into, and the first row what shows of them all', () => {
+    const groups = groupsOf(local('Water'), [list('eds:a', [task('1', TODAY), task('2', '2027-01-05'), task('3')]), list('eds:b', [task('4')])]);
+    const today = {show: 'today', today: TODAY};
+    assert.deepEqual(countsOf(groups, today), {every: 2, lists: [3, 1, 1]});
+    assert.deepEqual(countsOf(groups, {...today, picked: 'eds:b'}), {every: 2, lists: [3, 1, 1]});
+    assert.deepEqual(countsOf(groups, {...today, show: 'all'}), {every: 5, lists: [3, 1, 1]});
+});
+
+test('a task done here is not counted while its account takes it', () => {
+    const groups = groupsOf([], [list('eds:a', [task('1', TODAY), task('2')])]);
+    assert.deepEqual(countsOf(groups, {show: 'today', today: TODAY}, new Set([groups[0].tasks[0].key])), {every: 0, lists: [1]});
+});
+
+test('a list out of reach says so in place of its figure', () => {
+    const groups = groupsOf([], [list('eds:a', [task('1', TODAY)], {state: 'offline'}), list('eds:b', [], {state: 'loading'})]);
+    assert.deepEqual(countsOf(groups, {show: 'today', today: TODAY}).lists, ['Offline', 0]);
 });
 
 test('a list\'s colour can be seen on black, and one that is none is grey', () => {

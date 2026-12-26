@@ -1011,7 +1011,8 @@ the lists that can be changed show, but for calendars and lists on this computer
   dot in its colour, its name and how many are left, and the tasks on the right. Cards (a chip a list, a card a task)
   only when picked. It is chosen as the page opens and holds until it closes, so nothing moves under the pointer.
 - *Which show* (`tasks-show`, `today`): those overdue or due today, and this computer's reminders, which have no day;
-  or all. Soonest due first. A list looked into shows all it has left. The page, Home and the closed island's count
+  or all. Soonest due first. A list looked into shows all it has left, and the figure beside a list
+  is always that. The page, Home and the closed island's count
   follow the same setting.
 - A row ends with its list's dot and when it is due (Yesterday, in red once late, Today or its time, Tomorrow, the weekday within
   a week, else the date). A colour too dark for black is lightened, and is never the only sign of a list.
