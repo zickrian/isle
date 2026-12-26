@@ -511,14 +511,16 @@
     </key>
     <key name="agent-marks" type="s">
       <choices>
+        <choice value="quiet"/>
+        <choice value="state"/>
+        <choice value="dots"/>
         <choice value="marks"/>
         <choice value="numbers"/>
-        <choice value="dots"/>
         <choice value="none"/>
       </choices>
-      <default>"dots"</default>
+      <default>"quiet"</default>
       <summary>How the closed island shows the agents' sessions</summary>
-      <description>A dot or a mark for each, how many, or nothing: then only the Agents page shows them.</description>
+      <description>quiet: the agent's logo alone, which breathes at work, with a sign once it needs you or is over; state: its logo in a ring that says its state. Or the logo with a dot or a mark for each, or how many. None: only the Agents page shows them.</description>
     </key>
     <key name="agent-ring-account" type="s">
       <default>"own"</default>

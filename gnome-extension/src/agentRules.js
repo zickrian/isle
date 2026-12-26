@@ -224,11 +224,54 @@ export function said({provider, account, count, marks}, plans = []) {
             plan.of.split(':')[1] ?? 'usual'} account’s`} plan used`)].filter(Boolean).join(', ');
 }
 
-/** The tasks done of all of `agent`'s (see `agentOf`) sessions at work together, 0 to 1; null with no list. */
-export function tasksDone(sessions, agent) {
+/** Of all of `agent`'s (see `agentOf`) sessions at work together, the tasks `done` of the `total`, and how many are
+ * `waiting` for the user. */
+export function tally(sessions, agent) {
     const own = sessions.filter(session => agentOf(session) === agent && session.phase === 'working');
     const sum = field => own.reduce((all, session) => all + session[field], 0);
-    return share({done: sum('done'), total: sum('total')});
+    return {done: sum('done'), total: sum('total'), waiting: own.filter(session => session.waiting).length};
+}
+
+/** The part of those tasks that is done, 0 to 1; null with no list. */
+export function tasksDone(sessions, agent) {
+    return share(tally(sessions, agent));
+}
+
+/** The closed island's styles where an agent is its logo alone (Settings): `quiet`, which breathes at work, and `state`, in
+ * a ring that says what it is at. */
+export const PLAIN = ['quiet', 'state'];
+/** What is drawn of a ring that turns, at work with no list of tasks. */
+export const ARC = 0.28;
+
+/** One of `closed`'s agents in a style of `PLAIN`: its `rings` ({share, level}), `marks` and `figure` beside them, and
+ * how it `moves`. Of its `plan` (see `planUsed`) only one near its end; `tight`, no figure. */
+export function look({count, marks}, style, {done, total, waiting, plan = null, tight = false}) {
+    const {state} = marks[0];
+    const working = state === 'working';
+    const ringed = style === 'state';
+    const part = share({done, total});
+    const rings = [
+        ringed && {share: working ? part ?? ARC : 1, level: state},
+        // Within the state's ring at work alone: what asks for the user has nothing to vie with.
+        plan && plan.level !== 'normal' && (working || !ringed) && plan,
+    ].filter(Boolean);
+    let figure = '';
+    if (ringed && !tight) {
+        if (working)
+            figure = part === null ? count > 1 ? `×${count}` : '' : `${done}/${total}`;
+        else if (waiting && count > 1)
+            figure = `${waiting}/${count}`;
+    }
+    return {rings, marks: working ? [] : [{state, share: null}], figure, moves: !working ? null : !ringed ? 'breathes' : part === null ? 'turns' : null};
+}
+
+/** One breath, and how faint its logo gets. */
+export const BREATH_MS = 3200;
+const FAINT = 0.4;
+
+/** How strong the logo of an agent at work is at `ms`, `FAINT` to 1. */
+export function breath(ms) {
+    return FAINT + (1 - FAINT) * (1 - Math.cos(2 * Math.PI * ms / BREATH_MS)) / 2;
 }
 
 const LIMITS = {'5 hours': '5-hour limit', 'Day': 'Daily limit', 'Week': 'Weekly limit', 'Month': 'Monthly limit'};

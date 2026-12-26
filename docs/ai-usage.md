@@ -63,11 +63,11 @@ beside the agent, which never waits for them, in Claude Code 2.1.335 or later an
 one whose version Isle can't tell, keeps only those above. Codex asks once more to trust the new ones. One more hook waits beside each Claude
 Code session, without holding it up, for what you write to it, and one makes Codex wait for the island when it asks you something.
 
-They show beside the closed island's clock, also while music, a call or the timer shows (then the one agent that needs you most), a dot each: blue at work, green when done, red when an error stopped it; an
-amber "?" when it asks you something, and "!" when it waits for your OK. The Agents page (GNOME) calls each by its title,
+They show beside the closed island's clock, also while music, a call or the timer shows (then the one agent that needs you most). An agent's logo breathes while it works, and has a sign beside it once it is done (a green tick), an error stopped it (a red cross),
+it asks you something (an amber "?") or waits for your OK ("!"). **Closed island → Sessions** can put a ring with that state round the logo instead, or a dot for each session. The Agents page (GNOME) calls each by its title,
 as its agent keeps it, else by its project, and says the model it runs on, with a ring that fills with its tasks, or turns with no list. Below what it is
-doing, the numbers: its tasks, and how much of each of your plan's limits is used, the most used of which is the ring
-round the agent's logo. Of its steps only names show, of a file, a program or a site: never a command or what a file holds. **Settings → AI Agents → Live sessions** turns it off, and Isle takes
+doing, the numbers: its tasks, and how much of each of your plan's limits is used, the most used of which shows as a ring
+round the agent's logo near its end. Of its steps only names show, of a file, a program or a site: never a command or what a file holds. **Settings → AI Agents → Live sessions** turns it off, and Isle takes
 those hooks out. **Closed island → Sessions → Nothing** keeps the page alone.
 
 **Edits.** Before Claude Code or OpenCode changes a file, the island shows the lines that go and those that come. A long change is

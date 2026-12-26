@@ -7,7 +7,7 @@ import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {MAX_MARKS} from './agentRules.js';
+import {MAX_MARKS, breath} from './agentRules.js';
 import {iconSize, onUiScale, px} from './compat.js';
 import * as Palette from './palette.js';
 import * as Theme from './theme.js';
@@ -17,31 +17,48 @@ import {Ring, icon} from './widgets.js';
 const MARK = 12;
 const DOT = 7;
 /** The mark of a session at work with no list of tasks turns by this much each so often (ms): on a timer, as an
- * animation would have the shell draw every frame of the display for as long as the agent works. */
+ * animation would have the shell draw every frame of the display for as long as the agent works. A logo breathes by it too. */
 const TURN_BY = 36;
 const TURN_STEP_MS = 110;
 const LINE = 2;
+/** A logo that would breathe, with animations off or nobody there. */
+const RESTING = 170;
 
 const LOGOS = {claude: 'isle-claude', codex: 'isle-openai', grok: 'isle-grok', agy: 'isle-agy', opencode: 'isle-opencode',
     qwen: 'isle-qwen'};
 const COLOURS = {asking: Palette.ORANGE, waiting: Palette.ORANGE, working: Palette.BLUE, done: Palette.GREEN, failed: Palette.RED};
-const LEVELS = {normal: Palette.WHITE, warn: Palette.ORANGE, critical: Palette.RED};
+/** What a ring says: a plan's level, the tasks done, or a session's state. */
+const LEVELS = {normal: Palette.WHITE, warn: Palette.ORANGE, critical: Palette.RED, tasks: Palette.GREEN, ...COLOURS};
 /** Those that wait for the user keep their sign where the others are dots: it is what matters most. */
 const NEEDS_USER = ['asking', 'waiting'];
-/** The marks that turn now, by one timer between them, which runs only while one does. */
-const turning = new Set();
-let turnTimer = 0;
+/** What moves now, with the step each takes: by one timer between them, which runs only while one does. */
+const moving = new Map();
+let moveTimer = 0;
 
-function syncTurnTimer() {
-    if (turning.size && !turnTimer) {
-        turnTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TURN_STEP_MS, () => {
-            for (const mark of turning)
-                mark.rotation_angle_z = (mark.rotation_angle_z + TURN_BY) % 360;
+const turn = actor => {
+    actor.rotation_angle_z = (actor.rotation_angle_z + TURN_BY) % 360;
+};
+/** All together, by the same clock. */
+const breathe = actor => {
+    actor.opacity = Math.round(255 * breath(GLib.get_monotonic_time() / 1000));
+};
+
+/** Has `actor` take `step` from now on, or null to rest as it is drawn. */
+function move(actor, step) {
+    if ((moving.get(actor) ?? null) === step)
+        return;
+    if (step)
+        moving.set(actor, step);
+    else
+        moving.delete(actor);
+    if (moving.size && !moveTimer) {
+        moveTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TURN_STEP_MS, () => {
+            moving.forEach((each, one) => each(one));
             return GLib.SOURCE_CONTINUE;
         });
-    } else if (!turning.size && turnTimer) {
-        GLib.source_remove(turnTimer);
-        turnTimer = 0;
+    } else if (!moving.size && moveTimer) {
+        GLib.source_remove(moveTimer);
+        moveTimer = 0;
     }
 }
 
@@ -65,10 +82,7 @@ class AgentMark extends St.DrawingArea {
         onUiScale(this, () => this._resize());
         this.connect('notify::mapped', () => this._sync());
         St.Settings.get().connectObject('notify::enable-animations', () => this._sync(), this);
-        this.connect('destroy', () => {
-            turning.delete(this);
-            syncTurnTimer();
-        });
+        this.connect('destroy', () => move(this, null));
     }
 
     /** `share` (0 to 1) of its tasks, or null with no list; `dot`, drawn as one. */
@@ -101,14 +115,10 @@ class AgentMark extends St.DrawingArea {
     _sync() {
         const turns = this.mapped && !this._still && !this._dot && this._state === 'working' && this._share === null &&
             St.Settings.get().enable_animations;
-        if (turns === turning.has(this))
+        if (turns === moving.has(this))
             return;
         this.rotation_angle_z = 0;
-        if (turns)
-            turning.add(this);
-        else
-            turning.delete(this);
-        syncTurnTimer();
+        move(this, turns ? turn : null);
     }
 
     vfunc_repaint() {
@@ -172,6 +182,7 @@ class AgentSide extends St.BoxLayout {
             x_align: end ? Clutter.ActorAlign.END : Clutter.ActorAlign.START});
         this._ring = new Ring({size: 22, lineWidth: 2});
         this._ring.x_align = Clutter.ActorAlign.CENTER;
+        this._ring.set_pivot_point(0.5, 0.5);
         // Another account's, within the first.
         this._inner = new Ring({size: 16, lineWidth: 1.5});
         this._inner.x_align = Clutter.ActorAlign.CENTER;
@@ -191,6 +202,22 @@ class AgentSide extends St.BoxLayout {
         for (const part of end ? [...this._marks, this._count, this._account, this._badge] : parts)
             this.add_child(part);
         this._size = 18;
+        this._moves = null;
+        this._still = false;
+        this.connect('notify::mapped', () => this._sync());
+        St.Settings.get().connectObject('notify::enable-animations', () => this._sync(), this);
+        this.connect('destroy', () => [this._ring, this._logo].forEach(part => move(part, null)));
+    }
+
+    /** Its ring turns or its logo breathes only on screen, with animations on and somebody there. */
+    _sync() {
+        const moves = this.mapped && !this._still && St.Settings.get().enable_animations ? this._moves : null;
+        move(this._ring, moves === 'turns' ? turn : null);
+        move(this._logo, moves === 'breathes' ? breathe : null);
+        if (moves !== 'turns')
+            this._ring.rotation_angle_z = 0;
+        if (moves !== 'breathes')
+            this._logo.opacity = this._moves === 'breathes' ? RESTING : 255;
     }
 
     /** The island's signs' size, in CSS pixels: the ring a little past them, as a round one looks smaller. */
@@ -206,8 +233,9 @@ class AgentSide extends St.BoxLayout {
     }
 
     /** Shows the logo of `logo` ({provider, account}) if any, in `rings` filled to their {share, level} if any, and
-     * the `marks` of `sessions` (see agentRules.js `closed`) if any, in Settings' `style`. */
-    update({logo = null, rings = [], sessions = null, style = 'marks'}) {
+     * the `marks` of `sessions` (see agentRules.js `closed`) if any, in Settings' `style`; its `figure`, and how it `moves`
+     * (see agentRules.js `look`), if any. */
+    update({logo = null, rings = [], sessions = null, style = 'marks', figure = '', moves = null}) {
         this._badge.visible = Boolean(logo);
         this._account.visible = Boolean(logo?.account);
         if (logo) {
@@ -218,7 +246,7 @@ class AgentSide extends St.BoxLayout {
                 if (!ring.visible)
                     return;
                 const {share, level} = rings[at];
-                ring.color = Theme.semantic(level === 'tasks' ? Palette.GREEN : LEVELS[level]);
+                ring.color = Theme.semantic(LEVELS[level]);
                 ring.progress = share;
             });
             this._sizeLogo();
@@ -233,15 +261,19 @@ class AgentSide extends St.BoxLayout {
             else
                 mark.hide();
         });
-        this._count.visible = numbered || (style !== 'numbers' && count > marks.length);
-        this._count.text = String(count);
-        const colour = numbered && NEEDS_USER.includes(state) ? Theme.semantic(Palette.ORANGE) : null;
+        this._count.visible = Boolean(figure) || numbered || (style !== 'numbers' && count > marks.length);
+        this._count.text = figure || String(count);
+        const colour = (numbered || figure) && NEEDS_USER.includes(state) ? Theme.semantic(Palette.ORANGE) : null;
         this._count.style = colour && `color: rgb(${colour.map(c => Math.round(c * 255)).join(', ')});`;
+        this._moves = moves;
+        this._sync();
     }
 
     set still(still) {
         for (const mark of this._marks)
             mark.still = still;
+        this._still = still;
+        this._sync();
     }
 
     /** Its width in stage pixels from its parts, each measured itself (see compact.js `_fit`). */

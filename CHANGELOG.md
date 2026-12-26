@@ -11,7 +11,8 @@ All notable changes to Isle are listed here. The format follows
 - **Your agents at work** (GNOME, Settings → AI Agents → Live sessions): what each Claude Code and Codex session is
   doing, beside the closed island's clock and on an Agents page: its steps, subagents and tasks, and whether it waits
   for you, with an amber "?" and, for Codex, the question and its choices. Each goes by its title and says its model, and its tasks and your
-  plan's limits show in numbers. The ring round the agent's logo shows how much of your plan is used, or the tasks done.
+  plan's limits show in numbers. On the closed island the agent's logo breathes while it works and has a sign once it needs you or is done; in Settings, a ring with
+  its state, or a dot for each session and your plan in the ring.
   With music, a call, a recording or the timer on the island they stay beside it, two agents a side each.
 - **Answer your agent's questions and plans** (GNOME, Settings → AI Agents → Questions and plans): Claude Code's
   questions come to the island with their choices and a field for your own words, and its plans to read and approve or

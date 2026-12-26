@@ -188,7 +188,8 @@ export default class IslePreferences extends ExtensionPreferences {
 
         const closed = new Adw.PreferencesGroup({title: 'Closed island'});
         const marks = choiceRow(settings, 'agent-marks', 'Sessions', 'How the closed island shows them',
-            [['dots', 'A dot each'], ['marks', 'A mark each'], ['numbers', 'How many'], ['none', 'Nothing']]);
+            [['quiet', 'Barely there'], ['state', 'A ring with their state'], ['dots', 'A dot each'], ['marks', 'A mark each'],
+                ['numbers', 'How many'], ['none', 'Nothing']]);
         const ring = choiceRow(settings, 'agent-ring', 'Ring', 'What fills it, round the agent’s logo',
             [['usage', 'Plan used'], ['tasks', 'Tasks done'], ['none', 'No ring']]);
         const whose = choiceRow(settings, 'agent-ring-account', 'Plan in the ring', 'With several accounts', [
@@ -202,7 +203,8 @@ export default class IslePreferences extends ExtensionPreferences {
         // Only what has something to change now.
         const sync = () => {
             const on = settings.get_boolean('agent-sessions');
-            const shows = settings.get_string('agent-marks') !== 'none';
+            // The others have no ring to fill.
+            const shows = ['dots', 'marks', 'numbers'].includes(settings.get_string('agent-marks'));
             numbers.visible = messages.visible = closed.visible = on;
             ring.visible = shows;
             whose.visible = shows && accounts.length > 1 && settings.get_string('agent-ring') === 'usage';

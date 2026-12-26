@@ -117,6 +117,45 @@ test('the ring may be the tasks of every session at work', () => {
     assert.equal(Agents.tasksDone(all, 'codex'), null);
 });
 
+test('alone, an agent is its logo, or its logo in a ring that says its state', () => {
+    const look = (marks, style, more = {}) => Agents.look({count: marks.length, marks: marks.map(state => mark(state))}, style, {done: 0, total: 0, waiting: 0, ...more});
+    // At work, the quiet one says nothing more: it only breathes.
+    assert.deepEqual(look(['working'], 'quiet', {done: 3, total: 7}), {rings: [], marks: [], figure: '', moves: 'breathes'});
+    assert.deepEqual(look(['working'], 'state'), {rings: [{share: Agents.ARC, level: 'working'}], marks: [], figure: '', moves: 'turns'});
+    assert.deepEqual(look(['working'], 'state', {done: 3, total: 7}), {rings: [{share: 3 / 7, level: 'working'}], marks: [], figure: '3/7', moves: null});
+    assert.equal(look(['working', 'working'], 'state').figure, '×2');
+    // What needs the user, or is over, has its sign in both.
+    for (const state of ['asking', 'waiting', 'failed', 'done']) {
+        assert.deepEqual(look([state], 'quiet'), {rings: [], marks: [mark(state)], figure: '', moves: null});
+        assert.deepEqual(look([state], 'state'), {rings: [{share: 1, level: state}], marks: [mark(state)], figure: '', moves: null});
+    }
+    assert.equal(look(['asking', 'working', 'done'], 'state', {waiting: 1}).figure, '1/3');
+    assert.equal(look(['asking', 'working', 'done'], 'quiet', {waiting: 1}).figure, '');
+    // With little room, no figure.
+    assert.equal(look(['working'], 'state', {done: 3, total: 7, tight: true}).figure, '');
+});
+
+test('alone, its plan shows only near its end', () => {
+    const rings = (style, level, state = 'working') => Agents.look({count: 1, marks: [mark(state)]}, style,
+        {done: 0, total: 0, waiting: 1, plan: {of: 'claude', share: 0.9, level}}).rings.map(ring => ring.level);
+    assert.deepEqual([rings('quiet', 'normal'), rings('quiet', 'warn')], [[], ['warn']]);
+    assert.deepEqual([rings('state', 'normal'), rings('state', 'critical')], [['working'], ['working', 'critical']]);
+    assert.deepEqual([rings('quiet', 'warn', 'waiting'), rings('state', 'warn', 'waiting')], [['warn'], ['waiting']]);
+});
+
+test('it breathes between faint and full, slowly and with no jump', () => {
+    const at = Array.from({length: 200}, (_each, i) => Agents.breath(i * 110));
+    assert.ok(Math.min(...at) < 0.45 && Math.min(...at) >= 0.35 && Math.max(...at) > 0.95 && Math.max(...at) <= 1);
+    assert.ok(at.every((level, i) => !i || Math.abs(level - at[i - 1]) < 0.09));
+    assert.equal(Agents.breath(0).toFixed(6), Agents.breath(Agents.BREATH_MS).toFixed(6));
+});
+
+test('a tally is of all of an agent’s sessions', () => {
+    const all = [session('a', 'working', {done: 1, total: 2, waiting: true}), session('b', 'working', {done: 2, total: 6}), session('c', 'done', {done: 5, total: 5}), codex('x', 'working')];
+    assert.deepEqual(Agents.tally(all, 'claude'), {done: 3, total: 8, waiting: 1});
+    assert.deepEqual(Agents.tally(all, 'codex'), {done: 0, total: 0, waiting: 0});
+});
+
 test('the ring is the plan limit nearest to running out', () => {
     const usage = windows => ({providers: [{id: 'claude', windows}]});
     const used = (windows, now = 5) => Agents.planUsed(usage(windows), 'claude', now, {warn: 80, critical: 95});

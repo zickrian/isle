@@ -18,7 +18,7 @@ import * as Cava from './cava.js';
 import {listener} from './cavaCore.js';
 import * as Playback from './playback.js';
 import * as Theme from './theme.js';
-import {agentOf, closed, foremost, nextGone, planUsed, ringPlans, said, tasksDone} from './agentRules.js';
+import {PLAIN, agentOf, closed, foremost, look, nextGone, planUsed, ringPlans, said, tally, tasksDone} from './agentRules.js';
 import {AgentSide} from './agentMarks.js';
 import {closedCount, countTotal, spentNow, timedParts, titleRoom} from './taskRules.js';
 import {TaskStore, today} from './taskStore.js';
@@ -936,8 +936,10 @@ export const CompactView = GObject.registerClass({
         const songSign = (primary === 'music' && !others.length ? this._countBesideSong() : null) ?? this._bars;
         const own = {task: timed.right.length ? this._trackFinish : null, music: songSign, timer: this._minutes}[primary] ?? null;
         let right = primary === 'task' ? [own, ...others].filter(Boolean) : others.length ? (primary === 'music' && others.length === 1 ? [own, ...others] : others) : own ? [own] : [];
+        // One that is its logo alone, with nothing to say beside it, has one side; an activity's sign then takes the other.
+        const lone = crew === 1 && this._agents[0].look && !this._agents[0].look.marks.length;
         if (agents)
-            right = [this._agentsRight];
+            right = lone && !this._agents[0].look.figure ? [] : [this._agentsRight];
         if (muted)
             right = [this._micOff, ...right.filter(sign => sign !== own)];
         if (primary === 'call' && !right.length)
@@ -958,7 +960,15 @@ export const CompactView = GObject.registerClass({
             paired = left;
             left = this._agentsLeft;
             const end = muted ? this._micOff : others[0] ?? own ?? (primary === 'call' ? this._callTime : null);
-            right = [end, this._agentsRight].filter(Boolean);
+            if (lone) {
+                // The cover rather than its bars; the tile with the tasks left stays by the cover.
+                const cover = end === this._bars;
+                right = [cover ? paired : end];
+                if (end !== songSign || cover)
+                    paired = null;
+            } else {
+                right = [end, this._agentsRight].filter(Boolean);
+            }
         } else if (beside) {
             if (own && primary !== 'task') {
                 paired = own;
@@ -966,7 +976,7 @@ export const CompactView = GObject.registerClass({
             }
             right = [...right.filter(sign => sign !== this._callTime).slice(0, this._rightSlots.length - 1), this._agentsRight];
         }
-        this._drawAgents(spread ? null : beside, spread ? this._agents.length > 1 : right.length > 1 || (primary === 'recording' && !paired));
+        this._drawAgents(spread ? null : beside, spread ? this._agents.length > 1 || Boolean(this._agents[0].look) : right.length > 1 || (primary === 'recording' && !paired));
         if (this._assistantBusy)
             right = [this._assistant];
         this._assistant.alive = right[0] === this._assistant;
@@ -1166,16 +1176,17 @@ export const CompactView = GObject.registerClass({
         }
     }
 
-    /** Whether `sign` is the first activity's, at the island's start or, with an agent there, next to the clock. */
-    _leads(sign) {
-        return [this._lead, this._beside].some(slot => slot.child === sign);
+    /** Whether `sign` is the first activity's, or `time`, what goes with it, stands for it: at the island's start or, with an
+     * agent there, next to the clock. */
+    _leads(sign, time) {
+        return [this._lead, this._beside].some(slot => slot.child === sign) || this._rightSlots.some(slot => slot.child === time);
     }
 
     /** The timer's ring, redrawn every few seconds while it shows; its words (for a screen reader) the time left. */
     _refreshRing() {
         const {pomodoro} = this._daemon.state;
         // Only while one shows: on the left, or the timer second (on the right or in its capsule), or third.
-        const ring = this._leads(this._ring) ? this._ring : this._secondRing.get_parent() ? this._secondRing
+        const ring = this._leads(this._ring, this._minutes) ? this._ring : this._secondRing.get_parent() ? this._secondRing
             : this._thirdRing.get_parent() ? this._thirdRing : null;
         if (!pomodoro || pomodoro.phase === 'idle' || !this.mapped || !ring) {
             this._cancel('ring');
@@ -1284,7 +1295,7 @@ export const CompactView = GObject.registerClass({
 
     /** A call's length after its phone, each second while it leads and is on screen. */
     _tickCall() {
-        if (!this._leads(this._callSign) || !this.mapped) {
+        if (!this._leads(this._callSign, this._callTime) || !this.mapped) {
             this._cancel('call');
             return;
         }
@@ -1341,8 +1352,15 @@ export const CompactView = GObject.registerClass({
             const share = fills === 'tasks' ? tasksDone(sessions, agentOf(agent)) : null;
             return share === null ? [] : [{share, level: 'tasks'}];
         };
-        const agents = closed(sessions, this._agentsSeen, now, style === 'numbers').map((agent, _at, all) =>
-            ({...agent, rings: ringsOf(agent, all.every(other => other === agent || other.provider !== agent.provider))}));
+        const agents = closed(sessions, this._agentsSeen, now, style === 'numbers').map((agent, _at, all) => {
+            if (PLAIN.includes(style)) {
+                const of = agentOf(agent);
+                const used = planUsed(usage, of, now, marks);
+                const told = {...tally(sessions, of), plan: used && {of, share: used.share, level: used.level}};
+                return {...agent, look: look(agent, style, told), tight: look(agent, style, {...told, tight: true})};
+            }
+            return {...agent, rings: ringsOf(agent, all.every(other => other === agent || other.provider !== agent.provider))};
+        });
         const key = JSON.stringify([style, agents]);
         if (key === this._agentsKey)
             return false;
@@ -1360,8 +1378,23 @@ export const CompactView = GObject.registerClass({
         this._agentsDrawn = key;
         const style = this._settings.get_string('agent-marks');
         const usage = this._settings.get_string('agent-ring') === 'usage';
-        const words = agent => said(agent, usage ? agent.rings : []);
+        const words = agent => said(agent, agent.look ? agent.look.rings.filter(ring => ring.of) : usage ? agent.rings : []);
         const [first, second] = this._agents;
+        if (first?.look) {
+            // Its logo and what it says together, or, alone, at both ends.
+            const whole = ({tight: {marks, ...rest}, provider, account}) => ({...rest, logo: {provider, account}, sessions: {marks, count: marks.length}, style});
+            if (beside) {
+                this._agentsRight.update(whole(beside));
+                this._agentsRight.accessible_name = words(beside);
+                return;
+            }
+            const {marks, figure} = tight ? first.tight : first.look;
+            this._agentsLeft.update(second ? whole(first) : {...whole(first), sessions: null});
+            this._agentsRight.update(second ? whole(second) : {sessions: {marks, count: marks.length}, figure, style});
+            this._agentsLeft.accessible_name = words(first);
+            this._agentsRight.accessible_name = second ? words(second) : '';
+            return;
+        }
         const marksOf = agent => (tight && style !== 'numbers' ? {marks: agent.marks.slice(0, 1), count: 1} : agent);
         if (beside) {
             this._agentsRight.update({logo: beside, rings: beside.rings, sessions: marksOf(beside), style});

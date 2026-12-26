@@ -315,8 +315,8 @@ Only the agents found on this computer are listed. See [AI agents](ai-usage.md#a
 | Live sessions | What each session is doing, on an Agents page and the closed island | On |
 | Numbers on the page | A session's tasks, and how much of its plan's limits is used | On |
 | Write to them | A field on the Agents page to write to each session, and Reply when one is done | On |
-| Sessions (Closed island) | A dot each (blue at work, green when done, red on an error; one that needs you keeps its sign), a mark each, how many, or nothing | A dot each |
-| Ring | Round the agent's logo: the plan used, the tasks done, or no ring | Plan used |
+| Sessions (Closed island) | Barely there: the agent's logo, which breathes while it works and has a sign once it needs you or is over. A ring with their state: blue at work (it fills with the tasks), amber when one needs you, green when done, red on an error. Or a dot each, a mark each, how many, or nothing | Barely there |
+| Ring | With a dot, a mark or how many: round the agent's logo, the plan used, the tasks done, or no ring. The first two styles show the plan only near its end | Plan used |
 | Plan in the ring | With several accounts: the session's own, one account's, or a ring for each | The session's own |
 
 ## AI Usage

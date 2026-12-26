@@ -426,11 +426,18 @@ with the wheel or touchpad and never show a scrollbar.
     the user, a green tick when it is done, a red cross when an error stopped it. The most pressing first: waiting,
     failed, working, done. Past three sessions, the first one's mark and how many there are. A tick or a cross goes once
     seen (the Agents page opened, or the agent's window in front), or after 5 minutes. A session at rest has none.
-  - *Sessions* (`agent-marks`): a plain dot each (default), one that
-    needs the user keeping its sign ("?" for a question); a mark each; how many, amber when they wait; or nothing.
-  - *Plan in the ring* (`agent-ring-account`), with several accounts: the session's own, one account's, or a ring for each
+  - *Sessions* (`agent-marks`). *Barely there* (default): the logo alone, with no ring. At work it breathes, from 40% to full and back in 3.2 s, in
+    steps of 110 ms (still at two thirds with animations off or nobody at the computer), and says nothing else; one that waits, failed or is done has
+    the logo at full and that one mark beside it. *A ring with their state*: round the logo, blue at work, filled with the tasks of all its sessions, or an arc that
+    turns with no list; whole and amber, red or green when it waits, failed or is done, with its mark. Alone on the island, the other side has a figure:
+    "3/7" tasks, "×2" sessions with no list, "1/3" waiting beside the mark. In both the most pressing session speaks for all, and the plan shows only near its end, a ring
+    in amber or red (inside the state's, at work alone). While one agent has no mark, its logo has one end and the activity's sign the other: logo | cover, the time left, the call's length,
+    the task's time; with a mark, or two agents, as above.
+    The rest show the logo in its *Ring* with: a plain dot each, one that
+    needs the user keeping its sign ("?" for a question); a mark each; or how many, amber when they wait. Or nothing.
+  - *Plan in the ring* (`agent-ring-account`), with dots, marks or how many and several accounts: the session's own, one account's, or a ring for each
     (two at most, the session's own outside, the logo smaller within); with a logo for each account, each has its own.
-  - *Ring* (`agent-ring`): how much of the plan is used, of its fullest limit, amber and red from the
+  - *Ring* (`agent-ring`), with those too: how much of the plan is used, of its fullest limit, amber and red from the
     Usage page's own marks (default; no ring while AI usage is off or not read yet); the tasks done, of all its sessions
     at work; or none.
 - Centre: the clock (24- or 12-hour as Settings → Island → Time format says, by default as GNOME's clock; with 12 hours a smaller, dimmer AM or PM beside it, unless Settings → Island → Show AM/PM is off), exactly centred; with Settings → Island → Show the date, the day before it ("Fri 6", as large, 70% white, 6 px from it), day and time centred together and the island only as much wider as they need, beside the unseen dot and beside an activity too (music, a call, the timer), the island widening for it; not while a song's title stands in for the time; while the screen records,
