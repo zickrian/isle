@@ -47,6 +47,22 @@ const INTERFACES = {
             <property name="Config" type="s" access="read"/>`),
         properties: {State: 'pomodoro', Config: 'pomodoroConfig'},
     },
+    eyeBreak: {
+        xml: node('EyeBreak1', `
+            <method name="SetConfig"><arg name="config" type="s" direction="in"/></method>
+            <method name="SetAway"><arg name="idle_ms" type="x" direction="in"/></method>
+            <method name="SetHeld"><arg name="held" type="b" direction="in"/></method>
+            <method name="InputPaused"/>
+            <method name="RestNow"/>
+            <method name="Snooze"><arg name="minutes" type="u" direction="in"/></method>
+            <method name="Skip"/>
+            <method name="Pause"><arg name="minutes" type="u" direction="in"/></method>
+            <method name="History"><arg type="s" direction="out"/></method>
+            <method name="ClearHistory"/>
+            <signal name="Finished"/>
+            <property name="State" type="s" access="read"/>`),
+        properties: {State: 'eyeBreak'},
+    },
     todo: {
         xml: node('Todo1', `
             <method name="Add"><arg name="text" type="s" direction="in"/><arg type="t" direction="out"/></method>
@@ -334,6 +350,9 @@ export class Daemon extends Signals.EventEmitter {
         switch (signal) {
         case 'PhaseFinished':
             this.emit('pomodoro-finished', ...args);
+            break;
+        case 'Finished':
+            this.emit('eye-break-finished');
             break;
         case 'Level':
             this.emit('voice-level', args[0]);

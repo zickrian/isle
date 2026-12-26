@@ -744,6 +744,9 @@
 .isle-start-pill.isle-timer-go.break, .isle-start-pill.isle-timer-go.break:focus { background-color: #30d158; }
 .isle-start-pill.isle-timer-go.break:hover { background-color: #5ddc7c; }
 
+/* The veil over the displays during an eye break. */
+.isle-eye-veil { background-color: #000000; }
+
 /* "More" takes the page: Back and Done either side of its title, the presets as wide as each other (the one picked
  * white), then every length and the switches for what starts on its own, in two columns. */
 .isle-timer-more-side { spacing: 6px; }

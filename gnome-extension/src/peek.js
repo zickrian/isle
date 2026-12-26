@@ -8,6 +8,9 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {BotIcon} from './botIcon.js';
+import {EyeGlyph, SIZE as EYE_SIZE} from './eyeGlyph.js';
+import {countText, glides, stepAt} from './eyeRules.js';
+import * as Format from './format.js';
 import {VERTICAL, iconSize, onUiScale, px} from './compat.js';
 import {paced} from './motion.js';
 import * as Palette from './palette.js';
@@ -136,6 +139,9 @@ export const PeekView = GObject.registerClass({
         this._artBox.add_child(this._art);
         this._artBox.add_child(this._artBadge);
         this._volume = new VolumeGlyph();
+        // An eye break's eye and ring, and the timer that counts it down.
+        this._eye = new EyeGlyph();
+        this._eyeTimer = 0;
         // The assistant, for what it or an AI agent asks or has done.
         this._bot = new BotIcon(BOT_SIZE, {}, {room: true});
         // The badge, with a × on its corner under the pointer; a fixed-size box, so the × moves nothing.
@@ -198,7 +204,10 @@ export const PeekView = GObject.registerClass({
         this._forget();
         // Put away, the next alert here is a new one and animates in, its × hidden.
         this.connect('notify::mapped', () => {
-            if (!this.mapped) {
+            if (this.mapped) {
+                this._tickEye();
+            } else {
+                this._stopEye();
                 this._forget();
                 this.showClose(false);
             }
@@ -262,6 +271,10 @@ export const PeekView = GObject.registerClass({
             this._syncArtBadge();
             this._setChild(this._badge, this._artBox);
             this._badge.style_class = '';
+        } else if (alert.eye) {
+            this._eye.color = rgb;
+            this._setChild(this._badge, this._eye);
+            this._badge.style_class = '';
         } else if (alert.volume) {
             // A new volume alert brings its waves in; changes while shown add or take away one.
             this._volume.setLevel(alert.volume.level, alert.volume.muted, {fresh: alert.key !== this._volumeKey});
@@ -282,7 +295,7 @@ export const PeekView = GObject.registerClass({
             : null;
         this._volumeKey = alert.volume ? alert.key : null;
         // Its icon's motion plays once, for a new alert (not one updating in place), once the island made room.
-        const moving = alert.art === undefined && !alert.volume && !alert.bot ? this._icon : null;
+        const moving = alert.art === undefined && !alert.volume && !alert.eye && !alert.bot ? this._icon : null;
         const motionKey = `${alert.key}:${alert.title}`;
         if (moving && motionKey !== this._motionKey)
             playMotion(moving, alert.motion, {delay: paced(MOTION_DELAY)});
@@ -368,8 +381,44 @@ export const PeekView = GObject.registerClass({
         } else {
             this._setChild(this._accessory, null);
         }
+        this._tickEye();
         // Fitted once the island measures it, on the stage and styled (see `_fit`).
         this._unfitted = alert.action || alert.actions?.length ? {alert, onDone, under} : null;
+    }
+
+    /** An eye break's words, figure and ring for this moment, then again as its second turns. */
+    _tickEye() {
+        this._stopEye();
+        const eye = this._shown?.eye;
+        if (!eye)
+            return;
+        const left = Math.max(0, eye.endsAt - Format.nowMs());
+        const {form, title, subtitle} = stepAt(left, eye.duration, eye);
+        this._eye.form = form;
+        this._title.text = title;
+        this._subtitle.text = subtitle;
+        this._subtitle.visible = true;
+        this._value.text = countText(left);
+        this._value.style = null;
+        this._setChild(this._accessory, this._value);
+        this._eye.runTo(left / eye.duration);
+        if (!this.mapped || left <= 0)
+            return;
+        // The ring glides to where the next second finds it, unless it is a longer break's: that is there already.
+        const wait = left % 1000 || 1000;
+        if (glides(wait, eye.duration, EYE_SIZE))
+            this._eye.runTo((left - wait) / eye.duration, wait);
+        this._eyeTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, wait + 5, () => {
+            this._eyeTimer = 0;
+            this._tickEye();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _stopEye() {
+        if (this._eyeTimer)
+            GLib.source_remove(this._eyeTimer);
+        this._eyeTimer = 0;
     }
 
     /** Its button, placed once it can be measured: one beside words that would be cut goes under them. */
@@ -560,8 +609,9 @@ export const PeekView = GObject.registerClass({
     /** Frees the pieces no alert is showing right now. */
     _onDestroy() {
         this._clearAnswer();
+        this._stopEye();
         // Pieces not currently shown are not children and must be freed here.
-        for (const actor of [this._icon, this._artBox, this._volume, this._bot, this._value, this._status, this._levelBox]) {
+        for (const actor of [this._icon, this._artBox, this._volume, this._eye, this._bot, this._value, this._status, this._levelBox]) {
             if (!actor.get_parent())
                 actor.destroy();
         }

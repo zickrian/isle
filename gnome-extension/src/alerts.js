@@ -15,6 +15,8 @@ import {deviceIcon} from './widgets.js';
 const OSD_DURATION = 1500;
 const STATUS_DURATION = 2600;
 const REMINDER_DURATION = 8000;
+/** Longer than any eye break or its wait: isled ends them. */
+const EYE_BREAK_DURATION = 20 * 60 * 1000;
 /** As long as GNOME's own banner: Isle's own news, and an app's notification by default (Settings → Alerts → Show
  * for, `notification-seconds`); a passing one (a screenshot taken) less. The pointer on it holds it. */
 const NOTIFICATION_DURATION = 4000;
@@ -210,6 +212,37 @@ export function pomodoroFinished(finished, next, state, daemon) {
         action: waiting ? {label: 'Start focus', callback: () => daemon.call('pomodoro', 'Start')} : null,
         duration: REMINDER_DURATION,
         page: 'focus',
+    };
+}
+
+/** An eye break coming up, under way or done. `state` is isled's; `onSkip` runs when it is put away by hand. */
+export function eyeBreak(state, {guided, snoozeMinutes, onSnooze, onSkip}) {
+    const base = {key: 'eye-break', tone: 'good', wide: true, closable: true, page: 'eyes', onDismissed: onSkip,
+        // Until isled says otherwise: the controller takes it away (see `_onEyeBreak`).
+        duration: EYE_BREAK_DURATION};
+    if (state.phase === 'due') {
+        return {
+            ...base,
+            icon: 'isle-eye-symbolic',
+            title: state.long ? 'Time for a longer break' : 'Time to rest your eyes',
+            subtitle: 'Starts as you stop typing',
+            action: {label: `In ${snoozeMinutes} min`, callback: onSnooze},
+        };
+    }
+    return {...base, eye: {endsAt: state.ends_at_ms, duration: state.duration_ms, guided, long: state.long}, title: ''};
+}
+
+/** The end of an eye break, in place of it; `next` says when the next one is. */
+export function eyeBreakDone(next) {
+    return {
+        key: 'eye-break',
+        icon: 'isle-check-symbolic',
+        wide: true,
+        title: 'Eyes rested',
+        subtitle: next,
+        tone: 'good',
+        duration: STATUS_DURATION,
+        page: 'eyes',
     };
 }
 
