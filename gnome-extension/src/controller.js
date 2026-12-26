@@ -52,6 +52,7 @@ import {MediaPage} from './pages/media.js';
 import {NotificationsPage} from './pages/notifications.js';
 import {ShelfPage} from './pages/shelf.js';
 import {TasksPage} from './pages/tasks.js';
+import {EyesPage} from './pages/eyes.js';
 import {TimerPage} from './pages/timer.js';
 import {UsagePage} from './pages/usage.js';
 import {SystemPage} from './pages/system.js';
@@ -169,7 +170,7 @@ const PILL_HEADER_TOP = 8;
 
 /** The pages a shortcut of their own may open from anywhere (Settings → Shortcuts; `shortcut-<page>`, none set at
  * first: the usual ones are GNOME's). As prefs.js lists them. */
-const SHORTCUT_PAGES = ['music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar', 'apps', 'devices',
+const SHORTCUT_PAGES = ['music', 'notifications', 'focus', 'eyes', 'reminders', 'shelf', 'calendar', 'apps', 'devices',
     'usage', 'system'];
 
 /** Whether `alert` is an eye break due or under way, not the word that one is over. */
@@ -506,6 +507,7 @@ export class Controller {
             () => new MediaPage(this._daemon, this._audio, this._settings, size),
             () => new NotificationsPage(this._daemon, this._notifications, size),
             () => new TimerPage(this._daemon, size),
+            () => new EyesPage(this._daemon, this._eyeBreaks, this._settings, size),
             () => new TasksPage(this._daemon, size),
             () => new ShelfPage(this._daemon, this._clipboard, this._settings, size),
             () => new CalendarPage(this._daemon, this._settings, size),
@@ -767,7 +769,7 @@ export class Controller {
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncUsage()));
         for (const key of ['event-alerts', 'event-alert-minutes'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncEventAlerts()));
-        for (const key of ['hidden-pages', 'world-clocks', 'app-usage', 'devices-page', 'system-enabled', 'open-size'])
+        for (const key of ['hidden-pages', 'world-clocks', 'eye-breaks', 'app-usage', 'devices-page', 'system-enabled', 'open-size'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncPages()));
         this._settingsChanged.push(this._settings.connect('changed::app-usage-clear', () => this._syncAppUsage()));
         this._settingsChanged.push(this._settings.connect('changed::page-order', () => {
@@ -959,6 +961,11 @@ export class Controller {
                 this._chime('complete');
             this._post(Alerts.eyeBreakDone(`Next break in ${this._settings.get_int('eye-break-minutes')} min`));
         });
+        // Turned on for the first time: the island opens on its questions.
+        this._settingsChanged.push(this._settings.connect('changed::eye-breaks', () => {
+            if (this._settings.get_boolean('eye-breaks') && !this._settings.get_boolean('eye-breaks-set-up'))
+                this.expand('eyes');
+        }));
         daemon.connect('system-event', (_daemon, event) =>
             this._postSystemAlert(Alerts.system(event), SYSTEM_ALERTS[event.kind] ?? 'power',
                 URGENT_SYSTEM_ALERTS.includes(event.kind)));
@@ -1573,6 +1580,8 @@ export class Controller {
             // Devices is off until turned on, as an app is installed: its own switch, not `hidden-pages`.
             else if (page.name === 'devices')
                 page.hidden = !this._settings.get_boolean('devices-page');
+            else if (page.name === 'eyes')
+                page.hidden = !this._settings.get_boolean('eye-breaks');
             else if (page.name === 'system')
                 page.hidden = !this._settings.get_boolean('system-enabled');
             else if (page.name !== 'call' && page.name !== 'usage')
