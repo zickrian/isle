@@ -333,7 +333,8 @@ export function readTextAsync(path, cancellable = null) {
     });
 }
 
-/** How full the disk holding `path` is (0..1, see `diskShare`), read off the main loop; null when it does not tell. */
+/** The disk holding `path`: how full it is (`share`, 0..1, see `diskShare`), and its `free` and `total` bytes, of what a
+ * user may fill. Read off the main loop; null when it does not tell. */
 export function readDiskAsync(path, cancellable = null) {
     return new Promise(resolve => {
         const [used, free] = ['filesystem::used', 'filesystem::free'];
@@ -341,7 +342,9 @@ export function readDiskAsync(path, cancellable = null) {
             try {
                 const info = file.query_filesystem_info_finish(result);
                 const bytes = name => info.has_attribute(name) ? info.get_attribute_uint64(name) : null;
-                resolve(diskShare(bytes(used), bytes(free)));
+                const [taken, left] = [bytes(used), bytes(free)];
+                const share = diskShare(taken, left);
+                resolve(share === null ? null : {share, free: left, total: taken + left});
             } catch {
                 resolve(null);
             }

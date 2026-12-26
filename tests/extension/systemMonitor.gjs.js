@@ -221,8 +221,11 @@ const cancelled = new Gio.Cancellable();
 cancelled.cancel();
 check('cancelled file read', await readTextAsync(testFile, cancelled), null);
 const disk = await readDiskAsync('/');
-check('how full a disk is', disk > 0 && disk <= 1, true);
+check('how full a disk is', disk.share > 0 && disk.share <= 1, true);
+check('the space on a disk', disk.free >= 0 && disk.free < disk.total, true);
+check('a disk\'s share is of its total', Math.abs(1 - disk.free / disk.total - disk.share) < 1e-9, true);
 check('disk of a missing path', await readDiskAsync(testFile + '.missing'), null);
+check('cancelled disk read', await readDiskAsync('/', cancelled), null);
 
 if (failures)
     imports.system.exit(1);

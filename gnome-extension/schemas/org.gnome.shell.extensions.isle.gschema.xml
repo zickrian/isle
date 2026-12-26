@@ -840,6 +840,10 @@
       <default>true</default>
       <summary>Show network speeds</summary>
     </key>
+    <key name="system-disk" type="b">
+      <default>true</default>
+      <summary>Show the disk</summary>
+    </key>
     <key name="system-network-graph" type="b">
       <default>true</default>
       <summary>Graphs on the System page's cards</summary>

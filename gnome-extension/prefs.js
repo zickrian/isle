@@ -1539,7 +1539,7 @@ function pagesGroup(settings, window) {
         lockSwitch(usage, true);
         usage.subtitle = 'Sign in to an AI app (Claude Code, Codex, Grok, OpenCode…) to see your plan';
     }
-    const system = switchRow(settings, 'system-enabled', 'System Monitor', 'Live CPU, GPU, memory and network usage');
+    const system = switchRow(settings, 'system-enabled', 'System Monitor', 'Live CPU, GPU, memory, network and disk usage');
     system.add_prefix(new Gtk.Image({icon_name: 'computer-symbolic'}));
     // Not a page but the ✦ beside the tabs: turning it off is how to use Isle without any AI.
     const assistant = switchRow(settings, 'voice-assistant', 'AI Assistant', 'The ✦ in the open island and its shortcut');
@@ -1714,6 +1714,7 @@ function systemMonitorGroup(settings) {
         switchRow(settings, 'system-gpu', 'GPU', 'Use as AMD, Intel or NVIDIA graphics report it'),
         switchRow(settings, 'system-memory', 'Memory', 'Used and total RAM, and its share'),
         switchRow(settings, 'system-network', 'Network', 'Download and upload speeds'),
+        switchRow(settings, 'system-disk', 'Disk', 'Space left on the disk your files are on'),
         switchRow(settings, 'system-network-graph', 'Graphs', 'Each card\'s last minute as a small graph'),
         spinRow(settings, 'system-interval', 'Refresh interval', 'Seconds between samples while the page is open', 1, 10),
     ];
