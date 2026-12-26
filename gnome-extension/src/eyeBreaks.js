@@ -43,7 +43,8 @@ export class EyeBreaks extends Signals.EventEmitter {
 
         this._ids = [
             [daemon, daemon.connect('changed', (_daemon, key) => (key === 'eyeBreak' || key === 'pomodoro') && this._sync())],
-            [daemon, daemon.connect('running-changed', () => daemon.running && this._sendAll())],
+            // Not as isled runs: a call before its proxy is there goes nowhere.
+            [daemon, daemon.connect('appeared', (_daemon, name) => name === 'eyeBreak' && this._sendAll())],
             [privacy, privacy.connect('changed', () => this._sync())],
             [call, call.connect('changed', () => this._sync())],
             [notifications, notifications.connect('dnd-changed', () => this._sync())],
@@ -69,13 +70,17 @@ export class EyeBreaks extends Signals.EventEmitter {
     /** Everything isled needs, as it starts or the island is built: isled keeps none of it. */
     _sendAll() {
         this._sendConfig();
-        // An isled started anew while nobody is there is told so: the watch fires only for the next absence.
+        this._sendAway();
+        this._held = null;
+        this._sync();
+    }
+
+    /** Whether somebody is there now: the watch fires only for the next absence, and off, none tells of a return. */
+    _sendAway() {
         if (this._awayWatch && this._monitor.get_idletime() >= AWAY_MS)
             this._onAway();
         else
             this._daemon.call('eyeBreak', 'SetAway', -1);
-        this._held = null;
-        this._sync();
     }
 
     _sendConfig() {
@@ -94,10 +99,12 @@ export class EyeBreaks extends Signals.EventEmitter {
             } : null,
         }));
         // Off, nothing is watched.
-        if (on && !this._awayWatch)
+        if (on && !this._awayWatch) {
             this._awayWatch = this._monitor.add_idle_watch(AWAY_MS, () => this._onAway());
-        else if (!on)
+            this._sendAway();
+        } else if (!on) {
             this._dropWatches();
+        }
     }
 
     _onAway() {

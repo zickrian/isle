@@ -291,6 +291,7 @@ class EyesPage extends Page {
         this._ring.visible = this._front.visible = !view;
         for (const other of [this._guide, this._later, this._week])
             other.visible = other === view;
+        this._update();
         if (view === this._guide)
             this._goTo(0);
         else if (view === this._later)
@@ -352,8 +353,11 @@ class EyesPage extends Page {
         this._under.text = {resting: 'Resting', due: 'Break due', paused: 'Paused'}[phase] ?? 'To next';
         this._pause.text.text = this._pause.button.accessible_name = phase === 'paused' ? 'Resume' : 'Not now';
         this._rest.text.text = this._rest.button.accessible_name = phase === 'resting' ? 'Skip' : 'Rest now';
-        if (this.active && counts && left > 0)
+        // Only while the clock is what shows.
+        if (this.active && this._front.visible && counts && left > 0)
             this.later('tick', left % 1000 + 15, () => this._update());
+        else
+            this.cancel('tick');
     }
 
     onPageHeight(height) {
@@ -363,6 +367,5 @@ class EyesPage extends Page {
     /** Set up first, once. */
     onActivate() {
         this._show(this._settings.get_boolean('eye-breaks-set-up') ? null : this._guide);
-        this._update();
     }
 });

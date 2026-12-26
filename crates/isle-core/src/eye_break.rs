@@ -174,9 +174,14 @@ impl EyeBreaks {
         }
     }
 
+    /// Whether there is anything to keep time for.
+    pub fn is_on(&self) -> bool {
+        self.config.enabled
+    }
+
     /// The hours of the day set for no breaks, if any.
     pub fn quiet_hours(&self) -> Option<Quiet> {
-        self.config.quiet
+        self.config.quiet.filter(|_| self.config.enabled)
     }
 
     /// When something happens by itself, for scheduling a wake-up.
@@ -793,6 +798,23 @@ mod tests {
         eyes.set_away(None, 5 * MINUTE_MS + 3_000);
         assert_eq!(eyes.view().phase, Phase::Working);
         assert_eq!(eyes.deadline(), Some(EVERY));
+    }
+
+    #[test]
+    fn off_it_keeps_no_hours() {
+        let quiet = Some(Quiet { from: 60, to: 120 });
+        let mut eyes = EyeBreaks::default();
+        eyes.set_config(EyeBreakConfig { quiet, ..on() }, 0);
+        assert_eq!(eyes.quiet_hours(), quiet);
+        eyes.set_config(
+            EyeBreakConfig {
+                quiet,
+                ..EyeBreakConfig::default()
+            },
+            0,
+        );
+        assert_eq!(eyes.quiet_hours(), None);
+        assert!(!eyes.is_on() && eyes.deadline().is_none());
     }
 
     #[test]

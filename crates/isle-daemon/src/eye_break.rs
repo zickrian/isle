@@ -208,12 +208,14 @@ impl EyeBreakService {
 pub async fn run(iface: InterfaceRef<EyeBreakService>) {
     let wake = iface.get().await.wake.clone();
     loop {
-        let (phase_end, quiet_change) = {
+        let (phase_end, quiet_change, midnight) = {
             let mut service = iface.get_mut().await;
             let quiet_change = service.sync_quiet();
-            (service.eyes.deadline(), quiet_change)
+            // Off, there is nothing to wake for.
+            let midnight = next_midnight().filter(|_| service.eyes.is_on());
+            (service.eyes.deadline(), quiet_change, midnight)
         };
-        let deadline = [phase_end, quiet_change, next_midnight()]
+        let deadline = [phase_end, quiet_change, midnight]
             .into_iter()
             .flatten()
             .min();
