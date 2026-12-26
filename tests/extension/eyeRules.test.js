@@ -65,7 +65,7 @@ test('the page says when, or what it waits for', () => {
     assert.deepEqual(pageWords({phase: 'working', today_done: 3}, null, rhythm),
         ['Next break at 10:42', '20 s every 20 min · 3 today']);
     assert.deepEqual(pageWords({phase: 'due'}, 'call', rhythm), ['Time for a break', 'Waits for your call to end']);
-    assert.deepEqual(pageWords({phase: 'due'}, null, rhythm), ['Time for a break', 'Starts as you stop typing']);
+    assert.deepEqual(pageWords({phase: 'due'}, null, rhythm), ['Time for a break', 'Starts as you let go of the keyboard']);
     assert.equal(pageWords({phase: 'working', long: true}, null, rhythm)[0], 'Longer break at 10:42');
     assert.deepEqual(pageWords({phase: 'paused', quiet: true}, null, rhythm), ['Quiet hours', 'Until 10:42']);
     assert.deepEqual(pageWords(null, null, rhythm), ['Eye breaks', '20 s every 20 min']);

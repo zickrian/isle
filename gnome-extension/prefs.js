@@ -1761,7 +1761,7 @@ function eyeBreaksGroup(settings, window) {
         quiet,
         switchRow(settings, 'eye-break-dim', 'Dim the screen', 'A dark veil over every display; clicks and keys go through'),
         switchRow(settings, 'eye-break-guide', 'Guide me', 'Look far away first, then blink fully'),
-        switchRow(settings, 'eye-break-wait', 'Wait until I stop typing', 'For 30 seconds at most'),
+        switchRow(settings, 'eye-break-wait', 'Wait until I let go', 'Of the keyboard and mouse, however long that takes'),
         switchRow(settings, 'eye-break-in-focus', 'During focus sessions too', 'Off, a break waits for the session to end'),
         switchRow(settings, 'eye-break-sound', 'Sound when it ends', 'With Sounds on under Alerts'),
     ];

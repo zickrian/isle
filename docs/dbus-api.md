@@ -89,7 +89,7 @@ last 30 days' figures are kept, in `eye-breaks.json`.
 | `SetConfig(s json)` | | `{enabled, every_minutes, rest_seconds, wait_for_pause, long_breaks, long_every_minutes, long_rest_minutes, quiet}`, each kept to its range in Settings; `quiet` is `{from, to}` in minutes past local midnight, or null. The same again changes nothing. |
 | `SetAway(x idle_ms)` | | Nobody has been there for `idle_ms`; a negative number says somebody is again. |
 | `SetHeld(b held)` | | Whether something (a call, a shared screen) holds breaks back. |
-| `InputPaused()` | | The user stopped typing: a break that is due starts. |
+| `InputPaused()` | | The user let go of the keyboard and pointer: a break that is due starts. |
 | `RestNow()`, `Skip()` | | Start a break; leave the one due or under way out. |
 | `Snooze(u minutes)` | | Put the break due or under way off, as often as called. |
 | `Pause(u minutes)` | | No breaks for so long, two days at most; 0 resumes them, quiet hours too. |

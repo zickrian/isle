@@ -847,8 +847,8 @@ look?** (On the island, Dim the screen too) and **See how it feels** (Try a brea
 island opens on it the first time eye breaks are turned on, and the page shows it until it was finished once.
 
 *A break*: once the time is up the island says **Time to rest your eyes** (or **Time for a longer break**) **/ Starts
-as you stop typing**, with **In 5 min**, which puts it off as often as it is pressed (Settings: Put off by, 1–120). It
-starts 3 s after the last key or pointer move, or 30 s later at most (Settings: Wait until I stop typing; off, at once).
+as you let go of the keyboard**, with **In 5 min**, which puts it off as often as it is pressed (Settings: Put off by, 1–120). It
+starts 3 s after the last key or pointer move, however long that takes (Settings: Wait until I let go; off, at once).
 Then an eye in a ring that runs down, the time left, and what to do: **Look far away / 20 feet (6 m) or more**, and for
 the last 40% **Blink fully / Close, squeeze gently, open**, the eye blinking along; a longer one says **Step away for a
 while / Stand up, stretch, look into the distance** until its last 30 s, time for some fifteen blinks (Settings: Guide
@@ -1233,7 +1233,7 @@ banner does. Right-clicking an alert puts it away without opening it.
 | Caps Lock (instant) | ⇪ | Caps Lock on / off | – | 1.5 s |
 | New song (Settings: New songs; only a song that changed, not one still playing as the screen unlocks or the island is built anew for Text Size or a display; at least 300 px wide; it waits up to 400 ms for the new song's own cover, and a cover later still fades into it over 160 ms, never the last song's) | cover | title / artist | – | 2.6 s |
 | Timer phase ends (+ chime) | timer | Focus session done… | Start break | 8 s |
-| Eye break due (off until turned on) | eye, green | Time to rest your eyes / Starts as you stop typing (a longer one: Time for a longer break) | In 5 min (Settings: 1–120) | until it starts, 30 s at most |
+| Eye break due (off until turned on) | eye, green | Time to rest your eyes / Starts as you let go of the keyboard (a longer one: Time for a longer break) | In 5 min (Settings: 1–120) | until it starts |
 | Eye break (off until turned on) | an eye in a ring running down, green | Look far away / 20 feet (6 m) or more; then Blink fully / Close, squeeze gently, open (a longer one: Step away for a while first) | 14s | 20 s (Settings: 10–120 s); a longer one 5 min (1–15) |
 | Eye break over (+ chime) | tick, green | Eyes rested / Next break in 20 min | – | 2.6 s |
 | Screen recording started | red record icon | Recording screen | Stop | 2.6 s |

@@ -15,7 +15,7 @@ import {deviceIcon} from './widgets.js';
 const OSD_DURATION = 1500;
 const STATUS_DURATION = 2600;
 const REMINDER_DURATION = 8000;
-/** Longer than any eye break or its wait: isled ends them. */
+/** Longer than any eye break: isled ends them. One due longer than this starts without the word before. */
 const EYE_BREAK_DURATION = 20 * 60 * 1000;
 /** As long as GNOME's own banner: Isle's own news, and an app's notification by default (Settings → Alerts → Show
  * for, `notification-seconds`); a passing one (a screenshot taken) less. The pointer on it holds it. */
@@ -225,7 +225,7 @@ export function eyeBreak(state, {guided, snoozeMinutes, onSnooze, onSkip}) {
             ...base,
             icon: 'isle-eye-symbolic',
             title: state.long ? 'Time for a longer break' : 'Time to rest your eyes',
-            subtitle: 'Starts as you stop typing',
+            subtitle: 'Starts as you let go of the keyboard',
             action: {label: `In ${snoozeMinutes} min`, callback: onSnooze},
         };
     }

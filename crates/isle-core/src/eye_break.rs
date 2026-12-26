@@ -5,8 +5,6 @@ use serde::{Deserialize, Serialize};
 
 const SECOND_MS: i64 = 1_000;
 const MINUTE_MS: i64 = 60 * SECOND_MS;
-/// A due break waits this long for a pause in typing, then starts anyway.
-pub const PAUSE_WAIT_MS: i64 = 30 * SECOND_MS;
 /// A deadline met this late was slept through: the eyes rested meanwhile.
 const SLEPT_MS: i64 = MINUTE_MS;
 /// "Not now" goes this far ahead at most.
@@ -25,7 +23,7 @@ pub enum Phase {
     Away,
     /// None wanted for a while: the user's "Not now", or quiet hours.
     Paused,
-    /// Time for a break: waits for a pause in typing, or for what holds it.
+    /// Time for a break: waits until the keyboard and pointer are let go of, or for what holds it.
     Due,
     /// The break itself.
     Resting,
@@ -45,7 +43,7 @@ pub struct EyeBreakConfig {
     pub enabled: bool,
     pub every_minutes: u32,
     pub rest_seconds: u32,
-    /// Wait for a pause in typing before a break starts.
+    /// Wait until the keyboard and pointer are let go of before a break starts, however long that takes.
     pub wait_for_pause: bool,
     /// Make the first break after `long_every_minutes` at the screen one of `long_rest_minutes`.
     pub long_breaks: bool,
@@ -227,7 +225,6 @@ impl EyeBreaks {
                 return !slept;
             }
             Phase::Working if !slept => self.fall_due(now),
-            Phase::Due if !slept => self.rest(now),
             Phase::Working | Phase::Due | Phase::Paused => self.restart(now),
             Phase::Off | Phase::Away => self.ends_at = None,
         }
@@ -284,12 +281,12 @@ impl EyeBreaks {
                 self.restart(now);
             }
             Phase::Due | Phase::Resting if held => self.enter(Phase::Due, None),
-            Phase::Due => self.enter(Phase::Due, Some(now + PAUSE_WAIT_MS)),
+            Phase::Due if !self.config.wait_for_pause => self.rest(now),
             _ => {}
         }
     }
 
-    /// The user stopped typing: a due break starts.
+    /// The user let go of the keyboard and pointer: a due break starts.
     pub fn input_paused(&mut self, now: i64) {
         if self.phase == Phase::Due && !self.held {
             self.count(now);
@@ -400,7 +397,7 @@ impl EyeBreaks {
             return;
         }
         self.phase = Phase::Due;
-        self.ends_at = (!self.held).then_some(now + PAUSE_WAIT_MS);
+        self.ends_at = None;
     }
 
     fn rest(&mut self, now: i64) {
@@ -565,9 +562,27 @@ mod tests {
     }
 
     #[test]
-    fn without_a_pause_it_starts_after_the_wait() {
+    fn a_due_break_waits_as_long_as_someone_types() {
         let mut eyes = due();
-        assert!(!eyes.tick(EVERY + PAUSE_WAIT_MS));
+        assert_eq!(eyes.deadline(), None);
+        assert!(!eyes.tick(3 * EVERY));
+        assert_eq!(eyes.view().phase, Phase::Due);
+        eyes.input_paused(3 * EVERY);
+        assert_eq!(eyes.view().phase, Phase::Resting);
+    }
+
+    #[test]
+    fn told_not_to_wait_a_held_one_starts_as_the_call_ends() {
+        let mut eyes = EyeBreaks::default();
+        let config = EyeBreakConfig {
+            wait_for_pause: false,
+            ..on()
+        };
+        eyes.set_config(config, 0);
+        eyes.set_held(true, 10);
+        eyes.tick(EVERY);
+        assert_eq!(eyes.view().phase, Phase::Due);
+        eyes.set_held(false, 2 * EVERY);
         assert_eq!(eyes.view().phase, Phase::Resting);
     }
 
@@ -620,8 +635,9 @@ mod tests {
             0,
         );
         for _ in 0..6 {
-            eyes.tick(eyes.deadline().unwrap());
-            eyes.tick(eyes.deadline().unwrap());
+            let at = eyes.deadline().unwrap();
+            eyes.tick(at);
+            eyes.input_paused(at);
             assert!(!eyes.view().long);
             eyes.tick(eyes.deadline().unwrap());
         }
@@ -714,7 +730,9 @@ mod tests {
         eyes.input_paused(EVERY + 1);
         assert_eq!(eyes.view().phase, Phase::Due);
         eyes.set_held(false, 2 * EVERY);
-        assert_eq!(eyes.deadline(), Some(2 * EVERY + PAUSE_WAIT_MS));
+        assert_eq!(eyes.view().phase, Phase::Due);
+        eyes.input_paused(2 * EVERY + 1);
+        assert_eq!(eyes.view().phase, Phase::Resting);
     }
 
     #[test]

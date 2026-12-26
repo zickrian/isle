@@ -610,8 +610,8 @@
     </key>
     <key name="eye-break-wait" type="b">
       <default>true</default>
-      <summary>Wait for a pause in typing before an eye break</summary>
-      <description>For 30 seconds at most.</description>
+      <summary>Wait until the keyboard and pointer are let go of before an eye break</summary>
+      <description>However long that takes.</description>
     </key>
     <key name="eye-break-in-focus" type="b">
       <default>true</default>

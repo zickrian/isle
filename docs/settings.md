@@ -207,7 +207,7 @@ longer ones too, how a break looks, and whether to try one.
 | Quiet hours | No breaks between two times, every day | Off: 22:00 to 7:00 |
 | Dim the screen | A dark veil over every display; clicks and keys go through | Off |
 | Guide me | Look far away first, then blink fully | On |
-| Wait until I stop typing | A break starts at the first pause, or after 30 seconds | On |
+| Wait until I let go | A break that is due starts once you let go of the keyboard and mouse, however long that takes | On |
 | During focus sessions too | Off, a break waits for the session to end | On |
 | Sound when it ends | With Sounds on under Alerts | On |
 | Clear figures | Removes what Insights shows, kept on this computer for 30 days | |

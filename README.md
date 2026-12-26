@@ -75,7 +75,7 @@ Isle on GNOME in its Crystal look; it starts out black (Settings → Island → 
 
 - **Music:** the cover, controls and synced lyrics. The bars and the seekbar can move with the music.
 - **Timer, reminders and calendar:** focus sessions and breaks, to-dos, events, world clocks, and Join for a meeting.
-- **Eye breaks:** a reminder to look away from the screen, once you stop typing. On GNOME; off until you turn it on.
+- **Eye breaks:** a reminder to look away from the screen, once you let go of the keyboard and mouse. On GNOME; off until you turn it on.
 - **Shelf:** clipboard history, a tray to drop files on, and sharing with your phone.
 - **Notifications and calls:** urgent ones first; a call's length, mute and live preview.
 - **Alerts:** volume, brightness, charging, network, Bluetooth, Caps Lock and new songs, each with its own switch. On

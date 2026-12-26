@@ -108,7 +108,7 @@ export function pageWords(state, reason, {every, rest, at}) {
     case 'resting':
         return ['Rest your eyes', rhythm];
     case 'due':
-        return [state.long ? 'Time for a longer break' : 'Time for a break', WAITS[reason] ?? 'Starts as you stop typing'];
+        return [state.long ? 'Time for a longer break' : 'Time for a break', WAITS[reason] ?? 'Starts as you let go of the keyboard'];
     case 'paused':
         return [state.quiet ? 'Quiet hours' : 'Paused', `Until ${at}`];
     case 'working':

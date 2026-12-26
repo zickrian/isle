@@ -12,7 +12,7 @@ import {focusSession} from './focusRules.js';
 
 /** No key or pointer for this long: nobody is there. */
 const AWAY_MS = 3 * 60 * 1000;
-/** A pause in typing this long lets a break that is due start. */
+/** Hands off the keyboard and pointer for this long start a break that is due. */
 const PAUSE_MS = 3000;
 const VEIL_OPACITY = 150;
 const VEIL_IN_MS = 900;
@@ -138,7 +138,7 @@ export class EyeBreaks extends Signals.EventEmitter {
         this._syncVeils(phase === 'resting' && this._settings.get_boolean('eye-break-dim'));
     }
 
-    /** While a break is due, the first pause in typing starts it. */
+    /** While a break is due, letting go of the keyboard and pointer starts it. */
     _watchPause(wanted) {
         if (!wanted) {
             if (this._pauseWatch)
