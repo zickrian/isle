@@ -125,8 +125,11 @@ pub enum Refusal {
 
 #[interface(name = "org.gnome.evolution.dataserver.Calendar")]
 impl List {
-    fn open(&self) -> Vec<String> {
-        Vec::new()
+    fn open(&self) -> fdo::Result<Vec<String>> {
+        match self.0.lock().unwrap().fails {
+            Some("open") => Err(fdo::Error::Failed("not yet".into())),
+            _ => Ok(Vec::new()),
+        }
     }
 
     fn close(&self) {
@@ -164,16 +167,19 @@ impl List {
             .collect()
     }
 
-    async fn create_objects(&self, objects: Vec<String>, _flags: u32) -> Vec<String> {
-        let hangs = {
+    async fn create_objects(&self, objects: Vec<String>, _flags: u32) -> fdo::Result<Vec<String>> {
+        let (hangs, fails) = {
             let mut server = self.0.lock().unwrap();
             server.calls.push(format!("Create {}", objects[0]));
-            server.hangs
+            (server.hangs, server.fails)
         };
+        if fails == Some("no reply") {
+            return Err(fdo::Error::NoReply("gone".into()));
+        }
         if hangs {
             std::future::pending::<()>().await;
         }
-        vec!["server-made".into()]
+        Ok(vec!["server-made".into()])
     }
 
     fn modify_objects(&self, objects: Vec<String>, scope: &str, flags: u32) -> Result<(), Refusal> {
@@ -188,12 +194,18 @@ impl List {
         }
     }
 
-    fn remove_objects(&self, ids: Vec<(String, String)>, scope: &str, _flags: u32) {
-        self.0
-            .lock()
-            .unwrap()
-            .calls
-            .push(format!("Remove {scope} {}", ids[0].0));
+    fn remove_objects(
+        &self,
+        ids: Vec<(String, String)>,
+        scope: &str,
+        _flags: u32,
+    ) -> fdo::Result<()> {
+        let mut server = self.0.lock().unwrap();
+        server.calls.push(format!("Remove {scope} {}", ids[0].0));
+        match server.fails {
+            Some("no reply") => Err(fdo::Error::NoReply("gone".into())),
+            _ => Ok(()),
+        }
     }
 
     #[zbus(property)]
@@ -202,8 +214,12 @@ impl List {
     }
 
     #[zbus(property)]
-    fn online(&self) -> bool {
-        !self.0.lock().unwrap().offline
+    fn online(&self) -> fdo::Result<bool> {
+        let server = self.0.lock().unwrap();
+        match server.fails {
+            Some("online") => Err(fdo::Error::Failed("no".into())),
+            _ => Ok(!server.offline),
+        }
     }
 }
 

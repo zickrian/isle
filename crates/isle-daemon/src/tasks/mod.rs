@@ -240,7 +240,7 @@ impl TasksService {
     }
 
     /// The lists worth turning on: those that can be changed, but for calendars and lists on this computer that hold
-    /// no task. Opens each.
+    /// no task. Opens each. Fails when none is and some could not be opened: they may be, asked again later.
     async fn suggest(
         &self,
         #[zbus(connection)] connection: &Connection,
@@ -251,20 +251,25 @@ impl TasksService {
         // A few at a time: some have to send all they hold.
         let turns = tokio::sync::Semaphore::new(8);
         let asked = sources.iter().take(MAX_LISTS).map(async |source| {
-            let _turn = turns.acquire().await.ok()?;
+            let _turn = turns.acquire().await;
             let worth = match Provider::of(&source.id) {
                 Some((Provider::Eds, _)) => {
                     let must_hold = source.calendar || source.local;
-                    eds::worth(&self.hub.bus, &source.target, must_hold).await
+                    eds::worth(&self.hub.bus, &source.target, must_hold).await?
                 }
                 None => false,
             };
-            worth.then(|| source.id.clone())
+            Ok::<_, zbus::Error>(worth.then(|| source.id.clone()))
         });
         let worth = tokio::time::timeout(ANSWER, futures_util::future::join_all(asked))
             .await
             .map_err(|_| TaskError::TimedOut)?;
-        Ok(worth.into_iter().flatten().collect())
+        let unseen = worth.iter().any(Result::is_err);
+        let worth: Vec<String> = worth.into_iter().flatten().flatten().collect();
+        if worth.is_empty() && unseen {
+            return Err(TaskError::Failed.into());
+        }
+        Ok(worth)
     }
 
     /// Follows exactly these lists, in this order; the others are let go of.
@@ -679,5 +684,8 @@ mod tests {
         server.lock().unwrap().objects = held;
         server.lock().unwrap().read_only = true;
         assert!(suggested().await.is_empty());
+        // One that can't be opened yet is no answer: the extension asks again.
+        server.lock().unwrap().fails = Some("open");
+        assert!(desk.call(&desk.shell, "Suggest", &()).await.is_err());
     }
 }

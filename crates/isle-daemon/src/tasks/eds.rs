@@ -408,8 +408,8 @@ fn known_zone(name: &str) -> Option<TimeZone> {
 }
 
 /// Whether list `target` is worth turning on: it can be changed, as far as can be told now, and, if it `must_hold`
-/// one, has a task, done or not.
-pub async fn worth(bus: &Connection, target: &Target, must_hold: bool) -> bool {
+/// one, has a task, done or not. An error when it could not be opened to see.
+pub async fn worth(bus: &Connection, target: &Target, must_hold: bool) -> zbus::Result<bool> {
     let uid = target.uid.as_str();
     let mut held = Held::default();
     let worth = async {
@@ -432,7 +432,7 @@ pub async fn worth(bus: &Connection, target: &Target, must_hold: bool) -> bool {
     }
     .await;
     held.let_go(bus, uid).await;
-    worth.unwrap_or(false)
+    worth
 }
 
 /// Now, as iCalendar has it.
@@ -1007,6 +1007,31 @@ mod bus_tests {
         assert_eq!(added, Err(TaskError::Unsure));
         assert_eq!(calls(&server, "Create").len(), 1);
     }
+
+    #[tokio::test]
+    async fn one_eds_went_away_with_is_left_unsure() {
+        let bus = private_bus!();
+        let server = holding(&["a"]);
+        server.lock().unwrap().fails = Some("no reply");
+        let _eds = serve(&bus, &server).await;
+        let isled = bus.connect().await;
+        let added = add(&isled, "home", "x", None).await;
+        assert_eq!(added, Err(TaskError::Unsure));
+        let removed = remove(&isled, "home", "a").await;
+        assert_eq!(removed, Err(TaskError::Unsure));
+    }
+
+    #[tokio::test]
+    async fn none_is_sent_without_knowing_that_its_server_is_there() {
+        let bus = private_bus!();
+        let server = holding(&[]);
+        server.lock().unwrap().fails = Some("online");
+        let _eds = serve(&bus, &server).await;
+        let isled = bus.connect().await;
+        assert!(add(&isled, "home", "x", None).await.is_err());
+        assert!(calls(&server, "Create").is_empty());
+    }
+
     /// The desktop's own lists, only read, told by numbers alone:
     /// `cargo test -p isle-daemon real_lists -- --ignored --nocapture`.
     #[tokio::test]
@@ -1041,7 +1066,9 @@ mod bus_tests {
             };
             let took = started.elapsed().as_millis();
             // Opened and closed again beside the follower, which must not notice.
-            let worth = worth(&bus, target, *calendar).await;
+            let worth = worth(&bus, target, *calendar)
+                .await
+                .is_ok_and(|worth| worth);
             assert!(news.try_recv().is_err());
             drop(stop);
             tokio::time::timeout(Duration::from_secs(5), task)

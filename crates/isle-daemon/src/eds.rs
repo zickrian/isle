@@ -131,9 +131,21 @@ pub async fn timed<T>(step: impl Future<Output = zbus::Result<T>>) -> zbus::Resu
 
 /// A change's own call: out of time, it may still be made, which is not to have failed.
 async fn sent<T>(change: impl Future<Output = zbus::Result<T>>) -> zbus::Result<T> {
-    tokio::time::timeout(WRITE_TIMEOUT, change)
-        .await
-        .unwrap_or_else(|_| Err(zbus::Error::Failure(UNSURE.into())))
+    match tokio::time::timeout(WRITE_TIMEOUT, change).await {
+        Ok(Err(err)) if unanswered(&err) => Err(zbus::Error::Failure(UNSURE.into())),
+        Ok(told) => told,
+        Err(_) => Err(zbus::Error::Failure(UNSURE.into())),
+    }
+}
+
+/// Whether `err` tells only that no answer came, EDS gone with the call in hand: what it was asked may be done.
+fn unanswered(err: &zbus::Error) -> bool {
+    const NONE: [&str; 3] = [
+        "org.freedesktop.DBus.Error.NoReply",
+        "org.freedesktop.DBus.Error.Timeout",
+        "org.freedesktop.DBus.Error.TimedOut",
+    ];
+    matches!(err, zbus::Error::MethodError(name, ..) if NONE.contains(&name.as_str()))
 }
 
 /// Opens the calendar `source` for isled: its object path and bus name.
@@ -236,18 +248,20 @@ pub async fn create_object(
         Err(err) => return Created::No(err),
     };
     let (path, name) = (path.as_str(), name.as_str());
-    let created = match timed(bus.call_method(Some(name), path, Some(CALENDAR), "Open", &())).await
-    {
+    let online = async {
+        timed(bus.call_method(Some(name), path, Some(CALENDAR), "Open", &())).await?;
+        match flag(bus, name, path, "Online").await {
+            // An event is tried all the same: it is kept in Isle if it fails. A task has nowhere else to be, and one
+            // queued unseen would be added twice.
+            Err(_) if kind == Kind::Events => Ok(true),
+            told => told,
+        }
+    };
+    let created = match online.await {
         Err(err) => Created::No(err),
         // Offline, EDS would only queue it, to send who knows when: it is kept in Isle instead.
-        Ok(_)
-            if flag(bus, name, path, "Online")
-                .await
-                .is_ok_and(|online| !online) =>
-        {
-            Created::Offline
-        }
-        Ok(_) => {
+        Ok(false) => Created::Offline,
+        Ok(true) => {
             sending();
             let objects = (vec![ical], 0u32);
             let create =
@@ -256,6 +270,8 @@ pub async fn create_object(
                 Ok(Ok(_)) => Created::Yes,
                 // Sent before, with no word back: it got there.
                 Ok(Err(err)) if is_cal_error(&err, CalError::AlreadyExists) => Created::Yes,
+                // An event is not left at that: Isle would rather show it twice than lose it.
+                Ok(Err(err)) if kind == Kind::Tasks && unanswered(&err) => Created::Unsure,
                 Ok(Err(err)) => Created::No(err),
                 Err(_) => Created::Unsure,
             }
