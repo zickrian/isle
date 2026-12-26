@@ -114,7 +114,7 @@ pub fn request(ai: &str, payload: &Value, pids: impl FnOnce() -> Vec<u32>) -> Op
         text("cwd").to_owned()
     };
     // Codex keeps no rule from its hook's answer: Always would only allow it this once.
-    let rule = Some(rule_suggestions(payload)).filter(|_| matches!(ai, "claude" | "grok"));
+    let rule = matches!(ai, "claude" | "grok").then(|| rule_suggestions(payload));
     let rule = rule
         .and_then(|rules| shown::rule(&rules))
         .unwrap_or_default();
