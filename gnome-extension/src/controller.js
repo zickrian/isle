@@ -58,7 +58,7 @@ import {UsagePage} from './pages/usage.js';
 import {AgentsPage} from './pages/agents.js';
 import {DesktopAppInfo} from './appInfo.js';
 import {agentOf, appAsks, appLinks, keyOf, opensIn, toldByApp} from './agentRules.js';
-import {begin, pathIn} from './askRules.js';
+import {begin, pathIn, wasTaken} from './askRules.js';
 import {SystemPage} from './pages/system.js';
 import {ReminderWatcher} from './reminders.js';
 import * as Theme from './theme.js';
@@ -4163,21 +4163,21 @@ export class Controller {
     /** Hands isled the user's `reply` to `question`, from its card or the Agents page. */
     async _answerQuestion(question, reply) {
         if (question.permission) {
-            this._daemon.attemptQuietly('agents', 'Resolve', question.id, reply);
-            this._sayAnswered(question, reply);
+            await this._answerPermission(question, reply);
             return;
         }
         const held = this._held(question);
-        const {error} = await this._daemon.attemptQuietly('agents', 'Answer', question.id, JSON.stringify(reply));
-        // isled refused it: it still waits, in its terminal too, or there from now on.
-        if (error) {
-            console.warn(`Isle: an answer was refused: ${error}`);
+        const outcome = await this._daemon.attemptQuietly('agents', 'Answer', question.id, JSON.stringify(reply));
+        const failed = !wasTaken(outcome);
+        // isled refused it, or is gone: it still waits, in its terminal too, or there from now on.
+        if (failed) {
+            console.warn(`Isle: an answer was not taken: ${outcome.error ?? 'isled did not answer'}`);
             if (held)
                 this._passQuestion(question);
         }
         if (this._destroying)
             return;
-        if (error && question.passed) {
+        if (failed && question.passed) {
             // Its terminal asks, and the Agents page can still answer it, with what was picked and typed; isled
             // says so (`Withdrawn`) if it can't.
             question.sent = false;
@@ -4186,8 +4186,26 @@ export class Controller {
         } else {
             this._dropQuestion(question.id);
         }
-        if (error)
-            this._post(Alerts.agentNotAnswered(question.provider, this._wayTo(question), opensIn(this._sessionOf(question))));
+        if (failed)
+            this._sayNotAnswered(question);
+    }
+
+    /** Says that the permission `question` has its `reply` only once its agent does. */
+    async _answerPermission(question, reply) {
+        const outcome = await this._daemon.attemptQuietly('agents', 'Resolve', question.id, reply);
+        if (this._destroying)
+            return;
+        if (wasTaken(outcome)) {
+            this._sayAnswered(question, reply);
+        } else if (this._questions.has(question.id)) {
+            // Not one answered in its terminal meanwhile, which is gone from here already.
+            this._dropQuestion(question.id);
+            this._sayNotAnswered(question);
+        }
+    }
+
+    _sayNotAnswered(question) {
+        this._post(Alerts.agentNotAnswered(question.provider, this._wayTo(question), opensIn(this._sessionOf(question))));
     }
 
     /** The permission `question` has its `reply`: its card says so a moment before it goes. */

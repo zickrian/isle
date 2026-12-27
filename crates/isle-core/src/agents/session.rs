@@ -20,9 +20,11 @@ pub(super) const MAX_ACCOUNT: usize = 40;
 const MAX_TITLE: usize = 80;
 const MAX_MODEL: usize = 40;
 const MAX_ASKS: usize = 8;
-/// Tools called together start within this (ms); one called later means what was asked before is over: a tool
-/// the user denied says nothing more.
-const TOGETHER: u64 = 1000;
+/// Tools called together start within this (ms), each as the model has written it; one called later means what was
+/// asked before is over: a tool the user denied says nothing more.
+const TOGETHER: u64 = 15 * 1000;
+/// The same for a question in the agent's own terminal: Codex asks one thing at a time.
+const TOGETHER_ASKED: u64 = 1000;
 /// A session with nothing going on goes after this (ms), unless its agent is known to be open.
 pub const IDLE_FOR: u64 = 30 * 60 * 1000;
 /// One at work but silent this long lost its agent, or word of its end never came (ms).
@@ -183,6 +185,11 @@ impl Sessions {
 
     /// Takes one signal at `now` (ms); whether anything to show changed.
     pub fn apply(&mut self, from: &Origin, signal: Signal, now: u64) -> bool {
+        self.apply_holding(from, signal, now, &[])
+    }
+
+    /// The same, while the island holds the calls `held` of the agent it is from: nobody has answered those yet.
+    pub fn apply_holding(&mut self, from: &Origin, signal: Signal, now: u64, held: &[u64]) -> bool {
         if from.session.is_empty() {
             return false;
         }
@@ -233,7 +240,7 @@ impl Sessions {
         if !from.model.is_empty() && from.helper.is_empty() {
             session.model.clone_from(&from.model);
         }
-        session.asked(&from.helper, &signal, when);
+        session.asked(&from.helper, &signal, when, held);
         session.take(&from.helper, signal, when);
         let mut shown = session.clone();
         shown.seen = before.seen;
@@ -416,7 +423,7 @@ impl Session {
     }
 
     /// Keeps whether it waits for the user.
-    fn asked(&mut self, helper: &str, signal: &Signal, now: u64) {
+    fn asked(&mut self, helper: &str, signal: &Signal, now: u64, held: &[u64]) {
         match signal {
             Signal::Asked { call } => {
                 if self.asks.len() < MAX_ASKS {
@@ -427,8 +434,15 @@ impl Session {
                 self.answered(helper, *call);
             }
             Signal::Tool { asks, .. } => {
-                self.asks
-                    .retain(|(_, by, at)| by != helper || now < at + TOGETHER);
+                let terminal = signal::terminal_call();
+                self.asks.retain(|(call, by, at)| {
+                    let within = if *call == terminal {
+                        TOGETHER_ASKED
+                    } else {
+                        TOGETHER
+                    };
+                    by != helper || now < at + within || held.contains(call)
+                });
                 if !asks.is_empty() && self.asks.len() < MAX_ASKS {
                     self.asks
                         .push((signal::terminal_call(), helper.to_owned(), now));
@@ -941,18 +955,33 @@ mod tests {
         assert!(!all.answered("claude", "b", "h", 2));
         // Denied: its next tool says so, one called along with it does not, nor another agent's.
         all.apply(&at("", 60), asked(3), 60);
-        all.apply(&at("", 61), tool(), 61);
-        all.apply(&at("h", 9000), tool(), 9000);
+        all.apply(&at("", 9000), tool(), 9000);
+        all.apply(&at("h", 30_000), tool(), 30_000);
         assert!(waiting(&all));
-        all.apply(&at("", 9001), tool(), 9001);
+        all.apply(&at("", 30_001), tool(), 30_001);
         assert!(!waiting(&all));
         // The turn over, however it ended.
         for end in [Signal::Interrupted, stopped(false), Signal::Prompted] {
-            all.apply(&at("", 9100), asked(4), 9100);
+            all.apply(&at("", 30_100), asked(4), 30_100);
             assert!(waiting(&all));
-            all.apply(&at("", 9200), end, 9200);
+            all.apply(&at("", 30_200), end, 30_200);
             assert!(!waiting(&all));
         }
+    }
+
+    #[test]
+    fn one_the_island_still_holds_waits_whatever_else_starts() {
+        let mut all = Sessions::default();
+        let at = |at| Origin {
+            at,
+            ..from("a", "")
+        };
+        all.apply(&at(10), Signal::Asked { call: 7 }, 10);
+        all.apply_holding(&at(60_000), tool("1"), 60_000, &[7]);
+        assert!(all.list()[0].waiting);
+        // Given back to its terminal and denied there.
+        all.apply_holding(&at(90_000), tool("2"), 90_000, &[]);
+        assert!(!all.list()[0].waiting);
     }
 
     #[test]

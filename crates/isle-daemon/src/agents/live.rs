@@ -182,16 +182,16 @@ impl Live {
         let mut known = state.sessions.list().iter();
         let (provider, session) = (&sent.from.provider, &sent.from.session);
         if !known.any(|s| s.provider == *provider && s.session == *session) {
-            self.take_in(state, sent);
+            self.take_in(state, sent, &[]);
         }
     }
 
-    /// Takes one step of a session.
-    pub fn take(self: &Arc<Self>, sent: Sent) {
-        self.take_in(self.state(), sent);
+    /// Takes one step of a session, whose agent has the calls `held` on the island.
+    pub fn take(self: &Arc<Self>, sent: Sent, held: &[u64]) {
+        self.take_in(self.state(), sent, held);
     }
 
-    fn take_in(self: &Arc<Self>, mut state: MutexGuard<'_, State>, sent: Sent) {
+    fn take_in(self: &Arc<Self>, mut state: MutexGuard<'_, State>, sent: Sent, held: &[u64]) {
         if !state.on {
             return;
         }
@@ -202,7 +202,7 @@ impl Live {
             space,
             ..
         } = sent;
-        let mut changed = state.sessions.apply(&from, signal, now());
+        let mut changed = state.sessions.apply_holding(&from, signal, now(), held);
         state.tidy();
         // Told of once its agent had ended: nothing more would say so.
         let dead = agent.is_some_and(|pid| !self.watch(&mut state, &from, pid, space));
@@ -401,10 +401,10 @@ mod tests {
     #[tokio::test]
     async fn nothing_is_kept_unless_wanted() {
         let live = Arc::new(Live::default());
-        live.take(sent("a", Signal::Prompted, Some(std::process::id())));
+        live.take(sent("a", Signal::Prompted, Some(std::process::id())), &[]);
         assert_eq!(live.json(), "[]");
         live.set(true);
-        live.take(sent("a", Signal::Prompted, Some(std::process::id())));
+        live.take(sent("a", Signal::Prompted, Some(std::process::id())), &[]);
         assert!(live.json().contains(r#""phase":"working""#));
         assert_eq!(live.state().watches.len(), 1);
         live.set(false);
@@ -421,7 +421,7 @@ mod tests {
                 .is_ok()
         };
         assert!(!told().await);
-        live.take(sent("a", Signal::Prompted, None));
+        live.take(sent("a", Signal::Prompted, None), &[]);
         assert!(told().await && !told().await);
         live.set(true);
         assert!(told().await);
@@ -430,7 +430,7 @@ mod tests {
     #[tokio::test]
     async fn sessions_go_with_their_hooks() {
         let live = on();
-        live.take(sent("a", Signal::Prompted, Some(std::process::id())));
+        live.take(sent("a", Signal::Prompted, Some(std::process::id())), &[]);
         live.forget("codex");
         assert_ne!(live.json(), "[]");
         live.forget("claude");
@@ -445,8 +445,8 @@ mod tests {
             .arg("30")
             .spawn()
             .unwrap();
-        live.take(sent("a", Signal::Prompted, Some(agent.id())));
-        live.take(sent("b", Signal::Prompted, Some(std::process::id())));
+        live.take(sent("a", Signal::Prompted, Some(agent.id())), &[]);
+        live.take(sent("b", Signal::Prompted, Some(std::process::id())), &[]);
         live.next_change().await;
         agent.kill().unwrap();
         tokio::time::timeout(Duration::from_secs(5), live.next_change())
@@ -463,19 +463,25 @@ mod tests {
         let live = on();
         // Past the most Linux gives: as one seen from another container, or told by an older hook.
         for (session, space) in [("a", Some((0, 0))), ("b", None)] {
-            live.take(Sent {
-                space,
-                ..sent(session, Signal::Prompted, Some(i32::MAX as u32))
-            });
+            live.take(
+                Sent {
+                    space,
+                    ..sent(session, Signal::Prompted, Some(i32::MAX as u32))
+                },
+                &[],
+            );
             tokio::time::sleep(Duration::from_millis(50)).await;
             assert!(live.json().contains(&format!(r#""session":"{session}""#)));
         }
         assert!(live.state().watches.is_empty());
         // Its number is another process's here, whose end is not the agent's.
-        live.take(Sent {
-            space: Some((0, 0)),
-            ..sent("c", Signal::Prompted, Some(std::process::id()))
-        });
+        live.take(
+            Sent {
+                space: Some((0, 0)),
+                ..sent("c", Signal::Prompted, Some(std::process::id()))
+            },
+            &[],
+        );
         assert!(live.state().watches.is_empty());
     }
 
@@ -484,7 +490,7 @@ mod tests {
         let live = on();
         let mut agent = std::process::Command::new("true").spawn().unwrap();
         agent.wait().unwrap();
-        live.take(sent("a", Signal::Prompted, Some(agent.id())));
+        live.take(sent("a", Signal::Prompted, Some(agent.id())), &[]);
         assert_eq!(live.json(), "[]");
     }
 
@@ -496,7 +502,7 @@ mod tests {
             .arg("30")
             .spawn()
             .unwrap();
-        live.take(sent("a", Signal::Prompted, Some(agent.id())));
+        live.take(sent("a", Signal::Prompted, Some(agent.id())), &[]);
         let (number, _) = live.messages().listen("claude", "a").unwrap();
         live.messages().left(number);
         let kept = live.messages().give("claude", "a", "old".into(), true);
@@ -515,8 +521,8 @@ mod tests {
     #[tokio::test]
     async fn a_quiet_session_stays_while_its_agent_is_open() {
         let live = on();
-        live.take(sent("open", Signal::Started, Some(std::process::id())));
-        live.take(sent("unknown", Signal::Started, None));
+        live.take(sent("open", Signal::Started, Some(std::process::id())), &[]);
+        live.take(sent("unknown", Signal::Started, None), &[]);
         assert!(live.state().sweep(now() + 2 * IDLE_FOR).0);
         assert!(live.phase("claude", "open").is_some());
         assert!(live.phase("claude", "unknown").is_none());
@@ -538,15 +544,18 @@ mod tests {
         let steps = async {
             for number in 0..1000 {
                 let (id, label) = (number.to_string(), format!("Editing {number}"));
-                live.take(sent(
-                    "a",
-                    Signal::Tool {
-                        id,
-                        label,
-                        asks: Vec::new(),
-                    },
-                    None,
-                ));
+                live.take(
+                    sent(
+                        "a",
+                        Signal::Tool {
+                            id,
+                            label,
+                            asks: Vec::new(),
+                        },
+                        None,
+                    ),
+                    &[],
+                );
                 if number % 50 == 0 {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }

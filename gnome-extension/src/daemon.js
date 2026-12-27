@@ -169,7 +169,7 @@ const INTERFACES = {
     agents: {
         xml: node('Agents1', `
             <method name="SetHooked"><arg name="provider" type="s" direction="in"/><arg name="on" type="b" direction="in"/></method>
-            <method name="Resolve"><arg name="id" type="s" direction="in"/><arg name="decision" type="s" direction="in"/></method>
+            <method name="Resolve"><arg name="id" type="s" direction="in"/><arg name="decision" type="s" direction="in"/><arg name="waited" type="b" direction="out"/></method>
             <method name="SetPresent"><arg name="present" type="b" direction="in"/></method>
             <method name="SetLive"><arg name="on" type="b" direction="in"/><arg name="changed" type="as" direction="out"/></method>
             <method name="Sessions"><arg name="sessions" type="s" direction="out"/></method>

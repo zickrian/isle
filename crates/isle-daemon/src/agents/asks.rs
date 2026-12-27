@@ -8,6 +8,7 @@ use std::hash::{BuildHasher, Hasher, RandomState};
 use std::time::Duration;
 
 use isle_core::agents::ask::{Ask, Reply};
+use isle_core::agents::session::Origin;
 use isle_core::agents::signal::Signal;
 use isle_core::agents::{ANSWER_WITHIN, MAX_WAITING, STILL_ASKING};
 use tokio::sync::oneshot;
@@ -187,17 +188,32 @@ impl Asks {
     }
 
     /// The user's `decision` on permission `id`; nothing for one no longer waiting, or that is no permission. "" gives
-    /// a question or a plan back to its terminal too.
-    pub fn resolve(&mut self, id: &str, decision: &str) {
+    /// a question or a plan back to its terminal too. Whether its agent waited for it.
+    pub fn resolve(&mut self, id: &str, decision: &str) -> bool {
         let permission = |waiting: &Waiting| waiting.ask.is_none();
         if decision.is_empty() {
-            self.lapse(id);
-        } else if self.waiting.get(id).is_some_and(permission) {
-            if decision != "deny" {
-                self.goes_on(id);
-            }
-            self.give(id, decision.to_owned());
+            return self.lapse(id);
         }
+        if !self.waiting.get(id).is_some_and(permission) {
+            return false;
+        }
+        if decision != "deny" {
+            self.goes_on(id);
+        }
+        self.give(id, decision.to_owned())
+    }
+
+    /// The calls the agent `from` is of still has here, for the user to answer.
+    pub fn held(&self, from: &Origin) -> Vec<u64> {
+        let turns = self.waiting.values().map(|waiting| &waiting.turn);
+        turns
+            .filter(|turn| {
+                turn.provider == from.provider
+                    && turn.session == from.session
+                    && turn.helper == from.helper
+            })
+            .map(|turn| turn.call)
+            .collect()
     }
 
     /// `id` goes back to its agent unanswered; whether it still waited. One Codex's server takes an answer to later is
@@ -265,10 +281,10 @@ impl Asks {
         self.answered.push(waiting.turn.clone());
     }
 
-    fn give(&mut self, id: &str, answer: String) {
-        if let Some(waiting) = self.waiting.remove(id) {
-            waiting.answer.send(answer).ok();
-        }
+    /// Whether it was still waited for.
+    fn give(&mut self, id: &str, answer: String) -> bool {
+        let waiting = self.waiting.remove(id);
+        waiting.is_some_and(|waiting| waiting.answer.send(answer).is_ok())
     }
 
     /// No longer waits for `id`; whether it did.
@@ -374,7 +390,6 @@ pub async fn on_bus(dbus: Option<&fdo::DBusProxy<'_>>, name: &UniqueName<'_>) ->
 mod tests {
     use super::*;
 
-    use isle_core::agents::session::Origin;
     use serde_json::json;
 
     fn turn(session: &str, helper: &str, call: u64) -> Turn {
@@ -587,6 +602,34 @@ mod tests {
         asks.resolve(&one, "allow");
         asks.passed(&sent("a", "", 20, Signal::Interrupted));
         assert!(asks.answered.is_empty());
+    }
+
+    #[test]
+    fn a_decision_says_whether_anyone_waited_for_it() {
+        let mut asks = Asks::default();
+        let (id, _given) = asks.wait(turn("a", "", 1), None, None).unwrap();
+        assert!(asks.resolve(&id, "allow"));
+        // Its agent has it already, or left.
+        assert!(!asks.resolve(&id, "allow") && !asks.resolve(&id, ""));
+        let (id, given) = asks.wait(turn("a", "", 1), None, None).unwrap();
+        drop(given);
+        assert!(!asks.resolve(&id, "allow"));
+        // A question takes no permission's answer.
+        let (id, _given) = asks.wait(turn("a", "", 2), question(), None).unwrap();
+        assert!(!asks.resolve(&id, "allow") && asks.resolve(&id, ""));
+    }
+
+    #[test]
+    fn it_knows_what_an_agent_still_has_on_the_island() {
+        let mut asks = Asks::default();
+        let from = |session: &str, helper: &str| sent(session, helper, 20, done(9)).from;
+        let (id, _given) = asks.wait(turn("a", "", 1), None, None).unwrap();
+        let _other = asks.wait(turn("a", "h", 2), None, None).unwrap();
+        assert_eq!(asks.held(&from("a", "")), [1]);
+        assert_eq!(asks.held(&from("a", "h")), [2]);
+        assert!(asks.held(&from("b", "")).is_empty());
+        asks.resolve(&id, "");
+        assert!(asks.held(&from("a", "")).is_empty());
     }
 
     #[test]

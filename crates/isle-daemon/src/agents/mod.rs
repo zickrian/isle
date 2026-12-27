@@ -509,7 +509,8 @@ impl AgentsService {
                 _ => {}
             }
         }
-        self.live.take(sent);
+        let held = self.asks().held(&sent.from);
+        self.live.take(sent, &held);
         Ok(())
     }
 
@@ -786,14 +787,14 @@ impl AgentsService {
     }
 
     /// The island's answer to permission `id`: "allow", "always" or "deny" ("" lets the AI ask itself, a question or a
-    /// plan too).
+    /// plan too). Whether its agent still waited for it.
     async fn resolve(
         &self,
         id: &str,
         decision: &str,
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: zbus::message::Header<'_>,
-    ) -> fdo::Result<()> {
+    ) -> fdo::Result<bool> {
         crate::caller::shell_only(connection, &header).await?;
         if !["allow", "always", "deny", ""].contains(&decision) {
             return Err(fdo::Error::InvalidArgs(format!(
@@ -801,8 +802,7 @@ impl AgentsService {
                 cut(decision, 20)
             )));
         }
-        self.asks().resolve(id, decision);
-        Ok(())
+        Ok(self.asks().resolve(id, decision))
     }
 
     /// To GNOME Shell alone: an AI asks a permission, the JSON `Decide` got, with its `id` for `Resolve`.

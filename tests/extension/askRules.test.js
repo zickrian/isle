@@ -196,3 +196,15 @@ test('a connector\'s form goes once each field has what it takes', () => {
     assert.deepEqual(ask.fields.map(Ask.takes), ['', 'A whole number, 1 to 30', 'Up to 3 characters, optional']);
     assert.ok(!Ask.answersAtOnce({questions: [ask.questions[1]], fields: [ask.fields[1]]}));
 });
+
+test('only an answer isled says it handed over was given', () => {
+    // A permission's: whether anyone waited for it.
+    assert.ok(Ask.wasTaken({result: [true], error: null}));
+    assert.ok(!Ask.wasTaken({result: [false], error: null}));
+    // A question's: nothing to say but that it went well.
+    assert.ok(Ask.wasTaken({result: [], error: null}));
+    assert.ok(!Ask.wasTaken({result: null, error: 'It is not asked any more'}));
+    // isled gone, or never there.
+    assert.ok(!Ask.wasTaken({result: null, error: null}));
+    assert.ok(!Ask.wasTaken({result: null, error: null, unsent: true}));
+});

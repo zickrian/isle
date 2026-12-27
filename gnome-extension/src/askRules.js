@@ -230,3 +230,9 @@ export function pathIn(folder, path) {
     const inside = folder && path.startsWith(`${folder.replace(/\/+$/, '')}/`) && !path.split('/').includes('..');
     return inside ? path.slice(folder.replace(/\/+$/, '').length + 1) : path;
 }
+
+/** Whether what the user answered got to its agent, by what `Daemon.attempt` says of it: `Resolve` tells whether anyone
+ * waited; isled gone tells nothing. */
+export function wasTaken({result, error}) {
+    return !error && Boolean(result) && result[0] !== false;
+}

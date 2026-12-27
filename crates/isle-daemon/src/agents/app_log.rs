@@ -334,13 +334,16 @@ mod tests {
             at: now(),
             ..Origin::default()
         };
-        live.take(Sent {
-            from,
-            signal: Signal::Prompted,
-            agent: None,
-            space: None,
-            woken: false,
-        });
+        live.take(
+            Sent {
+                from,
+                signal: Signal::Prompted,
+                agent: None,
+                space: None,
+                woken: false,
+            },
+            &[],
+        );
         let waits = || live.json().contains(r#""waiting":true"#);
         let steps = async {
             sleep(SETTLE / 2).await;
