@@ -6,6 +6,7 @@ pub mod app_usage;
 pub mod battery;
 pub mod calendar;
 pub mod clipboard;
+pub mod eye_break;
 pub mod lrc;
 pub mod pomodoro;
 pub mod release;

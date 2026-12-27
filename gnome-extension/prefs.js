@@ -22,6 +22,7 @@ import * as WorldClocks from './src/worldClocks.js';
 const DAEMON = 'io.github.zickrian.isle.Daemon';
 const DAEMON_PATH = '/io/github/zickrian/isle/Daemon';
 const POMODORO_INTERFACE = 'io.github.zickrian.isle.Pomodoro1';
+const EYE_BREAK_INTERFACE = 'io.github.zickrian.isle.EyeBreak1';
 const CLIPBOARD_INTERFACE = 'io.github.zickrian.isle.Clipboard1';
 const AGENTS_INTERFACE = 'io.github.zickrian.isle.Agents1';
 const ASSISTANT_INTERFACE = 'io.github.zickrian.isle.Assistant1';
@@ -100,7 +101,7 @@ export default class IslePreferences extends ExtensionPreferences {
             action: 'Reset',
         }, () => {
             // Not Isle's state: which update was announced, the page asked for, and a focus session's Do Not Disturb.
-            const state = ['update-shown', 'prefs-page', 'focus-dnd-owned', 'focus-dnd-declined'];
+            const state = ['update-shown', 'prefs-page', 'eye-breaks-set-up', 'focus-dnd-owned', 'focus-dnd-declined'];
             for (const key of settings.settings_schema.list_keys().filter(key => !state.includes(key)))
                 settings.reset(key);
             // The timer's lengths, kept by isled: an empty config is its defaults.
@@ -339,6 +340,7 @@ export default class IslePreferences extends ExtensionPreferences {
         page.add(shortcutsGroup(settings));
         this._addMusic(page, settings);
         this._addTimer(page, settings);
+        page.add(eyeBreaksGroup(settings, window));
         this._addClipboard(page, settings, window);
         page.add(appUsageGroup(settings, window));
         page.add(systemMonitorGroup(settings));
@@ -1418,6 +1420,7 @@ const PAGES = [
 
 /** The pages a shortcut of their own may open from anywhere, as the controller's SHORTCUT_PAGES, with their names. */
 const SHORTCUT_PAGES = [...PAGES.filter(([name]) => name !== 'home').map(([name, title, iconName]) => [name, title, iconName]),
+    ['eyes', 'Eyes', 'view-reveal-symbolic'],
     ['apps', 'Apps', 'view-app-grid-symbolic'], ['devices', 'Devices', 'bluetooth-active-symbolic'],
     ['usage', 'AI Usage', 'power-profile-performance-symbolic'],
     ['system', 'System Monitor', 'computer-symbolic']];
@@ -1541,12 +1544,14 @@ function pagesGroup(settings, window) {
     }
     const system = switchRow(settings, 'system-enabled', 'System Monitor', 'Live CPU, GPU, memory and network usage');
     system.add_prefix(new Gtk.Image({icon_name: 'computer-symbolic'}));
+    const eyes = switchRow(settings, 'eye-breaks', 'Eyes', 'Short breaks to rest your eyes; how they work is under Eye Breaks below');
+    eyes.add_prefix(new Gtk.Image({icon_name: 'view-reveal-symbolic'}));
     // Not a page but the ✦ beside the tabs: turning it off is how to use Isle without any AI.
     const assistant = switchRow(settings, 'voice-assistant', 'AI Assistant', 'The ✦ in the open island and its shortcut');
     assistant.add_prefix(new Gtk.Image({icon_name: 'audio-input-microphone-symbolic'}));
 
     // Every page's row by name, each with arrows to move its tab; laid out in the tabs' order, the assistant last.
-    const byName = new Map([...rows, ['apps', apps], ['devices', devices], ['usage', usage], ['system', system]]);
+    const byName = new Map([...rows, ['eyes', eyes], ['apps', apps], ['devices', devices], ['usage', usage], ['system', system]]);
     const order = () => pageOrder(settings.get_strv('page-order'));
     const arrows = new Map();
     for (const [name, row] of byName) {
@@ -1722,6 +1727,68 @@ function systemMonitorGroup(settings) {
         group.add(row);
     }
     return group;
+}
+
+/** How eye breaks work; their switch is with the other pages. */
+function eyeBreaksGroup(settings, window) {
+    const group = new Adw.PreferencesGroup({
+        title: 'Eye Breaks',
+        description: 'Calls, screen sharing, full-screen apps and Do Not Disturb hold a break until they end. A reminder, not medical advice.',
+    });
+    const long = expander(settings, 'eye-break-long', 'Longer break', 'After a while at the screen, time to stand up', [
+        spinRow(settings, 'eye-break-long-every', 'After', 'Minutes at the screen', 30, 180),
+        spinRow(settings, 'eye-break-long-minutes', 'For', 'Minutes it lasts', 1, 15),
+    ]);
+    const times = Array.from({length: 48}, (_, index) => [index * 30, dayTime(settings, index * 30)]);
+    const quiet = expander(settings, 'eye-break-quiet', 'Quiet hours', 'No breaks at these hours, every day', [
+        choiceRow(settings, 'eye-break-quiet-from', 'From', '', times),
+        choiceRow(settings, 'eye-break-quiet-to', 'To', '', times),
+    ]);
+    const away = [1, 2, 3, 5, 10, 15, 30].map(minutes => [minutes, `${minutes} min`]);
+    const clear = new Adw.ActionRow({title: 'Clear figures', subtitle: 'The Eyes page’s last 30 days, kept on this computer'});
+    const clearButton = new Gtk.Button({label: 'Clear…', valign: Gtk.Align.CENTER});
+    clearButton.connect('clicked', () => confirm(window, {
+        heading: 'Clear the eye breaks’ figures?',
+        body: 'The breaks and time at the screen counted so far are removed.',
+        action: 'Clear',
+    }, () => Gio.DBus.session.call(DAEMON, DAEMON_PATH, EYE_BREAK_INTERFACE, 'ClearHistory', null, null,
+        Gio.DBusCallFlags.NONE, -1, null, null)));
+    clear.add_suffix(clearButton);
+    const rows = [
+        spinRow(settings, 'eye-break-minutes', 'Every', 'Minutes between breaks', 5, 120),
+        spinRow(settings, 'eye-break-seconds', 'For', 'Seconds a break lasts', 10, 120),
+        long,
+        spinRow(settings, 'eye-break-snooze', 'Put off by', 'Minutes the button on the alert adds, as often as you press it', 1, 120),
+        quiet,
+        switchRow(settings, 'eye-break-dim', 'Dim the screen', 'A dark veil over every display; clicks and keys go through'),
+        switchRow(settings, 'eye-break-guide', 'Guide me', 'Look far away first, then blink fully'),
+        switchRow(settings, 'eye-break-wait', 'Wait until I let go', 'Of the keyboard and mouse, however long that takes'),
+        choiceRow(settings, 'eye-break-away', 'Count me as away after',
+            'Without a key or the mouse; the time to the next break then starts over. Longer suits reading and videos',
+            [...away, [0, 'Only when locked']]),
+        switchRow(settings, 'eye-break-in-focus', 'During focus sessions too', 'Off, a break waits for the session to end'),
+        switchRow(settings, 'eye-break-sound', 'Sound when it ends', 'With Sounds on under Alerts'),
+    ];
+    for (const row of rows) {
+        settings.bind('eye-breaks', row, 'sensitive', Gio.SettingsBindFlags.GET);
+        group.add(row);
+    }
+    group.add(clear);
+    return group;
+}
+
+/** A switch with `rows` under it, there while it is on. */
+function expander(settings, key, title, subtitle, rows) {
+    const row = new Adw.ExpanderRow({title, subtitle, show_enable_switch: true});
+    settings.bind(key, row, 'enable-expansion', Gio.SettingsBindFlags.DEFAULT);
+    rows.forEach(child => row.add_row(child));
+    return row;
+}
+
+/** `minutes` past midnight as Isle's clock shows it. */
+function dayTime(settings, minutes) {
+    const time = GLib.DateTime.new_local(2000, 1, 1, Math.floor(minutes / 60), minutes % 60, 0);
+    return time.format(useTwelveHour(settings) ? '%-l:%M %p' : '%H:%M').trim();
 }
 
 /** What the Apps page keeps, and a way to forget it; its switch is with the other pages. */

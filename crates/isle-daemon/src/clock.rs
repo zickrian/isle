@@ -111,9 +111,71 @@ pub(crate) fn local_midnight(date: Date) -> Option<i64> {
     )
 }
 
+/// A stretch of time, in milliseconds since the Unix epoch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    pub start: i64,
+    pub end: i64,
+}
+
+/// The hours from `from` to `to` (minutes past local midnight, over it when `to` comes first) under way at `now`, or
+/// the next ones; none when both are the same.
+pub fn daily_window(from: u16, to: u16, now: i64) -> Option<Window> {
+    if from == to {
+        return None;
+    }
+    let day = Timestamp::from_millisecond(now)
+        .ok()?
+        .to_zoned_datetime(zone())
+        .date();
+    (-1..=1)
+        .filter_map(|ahead| {
+            let start = day.saturating_add(ahead.days());
+            let end = if to < from {
+                start.tomorrow().ok()?
+            } else {
+                start
+            };
+            Some(Window {
+                start: local_minute(start, from)?,
+                end: local_minute(end, to)?,
+            })
+        })
+        .find(|window| window.end > now)
+}
+
+/// `minute` past midnight on `date` in local time, as clocks show it.
+fn local_minute(date: Date, minute: u16) -> Option<i64> {
+    let (hour, minute) = (
+        i8::try_from(minute / 60).ok()?,
+        i8::try_from(minute % 60).ok()?,
+    );
+    let time = jiff::civil::Time::new(hour, minute, 0, 0).ok()?;
+    let zoned = date.to_datetime(time).to_zoned_datetime(zone()).ok()?;
+    Some(zoned.timestamp().as_millisecond())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daily_hours_run_over_midnight() {
+        let day: Date = "2026-12-25".parse().unwrap();
+        let at = |date: Date, hour: u16| local_minute(date, hour * 60).unwrap();
+        let night = Window {
+            start: at(day, 22),
+            end: at(day.tomorrow().unwrap(), 7),
+        };
+        // Before they begin, during, and after midnight.
+        for now in [at(day, 12), at(day, 23), at(day.tomorrow().unwrap(), 6)] {
+            assert_eq!(daily_window(22 * 60, 7 * 60, now), Some(night));
+        }
+        let noon = daily_window(12 * 60, 13 * 60, at(day, 14)).unwrap();
+        assert_eq!(noon.start, at(day.tomorrow().unwrap(), 12));
+        assert_eq!(daily_window(60, 60, at(day, 0)), None);
+        assert_eq!(daily_window(60, 9_999, at(day, 0)), None);
+    }
 
     #[test]
     fn a_day_whose_midnight_is_skipped_still_starts() {

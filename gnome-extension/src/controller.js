@@ -30,6 +30,7 @@ import {MirrorIsland} from './mirror.js';
 import {paced} from './motion.js';
 import {AudioOutputs} from './audio.js';
 import {CallMonitor} from './call.js';
+import {EyeBreaks} from './eyeBreaks.js';
 import {FocusMode} from './focusMode.js';
 import * as Format from './format.js';
 import {refreshClocks} from './wallClock.js';
@@ -51,6 +52,7 @@ import {MediaPage} from './pages/media.js';
 import {NotificationsPage} from './pages/notifications.js';
 import {ShelfPage} from './pages/shelf.js';
 import {TasksPage} from './pages/tasks.js';
+import {EyesPage} from './pages/eyes.js';
 import {TimerPage} from './pages/timer.js';
 import {UsagePage} from './pages/usage.js';
 import {SystemPage} from './pages/system.js';
@@ -168,8 +170,11 @@ const PILL_HEADER_TOP = 8;
 
 /** The pages a shortcut of their own may open from anywhere (Settings → Shortcuts; `shortcut-<page>`, none set at
  * first: the usual ones are GNOME's). As prefs.js lists them. */
-const SHORTCUT_PAGES = ['music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar', 'apps', 'devices',
+const SHORTCUT_PAGES = ['music', 'notifications', 'focus', 'eyes', 'reminders', 'shelf', 'calendar', 'apps', 'devices',
     'usage', 'system'];
+
+/** Whether `alert` is an eye break due or under way, not the word that one is over. */
+const isEyeBreak = alert => alert?.key === 'eye-break' && Boolean(alert.onDismissed);
 
 /** A question back is shown this long before the island listens for the reply. */
 const VOICE_LISTEN_AGAIN_MS = 900;
@@ -338,6 +343,10 @@ export class Controller {
         this._call = new CallMonitor(this._privacy, this._settings);
         this._audio = new AudioOutputs();
         this._focusMode = new FocusMode(this._daemon, this._notifications, this._settings);
+        this._eyeBreaks = new EyeBreaks(this._daemon, this._settings, {
+            privacy: this._privacy, call: this._call, notifications: this._notifications,
+            placeVeil: veil => Main.layoutManager.uiGroup.set_child_below_sibling(veil, this._lowestIsland()),
+        });
         this._clipboard = new ClipboardHistory(this._daemon, this._settings);
         this._appUsage = new AppUsage(this._daemon);
         this._clearingAppUsage = false;
@@ -498,6 +507,7 @@ export class Controller {
             () => new MediaPage(this._daemon, this._audio, this._settings, size),
             () => new NotificationsPage(this._daemon, this._notifications, size),
             () => new TimerPage(this._daemon, size),
+            () => new EyesPage(this._daemon, this._eyeBreaks, this._settings, size),
             () => new TasksPage(this._daemon, size),
             () => new ShelfPage(this._daemon, this._clipboard, this._settings, size),
             () => new CalendarPage(this._daemon, this._settings, size),
@@ -759,7 +769,7 @@ export class Controller {
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncUsage()));
         for (const key of ['event-alerts', 'event-alert-minutes'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncEventAlerts()));
-        for (const key of ['hidden-pages', 'world-clocks', 'app-usage', 'devices-page', 'system-enabled', 'open-size'])
+        for (const key of ['hidden-pages', 'world-clocks', 'eye-breaks', 'app-usage', 'devices-page', 'system-enabled', 'open-size'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncPages()));
         this._settingsChanged.push(this._settings.connect('changed::app-usage-clear', () => this._syncAppUsage()));
         this._settingsChanged.push(this._settings.connect('changed::page-order', () => {
@@ -945,6 +955,17 @@ export class Controller {
             this._chime('complete');
             this._post(Alerts.pomodoroFinished(finished, next, daemon.state.pomodoro, daemon));
         });
+        daemon.connect('changed', (_daemon, key) => key === 'eyeBreak' && this._onEyeBreak());
+        daemon.connect('eye-break-finished', () => {
+            if (this._settings.get_boolean('eye-break-sound'))
+                this._chime('complete');
+            this._post(Alerts.eyeBreakDone(`Next break in ${this._settings.get_int('eye-break-minutes')} min`));
+        });
+        // Turned on for the first time: the island opens on its questions.
+        this._settingsChanged.push(this._settings.connect('changed::eye-breaks', () => {
+            if (this._settings.get_boolean('eye-breaks') && !this._settings.get_boolean('eye-breaks-set-up'))
+                this.expand('eyes');
+        }));
         daemon.connect('system-event', (_daemon, event) =>
             this._postSystemAlert(Alerts.system(event), SYSTEM_ALERTS[event.kind] ?? 'power',
                 URGENT_SYSTEM_ALERTS.includes(event.kind)));
@@ -1239,6 +1260,7 @@ export class Controller {
             this.collapse();
         // On X11 the band to point at is the island's own over a full-screen app (see `_chromeParams`).
         this._trackIsland();
+        this._syncEyeBreaks();
         this._syncHeldAlerts();
     }
 
@@ -1558,6 +1580,8 @@ export class Controller {
             // Devices is off until turned on, as an app is installed: its own switch, not `hidden-pages`.
             else if (page.name === 'devices')
                 page.hidden = !this._settings.get_boolean('devices-page');
+            else if (page.name === 'eyes')
+                page.hidden = !this._settings.get_boolean('eye-breaks');
             else if (page.name === 'system')
                 page.hidden = !this._settings.get_boolean('system-enabled');
             else if (page.name !== 'call' && page.name !== 'usage')
@@ -1848,6 +1872,7 @@ export class Controller {
     _render() {
         if (this._destroying)
             return;
+        this._syncEyeBreaks();
         // Several changes made as one (see `_renderOnce`): shown once they are all made.
         if (this._renderHeld) {
             this._renderWaits = true;
@@ -2297,7 +2322,8 @@ export class Controller {
                 this._cancel('alert');
             // One that waits for an answer (Allow) or a reminder (Join) keeps its own time; a notification goes
             // soon, its button with it, as one without does.
-            else if (this._alert.sticky || this._alert.actions?.length || (this._alert.action && this._alert.kind !== 'notification'))
+            else if (this._alert.sticky || this._alert.actions?.length || (this._alert.action && this._alert.kind !== 'notification') ||
+                isEyeBreak(this._alert))
                 this._timeAlert();
             else
                 this._later('alert', Math.min(ALERT_LEAVE_MS, this._alert.duration ?? ALERT_LEAVE_MS),
@@ -2623,7 +2649,8 @@ export class Controller {
         if (target)
             this._expanded.showPage(target, {animate: this._expandWanted});
         // Opening the island takes over from the alert being shown; one asking for an answer waits its turn.
-        if (this._alert?.key?.startsWith('agent-ask:') || this._alert?.key?.startsWith('task-ask:'))
+        if (this._alert?.key?.startsWith('agent-ask:') || this._alert?.key?.startsWith('task-ask:') ||
+            isEyeBreak(this._alert))
             this._shelveAlert();
         else
             this._dismissAlert(false);
@@ -2853,7 +2880,8 @@ export class Controller {
                 this._enqueue(alert);
             return;
         }
-        if (this._alert && alert.priority !== 'instant') {
+        // An eye break stays for minutes: what comes meanwhile shows over it, and what is left of it after.
+        if (this._alert && alert.priority !== 'instant' && !isEyeBreak(this._alert)) {
             this._enqueue(alert);
             return;
         }
@@ -2870,6 +2898,44 @@ export class Controller {
         if (this._notifications.dnd && !urgent)
             return;
         this._post(alert);
+    }
+
+    /** Tells the eye breaks whether one would show now. */
+    _syncEyeBreaks() {
+        this._eyeBreaks.setIsland({
+            open: this._expandWanted || this._voiceOpen,
+            hidden: !this._alertsAllowed,
+            // A passing one (the volume) is gone before it matters.
+            alert: Boolean(this._alert) && !this._alert.transient && this._alert.key !== 'eye-break',
+        });
+    }
+
+    /** An eye break came up, began or ended: its alert follows isled's state. */
+    _onEyeBreak() {
+        const state = this._daemon.state.eyeBreak;
+        if (state?.phase === 'resting' || state?.phase === 'due' && !state.held)
+            this._post(this._eyeBreakAlert());
+        else if (this._alert?.key !== 'eye-break' || isEyeBreak(this._alert))
+            this._withdrawAlert('eye-break');
+        // "Eyes rested" shows: after one taken by hand during a pause, the pause goes on.
+        else if (state?.phase === 'paused')
+            this._post(Alerts.eyeBreakDone(`Paused until ${Format.timeOfDay(Format.localDateTime(new Date(state.ends_at_ms)))}`));
+    }
+
+    /** The alert for the eye break as it stands, or null; one that waited its turn is made anew. */
+    _eyeBreakAlert() {
+        const state = this._daemon.state.eyeBreak;
+        if (state?.phase !== 'resting' && (state?.phase !== 'due' || state.held))
+            return null;
+        return {
+            ...Alerts.eyeBreak(state, {
+                guided: this._settings.get_boolean('eye-break-guide'),
+                snoozeMinutes: this._settings.get_int('eye-break-snooze'),
+                onSnooze: () => this._daemon.call('eyeBreak', 'Snooze', this._settings.get_int('eye-break-snooze')),
+                onSkip: () => this._daemon.call('eyeBreak', 'Skip'),
+            }),
+            fresh: () => this._eyeBreakAlert(),
+        };
     }
 
     /** Queues `alert`, replacing one with its key; past a few waiting notifications, they merge into a summary. */
@@ -2949,7 +3015,8 @@ export class Controller {
     // An alert goes after its time; a reminder or a notification only counts it while someone is there.
     _timeAlert() {
         const alert = this._alert;
-        if (!alert)
+        // An eye break has no time of its own here: isled ends it, and put away by a timer it would count as skipped.
+        if (!alert || isEyeBreak(alert))
             return;
         // No one there: it waits on screen, a notification unread (see `_watchIdle`).
         if (waitsWhileAway(alert) && this._compact.idle) {
@@ -3006,7 +3073,7 @@ export class Controller {
 
     /** The agents' asks on screen or waiting, unanswered, go back to their terminals. */
     _passAgentAsks() {
-        const asks = [this._alert, ...this._queue].filter(alert => alert?.onDismissed && !alert.answered);
+        const asks = [this._alert, ...this._queue].filter(alert => alert?.onDismissed && !alert.answered && !isEyeBreak(alert));
         this._queue = this._queue.filter(alert => !asks.includes(alert));
         for (const alert of asks) {
             alert.answered = true;
@@ -3031,6 +3098,8 @@ export class Controller {
             this._render();
             return;
         }
+        // An eye break under way comes back once all else was seen, however long it still runs.
+        this._queue = [...this._queue.filter(queued => !isEyeBreak(queued)), ...this._queue.filter(isEyeBreak)];
         // What waited may have been read, withdrawn or become private meanwhile.
         while (this._queue.length) {
             const queued = this._queue.shift();
@@ -4068,6 +4137,7 @@ export class Controller {
         // The views listen to the services below, so they go first.
         this._destroyMirrors();
         this._island.destroy();
+        this._eyeBreaks.destroy();
         this._writer.destroy();
         this._installedApps.destroy();
         this._appUsage.destroy();
@@ -4099,11 +4169,16 @@ export class Controller {
             bar = bar.get_parent();
         if (!bar)
             return;
-        // Below the lowest of the island and its copies (one of which may be in the bar), each with its blur under it.
-        const lowest = [this._island, ...this._mirrors.map(mirror => mirror.island)].map(island => island.lowestActor)
-            .reduce((low, island) => children.indexOf(island) < children.indexOf(low) ? island : low);
+        const lowest = this._lowestIsland();
         if (children.indexOf(bar) > children.indexOf(lowest))
             group.set_child_below_sibling(bar, lowest);
+    }
+
+    /** The lowest of the island and its copies (one of which may be in the bar), each with its blur under it. */
+    _lowestIsland() {
+        const children = Main.layoutManager.uiGroup.get_children();
+        return [this._island, ...this._mirrors.map(mirror => mirror.island)].map(island => island.lowestActor)
+            .reduce((low, island) => children.indexOf(island) < children.indexOf(low) ? island : low);
     }
 
     _releaseScanout() {
@@ -4162,7 +4237,7 @@ export class Controller {
         }
         this._destroyMirrors();
         this._island?.destroy();
-        for (const service of [this._topBar, this._writer, this._appUsage, this._clipboard, this._focusMode, this._call,
+        for (const service of [this._topBar, this._writer, this._appUsage, this._clipboard, this._focusMode, this._eyeBreaks, this._call,
             this._privacy, this._audio, this._notifications, this._daemon])
             service?.destroy();
         this._settings = null;

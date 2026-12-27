@@ -213,6 +213,36 @@ export function pomodoroFinished(finished, next, state, daemon) {
     };
 }
 
+/** An eye break coming up, under way or done. `state` is isled's; `onSkip` runs when it is put away by hand. */
+export function eyeBreak(state, {guided, snoozeMinutes, onSnooze, onSkip}) {
+    // No duration: it shows until isled says otherwise (see the controller's `_onEyeBreak`).
+    const base = {key: 'eye-break', tone: 'good', wide: true, closable: true, page: 'eyes', onDismissed: onSkip};
+    if (state.phase === 'due') {
+        return {
+            ...base,
+            icon: 'isle-eye-symbolic',
+            title: state.long ? 'Time for a longer break' : 'Time to rest your eyes',
+            subtitle: 'Starts as you let go of the keyboard',
+            action: {label: `In ${snoozeMinutes} min`, callback: onSnooze},
+        };
+    }
+    return {...base, eye: {endsAt: state.ends_at_ms, duration: state.duration_ms, guided, long: state.long}, title: ''};
+}
+
+/** The end of an eye break, in place of it; `next` says when the next one is. */
+export function eyeBreakDone(next) {
+    return {
+        key: 'eye-break',
+        icon: 'isle-check-symbolic',
+        wide: true,
+        title: 'Eyes rested',
+        subtitle: next,
+        tone: 'good',
+        duration: STATUS_DURATION,
+        page: 'eyes',
+    };
+}
+
 /** A new song: its cover with the player's icon as a badge. */
 export function track(nowPlaying) {
     return {

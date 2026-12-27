@@ -146,6 +146,7 @@ island keeps at least one page.
 | Music | The player and the lyrics, while there is a song | On |
 | Notifications | The list to look back at. Alerts show either way | On |
 | Timer | Focus sessions and breaks | On |
+| Eyes | Short breaks to rest your eyes. Nothing is timed while it is off | Off |
 | Reminders | Your to-do list | On |
 | Shelf | Clipboard history, the files tray, and sharing with a phone | On |
 | Calendar | The month, its events and world clocks | On |
@@ -191,6 +192,39 @@ what it moves is on screen. It listens on this computer and sends nothing.
 The lengths are on the Timer page itself, under **More**: 25 minutes of focus, 5 of break, and a long break of 15 after
 4 sessions, or one of the presets (25 / 5, 50 / 10, 90 / 15). Breaks and focus sessions start by themselves; each has a
 switch there.
+
+### Eye Breaks
+
+Turn them on with **Eyes** under Tabs. The first time, the island opens and asks four things: how often, whether to have
+longer ones too, how a break looks, and whether to try one.
+
+| Setting | What it does | Default |
+|---|---|---|
+| Every | Minutes between breaks, 5 to 120 | 20 |
+| For | Seconds a break lasts, 10 to 120 | 20 |
+| Longer break | After 30 to 180 minutes at the screen, one of 1 to 15 minutes | On: 5 after 60 |
+| Put off by | Minutes the alert's button adds, 1 to 120, as often as you press it | 5 |
+| Quiet hours | No breaks between two times, every day | Off: 22:00 to 7:00 |
+| Dim the screen | A dark veil over every display; clicks and keys go through | Off |
+| Guide me | Look far away first, then blink fully | On |
+| Wait until I let go | A break that is due starts once you let go of the keyboard and mouse, however long that takes | On |
+| During focus sessions too | Off, a break waits for the session to end | On |
+| Sound when it ends | With Sounds on under Alerts | On |
+| Clear figures | Removes what Insights shows, kept on this computer for 30 days | |
+
+**Not now** on the Eyes page stops them for as long as you pick, and **Resume** brings them back. The **×** under the
+pointer skips one break. Calls, screen sharing, full-screen apps and Do Not Disturb hold a break until they end. A
+minute without a key or the pointer, a locked screen or a suspended computer counts as one, and the time starts over.
+
+Why these numbers: 20 seconds every 20 minutes is the 20-20-20 rule of the
+[American Optometric Association](https://www.aoa.org/AOA/Documents/Practice%20Management/Patient%20and%20Community%20Education%20Downloads/Q23_DigitalEyeStrain_Flyer_Flat.pdf).
+Studies of it disagree ([for](https://pubmed.ncbi.nlm.nih.gov/35963776/),
+[against](https://pesquisa.bvsalud.org/ses/resource/pt/mdl-36473088)). The British
+[Health and Safety Executive](https://www.hse.gov.uk/msd/dse/work-routine.htm) gives 5 to 10 minutes every hour as an
+example of short breaks often; five minutes an hour lessened eyestrain in
+[two](https://stacks.cdc.gov/view/cdc/198356) [field studies](https://stacks.cdc.gov/view/cdc/186286) of data-entry
+work. The blink is from a [study of blinking exercises](https://research.aston.ac.uk/en/publications/optimisation-of-blinking-exercises-for-dry-eye-disease/).
+It is a reminder, not medical advice: see an optometrist about eyes that keep hurting.
 
 ### Clipboard, Files and Devices
 

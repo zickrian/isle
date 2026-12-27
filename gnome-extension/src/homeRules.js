@@ -21,7 +21,7 @@ export const EDGE = 20;
 /** Left clear each side of the open island on its display, as textSizeRules.js keeps it. */
 export const SIDE_ROOM = 16;
 
-/** Pages with a card of their own. Shelf, Call and Home itself have none. */
+/** Pages with a card of their own. Shelf, Eyes, Call and Home itself have none. */
 export const CARD_PAGES = ['music', 'notifications', 'focus', 'reminders', 'calendar', 'apps', 'devices', 'usage',
     'system'];
 

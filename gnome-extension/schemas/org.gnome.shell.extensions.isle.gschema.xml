@@ -443,12 +443,12 @@
     <key name="hidden-pages" type="as">
       <default>[]</default>
       <summary>Pages left out of the island</summary>
-      <description>Names of the open island’s pages that have no tab: home, music, notifications, focus, reminders, shelf, calendar. The Apps, Devices, Usage and System pages have their own switches (app-usage, devices-page, usage-enabled, system-enabled).</description>
+      <description>Names of the open island’s pages that have no tab: home, music, notifications, focus, reminders, shelf, calendar. The Apps, Devices, Usage, System and Eyes pages have their own switches (eye-breaks, app-usage, devices-page, usage-enabled, system-enabled).</description>
     </key>
     <key name="page-order" type="as">
       <default>[]</default>
       <summary>The order of the open island’s tabs</summary>
-      <description>Page names, left to right: home, music, notifications, focus, reminders, shelf, calendar, apps, devices, usage, system. Empty for Isle’s own order (as listed); a page left out goes after the one it follows there. Home’s cards follow the same order. The Call tab always comes first, during a call.</description>
+      <description>Page names, left to right: home, music, notifications, focus, eyes, reminders, shelf, calendar, apps, devices, usage, system. Empty for Isle’s own order (as listed); a page left out goes after the one it follows there. Home’s cards follow the same order. The Call tab always comes first, during a call.</description>
     </key>
     <key name="app-usage" type="b">
       <default>false</default>
@@ -543,6 +543,95 @@
       <default>true</default>
       <summary>Live preview of the call</summary>
       <description>The open island shows the call's window as it is on screen, so you see yourself and whoever you call. The shell draws it from the window; nothing is recorded, and it is hidden while you share your screen.</description>
+    </key>
+    <key name="eye-breaks" type="b">
+      <default>false</default>
+      <summary>Eye breaks, and the Eyes page</summary>
+      <description>Reminds you to look away from the screen now and then. Off until you turn it on; off, nothing is timed and the page has no tab.</description>
+    </key>
+    <key name="eye-breaks-set-up" type="b">
+      <default>false</default>
+      <summary>Internal: the Eyes page asked its questions</summary>
+    </key>
+    <key name="eye-break-minutes" type="i">
+      <range min="5" max="120"/>
+      <default>20</default>
+      <summary>Minutes between eye breaks</summary>
+    </key>
+    <key name="eye-break-seconds" type="i">
+      <range min="10" max="120"/>
+      <default>20</default>
+      <summary>Seconds an eye break lasts</summary>
+    </key>
+    <key name="eye-break-long" type="b">
+      <default>true</default>
+      <summary>A longer eye break after a while at the screen</summary>
+    </key>
+    <key name="eye-break-long-every" type="i">
+      <range min="30" max="180"/>
+      <default>60</default>
+      <summary>Minutes at the screen before a longer eye break</summary>
+    </key>
+    <key name="eye-break-long-minutes" type="i">
+      <range min="1" max="15"/>
+      <default>5</default>
+      <summary>Minutes a longer eye break lasts</summary>
+    </key>
+    <key name="eye-break-snooze" type="i">
+      <range min="1" max="120"/>
+      <default>5</default>
+      <summary>Minutes the alert’s button puts an eye break off</summary>
+      <description>As often as pressed.</description>
+    </key>
+    <key name="eye-break-quiet" type="b">
+      <default>false</default>
+      <summary>No eye breaks during quiet hours</summary>
+    </key>
+    <key name="eye-break-quiet-from" type="i">
+      <range min="0" max="1439"/>
+      <default>1320</default>
+      <summary>When quiet hours begin, in minutes past midnight</summary>
+    </key>
+    <key name="eye-break-quiet-to" type="i">
+      <range min="0" max="1439"/>
+      <default>420</default>
+      <summary>When quiet hours end, in minutes past midnight</summary>
+      <description>Before the beginning for hours that run over midnight.</description>
+    </key>
+    <key name="eye-break-dim" type="b">
+      <default>false</default>
+      <summary>Dim the displays during an eye break</summary>
+      <description>A dark veil that takes no clicks or keys.</description>
+    </key>
+    <key name="eye-break-guide" type="b">
+      <default>true</default>
+      <summary>Guide an eye break step by step</summary>
+      <description>Look far away, then blink slowly. Off, it only says to look far away.</description>
+    </key>
+    <key name="eye-break-wait" type="b">
+      <default>true</default>
+      <summary>Wait until the keyboard and pointer are let go of before an eye break</summary>
+      <description>However long that takes.</description>
+    </key>
+    <key name="eye-break-away" type="i">
+      <range min="0" max="60"/>
+      <default>1</default>
+      <summary>Minutes without a key or pointer that count as an eye break</summary>
+      <description>The time to the next break then starts over. More of them suit reading and videos; 0 counts only a locked screen.</description>
+    </key>
+    <key name="eye-break-in-focus" type="b">
+      <default>true</default>
+      <summary>Eye breaks during focus sessions too</summary>
+    </key>
+    <key name="eye-break-sound" type="b">
+      <default>true</default>
+      <summary>Play a sound when an eye break ends</summary>
+      <description>With chimes on.</description>
+    </key>
+    <key name="shortcut-eyes" type="as">
+      <default>[]</default>
+      <summary>Shortcut to the Eyes page</summary>
+      <description>Opens the island on the Eyes page from anywhere, holding the keyboard; pressed again, it closes. None at first.</description>
     </key>
     <key name="focus-dnd" type="b">
       <default>true</default>
