@@ -33,9 +33,19 @@ pub fn backup_once(path: &Path) -> io::Result<()> {
     fs::copy(path, backup).map(drop)
 }
 
+/// What `backup_once` kept of the file, if anything.
+pub fn backup(path: &Path) -> Option<String> {
+    read(&sibling(path, ".isle-backup")).ok().flatten()
+}
+
 /// Replaces the file with `text` all at once. A link is followed, so a dotfile kept elsewhere stays one.
 pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
-    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let target = match fs::canonicalize(path) {
+        Ok(target) => target,
+        // A link whose file is not there (a disk not mounted) stays one.
+        Err(err) if path.is_symlink() => return Err(err),
+        Err(_) => path.to_path_buf(),
+    };
     if let Some(dir) = target.parent() {
         fs::create_dir_all(dir)?;
     }

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-import GLib from 'gi://GLib';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 
+import {appName, nameOf} from './agentRules.js';
 import * as Format from './format.js';
 import * as Playback from './playback.js';
 import {shownText} from './notificationRules.js';
@@ -373,9 +373,6 @@ const COLOURED_MARKS = ['isle-claude', 'isle-agy'];
 
 /** An AI plan limit nears its end: the provider's logo, "86%" beside it. */
 export function usage(provider, window, percent, resetsAt, critical) {
-    const at = GLib.DateTime.new_from_unix_local(Math.floor(resetsAt / 1000));
-    // Within the next 20 hours (later today or tomorrow morning), the time alone; later, with the day.
-    const when = resetsAt - Date.now() < 20 * 3600e3 ? Format.timeOfDay(at) : `${at.format('%a')} ${Format.timeOfDay(at)}`;
     const name = provider.toLowerCase();
     // Antigravity first: its "Claude and GPT" pool names other AIs.
     const mark = name.includes('antigravity') ? 'isle-agy'
@@ -387,7 +384,7 @@ export function usage(provider, window, percent, resetsAt, critical) {
         icon: mark,
         plainBadge: COLOURED_MARKS.includes(mark),
         title: provider,
-        subtitle: resetsAt > 0 ? `${limitName(window)} · resets ${when}` : limitName(window),
+        subtitle: resetsAt > 0 ? `${limitName(window)} · resets ${Format.dayAndTime(resetsAt)}` : limitName(window),
         value: percentText(percent),
         // In the plan's own colour, as on the Usage page; red once nearly used up.
         tone: Math.round(percent) >= critical ? 'bad'
@@ -470,20 +467,23 @@ export function meeting(event, link, join, onShown) {
     return alert;
 }
 
-const AGENT_NAMES = {claude: 'Claude', codex: 'Codex', grok: 'Grok'};
-const AGENT_APPS = {claude: 'Claude Code', codex: 'Codex', grok: 'Grok'};
 /** The agent's icon and accent colour; Claude's for anything unknown. */
-const agentIcon = provider => provider === 'codex' ? 'isle-openai' : provider === 'grok' ? 'isle-grok' : 'isle-claude';
-const agentTone = provider => provider === 'codex' ? 'codex' : provider === 'grok' ? 'grok' : 'claude';
+const agentIcon = provider => ({codex: 'isle-openai', grok: 'isle-grok', opencode: 'isle-opencode'})[provider] ?? 'isle-claude';
+const shortName = provider => provider === 'claude' ? 'Claude' : appName(provider);
+const agentTone = provider => ['codex', 'grok', 'opencode'].includes(provider) ? provider : 'claude';
 
 /** An AI agent needs the user, or is done ({provider, kind, project, message}); `show` brings its window up. */
 export function agent(event, show) {
-    const name = AGENT_NAMES[event.provider] ?? 'Your AI';
-    const waiting = event.kind === 'permission' || event.kind === 'waiting';
-    const title = {permission: `${name} needs your OK`, waiting: `${name} is waiting for you`}[event.kind] ?? `${name} is done`;
+    const name = shortName(event.provider);
+    const waiting = ['permission', 'waiting', 'asks', 'paused'].includes(event.kind);
+    // Codex says it waits only for a question, and says which; the others' message is but that they wait.
+    const question = event.kind === 'waiting' && event.provider === 'codex' ? event.message?.trim() : '';
+    const title = question ? `${name} asks you`
+        : {permission: `${name} needs your OK`, waiting: `${name} is waiting for you`, asks: `${name} asks you`,
+            paused: `${name} is waiting for you`, resumed: `${name} goes on`}[event.kind] ?? `${name} is done`;
     // Said once: the title already says it needs an OK; the tool it asks for, as a question.
     const tool = /permission to use (.+?)\.?$/i.exec(event.message ?? '')?.[1];
-    const detail = {permission: tool ? `Allow ${tool}?` : '', waiting: ''}[event.kind] ?? event.message?.trim();
+    const detail = {permission: tool ? `Allow ${tool}?` : '', waiting: question, asks: ''}[event.kind] ?? event.message?.trim();
     return {
         // One per session: a newer word from the same one replaces it.
         key: `agent:${event.provider}:${event.session || event.project}`,
@@ -500,22 +500,28 @@ export function agent(event, show) {
     };
 }
 
+/** The app `session` runs in asks the user by itself, and only there it is answered: `show` goes to it, in `where`. */
+export function agentWants(key, session, show, where) {
+    return {
+        key,
+        icon: agentIcon(session.provider),
+        plainBadge: COLOURED_MARKS.includes(agentIcon(session.provider)),
+        motion: 'ring',
+        title: `${shortName(session.provider)} wants to ${session.wants}`,
+        subtitle: nameOf(session),
+        tone: agentTone(session.provider),
+        duration: REMINDER_DURATION + 4000,
+        sticky: true,
+        action: show ? {label: `Open ${where}`, callback: show, primary: true} : null,
+    };
+}
+
 /** The light round an alert that asks (amber), and one that tells an agent is done (green). */
 const ASKING_GLOW = [[1, 0.62, 0.04], [1, 0.42, 0.25], [1, 0.8, 0.3]];
 const DONE_GLOW = [[0.19, 0.82, 0.35], [0.35, 0.88, 0.75], [0.7, 0.94, 0.35]];
 /** On glass, each runs one way as Classic does, deep to light: orange to gold, green to teal. */
 const GLASS_ASKING_GLOW = [[0.99, 0.48, 0.06], [0.93, 0.62, 0.07], [0.86, 0.75, 0.33]];
 const GLASS_DONE_GLOW = [[0.21, 0.64, 0.05], [0.07, 0.72, 0.45], [0.31, 0.86, 0.74]];
-
-/** What a tool call asks to do, on one line: a shell command as it is, else the tool and what it touches
- * (isled sends that as a line; see agents/hook.rs `request`). */
-function toolLine(tool, input) {
-    const line = String(typeof input === 'string' ? input
-        : input?.command ?? input?.file_path ?? input?.path ?? input?.url ?? input?.pattern ?? '').split('\n')[0];
-    if (/^(bash|shell|exec_command|local_shell)$/i.test(tool ?? '') && line)
-        return line;
-    return [tool, line].filter(Boolean).join(' ');
-}
 
 /** A Shelf file was saved into Downloads as `name`; `show` shows it in the file manager. */
 export function savedToDownloads(name, show) {
@@ -595,49 +601,39 @@ export function phoneReceived(names, onShown) {
     };
 }
 
-/** An AI agent asks to run something ({provider, project, tool, input, always}), shown by the assistant;
- * `answer(choice)` sends allow, deny or always back. */
-export function agentAsks(request, look, answer) {
-    // Allow is the one to press; Always (Claude keeps a rule for next time) is offered, never pressed for you.
-    const actions = [
-        {label: 'Deny', answer: 'deny', callback: () => answer('deny')},
-        ...request.always ? [{label: 'Always', answer: 'allow', done: 'Always allowed here', callback: () => answer('always')}] : [],
-        {label: 'Allow', answer: 'allow', primary: true, callback: () => answer('allow')},
-    ];
+/** What an agent asks on a card of its own (a question, a plan, a permission); `card` is what askCard.js needs. */
+export function agentCard(key, card) {
     return {
-        key: `agent-ask:${request.id}`,
-        bot: {look, glyph: '!'},
-        title: `${request.project || AGENT_APPS[request.provider]} needs permission`,
-        subtitle: request.project ? AGENT_APPS[request.provider] : '',
-        code: toolLine(request.tool, request.input),
+        key,
+        card,
+        agent: card.question.provider,
         tone: 'warn',
-        // Read as it is drawn: the theme may change while it shows.
         get glow() {
             return Theme.translucent() ? GLASS_ASKING_GLOW : ASKING_GLOW;
         },
-        actions,
-        // It waits on the user: it stays until answered, or until the agent stops asking.
         sticky: true,
         duration: 600000,
         priority: 'instant',
     };
 }
 
-/** An AI agent finished ({provider, project, message: its last words}); `show` brings its window up. */
-export function agentDone(event, look, show) {
+/** An AI agent finished ({provider, project, message: its last words}); `show` brings its window up, `where` the terminal
+ * or app that goes to; `reply`, where it can be written to, opens the field for it. */
+export function agentDone(event, look, show, reply = null, where = 'terminal') {
     const summary = firstSentence(event.message) || 'Finished';
     return {
         key: `agent:${event.provider}:${event.session || event.project}`,
         bot: {look, glyph: 'check', form: 'success'},
         title: summary,
         titleLines: 2,
-        subtitle: `${[event.project, AGENT_APPS[event.provider]].filter(Boolean).join(' · ')} finished`,
+        subtitle: `${[event.project, appName(event.provider)].filter(Boolean).join(' · ')} finished`,
         tone: 'good',
         get glow() {
             return Theme.translucent() ? GLASS_DONE_GLOW : DONE_GLOW;
         },
         actions: [
-            ...show ? [{label: 'Open terminal', callback: show}] : [],
+            ...show ? [{label: `Open ${where}`, callback: show}] : [],
+            ...reply ? [{label: 'Reply', callback: reply}] : [],
             {label: 'OK', primary: true, callback: () => {}},
         ],
         duration: REMINDER_DURATION,
@@ -686,13 +682,26 @@ export function agentConnected(provider, look, settings) {
     return {
         key: `agent-connected:${provider}`,
         bot: {look, glyph: 'check', form: 'success'},
-        title: `${AGENT_APPS[provider]} is connected`,
+        title: `${appName(provider)} is connected`,
         subtitle: provider === 'codex' ? 'In Codex, type /hooks once and allow Isle' : 'Answer it from here when it asks',
         tone: 'good',
         actions: [
             {label: 'Settings', callback: settings},
             {label: 'OK', primary: true, callback: () => {}},
         ],
+        duration: REMINDER_DURATION,
+    };
+}
+
+/** Isle's hooks in Codex changed: Codex runs none of the new ones until the user looks them over. */
+export function agentReview(look) {
+    return {
+        key: 'agent-review:codex',
+        bot: {look, glyph: 'check', form: 'success'},
+        title: 'One step left in Codex',
+        subtitle: 'Type /hooks there and allow Isle, to see its sessions here',
+        tone: 'neutral',
+        actions: [{label: 'OK', primary: true, callback: () => {}}],
         duration: REMINDER_DURATION,
     };
 }
@@ -714,9 +723,23 @@ export function modelSwitched(provider, plan, picked, used) {
     };
 }
 
+/** `provider`'s question was not answered: it no longer asks it, or only its own window does. */
+export function agentNotAnswered(provider, show, where) {
+    return {
+        key: `agent-not-answered:${provider}`,
+        icon: agentIcon(provider),
+        plainBadge: COLOURED_MARKS.includes(agentIcon(provider)),
+        title: `${shortName(provider)} did not take your answer`,
+        subtitle: 'If it still asks, answer it there',
+        tone: 'warn',
+        duration: REMINDER_DURATION,
+        actions: show ? [{label: `Open ${where}`, callback: show}] : undefined,
+    };
+}
+
 /** The alerts from `provider` could not be turned on; `reason` is isled's. */
 export function agentRefused(provider, reason) {
-    const name = AGENT_NAMES[provider] ?? 'Your AI';
+    const name = shortName(provider);
     return {
         key: `agent-refused:${provider}`,
         icon: agentIcon(provider),

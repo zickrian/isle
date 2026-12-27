@@ -246,7 +246,9 @@ pub fn event_words(event: &Event) -> Words {
     let name = agent_name(&event.provider);
     let title = match event.kind.as_str() {
         "permission" => format!("{name} needs your OK"),
-        "waiting" => format!("{name} is waiting for you"),
+        "waiting" | "paused" => format!("{name} is waiting for you"),
+        "asks" => format!("{name} asks you"),
+        "resumed" => format!("{name} goes on"),
         _ => format!("{name} is done"),
     };
     // Said once: the title already says it needs an OK; the tool it asks for, as a question.
@@ -254,7 +256,7 @@ pub fn event_words(event: &Event) -> Words {
         "permission" => permission_tool(&event.message)
             .map(|tool| format!("Allow {tool}?"))
             .unwrap_or_default(),
-        "waiting" => String::new(),
+        "waiting" | "asks" => String::new(),
         _ => event.message.trim().to_owned(),
     };
     Words {
@@ -265,7 +267,10 @@ pub fn event_words(event: &Event) -> Words {
 
 /// Whether an event waits on the user (it shows longer, and rings).
 pub fn waits(event: &Event) -> bool {
-    matches!(event.kind.as_str(), "permission" | "waiting")
+    matches!(
+        event.kind.as_str(),
+        "permission" | "waiting" | "asks" | "paused"
+    )
 }
 
 /// Whether the island asks `provider`'s permissions; else each goes back at once, and the AI asks or decides itself.
@@ -330,7 +335,11 @@ pub fn asks_words(request: &Request) -> (Words, String) {
             app.to_owned()
         },
     };
-    (words, tool_line(&request.tool, &request.input))
+    let mut code = tool_line(&request.tool, &request.input);
+    if request.always {
+        code = joined(&[&code, &format!("Always keeps: {}", request.rule)], "\n");
+    }
+    (words, code)
 }
 
 /// What a tool call asks to do, on one line: a shell command as it is, else the tool and what it touches.
@@ -780,6 +789,15 @@ mod tests {
         assert_eq!(
             (words.title.as_str(), words.subtitle.as_str(), code.as_str()),
             ("Codex needs permission", "", "cargo test")
+        );
+        let kept = Request {
+            always: true,
+            rule: "Bash(cargo test:*), in this project".into(),
+            ..request
+        };
+        assert_eq!(
+            asks_words(&kept).1,
+            "cargo test\nAlways keeps: Bash(cargo test:*), in this project"
         );
         assert_eq!(tool_line("Edit", "src/main.rs"), "Edit src/main.rs");
         assert_eq!(tool_line("Bash", ""), "Bash");

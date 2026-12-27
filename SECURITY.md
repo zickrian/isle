@@ -47,7 +47,7 @@ connects to the network only for these:
 | Synced lyrics | [LRCLIB](https://lrclib.net) (`lrclib.net/api`) | The playing song's title, artist, album and length, once per song (then cached) |
 | Synced lyrics, only with Settings → Pages → Music → Lyrics from NetEase too (off by default) | NetEase Cloud Music (`music.163.com/api`, its public web API) | The playing song's title and artist, and then the id NetEase gives the song, once per song LRCLIB has no lyrics for (then cached) |
 | Cover art | The address the music player gives for the song's cover | A plain download of that picture, once per song (then cached) |
-| Claude plan usage | `api.anthropic.com/api/oauth/usage` | Claude Code's own sign-in token, read from Claude Code's credentials; Isle never signs in or refreshes it. Off when AI usage, or Claude in it, is turned off |
+| Claude plan usage | `api.anthropic.com/api/oauth/usage` | Claude Code's own sign-in token, read from Claude Code's credentials; Isle never signs in or refreshes it. With Claude Code signed in to other accounts in folders of their own (`~/.claude-<name>`), each one's token asks for its own limits. Off when AI usage, or Claude in it, is turned off |
 | ChatGPT plan usage | `chatgpt.com/backend-api/wham/usage` | Codex's own sign-in token and account id, read from Codex's `auth.json`; Isle never signs in or refreshes it. Off when AI usage, or ChatGPT in it, is turned off |
 | Antigravity plan usage, only with Settings → AI Usage → Antigravity (off by default) | Google, by the official `agy` itself (`agy --print /usage`), run in Isle's own home for agy with your agy sign-in | Whatever agy sends to read its own quota; Isle reads only its answer and never your token. Asked only when the Usage page opens, at most every 30 minutes |
 | Grok plan usage | Grok's own billing (`cli-chat-proxy.grok.com/v1`, or the address set in Grok's own config; https only) | Grok's own sign-in token and user id, read from Grok's sign-in; Isle never signs in or refreshes it. Off when AI usage, or Grok in it, is turned off |
@@ -62,6 +62,8 @@ connects to the network only for these:
 | Speech model | `huggingface.co` (the official whisper.cpp and Silero files) | A plain download, only when you run `isle-setup-voice` (or press Set up); each file's SHA-256 is checked |
 | Shelf files you share with your phone | Your phone, over the local network, only while sharing (see below) | The names, sizes and contents of the Shelf's files, to a phone you allowed; nothing goes through the internet |
 | Events you add to an account's calendar | That account's server (Google, or another in Online Accounts), through Evolution Data Server, as any calendar app sends it | The event's title, day and time, once, when you add it to that calendar (picked with the chip in the add field). Just before, isled opens a connection to that server and closes it, sending nothing, to see it is in reach; behind a proxy it skips that |
+| Tasks of your accounts, only with Settings → Pages → Reminders → Tasks from your accounts (off by default) | That account's server (Google, Nextcloud, or another in Online Accounts), through Evolution Data Server, as any task app sends it | What you change: a new task's title and day, a new title, done or deleted. Reading is Evolution Data Server's own sync, asked for at most once a minute as the Reminders page opens. Isle never sees the account's password or token. Before adding, isled opens a connection to that server and closes it, as for events |
+| Super Productivity, only with Settings → Pages → Reminders → Super Productivity (off by default) | Its local REST API, `127.0.0.1:3876` on this computer; nothing goes through the network | Its access token, with each request, and what you change. isled reads the token from your keyring, where Settings put it, and keeps it in memory only: it is in no file, log or argument of Isle's, nor on its D-Bus. Before each request isled checks with the kernel that the program listening there is yours, not another user's; it follows no redirect and uses no proxy |
 
 When ChatGPT can't be asked (offline, signed out), its limits are read from
 Codex's own logs on this computer, with no network at all.
@@ -96,18 +98,56 @@ Codex's own logs on this computer, with no network at all.
 - Meeting links: read from the event in your desktop calendars (Evolution
   Data Server) on this computer, and opened in your browser only when you
   click Join.
-- AI agents: for each of Claude Code and Codex it finds (unless turned off
+- AI agents: for each of Claude Code, Codex and OpenCode it finds (unless turned off
   in Settings), Isle adds its hooks to `~/.claude/settings.json` or
   `~/.codex/hooks.json`, keeping a copy of the file as it was
-  (`*.isle-backup`) the first time. The hook runs `isled --agent-hook`,
+  (`*.isle-backup`) the first time. Folders of yours named
+  `~/.claude-<name>` that Claude Code itself was run with
+  (`CLAUDE_CONFIG_DIR`) get the same hooks in their `settings.json`, and
+  their name says whose session it is. OpenCode has no hooks: Isle puts a
+  plugin of its own in `~/.config/opencode/plugins/isle.js`, which runs
+  inside OpenCode, only starts the same command, and hands OpenCode your
+  answer for the very request it was asked about. The hook runs `isled --agent-hook`,
   which passes what the agent asks (the project's folder name, the tool and
   its command or file) or its last message to the island over the session
   bus, and for a permission waits for your answer and prints it for the
-  agent; nothing is sent anywhere. Only GNOME Shell can answer it. A
+  agent; nothing is sent anywhere. Only GNOME Shell is told of it, and only
+  GNOME Shell can answer it. (A program of yours that is not sandboxed can
+  still watch the whole session bus, as it can read your files.) A
   command the island cannot show whole (over more lines, longer than 160
   characters, or with hidden characters) is never asked there: the agent
-  asks in its terminal. **Always** keeps only the rule the agent suggests
-  for that command or folder, never a change of its permission mode. Turning
+  asks in its terminal. An edit's lines are passed with it, for you to see
+  them first: the hook reads the file they go in (text, up to 1 MiB) to
+  number and compare them. **Allow** takes a press only once you have seen
+  them to the end; a change too long, or with hidden characters, is asked
+  by its file's name alone. While **Questions and plans** is on, Claude
+  Code's, Codex's and OpenCode's questions and Claude Code's plans are passed too, whole or not at all, and
+  your answer goes back the same way. A plan is approved only by you, once
+  read to its end, and approving it never lets edits through unasked.
+  While **Live sessions** is on, each step of a
+  session is passed too, as a short label: a file's name, a command's
+  program or a page's site, never a command's arguments, a file's contents,
+  an address or what a tool returned. While a session of Claude Desktop is at work, isled also reads what the app adds to its
+  log (`~/.config/Claude/logs/main.log`, and `Claude-<name>`), for the permissions it asks by itself: which session, and what
+  kind of thing (a click, a page read). It keeps no other line and writes nothing there. When sessions are turned on it
+  also runs `claude agents --json`, for those open already, and reads in each one's environment which app started it and its id
+  there, no other variable. When its turn ends, the start of its last
+  message is kept with it (400 characters at most, code blocks left out), in memory, until the next prompt. So are the session's title and
+  model, as the agent keeps them: the hook looks for them alone in the end of Claude Code's
+  transcript or of Codex's `session_index.jsonl`, and OpenCode's plugin says
+  them. What Codex asks you is passed with its choices, to show; one that
+  asks for a secret is answered in its terminal alone. One you answer on the island once it is back in the terminal
+  goes to the server Codex itself keeps on this computer, over its Unix socket: isled checks that it runs as you and is the
+  process the question came from, joins that session only while it is open, answers only the very question you saw, and leaves. While **Write to them** is on, what you write
+  to a session on the island goes to that session, which sends it to its own service as anything
+  typed there. Only GNOME Shell can send one, and only isled's own program can wait for it; isled keeps it in memory until it is read,
+  and never logs it. It answers no permission and changes no mode. Codex takes it as an argument of its own command
+  (`codex queue`), which for that instant other users of this computer may see among the running programs. isled keeps the sessions in memory
+  only, for GNOME Shell alone, and forgets each as it ends. **Always** keeps only the rule the agent suggests
+  for that command or folder, shown to you first, never a change of its
+  permission mode. A command that asks to run outside the agent's sandbox,
+  or (on GNOME) a file reached through a link (other than your home or the
+  project's own folder being one), is asked in its terminal alone; Windows shows the path as the agent names it. Turning
   the switch off, or uninstalling Isle, removes Isle's entries and leaves
   the rest of the file as it is.
 
@@ -331,7 +371,8 @@ Areas where a report is especially welcome:
   or did not see on the card, run a check that changes anything, read
   hidden or private files, or gain root without GNOME's password dialog.
 - The AI agents' hooks: a way for another program to answer an agent's
-  permission, or to read what the agents ask.
+  permission, question or plan, for a card to show less than what it
+  allows, or to read what the agents ask; or to write to an agent as you, or read what you write to it.
 - The AI usage page: a sign-in token (Claude Code's, Codex's, Grok's or an
   OpenCode Go key) sent anywhere but its own service, or written anywhere.
 - The calendar: an event sent to a calendar you didn't pick, or one you

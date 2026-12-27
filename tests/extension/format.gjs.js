@@ -3,7 +3,7 @@
 
 import GLib from 'gi://GLib';
 
-import {answerPlain, clockParts, gnomeShowsSeconds, hoursMinutes, localDateTime, setClockFormat, showsSeconds, shortcutLabel, songTimes, timeOfDay, uses12Hour, weekendDays} from '../../gnome-extension/src/format.js';
+import {answerPlain, clockParts, gnomeShowsSeconds, hoursMinutes, localDateTime, resets, setClockFormat, showsSeconds, shortcutLabel, songTimes, timeOfDay, uses12Hour, weekendDays} from '../../gnome-extension/src/format.js';
 
 let failures = 0;
 // Prints a failure and counts it; JSON compares arrays by value.
@@ -23,6 +23,17 @@ check('app time just under a minute', hoursMinutes(59_999), '<1m');
 check('app time of a minute', hoursMinutes(60_000), '1m');
 check('app time in minutes', hoursMinutes(25 * 60_000), '25m');
 check('app time in hours', hoursMinutes(75 * 60_000), '1h 15m');
+setClockFormat('24h');
+const now = localDateTime(new Date(2026, 11, 25, 10, 0)).to_unix() * 1000;
+const inMinutes = (minutes, how) => resets(now + minutes * 60_000, {now, ...how});
+check('a limit resets in', inMinutes(80), 'resets in 1h 20m');
+check('a limit resets in, short', inMinutes(80, {short: true}), '1h 20m');
+check('a limit resets at', inMinutes(80, {shows: 'time'}), 'resets 11:20');
+check('a limit resets on another day', inMinutes(2 * 1440 + 60, {shows: 'time', short: true}), 'Sun 11:00');
+check('a limit resets, both', inMinutes(2 * 1440 + 60, {shows: 'both'}), 'resets in 2d 1h · Sun 11:00');
+check('a limit resets, both, short', inMinutes(12, {shows: 'both', short: true}), '12m');
+check('a limit resets now', inMinutes(-3, {shows: 'time'}), 'resets soon');
+setClockFormat('system');
 check('no app time', hoursMinutes(0), '0m');
 check('weekend in Indonesia', weekendDays('id_ID.UTF-8'), [0, 6]);
 check('weekend in Saudi Arabia', weekendDays('ar_SA.UTF-8'), [5, 6]);

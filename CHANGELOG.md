@@ -6,6 +6,57 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Your agents at work** (GNOME, Settings → AI Agents → Live sessions): what each Claude Code and Codex session is
+  doing, beside the closed island's clock and on an Agents page: its steps, subagents and tasks, and whether it waits
+  for you, with an amber "?" and, for Codex, the question and its choices. Each goes by its title and says its model, and its tasks and your
+  plan's limits show in numbers. On the closed island the agent's logo breathes while it works and has a sign once it needs you or is done; in Settings, a ring with
+  its state, or a dot for each session and your plan in the ring.
+  With music, a call, a recording or the timer on the island they stay beside it, two agents a side each.
+- **Answer your agent's questions and plans** (GNOME, Settings → AI Agents → Questions and plans): Claude Code's
+  questions come to the island with their choices and a field for your own words, and its plans to read and approve or
+  send back. Its terminal asks as well; the first answer counts.
+- **Answer Codex's questions** (GNOME): with their choices, as Claude Code's; **In terminal** gives one back, and it can
+  still be answered from the Agents page while Codex asks it.
+- **Go to a session** (GNOME): its terminal, or that very session in Claude Desktop or Codex's app, from the Agents page and the alert when it is done.
+- **Write to your agents** (GNOME, Settings → AI Agents → Write to them): a field under each session on the Agents page, and **Reply** when one is
+  done. Claude Code, Codex and OpenCode read it as if typed in their terminal, also when they are waiting for you.
+- **Answer a permission later** (GNOME): **Later** puts its card away, and it waits on the Agents page, with the whole command, **Deny**, **Always** and
+  **Allow**. With the keyboard on it, A allows, D denies and Esc is Later. **Always** says in words what it allows.
+- **What a connector asks** (GNOME): a form an MCP server has Claude Code show (choices, words, numbers) comes on a card, to fill in or decline.
+- **Claude Desktop from the Agents page** (GNOME): **New** session, the **Last** one, and those **Waiting** for you; sessions open before Isle are listed too.
+- Claude Code's notifications are told as what they are: a plan's limit that is back says so, and what is only over no longer says "waiting for you".
+  A call that auto mode stops no longer shows as running.
+- **What Claude Desktop asks by itself** (GNOME): a session that waits for your OK to use the app's browser or the computer says so,
+  with **Open Claude** to answer it there.
+- **What each agent said last** (GNOME), on the Agents page, and when a plan's limit that stopped one resets.
+- **See an edit before you allow it** (GNOME): the lines that go and those that come, on the island.
+- **OpenCode on the island** (GNOME): its permissions, questions, edits and sessions, as Claude Code's.
+- **Several Claude accounts** (GNOME): each folder Claude Code is signed in with (`CLAUDE_CONFIG_DIR=~/.claude-work`) has its
+  own limits on the Usage page, and its sessions, questions and alerts say whose they are. Leave any out in Settings → AI Agents → Accounts, and pick whose plan the
+  ring shows, or a ring for each.
+- **A Settings page for AI agents** (GNOME): which are connected, whose accounts show, which alerts come, and what the closed
+  island shows of them, nothing too.
+- **When a limit resets** (GNOME, Settings → AI Usage): the time left, the time of day, or both; with three plans side by side too.
+- **Tasks from your online accounts** (GNOME, Settings → Pages → Reminders, #120): Google, Nextcloud and the other
+  accounts in GNOME's Online Accounts, beside your reminders on the Reminders page and Home. Tick, add, rename and
+  delete them there, give them another day, choose the list and the day of a new one, and drag the lists into the
+  order you like. Off until you turn it on; Isle never sees a password or a token.
+- **Super Productivity** (GNOME, the same place, off by default): its projects beside your reminders, to tick, add,
+  rename and delete tasks, give them another day, and start and stop its timer. The task being timed shows beside the closed island's clock, with its
+  project's colour, or a ring filling toward its estimate: time only, title and time, or not at all. Through its local REST API, on this computer only.
+- **Count when closed** (GNOME, the same place, off by default): how many tasks are left, beside the closed
+  island's clock, or beside the cover of the song playing.
+
+### Changed
+
+- **Building from source needs Rust 1.95** (it was 1.92, or 1.88 without the shelf helper): one version for every part.
+- **What an agent asks goes to GNOME Shell alone** (GNOME): the command or its last words went to every program listening on
+  the session bus.
+- **An agent's permission is asked on the island only when all of it can be shown there** (GNOME): a command that asks to run
+  outside the sandbox, and a path whose link leads elsewhere, are asked in its terminal alone.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a

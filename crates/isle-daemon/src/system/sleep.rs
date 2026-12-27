@@ -6,10 +6,10 @@ use std::sync::LazyLock;
 use futures_util::StreamExt;
 use log::debug;
 use tokio::sync::watch;
+use zbus::OwnedObjectPath;
 use zbus::fdo::PropertiesProxy;
 use zbus::names::InterfaceName;
 use zbus::proxy::CacheProperties;
-use zbus::zvariant::OwnedObjectPath;
 use zbus::{Connection, MatchRule, MessageStream};
 
 const LOGIND: &str = "org.freedesktop.login1";
@@ -35,10 +35,10 @@ pub fn sleeps() -> watch::Receiver<u64> {
 pub async fn watch(bus: Connection) -> anyhow::Result<()> {
     let rule = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
-        .sender(LOGIND)?
-        .interface("org.freedesktop.login1.Manager")?
-        .member("PrepareForSleep")?
-        .build();
+        .sender(LOGIND)
+        .interface("org.freedesktop.login1.Manager")
+        .member("PrepareForSleep")
+        .build()?;
     let mut signals = MessageStream::for_match_rule(rule, &bus, None).await?;
     while let Some(message) = signals.next().await {
         let going = message?.body().deserialize::<bool>();
@@ -81,8 +81,8 @@ async fn follow_lock(bus: &Connection) -> anyhow::Result<()> {
         }
     };
     let properties = PropertiesProxy::builder(bus)
-        .destination(LOGIND)?
-        .path(session)?
+        .destination(LOGIND)
+        .path(session)
         .cache_properties(CacheProperties::No)
         .build()
         .await?;

@@ -318,8 +318,8 @@ call starts → Call during a call → Notifications if some arrived unseen
 plays → Timer if the timer runs → the first tab.
 
 Pages, in order: **Call** (only during a call) **· Home · Music · Notifications ·
-Timer · Reminders · Shelf · Calendar · Apps · Devices · Usage · System** (Apps, Devices and
-System only with their switches on, Usage only with an AI plan found), one tab each in the header. Lists scroll
+Timer · Reminders · Agents · Shelf · Calendar · Apps · Devices · Usage · System** (Apps, Devices and
+System only with their switches on, Usage only with an AI plan found, Agents only while an agent has a session open), one tab each in the header. Lists scroll
 with the wheel or touchpad and never show a scrollbar.
 
 ## 4. Closed island
@@ -401,6 +401,45 @@ with the wheel or touchpad and never show a scrollbar.
   waits with them, an agent's ask goes back to its terminal, and what waited shows once the app leaves
   full screen (or in the overview). On X11 (GNOME 49 and older) the hidden island leaves the input
   region there too.
+- *The tasks left* (GNOME; `tasks-count`, off by default), beside the clock only while nothing else has a side: with one list
+  its dot on the left and how many on the right; with two, a dot and a figure each side, mirrored; with more, up to
+  three dots on the left and the total on the right. "99+" past 99, nothing with none left. Both sides hold something or neither
+  does, each as wide as the wider, so the clock stays in the middle. With music alone, the total takes the place of the song's
+  bars, over the dots of up to three lists, in a tile of the cover's size and corners, so both sides look alike; a click there opens Reminders.
+- *The AI agents at work* (GNOME; Settings → AI Agents → Live sessions, on by default), beside the clock,
+  over the unread dot and the tasks left. With nothing else on the island, one agent: its logo in a ring on the left and a mark for
+  each of its sessions on the right. Two: a side each, the logo outside; of more, those with the session that matters most.
+  A timed task without its title looks as the timer: a dial with its hand, toward its estimate or round once an hour, and its time in
+  its list's colour. Beside an activity (a recording, a call, music, the timer, a timed task) the agents have the island's ends, and the
+  activity and what goes with it stay next to the clock: logo, cover | bars, marks; so the ring and the time left, the phone and the call's
+  length, the task's dial and its time. Two have a side each, with one mark: Claude, cover | bars, Codex; a second activity, or a muted
+  microphone, then takes the place of what goes with the first (a recording has only its dot). With more on the island, a second activity beside one agent, a
+  recording with one, or a timed task with its title, one agent stays, at the island's right end: the one that needs the user, else the
+  first at work. What goes with the activity then moves to its own side (the cover and its bars, the ring and the
+  time left, the phone and the call's length), so both sides hold as much (a recording has only its dot: the next activity's sign goes beside it, the timed task's first, with an agent or a second activity on the right; with the timed task alone, only its mark; and a
+  timed task without its title has its mark and its time there); other activities' signs and a muted microphone come before the
+  agent, two at most, and then it has one mark. Only the assistant at work, or isled down, takes the agents' place.
+  Each of the user's accounts is an agent of its own, with the account's first letter beside the logo. Neither side
+  is wider than the other, so the clock stays in the middle.
+  - A mark tells its state by its shape as well as its colour: a blue ring that fills with the session's list of tasks (with no
+    list, an arc that turns, still with animations off or nobody at the computer), an amber disc with "!" when it waits for
+    the user, a green tick when it is done, a red cross when an error stopped it. The most pressing first: waiting,
+    failed, working, done. Past three sessions, the first one's mark and how many there are. A tick or a cross goes once
+    seen (the Agents page opened, or the agent's window in front), or after 5 minutes. A session at rest has none.
+  - *Sessions* (`agent-marks`). *Barely there* (default): the logo alone, with no ring. At work it breathes, from 40% to full and back in 3.2 s, in
+    steps of 110 ms (still at two thirds with animations off or nobody at the computer), and says nothing else; one that waits, failed or is done has
+    the logo at full and that one mark beside it. *A ring with their state*: round the logo, blue at work, filled with the tasks of all its sessions, or an arc that
+    turns with no list; whole and amber, red or green when it waits, failed or is done, with its mark. Alone on the island, the other side has a figure:
+    "3/7" tasks, "×2" sessions with no list, "1/3" waiting beside the mark. In both the most pressing session speaks for all, and the plan shows only near its end, a ring
+    in amber or red (inside the state's, at work alone). While one agent has no mark, its logo has one end and the activity's sign the other: logo | cover, the time left, the call's length,
+    the task's time; with a mark, or two agents, as above.
+    The rest show the logo in its *Ring* with: a plain dot each, one that
+    needs the user keeping its sign ("?" for a question); a mark each; or how many, amber when they wait. Or nothing.
+  - *Plan in the ring* (`agent-ring-account`), with dots, marks or how many and several accounts: the session's own, one account's, or a ring for each
+    (two at most, the session's own outside, the logo smaller within); with a logo for each account, each has its own.
+  - *Ring* (`agent-ring`), with those too: how much of the plan is used, of its fullest limit, amber and red from the
+    Usage page's own marks (default; no ring while AI usage is off or not read yet); the tasks done, of all its sessions
+    at work; or none.
 - Centre: the clock (24- or 12-hour as Settings → Island → Time format says, by default as GNOME's clock; with 12 hours a smaller, dimmer AM or PM beside it, unless Settings → Island → Show AM/PM is off), exactly centred; with Settings → Island → Show the date, the day before it ("Fri 6", as large, 70% white, 6 px from it), day and time centred together and the island only as much wider as they need, beside the unseen dot and beside an activity too (music, a call, the timer), the island widening for it; not while a song's title stands in for the time; while the screen records,
   how long it has been recording in its place. A call keeps the clock (its length is on the open
   island). With Settings → Island → Clock in the island off (#62), the closed island (and its copies) keeps
@@ -477,18 +516,18 @@ with the wheel or touchpad and never show a scrollbar.
   of its own, and hides it again once it is back in the centre. A clock moved anywhere else (an extension
   that remakes the whole bar) stays hidden, as before.
 - One island, the activities on each side of the clock, as wide as they need and no wider. Left: the first activity that applies, in the order
-  screen recording → a call → music (a song playing or paused, until its player closes; a browser's
+  screen recording → a call → on GNOME, the task Super Productivity is timing → music (a song playing or paused, until its player closes; a browser's
   video or voice note until it is over, at its end or paused a minute; none with the Music page left out) → the timer (a session or break under way); with none, a white dot while
-  notifications are unseen; a call's green phone is followed by its length ("4:12", green, the timer's type)
+  notifications are unseen, else the tasks left (below); a call's green phone is followed by its length ("4:12", green, the timer's type)
   when the right holds something else. Right, a warning or the bot alone, else all that apply, in this order:
   1. a warning (Isle's service stopped; a click offers to restart it);
   2. the bot, 18 px, in the look chosen, blinking and glancing every few seconds (the assistant works
      on a request or a command runs with the island closed; a click shows it);
   3. a red crossed-out microphone while a call is muted;
   4. the second and the third activity's signs, 6 px apart: the timer's ring (running down with the phase),
-     the song's cover, or a call's green phone; the song's music bars before the timer's ring when the
+     the song's cover, a call's green phone, or the timed task's mark and time; the song's music bars before the timer's ring when the
      music leads and the timer is the only other;
-  5. with no other activity, what goes with the first: the song's music bars; the timer's time left
+  5. with no other activity, what goes with the first: the song's music bars (or the tasks left, with their count on); the timer's time left
      ("17:32", to the second, in the timer's colour, 13.5 px bold, 14 on Large); a call's length.
 
   Tidy to the pixel: the cover, the timer's ring and the music bars are one width (18 px; 20 on Large), the ring's line 2.5 px, the bars 4 px shorter, the phone 16 px and the bell 14, all on the time's centre line, each as odd or even as
@@ -540,7 +579,7 @@ tall, 3 px from the band's top and bottom, the open one's name on the clock's li
 the status together need more than 600, the island grows to fit them, by the same amount on both
 sides so it stays centred. The Call tab, its phone in green, only shows during a call, and the
 Devices tab only while a Bluetooth device is connected. The Call tab always comes first; the others are
-in Isle's order (Home, Music, Notifications, Timer, Reminders, Shelf, Calendar, Apps, Devices, Usage, System) unless
+in Isle's order (Home, Music, Notifications, Timer, Reminders, Agents, Shelf, Calendar, Apps, Devices, Usage, System) unless
 Settings → Pages → Tabs moves them: its arrows move a tab left or right, at once, the open page staying
 open, and Reset Order puts Isle's order back. Ctrl+1–9 and Ctrl+Tab follow the order shown. Scrolling or swiping over the header changes
 the page (see §3).
@@ -589,7 +628,7 @@ is quiet, the same in every card: the page's icon over one dim line.
   Calendar page.
 - **Reminders**: as many open ones as fit, up to three, each on up to two lines with its ring (ticking one works in
   place, a second tap within 0.9 s undoes it), "+N more", or "All done"; the count of open ones in orange by the
-  caption.
+  caption. With more than one list, each has its list's dot. Which ones: as on the Reminders page.
 - **Notifications**: the count of unseen on a red pill, the latest two as they fit (app icon, who, up to two lines of
   what), what they
   say hidden while the screen is shared as on the page; "No notifications". Home showing them does not count as
@@ -622,7 +661,7 @@ the alert hides its preview and action. Ctrl+V in the assistant also attaches a 
 
 Settings → Island → Split pills (off by default; Pill only) keeps the first activity, its companion and the clock
 together (the cover, clock and bars). A second and a third activity (a call, the music, the timer, in that order
-after a recording) each get a round capsule of their own, as wide as the pill is tall, 4 px apart, their sign in the
+after a recording; not a timed task, whose time stays in the island) each get a round capsule of their own, as wide as the pill is tall, 4 px apart, their sign in the
 middle (a cover there is the ring's size); music alone stays one pill. The capsules part once the island rests, joined
 at first as a drop pinching in two (320 ms); while it moves, and for the open island, the small tab and alerts, it
 keeps a single outline. Windows does the same.
@@ -994,6 +1033,88 @@ up. Closing the island in that moment keeps it done. Empty: "No Reminders",
 or "All Done" once today's are ticked off. Done ones are cleared at
 midnight.
 
+*Tasks from the accounts* (GNOME; `online-tasks`, off until turned on) join them: the task lists of GNOME's Online
+Accounts (Google, Nextcloud, Microsoft and any other that keeps tasks), through Evolution Data Server, which signs in
+and syncs; Isle never sees a password or a token. A page with none turned on offers them once, in a line under the
+reminders ("Not now", "Show tasks"), knowing the lists' names only: no list is opened before the answer. Turned on,
+the lists that can be changed show, but for calendars and lists on this computer that hold no task; Settings → Pages
+→ Reminders has a switch for each, the calendars that may hold tasks shown and put away with a button. Events stay on the Calendar page, tasks here.
+
+- *Layout* (`tasks-layout`, `auto`): one account is one list, with a filter in the header when it has several; with
+  more (this computer's reminders count as one while there are any) the lists stand on the left, 176 px, each a
+  dot in its colour, its name and how many are left, and the tasks on the right. Cards (a chip a list, a card a task)
+  only when picked. It is chosen as the page opens and holds until it closes, so nothing moves under the pointer.
+- *Which show* (`tasks-show`, `today`): those overdue or due today, and this computer's reminders, which have no day;
+  or all. Soonest due first. A list looked into shows all it has left, and the figure beside a list
+  is always that. The page, Home and the closed island's count
+  follow the same setting.
+- A row ends with its list's dot and when it is due (Yesterday, in red once late, Today or its time, Tomorrow, the weekday within
+  a week, else the date). A colour too dark for black is lightened, and is never the only sign of a list.
+- A task that repeats shows with a faint ring: only its own app completes one, as it makes the next. A list that is
+  read only, offline or signed out keeps its tasks on show, their rings faint.
+- *Another order*: the lists are put in another by holding one and moving it, in the column, among the cards' chips or in
+  the list picker; the others make way, and near an edge it scrolls on. Ctrl with an arrow does it from the keyboard.
+  The order (`task-list-order`) is Isle's own, the same on the page, in the picker and for the closed island's dots:
+  Super Productivity has no way to be told one. A list not placed yet comes after those that are.
+- *Another day*: clicking when a task is due (without a day, a calendar shown on hover) opens the day picker over the
+  page: Today, Tomorrow, Next week, No date, and a month beside them. A time it had is kept. Not for a task that
+  repeats, a list that can't be changed, nor this computer's reminders, which have no day.
+- At most 100 are drawn, the soonest, then "+N more"; the figures count them all.
+- Delete takes a second press of × within 6 s, as the task goes from the account too.
+- A new one goes to the list looked into, else to the one chosen in Settings (`task-list-default`: this computer, a list
+  that is on, or Super Productivity's Inbox), else, or while that one is out of reach, to this computer's while it has
+  any, else to the first list that takes it; a chip at the end of the field says which, with a second one for its day, Today among today's.
+  Clicking them picks another list or project, or another day, for the new ones until the page closes; Settings stays as it is. One that
+  doesn't show where it was added is told of under the list ("Added to Thesis · Tomorrow"). A title holds 500 characters there.
+- Nothing is queued: a change the server can't take now is undone and says why under the list for 6 s, a new one's
+  words back in the field. One without an answer in 20 s "may still go through", and is not offered again. A list out of
+  reach or signed out is named there, with Retry, and is tried again by itself as its account changes; one whose
+  account was removed can be taken out in Settings. Home says why a tick there was refused, in the "+N more" line.
+- Two lists of one name ("My Tasks" of two Google accounts) show whose each is: "My Tasks · ana".
+
+*Super Productivity* (GNOME; `super-productivity`, off until turned on) joins them the same way, with a switch of its
+own: each of its projects is a list in the project's colour, and tasks in none are in "No project", which takes no new
+ones. With more than one project they stand beside the tasks. Isle asks its local REST API on this computer, with the
+access token pasted in Settings, which is kept in the keyring.
+
+- *Its timer*: ▶, always on a row or a card, starts timing the task, which makes it Super Productivity's current one, in place of any other; the one being timed keeps ■ and its
+  time on show ("12:36 / 1:00:00" with an estimate), whatever day it is due, and its row or card is filled with its
+  project's colour, at 32%. One timed on another of its devices is
+  left alone: Isle says to stop it there first.
+- *On the closed island* (`tasks-timer`) it is an activity as the others, after a recording and a call and before the
+  music and the timer. Its mark is a dot in the project's colour, or with an estimate a ring filling toward it and full
+  past it. The clock is in the middle, both sides as wide, and what is on them as near to that as it can be:
+  - *Title and time* (`title`): the title on the left; on the right the mark and the time, then the next two
+    activities' signs. The title is cut short to the width of the right side, so it has more room the more is there, but
+    never to less than 64 px.
+  - *Time only* (`time`, the default): the mark on the left, after the song's cover if there is one (not with Split pills, where the
+    cover has its capsule); on the right the time, then the timer's ring. As a task starts being timed, or another takes
+    its place, it shows as Title and time for 4 s, counted from when the closed island is seen.
+  - *Off* (`off`): not there.
+  After a recording or a call, its mark and its time are on the right, without the title. Without isled it goes.
+- A task with subtasks is not deleted from Isle, as they would go with it.
+- *When it is asked*, as it tells of nothing by itself: every 5 s while the Reminders page is open; every 15 s, only for
+  what is being timed, while something is and the closed island shows it; as Home opens; as its app opens, closes or its window is left or come back to;
+  as something in the keyring changes; and after a change made here. At rest, never. While it starts, five more times in the first minute.
+- Closed, or its API off, its lists stay as they were, their rings faint, and the page says so. Without a token, or with
+  one it no longer takes, the page says to paste it in Settings; with the keyring locked, to unlock it. Isle never has the
+  system ask for that, or for a new keyring. One or two answers missed in a row change nothing on show.
+
+**Agents** (GNOME; there only while an agent has a session open, with Live sessions on). Left (216 px, only with two sessions or more), the
+most pressing first, two lines each: its mark (as on the closed island), its title or its project's folder, and the agent's logo; under
+it what it is at: "Running cargo · 3 of 7", in amber what it asks ("Wants to run rm": the program alone; "Asks: ‹question›"), the start of what it said
+last, "Its limit resets 16:20", or "Waiting for you". Five fit; more scroll. Right, the one picked, at first the first: the agent's logo, its title, the
+project, account and model, and for how long it has been in its state; its last steps, each with a mark and how long it
+took or has been taking ("Running cargo", "Editing store.rs": a program's or a file's name alone, never the command
+or what a file holds); a line for each subagent; what it is at when no step says it ("Thinking", "Waiting for you", why it stopped).
+Once done, what it said last (400 characters at most, without code blocks, headings and tables) and "2 steps · 40s" (nothing past 11 steps: the first are not kept). Stopped by its
+plan's limit, when that resets, if a limit of its plan is spent (99%) and its time is known. In the foot, with Numbers on the page on (Settings), its tasks ("3 of 7", green) and its plan's
+fullest limits, three together, each a name, a number and a thin bar; near its end a limit is amber, then red (the Usage page's marks), and the fullest then says when it resets.
+A command that waits for a permission is answered right there: what it is, all of it, what Always would keep, **Deny**, **Always** and **Allow**, in the place of the
+steps and of the field to write in (which stays while something is written in it). An edit, a plan or a question has **Review** or **Answer** (white), or a press on what it asks, which brings back its card.
+**Open terminal** brings its window forward (of several of one terminal, the one that names the project, else the last used), there only with one known; in its maker's app, **Open Claude** or **Open Codex** opens that very session.
+The times run while the page is on screen, and nothing polls.
+
 **Calendar** (title "Calendar"), as a calendar widget. Left: the
 month in red capitals with the year (click: back to today) and ‹ › to move
 between months; the week's day letters (from the locale's first weekday,
@@ -1120,8 +1241,9 @@ says how more than one plan shows; one plan always shows as the first:
 - **All, side by side**: a column per plan, all as wide, its logo, name and plan, then its limits below.
 
 With every plan on the page a limit is 12 px type over its bar. When it resets shows (the time alone,
-"2h 15m") only with room: with two plans, or on a Large island; under the bar in a row, before the share
-in a column. A plan's bars keep its colour and turn red from the second warning's share, as its number does.
+"2h 15m" or "Sat 09:30") where there is room: before the share, with two limits to a row or three columns at most; under
+the bar in a row with two plans or on a Large island. Settings → AI Usage → When a limit resets: the time left (default), the time
+of day (with its day past 20 hours), or both, which one plan alone has room for. A plan's bars keep its colour and turn red from the second warning's share, as its number does.
 Nothing scrolls, and scrolling over the page does nothing.
 
 **System** (only with its switch on, in Settings → Pages): four cards side by side, as wide as each other, one each
@@ -1254,32 +1376,72 @@ computer slept through is dropped once the event has started (the one at the
 start a minute after it). Between alarms the wait sleeps (naps of at most 30
 seconds, so a computer waking from sleep is caught); nothing polls.
 
-**AI agents.** Claude Code and Codex are connected as soon as Isle finds
-them (installed later too), once announced by an alert; Settings → AI Usage
-→ AI Agents turns each off. Connecting adds Isle's hooks to the agent's own
+**AI agents.** Claude Code, Codex and OpenCode 1 (GNOME) are connected as soon as Isle finds
+them (installed later too), once announced by an alert; Settings → AI Agents
+turns each off. Connecting adds Isle's hooks to the agent's own
 settings: `PermissionRequest` (timeout 600 s), `Notification` and `Stop` in
 Claude Code's `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`, as
-isled's service sees it); `PermissionRequest` and `Stop` in Codex's
-`~/.codex/hooks.json` (an older Codex: `notify` in its `config.toml`). The
+isled's service sees it), and in each `~/.claude-<name>` Claude Code was
+run with, a file they share only once; `PermissionRequest` and `Stop` in Codex's
+`~/.codex/hooks.json` (an older Codex: `notify` in its `config.toml`); for OpenCode, a plugin of Isle's own,
+`~/.config/opencode/plugins/isle.js`, with the same alerts, cards, questions and sessions and no Always. The
 user's own hooks, keys, comments and order are kept; turning the switch
 off, or uninstalling, takes out Isle's entries only. Codex permission cards, under Codex's switch (on by default,
 #151): off, what Codex asks goes straight back to it, one waiting too, and it asks or approves by itself; its alert
-when it is done stays. When the hooks can't
+when it is done stays. **Live sessions** (on by default) adds quiet hooks for each step to the agents already connected, only those the
+agent's version knows; Codex runs none of them until looked over in `/hooks`, which an alert says once. Off, they are
+taken out and every session is forgotten. When the hooks can't
 be added (the agent's settings file has a mistake, or can't be written),
 the switch stays as it was set: its row in Settings and one alert say why,
 and Isle connects by itself once the file changes.
 
-A permission comes as an alert that stays until answered: the bot (46 px)
-with an amber "!" badge, "‹project› needs permission", the agent's name,
-the command or file in a code line, and Deny, Allow and (Claude Code)
-Always, the last a white pill. Pressed, the badge turns into a green tick
+A question, a plan or a permission has a card (GNOME; 480 px, 540 px with something to read) in the alert's place, its light
+round it: the agent's logo, the session's title, its project and account, and on the right
+"1 of 2", "Edits will still ask" or "+2 −1"; under them "Has a plan", "Wants to edit store.rs" or "Wants to write store.rs". Nothing on it takes a press in its first half second, and what does not fit scrolls (300 px).
+A question ("Pick any" when it takes several answers): its text, a numbered row for each choice (click, or its digit), what the choice looks like beside them when the
+agent gives a preview, a field for other words, and **Next** or **Send**; one question with one answer and no preview is sent by the
+press itself. A plan: its text, headings and lists told apart, **Ask for changes** (a field, then **Send**) and **Approve**. An
+edit: its path (from the project's folder), its lines numbered, those that go red with −, those that come green with +, then **Deny**, **Always** and **Allow**. Under it what Always would keep: for one command or how it starts, in words ("Always allows commands that start with `rm`, in this project"), else as the agent words it ("Always keeps: ‹rule›"), as it must never sound like less. Approve, Always
+and Allow are off until the end has been on screen ("Read to the end to approve"). On the left, **In terminal** (**In Claude**, **In Codex** for one in its app) goes there, or **Later**
+puts the card away; what it asks then still waits, in the terminal and on the Agents page, with what was picked and typed kept, and the
+first answer counts. With Do Not Disturb, or the agent's window in front, no card comes. Codex (and Grok) waits for the island before it asks in its
+terminal: its card always has **In terminal**, and put away in any way, or with no card, what it asks goes there at once. Codex's own server takes the answer to a question still: the Agents page can bring it back while its terminal asks; not taken, an alert says
+so ("Codex did not take your answer") and it can be answered again from there, with what was picked and typed kept. Opening the island only
+puts it behind, and **Answer** on the Agents page brings it back.
+Pressed beside its buttons, a plan's or a permission's card takes the keyboard: then **A** allows or approves, **D** denies and Esc is Later, each shown on its button only meanwhile, never while a field is written in; Always has no letter.
+Tab and the arrows go round the card's buttons; what is typed scrolls past 110 px; and while the card has the keyboard, every other alert waits
+behind it (volume and the like are let pass), so that no key meant for it answers another or reaches a window. Several questions come in the order they were asked, none over another, and one's answer lets go of no other. Settings → AI Agents → Questions and plans (on by default) turns
+questions and plans off.
+
+A form a connector (an MCP server) has Claude Code show has a card too: the connector's name on the right, what it asks, then its
+fields one after another, "1 of 3": choices, yes or no, words or a number, with what it takes said under it ("A whole number, 1 to 30",
+"optional"). **Decline** on the left, **Back** past the first, **Next** or **Send** off until the answer fits; one choice alone that must
+be made is sent by the press itself. Claude shows its own dialog only once the card lets go. A form with a rule Isle does not check, or a page to open, never
+comes to the island.
+
+What Claude Desktop asks by itself, to use its browser or the computer, comes 1.5 s later as an alert: "Claude wants to click in the browser",
+the session's title and **Open Claude**, where it is answered; it goes once it is. None with Do Not Disturb, its window in front, or a notification
+of the app's own about it. Beside a session of the app, the Agents page has **New**, **Last** and, when another session of that account waits,
+**Waiting**: what the app's own launcher offers, and none of them without it. Sessions open before Isle are on the page too.
+
+The card of a command, or of an edit that can't be shown whole, has the bot (46 px)
+with an amber "!" badge, "‹project› needs permission", the session's title and the agent's name,
+the whole command or file in a box, what Always would keep, and **Deny**, **Later**, **Always** (Claude Code and OpenCode) and
+**Allow**, the last a white pill. Answered, the badge turns into a green tick
 and the bot hops ("Allowed", "Always allowed here"), or a red cross and a
-shake ("Denied"), and the alert goes 0.85 s later. Hovering it never opens
-the island. Put away unanswered, with the agent's window in front (then or
-later), during Do Not Disturb, or with the island hidden, the agent asks in
-its own terminal instead; answered there first, the alert goes. A finished
+shake ("Denied"), and the card goes 0.85 s later. Hovering it never opens
+the island. Put away, with the agent's window in front (then or
+later), during Do Not Disturb, or with the island hidden, it waits in the agent's
+own terminal and on the Agents page; answered there first, it goes. A finished
 agent's alert has the bot with a green tick, the first sentence of what it
-said, and Open terminal.
+said, and Open terminal, Open Claude or Open Codex (with a way there known), Reply (with the field below) and OK.
+
+**Writing to an agent.** Settings → AI Agents → Write to them (on by default, with Live sessions). Under the session on the Agents page, a field,
+"Message Claude Code"; the page is 40 px taller for it. A click or Reply gives it the keyboard, Enter sends and Esc leaves it. What is
+being written belongs to its session: another picked, or one that needs the user, never gets it, and it goes with its session: one that ends while its field has the keyboard stays ("This session is over") until
+the field is left. A session at rest stays on the page, to be written to, while its agent is open. For 6 s
+beside it: "Sent", "Sent, for when its turn ends", "It reads it once you write in its terminal", or why it was not taken, with the
+words kept. At most 4000 characters.
 
 ### Voice assistant
 

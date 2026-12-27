@@ -4,19 +4,45 @@
 use std::path::{Path, PathBuf};
 
 use super::json_hooks::{self, Spec};
+use super::version::{self, Version};
+use crate::assistant::Provider;
 
 /// The hook events Isle listens to, and what marks a hook as Isle's whichever isled it runs (isle-core's, the
 /// same on Windows); a permission waits for the user's answer up to ten minutes.
 pub const SPEC: Spec = isle_core::agents::hooks::CLAUDE;
+/// The first Claude Code that knows every step of a session Isle listens to.
+const LIVE_SINCE: Version = (2, 1, 335);
+
+const LIVE: Spec = isle_core::agents::hooks::CLAUDE_LIVE;
+
+/// The version of Claude Code installed, if it says.
+pub fn version() -> Option<Version> {
+    version::of(Provider::Claude)
+}
+
+/// The hooks to put in the settings file at `path`, for the version `found`: with each step of the sessions if `live`, unless this Claude Code
+/// may not know them all (one it does not know stops it at its start with a warning).
+pub fn spec(live: bool, found: Option<Version>, path: &Path) -> &'static Spec {
+    if live && json_hooks::knows(found, LIVE_SINCE, path, &LIVE) {
+        &LIVE
+    } else {
+        &SPEC
+    }
+}
 
 /// Whether Isle's hooks are in the settings file.
 pub fn hooked(path: &Path) -> bool {
     json_hooks::hooked(path, &SPEC)
 }
 
-/// Adds Isle's hooks beside the user's own, keeping a backup of the file.
-pub fn install(path: &Path, command: &str) -> anyhow::Result<()> {
-    json_hooks::install(path, command, &SPEC)
+/// Whether the settings file has the hooks for each step of its sessions too.
+pub fn follows(path: &Path) -> bool {
+    json_hooks::hooked(path, &LIVE)
+}
+
+/// Adds Isle's hooks beside the user's own, keeping a backup of the file; whether that changed it.
+pub fn install(path: &Path, command: &str, spec: &Spec) -> anyhow::Result<bool> {
+    json_hooks::install(path, command, spec)
 }
 
 /// Takes Isle's hooks out again; false if none were there.
@@ -26,13 +52,41 @@ pub fn remove(path: &Path) -> anyhow::Result<bool> {
 
 /// `$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`.
 pub fn settings_path() -> PathBuf {
-    std::env::var_os("CLAUDE_CONFIG_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map_or_else(
-            || dirs::home_dir().unwrap_or_default().join(".claude"),
-            PathBuf::from,
-        )
-        .join("settings.json")
+    crate::accounts::Account::usual().settings()
+}
+
+/// The settings of the user's other accounts, a file they share once and not when it is the usual one's.
+pub fn other_settings() -> Vec<PathBuf> {
+    let files = crate::accounts::folders();
+    distinct(
+        files
+            .iter()
+            .map(crate::accounts::Account::settings)
+            .collect(),
+    )
+}
+
+/// Where Isle's hooks may be, other than the usual one's: in any folder an account had, though it is one no longer.
+pub fn any_settings() -> Vec<PathBuf> {
+    let settings = |dir: PathBuf| dir.join("settings.json");
+    let mut files = other_settings();
+    files.extend(crate::accounts::any_folders().into_iter().map(settings));
+    files.sort();
+    files.dedup();
+    files
+}
+
+/// `files` without the first and those that are the same file as an earlier one.
+fn distinct(files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let mut seen = Vec::new();
+    let kept = files.into_iter().filter(|path| {
+        let real = real(path);
+        let new = !seen.contains(&real);
+        seen.push(real);
+        new
+    });
+    kept.skip(1).collect()
 }
 
 /// The command each hook runs for `ai` ("claude", "codex"): `isled` quoted for the shell it runs in.
@@ -92,7 +146,7 @@ mod tests {
 "#;
         fs::write(&path, before).unwrap();
         assert!(!hooked(&path));
-        install(&path, COMMAND).unwrap();
+        install(&path, COMMAND, &SPEC).unwrap();
         assert!(hooked(&path));
         let text = fs::read_to_string(&path).unwrap();
         let settings: Value = serde_json::from_str(&text).unwrap();
@@ -124,7 +178,7 @@ mod tests {
         );
 
         // Twice is once.
-        install(&path, COMMAND).unwrap();
+        install(&path, COMMAND, &SPEC).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
 
         // Off again: the file is as it was.
@@ -142,7 +196,7 @@ mod tests {
         let isled = dir.join("my bin/isled");
         fs::create_dir_all(isled.parent().unwrap()).unwrap();
         fs::write(&isled, "").unwrap();
-        install(&path, &command(&isled.to_string_lossy(), "claude")).unwrap();
+        install(&path, &command(&isled.to_string_lossy(), "claude"), &SPEC).unwrap();
         assert!(hooked(&path));
         fs::remove_file(&isled).unwrap();
         assert!(!hooked(&path));
@@ -157,11 +211,12 @@ mod tests {
         let dir = scratch("claude-bad");
         let path = dir.join("settings.json");
         fs::write(&path, "{\"model\": ").unwrap();
-        let err = install(&path, COMMAND).unwrap_err();
+        let err = install(&path, COMMAND, &SPEC).unwrap_err();
         assert!(err.to_string().contains("not valid JSON"), "{err}");
-        assert!(remove(&path).is_err());
+        // Nothing of Isle's to take out of it.
+        assert!(!remove(&path).unwrap());
         fs::write(&path, r#"{"hooks": []}"#).unwrap();
-        assert!(install(&path, COMMAND).is_err());
+        assert!(install(&path, COMMAND, &SPEC).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"hooks": []}"#);
         assert!(!file::sibling(&path, ".isle-backup").exists());
         fs::remove_dir_all(dir).unwrap();
@@ -206,6 +261,25 @@ mod tests {
         let mut settings = json!({"hooks": {"Stop": []}});
         assert!(!remove_hooks(&mut settings, &SPEC));
         assert_eq!(settings, json!({"hooks": {"Stop": []}}));
+    }
+
+    #[test]
+    fn settings_two_accounts_share_are_written_once() {
+        let dir = scratch("claude-shared");
+        let path = |name: &str| dir.join(name).join("settings.json");
+        for name in ["usual", "linked", "own", "none"] {
+            fs::create_dir_all(dir.join(name)).unwrap();
+        }
+        fs::write(path("usual"), "{}").unwrap();
+        fs::write(path("own"), "{}").unwrap();
+        std::os::unix::fs::symlink(path("usual"), path("linked")).unwrap();
+        let files = ["usual", "linked", "own", "none"].map(path).to_vec();
+        assert_eq!(distinct(files), [path("own"), path("none")]);
+        // Through a link, the shared file changes and the link stays.
+        assert!(install(&path("linked"), COMMAND, &SPEC).unwrap());
+        assert!(hooked(&path("usual")));
+        assert!(path("linked").symlink_metadata().unwrap().is_symlink());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

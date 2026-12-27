@@ -4,7 +4,8 @@ Every setting of Isle, page by page, with what it is when Isle is first installe
 
 - [Opening Settings](#opening-settings)
 - GNOME: [Island](#island) · [Bar and Dock](#bar-and-dock) · [Pages](#pages) · [Alerts](#alerts) ·
-  [Assistant](#assistant) · [AI Usage](#ai-usage) · [About](#about)
+  [Assistant](#assistant) · [AI Agents](#ai-agents) ·
+  [AI Usage](#ai-usage) · [About](#about)
 - [How some of it works](#how-some-of-it-works): [Home](#how-home-is-laid-out),
   [full screen](#full-screen-and-sharing), [events and accounts](#calendar-events-and-accounts),
   [the lyrics' pin](#keeping-the-lyrics-open)
@@ -147,6 +148,7 @@ island keeps at least one page.
 | Notifications | The list to look back at. Alerts show either way | On |
 | Timer | Focus sessions and breaks | On |
 | Reminders | Your to-do list | On |
+| Agents | What your coding agents are doing; the same switch as **Live sessions** under AI Agents. Its tab shows while one is open | On |
 | Shelf | Clipboard history, the files tray, and sharing with a phone | On |
 | Calendar | The month, its events and world clocks | On |
 | Apps | Time spent in each app, kept on this computer for 30 days. Nothing is timed while it is off | Off |
@@ -181,6 +183,26 @@ on the Shelf's row to give it to the clipboard history instead.
 
 The last two need [cava](https://github.com/karlstav/cava) from your distribution's packages. Isle runs it only while
 what it moves is on screen. It listens on this computer and sends nothing.
+
+### Reminders
+
+On GNOME, the tasks of the accounts in GNOME's Settings → Online Accounts (Google, Nextcloud and others) can show beside
+your reminders. So can the projects of [Super Productivity](https://super-productivity.com), with its timer.
+
+| Setting | What it does | Default |
+|---|---|---|
+| Tasks from your accounts | Shows the lists that can be changed; until it is on, Isle opens none | Off |
+| Super Productivity | Its projects and tasks, with its timer | Off |
+| Access token | Kept in your keyring; × removes it, to put in another. In Super Productivity, open Settings → General, scroll down to Misc Settings, turn on the local REST API and copy its access token | None |
+| Task lists | A switch for each list. Calendars that may hold tasks too are behind Show, and Hide puts them away | The lists Isle found |
+| New reminders go to | This computer, one of the lists that are on, or Super Productivity's Inbox; a list you are looking into goes first. Automatic, or while that list is out of reach: this computer while it has reminders, else the first list that takes one | Automatic |
+| Layout | Automatic is one list for one account, and lists beside the tasks for more, or for several projects of Super Productivity; or One list, Lists and tasks, Cards | Automatic |
+| Tasks to show | Today (with what is overdue, and reminders without a day) or All; on the page, Home and the count | Today |
+| Timer when closed | The task Super Productivity is timing, beside the closed island's clock: Time only, the title just for a moment as it starts; Title and time; or Off | Time only |
+| Count when closed | How many are left, on both sides of the closed island's clock, while nothing else shows there; or beside a song's cover, in place of its bars | Off |
+
+On the Reminders page itself: hold a list and move it to put the lists in another order, and click the two chips beside
+"New reminder" to pick where the next ones go and for which day.
 
 ### Timer
 
@@ -258,16 +280,6 @@ These wait during Do Not Disturb, except the volume, the brightness and a low ba
 | Calls in the island | The call's length, mute and a way back to it | On |
 | Live preview | The call's window, live in the open island | On |
 
-### AI Agents
-
-Shown only for the agents found on this computer. See [AI agents](ai-usage.md#ai-agents).
-
-| Setting | What it does | Default |
-|---|---|---|
-| Claude Code | Allow, deny or always allow from the island, and an alert when it is done | On |
-| Codex | Allow or deny from the island, and an alert when it is done | On |
-| Codex permission cards | Off, what Codex asks goes straight back to it, so it asks or approves by itself. Its alert when it is done stays | On |
-
 ## Assistant
 
 [Voice assistant](assistant.md) says how it works and how to set it up.
@@ -288,6 +300,25 @@ Shown only for the agents found on this computer. See [AI agents](ai-usage.md#ai
 | Colour | One of 11, each object's own colours (Natural), or one of your own | Cloud |
 | Glow | The light along the island's edge: Match, Classic or Custom | Match |
 
+## AI Agents
+
+Only the agents found on this computer are listed. See [AI agents](ai-usage.md#ai-agents). On Windows these are in Alerts.
+
+| Setting | What it does | Default |
+|---|---|---|
+| Claude Code, Codex, OpenCode | Answer it from the island and see what it does. Off, Isle takes its hooks out | On |
+| Accounts | With several of Claude Code's: off, nothing of that account shows, its plan's usage neither, and it asks in its terminal alone | On |
+| Codex permission cards | Off, what Codex asks goes straight back to it, so it asks or approves by itself. Its alert when it is done stays | On |
+| Questions and plans | Answer the agents' questions and approve Claude Code's plans from the island; Codex's with Live sessions on | On |
+| When one waits for you | An alert, for what you answer in its terminal | On |
+| When one is done | An alert, with how its last message begins | On |
+| Live sessions | What each session is doing, on an Agents page and the closed island | On |
+| Numbers on the page | A session's tasks, and how much of its plan's limits is used | On |
+| Write to them | A field on the Agents page to write to each session, and Reply when one is done | On |
+| Sessions (Closed island) | Barely there: the agent's logo, which breathes while it works and has a sign once it needs you or is over. A ring with their state: blue at work (it fills with the tasks), amber when one needs you, green when done, red on an error. Or a dot each, a mark each, how many, or nothing | Barely there |
+| Ring | With a dot, a mark or how many: round the agent's logo, the plan used, the tasks done, or no ring. The first two styles show the plan only near its end | Plan used |
+| Plan in the ring | With several accounts: the session's own, one account's, or a ring for each | The session's own |
+
 ## AI Usage
 
 [AI usage](ai-usage.md) says where the numbers come from.
@@ -298,6 +329,7 @@ Shown only for the agents found on this computer. See [AI agents](ai-usage.md#ai
 | Claude, ChatGPT, Grok, OpenCode, Qwen Code | One switch each, for those found on this computer | On |
 | Antigravity | Read with its own app when the Usage page opens | Off |
 | Show (Layout) | With several plans: one at a time, all in rows, or all side by side | One at a time |
+| When a limit resets | The time left, the time of day, or both; where there is little room, the time left alone (GNOME) | Time left |
 | Order | Which plan comes first | Isle's own |
 | Warn at | Share of a limit, 50 to 99% | 80% |
 | Warn again at | Share of a limit, 50 to 100% | 95% |

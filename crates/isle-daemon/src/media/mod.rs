@@ -10,8 +10,8 @@ mod netease;
 use log::warn;
 use serde::Serialize;
 use tokio::sync::mpsc;
+use zbus::OwnedObjectPath;
 use zbus::names::OwnedUniqueName;
-use zbus::zvariant::OwnedObjectPath;
 use zbus::{fdo, interface};
 
 pub use self::lyrics::Lyrics;
@@ -240,7 +240,7 @@ impl MediaService {
     fn raise(&self) -> fdo::Result<()> {
         self.send("Raise", |player, _| async move {
             let app = mpris::AppProxy::builder(player.inner().connection())
-                .destination(player.inner().destination().to_owned())?
+                .destination(player.inner().destination().to_owned())
                 .cache_properties(zbus::proxy::CacheProperties::No)
                 .build()
                 .await?;

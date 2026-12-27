@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use zbus::fdo::PropertiesProxy;
 use zbus::names::InterfaceName;
 use zbus::proxy::CacheProperties;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 use zbus::{Connection, proxy};
+use zbus::{OwnedObjectPath, OwnedVariant};
 
 use super::{Network, SystemEvent, SystemService, publish, settled};
 use zbus::object_server::InterfaceRef;
@@ -20,8 +20,7 @@ const STATE_CONNECTED_SITE: u32 = 60;
 /// One active NetworkManager connection, read for its name.
 #[proxy(
     interface = "org.freedesktop.NetworkManager.Connection.Active",
-    default_service = "org.freedesktop.NetworkManager",
-    gen_blocking = false
+    default_service = "org.freedesktop.NetworkManager"
 )]
 trait ActiveConnection {
     /// The connection's name, e.g. the Wi-Fi network.
@@ -32,8 +31,8 @@ trait ActiveConnection {
 /// Publishes the network state, with an alert when it connects, drops or switches.
 pub async fn watch(system: Connection, iface: InterfaceRef<SystemService>) -> anyhow::Result<()> {
     let properties = PropertiesProxy::builder(&system)
-        .destination(DESTINATION)?
-        .path("/org/freedesktop/NetworkManager")?
+        .destination(DESTINATION)
+        .path("/org/freedesktop/NetworkManager")
         .cache_properties(CacheProperties::No)
         .build()
         .await?;
@@ -70,7 +69,7 @@ pub async fn watch(system: Connection, iface: InterfaceRef<SystemService>) -> an
 
 /// What NetworkManager is connected through, from one `GetAll` and the connection's name.
 async fn read(system: &Connection, properties: &PropertiesProxy<'_>) -> zbus::Result<Network> {
-    let all: HashMap<String, OwnedValue> = properties
+    let all: HashMap<String, OwnedVariant> = properties
         .get_all(InterfaceName::from_static_str_unchecked(INTERFACE))
         .await?;
     let state = all.get("State").and_then(|v| u32::try_from(v).ok());
@@ -98,7 +97,7 @@ async fn read(system: &Connection, properties: &PropertiesProxy<'_>) -> zbus::Re
         });
     };
     let name = match ActiveConnectionProxy::builder(system)
-        .path(path)?
+        .path(path)
         .cache_properties(CacheProperties::No)
         .build()
         .await

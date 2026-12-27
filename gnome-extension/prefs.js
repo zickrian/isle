@@ -16,6 +16,7 @@ import {Bot, COLORS, NATURAL, SHAPES, paletteFor} from './src/bot.js';
 import {paintRim} from './src/glow.js';
 import {CARD_PAGES} from './src/homeRules.js';
 import {PROVIDER_ORDER, moveAmong, movePage, pageOrder, storedOrder} from './src/pageOrder.js';
+import {readable} from './src/taskRules.js';
 import {listenForSuperV} from './src/shortcutRecorder.js';
 import * as WorldClocks from './src/worldClocks.js';
 
@@ -24,19 +25,22 @@ const DAEMON_PATH = '/io/github/zickrian/isle/Daemon';
 const POMODORO_INTERFACE = 'io.github.zickrian.isle.Pomodoro1';
 const CLIPBOARD_INTERFACE = 'io.github.zickrian.isle.Clipboard1';
 const AGENTS_INTERFACE = 'io.github.zickrian.isle.Agents1';
+const TASKS_INTERFACE = 'io.github.zickrian.isle.Tasks1';
 const ASSISTANT_INTERFACE = 'io.github.zickrian.isle.Assistant1';
 
 // Runs in a process of its own when Settings opens, never inside GNOME Shell.
 export default class IslePreferences extends ExtensionPreferences {
-    // Island, Pages, Alerts, Assistant, AI Usage and About, in that order.
+    // Island, Bar and Dock, Pages, Alerts, Assistant, AI Agents, AI Usage and About, in that order.
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
-        window.set_default_size(560, 680);
+        // Wide enough for every page's name in the switcher.
+        window.set_default_size(680, 680);
         window.add(this._islandPage(settings, window));
         window.add(this._barPage(settings, window));
         window.add(this._pagesPage(settings, window));
         window.add(this._alertsPage(settings));
         window.add(this._voicePage(settings, window));
+        window.add(this._agentsPage(settings));
         window.add(this._usagePage(settings, window));
         window.add(this._aboutPage(settings, window));
         // A page asked for by the island (its Update button: About), once, also while open.
@@ -118,6 +122,99 @@ export default class IslePreferences extends ExtensionPreferences {
         return page;
     }
 
+    // The coding agents: which are connected, what they may ask and tell, where they show, and whose accounts.
+    _agentsPage(settings) {
+        const page = new Adw.PreferencesPage({title: 'AI Agents', name: 'agents', icon_name: 'utilities-terminal-symbolic'});
+        const found = agentsFound();
+        const connected = new Adw.PreferencesGroup({
+            title: 'Agents',
+            description: found.length
+                ? 'Answer your coding agents from the island when they ask, and see what they do. Off, Isle hears nothing of that agent.'
+                : 'Install Claude Code, Codex or OpenCode and it shows up here.',
+        });
+        page.add(connected);
+        if (!found.length)
+            return page;
+        for (const {provider, title, subtitle, hooked} of found) {
+            const key = `agent-alerts-${provider}`;
+            const row = switchRow(settings, key, title, subtitle);
+            // On, yet isled could not put the hook in (the AI's settings file had a mistake, say): the switch
+            // stays as the user set it, and the row says why nothing comes.
+            if (settings.get_boolean(key) && !hooked)
+                row.subtitle = `Not connected: Isle could not add itself to ${title}’s settings. It connects once they are fixed`;
+            // Turned off or on here, it is tried again, and the island says how it went.
+            const changed = settings.connect(`changed::${key}`, () => (row.subtitle = subtitle));
+            row.connect('destroy', () => settings.disconnect(changed));
+            connected.add(row);
+        }
+        const has = name => found.some(({provider}) => provider === name);
+
+        // Only with several is there anything to choose.
+        const accounts = found.flatMap(({provider, title, accounts: names}) => names.map(name =>
+            ({id: name ? `${provider}:${name}` : provider, name, title: name ? `${title} · ${name}` : title,
+                folder: name ? `~/.${provider}-${name}` : `~/.${provider}`})));
+        if (accounts.length > 1) {
+            const group = new Adw.PreferencesGroup({
+                title: 'Accounts',
+                description: 'Off, nothing of that account shows, its plan’s usage neither, and it asks in its terminal alone.',
+            });
+            for (const {id, title, folder} of accounts)
+                group.add(listedRow(settings, 'agent-hidden-accounts', id, title, folder));
+            page.add(group);
+        }
+
+        const alerts = new Adw.PreferencesGroup({title: 'Questions and alerts'});
+        if (has('codex')) {
+            const cards = switchRow(settings, 'agent-asks-codex', 'Codex permission cards',
+                'Allow or deny from the island; off, Codex asks or approves by itself');
+            settings.bind('agent-alerts-codex', cards, 'visible', Gio.SettingsBindFlags.GET);
+            alerts.add(cards);
+        }
+        if (has('claude') || has('codex') || has('opencode')) {
+            alerts.add(switchRow(settings, 'agent-questions', 'Questions and plans',
+                'Answer what they ask, and approve Claude Code’s plans, from the island'));
+        }
+        alerts.add(switchRow(settings, 'agent-alert-waiting', 'When one waits for you', 'An alert, for what you answer in its terminal'));
+        alerts.add(switchRow(settings, 'agent-alert-done', 'When one is done', 'An alert, with how its last message begins'));
+        page.add(alerts);
+
+        const live = new Adw.PreferencesGroup({title: 'Live sessions'});
+        live.add(switchRow(settings, 'agent-sessions', 'Live sessions', 'What each session is doing, on an Agents page and the closed island'));
+        const numbers = switchRow(settings, 'agent-numbers', 'Numbers on the page', 'A session’s tasks, and how much of its plan’s limits is used');
+        live.add(numbers);
+        const messages = switchRow(settings, 'agent-messages', 'Write to them', 'A field on the page, and Reply when one is done');
+        live.add(messages);
+        page.add(live);
+
+        const closed = new Adw.PreferencesGroup({title: 'Closed island'});
+        const marks = choiceRow(settings, 'agent-marks', 'Sessions', 'How the closed island shows them',
+            [['quiet', 'Barely there'], ['state', 'A ring with their state'], ['dots', 'A dot each'], ['marks', 'A mark each'],
+                ['numbers', 'How many'], ['none', 'Nothing']]);
+        const ring = choiceRow(settings, 'agent-ring', 'Ring', 'What fills it, round the agent’s logo',
+            [['usage', 'Plan used'], ['tasks', 'Tasks done'], ['none', 'No ring']]);
+        const whose = choiceRow(settings, 'agent-ring-account', 'Plan in the ring', 'With several accounts', [
+            ['own', 'The session’s own'],
+            ...accounts.map(({id, name}) => [id, name || 'Usual account']),
+            ['all', 'A ring for each'],
+        ]);
+        for (const row of [marks, ring, whose])
+            closed.add(row);
+        page.add(closed);
+        // Only what has something to change now.
+        const sync = () => {
+            const on = settings.get_boolean('agent-sessions');
+            // The others have no ring to fill.
+            const shows = ['dots', 'marks', 'numbers'].includes(settings.get_string('agent-marks'));
+            numbers.visible = messages.visible = closed.visible = on;
+            ring.visible = shows;
+            whose.visible = shows && accounts.length > 1 && settings.get_string('agent-ring') === 'usage';
+        };
+        const changed = ['agent-sessions', 'agent-marks', 'agent-ring'].map(key => settings.connect(`changed::${key}`, sync));
+        page.connect('destroy', () => changed.forEach(id => settings.disconnect(id)));
+        sync();
+        return page;
+    }
+
     // AI plan usage: only the providers signed in on this computer are listed.
     _usagePage(settings, window) {
         const page = new Adw.PreferencesPage({title: 'AI Usage', icon_name: 'power-profile-performance-symbolic'});
@@ -147,6 +244,11 @@ export default class IslePreferences extends ExtensionPreferences {
             ['single', 'One at a time'],
             ['rows', 'All, in rows'],
             ['columns', 'All, side by side'],
+        ])));
+        layout.add(follow(choiceRow(settings, 'usage-resets', 'When a limit resets', 'On the Usage and Agents pages', [
+            ['left', 'Time left'],
+            ['time', 'Time of day'],
+            ['both', 'Both'],
         ])));
         page.add(layout);
         // With one plan there is nothing to put in order.
@@ -339,6 +441,7 @@ export default class IslePreferences extends ExtensionPreferences {
         page.add(shortcutsGroup(settings));
         this._addMusic(page, settings);
         this._addTimer(page, settings);
+        remindersGroups(settings, window).forEach(group => page.add(group));
         this._addClipboard(page, settings, window);
         page.add(appUsageGroup(settings, window));
         page.add(systemMonitorGroup(settings));
@@ -346,7 +449,7 @@ export default class IslePreferences extends ExtensionPreferences {
         return page;
     }
 
-    // What shows in the island on its own: notifications, the system's, music's, the calendar's, calls and agents.
+    // What shows in the island on its own: notifications, the system's, music's, the calendar's and calls. The AI agents' are on their own page.
     _alertsPage(settings) {
         const page = new Adw.PreferencesPage({title: 'Alerts', icon_name: 'preferences-system-notifications-symbolic'});
 
@@ -410,34 +513,6 @@ export default class IslePreferences extends ExtensionPreferences {
         calls.add(preview);
         page.add(calls);
 
-        // Only the AIs found on this computer; none, and the group is not there at all.
-        const agents = agentsFound();
-        if (agents.length) {
-            const agentGroup = new Adw.PreferencesGroup({
-                title: 'AI Agents',
-                description: 'Answer your coding agents from the island when they ask, and know when they are done. ' +
-                    'On by default; off, Isle stops getting that agent\'s alerts.',
-            });
-            for (const {provider, title, subtitle, hooked} of agents) {
-                const key = `agent-alerts-${provider}`;
-                const row = switchRow(settings, key, title, subtitle);
-                // On, yet isled could not put the hook in (the AI's settings file had a mistake, say): the switch
-                // stays as the user set it, and the row says why nothing comes.
-                if (settings.get_boolean(key) && !hooked)
-                    row.subtitle = `Not connected: Isle could not add itself to ${title}’s settings. It connects once they are fixed`;
-                // Turned off or on here, it is tried again, and the island says how it went.
-                const changed = settings.connect(`changed::${key}`, () => (row.subtitle = subtitle));
-                row.connect('destroy', () => settings.disconnect(changed));
-                agentGroup.add(row);
-                if (provider === 'codex') {
-                    const cards = switchRow(settings, 'agent-asks-codex', 'Codex permission cards',
-                        'Allow or deny from the island; off, Codex asks or approves by itself');
-                    settings.bind(key, cards, 'visible', Gio.SettingsBindFlags.GET);
-                    agentGroup.add(cards);
-                }
-            }
-            page.add(agentGroup);
-        }
         return page;
     }
 
@@ -1022,7 +1097,23 @@ function lookGroup(settings) {
     return group;
 }
 
-/** The AI agents isled found installed: `{provider, title, subtitle, hooked}` each. */
+/** A switch that is off while `value` is in the list `key`, of what the user left out. */
+function listedRow(settings, key, value, title, subtitle) {
+    const row = new Adw.SwitchRow({title, subtitle});
+    const sync = () => (row.active = !settings.get_strv(key).includes(value));
+    sync();
+    const changed = settings.connect(`changed::${key}`, sync);
+    row.connect('destroy', () => settings.disconnect(changed));
+    row.connect('notify::active', () => {
+        const others = settings.get_strv(key).filter(other => other !== value);
+        const list = row.active ? others : [...others, value];
+        if (list.length !== settings.get_strv(key).length)
+            settings.set_strv(key, list);
+    });
+    return row;
+}
+
+/** The AI agents isled found installed: `{provider, title, subtitle, hooked, accounts}` each. */
 function agentsFound() {
     let agents = {};
     try {
@@ -1035,7 +1126,9 @@ function agentsFound() {
     return [
         {provider: 'claude', title: 'Claude Code', subtitle: 'Allow, deny or always allow, and when it is done'},
         {provider: 'codex', title: 'Codex', subtitle: 'Allow or deny, and when it is done · in Codex, type /hooks once and allow Isle'},
-    ].filter(({provider}) => agents[provider]?.found).map(agent => ({...agent, hooked: Boolean(agents[agent.provider].hooked)}));
+        {provider: 'opencode', title: 'OpenCode', subtitle: 'Allow or deny, and when it is done · from its next start'},
+    ].filter(({provider}) => agents[provider]?.found).map(agent => ({...agent, hooked: Boolean(agents[agent.provider].hooked),
+        accounts: agents[agent.provider].accounts ?? []}));
 }
 
 const BLUR_MY_SHELL = 'blur-my-shell@aunetx';
@@ -1419,6 +1512,7 @@ const PAGES = [
 /** The pages a shortcut of their own may open from anywhere, as the controller's SHORTCUT_PAGES, with their names. */
 const SHORTCUT_PAGES = [...PAGES.filter(([name]) => name !== 'home').map(([name, title, iconName]) => [name, title, iconName]),
     ['apps', 'Apps', 'view-app-grid-symbolic'], ['devices', 'Devices', 'bluetooth-active-symbolic'],
+    ['agents', 'Agents', 'utilities-terminal-symbolic'],
     ['usage', 'AI Usage', 'power-profile-performance-symbolic'],
     ['system', 'System Monitor', 'computer-symbolic']];
 
@@ -1526,12 +1620,14 @@ function pagesGroup(settings, window) {
         });
         return [name, row];
     });
-    // The Apps, Devices and Usage pages' own switches, here too, so every tab is in one place.
+    // The Agents, Apps, Devices and Usage pages' own switches, here too, so every tab is in one place.
     const apps = switchRow(settings, 'app-usage', 'Apps', 'Time spent in each app, kept on this computer for 30 days');
     apps.add_prefix(new Gtk.Image({icon_name: 'view-app-grid-symbolic'}));
     const devices = switchRow(settings, 'devices-page', 'Devices',
         'Connected Bluetooth devices and their battery; its tab shows while one is connected');
     devices.add_prefix(new Gtk.Image({icon_name: 'bluetooth-active-symbolic'}));
+    const agents = switchRow(settings, 'agent-sessions', 'Agents', 'What your coding agents are doing; its tab shows while one is open');
+    agents.add_prefix(new Gtk.Image({icon_name: 'utilities-terminal-symbolic'}));
     const usage = switchRow(settings, 'usage-enabled', 'AI Usage', 'Your AI plans’ limits, and warnings as one nears its end');
     usage.add_prefix(new Gtk.Image({icon_name: 'power-profile-performance-symbolic'}));
     // Only its switch goes grey: its tab can still be moved meanwhile.
@@ -1546,7 +1642,7 @@ function pagesGroup(settings, window) {
     assistant.add_prefix(new Gtk.Image({icon_name: 'audio-input-microphone-symbolic'}));
 
     // Every page's row by name, each with arrows to move its tab; laid out in the tabs' order, the assistant last.
-    const byName = new Map([...rows, ['apps', apps], ['devices', devices], ['usage', usage], ['system', system]]);
+    const byName = new Map([...rows, ['agents', agents], ['apps', apps], ['devices', devices], ['usage', usage], ['system', system]]);
     const order = () => pageOrder(settings.get_strv('page-order'));
     const arrows = new Map();
     for (const [name, row] of byName) {
@@ -1739,6 +1835,217 @@ function appUsageGroup(settings, window) {
     }, () => settings.set_boolean('app-usage-clear', true)));
     clear.add_suffix(button);
     group.add(clear);
+    return group;
+}
+
+/** The accounts' tasks: one switch for all, one a list, and how they show. */
+function remindersGroups(settings, window) {
+    const main = new Adw.PreferencesGroup({title: 'Reminders'});
+    main.add(switchRow(settings, 'online-tasks', 'Tasks from your accounts',
+        'Google, Nextcloud and others in GNOME’s Online Accounts, beside your reminders'));
+    main.add(switchRow(settings, 'super-productivity', 'Super Productivity',
+        'Its projects beside your reminders, with its timer'));
+    const lists = new Adw.PreferencesGroup({title: 'Task lists', visible: false});
+    let rows = [];
+    let sources = [];
+    let all = false;
+    let gone = false;
+    const show = () => {
+        rows.forEach(row => lists.remove(row));
+        rows = [];
+        const chosen = settings.get_strv('task-lists');
+        // A calendar says nothing of whether it holds tasks: put away unless chosen, or asked for.
+        const quiet = sources.filter(({id, calendar}) => calendar && !chosen.includes(id));
+        for (const {id, name, account, color} of sources.filter(source => all || !quiet.includes(source))) {
+            const row = new Adw.SwitchRow({title: name, subtitle: account, use_markup: false, active: chosen.includes(id)});
+            const dot = new Gtk.Label({use_markup: true, label: `<span foreground="${readable(color)}">●</span>`,
+                accessible_role: Gtk.AccessibleRole.PRESENTATION});
+            row.add_prefix(dot);
+            row.list = id;
+            row.connect('notify::active', () => {
+                const rest = settings.get_strv('task-lists').filter(each => each !== id);
+                settings.set_strv('task-lists', row.active ? [...rest, id] : rest);
+            });
+            rows.push(row);
+        }
+        // Chosen once, its account removed since: a way to be rid of it.
+        for (const id of chosen.filter(each => !sources.some(source => source.id === each))) {
+            const row = new Adw.ActionRow({title: 'Removed list', subtitle: 'It is no longer in your accounts'});
+            row.list = id;
+            row.add_suffix(removeButton(() => settings.set_strv('task-lists', settings.get_strv('task-lists').filter(each => each !== id)), 'Remove the list'));
+            rows.push(row);
+        }
+        if (quiet.length) {
+            const more = new Adw.ActionRow({title: all ? 'Calendars' : quiet.length === 1 ? '1 calendar' : `${quiet.length} calendars`,
+                subtitle: 'Their events are on the Calendar page; some hold tasks too'});
+            const button = new Gtk.Button({label: all ? 'Hide' : 'Show', valign: Gtk.Align.CENTER});
+            button.connect('clicked', () => {
+                all = !all;
+                show();
+            });
+            more.add_suffix(button);
+            rows.push(more);
+        }
+        if (!sources.length)
+            rows.push(new Adw.ActionRow({title: 'No task lists found', subtitle: 'Add an account in GNOME’s Settings, under Online Accounts'}));
+        rows.forEach(row => lists.add(row));
+    };
+    const into = choiceRow(settings, 'task-list-default', 'New reminders go to', 'Unless you are looking into another list', []);
+    /** The lists turned on, each a place for new reminders. */
+    const offer = () => {
+        const online = settings.get_boolean('online-tasks');
+        const projects = settings.get_boolean('super-productivity');
+        const chosen = settings.get_strv('task-lists');
+        const on = online ? sources.filter(({id}) => chosen.includes(id)) : [];
+        const choices = [['', 'Automatic'], ['local', 'This computer'],
+            // Two accounts' lists of one name are told apart by whose they are.
+            ...on.map(({id, name, account}) => [id, on.filter(each => each.name === name).length > 1 ? `${name} · ${account}` : name])];
+        // Its projects are behind its token, not for Settings to ask for.
+        if (projects)
+            choices.push(['sp:INBOX_PROJECT', 'Super Productivity’s Inbox']);
+        const now = settings.get_string('task-list-default');
+        if (!choices.some(([id]) => id === now))
+            choices.push([now, 'A list that is off']);
+        into.offer(choices);
+        into.visible = online || projects;
+    };
+    // Asked for once they are on, never before.
+    const sync = () => {
+        lists.visible = settings.get_boolean('online-tasks');
+        offer();
+        if (!lists.visible)
+            return;
+        Gio.DBus.session.call(DAEMON, DAEMON_PATH, TASKS_INTERFACE, 'Sources', null, new GLib.VariantType('(s)'),
+            Gio.DBusCallFlags.NONE, -1, null, (conn, result) => {
+                try {
+                    sources = JSON.parse(conn.call_finish(result).deepUnpack()[0]);
+                } catch (e) {
+                    // Not known, so nothing is said of the lists there are.
+                    console.warn(`Isle: could not ask for the task lists: ${e.message}`);
+                    return;
+                }
+                if (!gone) {
+                    show();
+                    offer();
+                }
+            });
+    };
+    // Isle fills the lists in as the switch is turned on: they show then. A switch here changes them too, and its row
+    // stays, or it would go from under the pointer.
+    const handlers = [
+        settings.connect('changed::online-tasks', sync),
+        settings.connect('changed::super-productivity', offer),
+        settings.connect('changed::task-lists', () => {
+            const chosen = settings.get_strv('task-lists');
+            const shown = rows.filter(row => row.list && (row.active ?? true)).map(row => row.list);
+            if (chosen.length !== shown.length || chosen.some(id => !shown.includes(id)))
+                show();
+            offer();
+        }),
+    ];
+    window.connect('close-request', () => {
+        gone = true;
+        handlers.splice(0).forEach(id => settings.disconnect(id));
+        return false;
+    });
+    sync();
+    const look = new Adw.PreferencesGroup();
+    look.add(into);
+    look.add(choiceRow(settings, 'tasks-layout', 'Layout', 'Automatic: one list, or lists beside the tasks with several accounts or projects',
+        [['auto', 'Automatic'], ['list', 'One list'], ['split', 'Lists and tasks'], ['cards', 'Cards']]));
+    look.add(choiceRow(settings, 'tasks-show', 'Tasks to show', 'Today includes what is overdue, and reminders without a day',
+        [['today', 'Today'], ['all', 'All']]));
+    const timer = choiceRow(settings, 'tasks-timer', 'Timer when closed', 'The task Super Productivity is timing, on the closed island',
+        [['time', 'Time only'], ['title', 'Title and time'], ['off', 'Off']]);
+    settings.bind('super-productivity', timer, 'visible', Gio.SettingsBindFlags.GET);
+    look.add(timer);
+    look.add(switchRow(settings, 'tasks-count', 'Count when closed', 'How many are left, beside the closed island’s clock'));
+    return [main, superProductivityGroup(settings, window), lists, look];
+}
+
+/** Super Productivity's access token, kept in the keyring, where isled reads it (its `tasks/sp/token.rs`): never in Isle's
+ * settings, which any app can read. */
+function superProductivityGroup(settings, window) {
+    const group = new Adw.PreferencesGroup({
+        title: 'Super Productivity',
+        description: 'In Super Productivity, open Settings → General and scroll down to Misc Settings. Turn on the local REST API there, copy its access token and paste it here.',
+    });
+    settings.bind('super-productivity', group, 'visible', Gio.SettingsBindFlags.GET);
+    let gone = false;
+    window.connect('close-request', () => {
+        gone = true;
+        return false;
+    });
+    // Asked for by itself: without libsecret's bindings the rest of Settings opens all the same.
+    import('gi://Secret').then(({default: Secret}) => {
+        if (gone)
+            return;
+        const item = {service: 'super-productivity'};
+        const schema = Secret.Schema.new('io.github.zickrian.isle.Token', Secret.SchemaFlags.NONE,
+            {service: Secret.SchemaAttributeType.STRING});
+        const row = new Adw.PasswordEntryRow({title: 'Access token', show_apply_button: true});
+        const say = title => window.add_toast(new Adw.Toast({title}));
+        const saved = new Adw.ActionRow({title: 'Access token saved', subtitle: 'In your keyring', visible: false});
+        // One or the other: another token is put in once the saved one is removed.
+        const sync = there => {
+            saved.visible = there;
+            row.visible = !there;
+        };
+        row.connect('apply', () => {
+            const token = row.text.trim();
+            // As isled takes it (its `is_token`).
+            if (!/^[!-~]{1,200}$/.test(token)) {
+                say('That is not an access token');
+                return;
+            }
+            Secret.password_store(schema, item, Secret.COLLECTION_DEFAULT, 'Isle: Super Productivity', token, null, (_source, result) => {
+                try {
+                    Secret.password_store_finish(result);
+                } catch (e) {
+                    console.warn(`Isle: could not save the access token: ${e.message}`);
+                    if (!gone)
+                        say('Your keyring did not save it');
+                    return;
+                }
+                if (gone)
+                    return;
+                row.text = '';
+                sync(true);
+            });
+        });
+        // Whether there is one, not what it is: nothing is unlocked for it.
+        const look = then => Secret.password_search(schema, item, Secret.SearchFlags.NONE, null, (_source, result) => {
+            try {
+                const there = Secret.password_search_finish(result).length > 0;
+                if (!gone) {
+                    sync(there);
+                    then?.(there);
+                }
+            } catch (e) {
+                console.warn(`Isle: could not ask the keyring for the access token: ${e.message}`);
+            }
+        });
+        saved.add_suffix(removeButton(() => Secret.password_clear(schema, item, null, (_source, result) => {
+            try {
+                Secret.password_clear_finish(result);
+            } catch (e) {
+                console.warn(`Isle: could not remove the access token: ${e.message}`);
+                if (!gone)
+                    say('Your keyring did not remove it');
+                return;
+            }
+            // One in a locked keyring stays, with no error.
+            if (!gone)
+                look(there => there && say('Unlock your keyring to remove it'));
+        }), 'Remove the access token'));
+        group.add(saved);
+        group.add(row);
+        look();
+    }).catch(e => {
+        console.warn(`Isle: no libsecret: ${e.message}`);
+        if (!gone)
+            group.add(new Adw.ActionRow({title: 'The access token can’t be saved', subtitle: 'Install libsecret’s GObject bindings, then open Settings again'}));
+    });
     return group;
 }
 
@@ -2231,6 +2538,13 @@ function choiceRow(settings, key, title, subtitle, choices) {
             settings.set_value(key, new GLib.Variant(settings.get_value(key).get_type_string(), value));
     });
     row.connect('destroy', () => settings.disconnect(changed));
+    /** Has other choices from here on. */
+    row.offer = next => {
+        choices = next;
+        syncing = true;
+        row.model = Gtk.StringList.new(choices.map(([, label]) => label));
+        sync();
+    };
     return row;
 }
 
@@ -2244,10 +2558,10 @@ function spinRow(settings, key, title, subtitle, min, max) {
 }
 
 /** A small × beside a shortcut that takes it off; `onClick` does. */
-function removeButton(onClick) {
+function removeButton(onClick, words = 'Remove the shortcut') {
     const button = new Gtk.Button({icon_name: 'window-close-symbolic', valign: Gtk.Align.CENTER,
-        css_classes: ['flat', 'circular'], tooltip_text: 'Remove the shortcut'});
-    button.update_property([Gtk.AccessibleProperty.LABEL], ['Remove the shortcut']);
+        css_classes: ['flat', 'circular'], tooltip_text: words});
+    button.update_property([Gtk.AccessibleProperty.LABEL], [words]);
     button.connect('clicked', onClick);
     return button;
 }

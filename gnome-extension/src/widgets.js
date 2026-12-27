@@ -12,6 +12,7 @@ import Pango from 'gi://Pango';
 import PangoCairo from 'gi://PangoCairo';
 import St from 'gi://St';
 
+import {inline} from './askRules.js';
 import {cssLength, displayScale, eventActor, iconSize, onUiScale, px, uiScale} from './compat.js';
 import {BATTERY_COLORS, BATTERY_OUTLINE, batteryGeometry, batteryName, batteryState, boltPath, boltWidth, shownPercent}
     from './batteryRules.js';
@@ -123,6 +124,12 @@ export function label(text, styleClass, props = {}) {
     // Cleared at once: read from here, each would stay until the next garbage collection.
     made.clutter_text.clear_actions();
     return made;
+}
+
+/** A small dot in a list's `color` (from `readable`, so fit for a style). */
+export function listDot(color, size = 8) {
+    return new St.Widget({style_class: 'isle-list-dot', y_align: Clutter.ActorAlign.CENTER,
+        style: `width: ${size}px; height: ${size}px; background-color: ${color};`});
 }
 
 /** Its wrapping, ellipsizing label (aligned FILL) no taller than `lines` lines: given that height, Pango ends the last
@@ -237,6 +244,18 @@ export function wrapFixedLines(label, ellipsize = Pango.EllipsizeMode.NONE) {
     wrapText(label, ellipsize).set_markup(`<span insert_hyphens="false">${GLib.markup_escape_text(label.text, -1)}</span>`);
 }
 
+/** A label over as many lines as it takes, what is between two marks in `text` as code. Its words are escaped: they are
+ * another program's, and never markup. */
+export function codeLabel(text, styleClass, {ellipsize = Pango.EllipsizeMode.NONE, ...props} = {}) {
+    const made = new St.Label({text, style_class: styleClass, x_expand: true, ...props});
+    const words = inline(text).map(part => {
+        const escaped = GLib.markup_escape_text(part.text, -1);
+        return part.code ? `<tt>${escaped}</tt>` : escaped;
+    });
+    wrapText(made, ellipsize).set_markup(`<span insert_hyphens="false">${words.join('')}</span>`);
+    return made;
+}
+
 /** Wraps by word, breaking inside one too long for a line; returns the label's ClutterText. */
 function wrapText(label, ellipsize) {
     const text = label.clutter_text;
@@ -340,6 +359,28 @@ export function iconButton(iconName, styleClass, onClick, {size = 16, accessible
     });
     button.connect('clicked', () => onClick());
     return pressable(button);
+}
+
+/** Has Tab and the arrows move the keyboard's focus among what is in `box`; its field keeps those it writes with. */
+export function walkByKeys(box) {
+    // Told of keys only so.
+    box.reactive = true;
+    box.connect('key-press-event', (_box, event) => {
+        const direction = {
+            [Clutter.KEY_Tab]: event.get_state() & Clutter.ModifierType.SHIFT_MASK ? St.DirectionType.TAB_BACKWARD : St.DirectionType.TAB_FORWARD,
+            [Clutter.KEY_ISO_Left_Tab]: St.DirectionType.TAB_BACKWARD,
+            [Clutter.KEY_Up]: St.DirectionType.UP,
+            [Clutter.KEY_Down]: St.DirectionType.DOWN,
+            [Clutter.KEY_Left]: St.DirectionType.LEFT,
+            [Clutter.KEY_Right]: St.DirectionType.RIGHT,
+        }[event.get_key_symbol()];
+        // Ctrl+Tab is the island's own.
+        if (direction === undefined || event.get_state() & Clutter.ModifierType.CONTROL_MASK)
+            return Clutter.EVENT_PROPAGATE;
+        const tab = direction === St.DirectionType.TAB_FORWARD || direction === St.DirectionType.TAB_BACKWARD;
+        box.navigate_focus(global.stage.get_key_focus(), direction, tab);
+        return Clutter.EVENT_STOP;
+    });
 }
 
 /** The gear's icon in the open island's header, in CSS pixels (expanded.js). */
@@ -641,6 +682,14 @@ export const Ring = GObject.registerClass({
             return;
         this._progress = clamped;
         this.notify('progress');
+        this._area.queue_repaint();
+    }
+
+    /** Whether it has a hand (see `_init`). */
+    set hand(hand) {
+        if (hand === this._hand)
+            return;
+        this._hand = hand;
         this._area.queue_repaint();
     }
 

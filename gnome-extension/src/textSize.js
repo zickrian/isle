@@ -19,15 +19,15 @@ const HEADER_ROOM = 48;
 const SHOULDER = 22;
 /** The settings that decide what the header holds (its tabs, the capture button, icons alone): a change may change
  * what fits (see extension.js). */
-export const TAB_KEYS = ['hidden-pages', 'app-usage', 'devices-page', 'usage-enabled', 'system-enabled', 'capture-button',
-    'icon-only-tabs'];
+export const TAB_KEYS = ['hidden-pages', 'app-usage', 'devices-page', 'usage-enabled', 'system-enabled',
+    'agent-sessions', 'capture-button', 'icon-only-tabs'];
 
 /** How many tabs the header may show with these settings: each page not left out, and the call's. */
 function tabCount(settings) {
     const hidden = settings.get_strv('hidden-pages');
     const own = ['home', 'music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar']
         .filter(name => !hidden.includes(name)).length;
-    const switched = ['app-usage', 'devices-page', 'usage-enabled', 'system-enabled']
+    const switched = ['app-usage', 'devices-page', 'usage-enabled', 'system-enabled', 'agent-sessions']
         .filter(key => settings.get_boolean(key)).length;
     return 1 + own + switched;
 }

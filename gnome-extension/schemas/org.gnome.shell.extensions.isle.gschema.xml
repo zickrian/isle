@@ -443,12 +443,12 @@
     <key name="hidden-pages" type="as">
       <default>[]</default>
       <summary>Pages left out of the island</summary>
-      <description>Names of the open island’s pages that have no tab: home, music, notifications, focus, reminders, shelf, calendar. The Apps, Devices, Usage and System pages have their own switches (app-usage, devices-page, usage-enabled, system-enabled).</description>
+      <description>Names of the open island’s pages that have no tab: home, music, notifications, focus, reminders, shelf, calendar. The Agents, Apps, Devices, Usage and System pages have their own switches (agent-sessions, app-usage, devices-page, usage-enabled, system-enabled).</description>
     </key>
     <key name="page-order" type="as">
       <default>[]</default>
       <summary>The order of the open island’s tabs</summary>
-      <description>Page names, left to right: home, music, notifications, focus, reminders, shelf, calendar, apps, devices, usage, system. Empty for Isle’s own order (as listed); a page left out goes after the one it follows there. Home’s cards follow the same order. The Call tab always comes first, during a call.</description>
+      <description>Page names, left to right: home, music, notifications, focus, reminders, agents, shelf, calendar, apps, devices, usage, system. Empty for Isle’s own order (as listed); a page left out goes after the one it follows there. Home’s cards follow the same order. The Call tab always comes first, during a call.</description>
     </key>
     <key name="app-usage" type="b">
       <default>false</default>
@@ -484,10 +484,76 @@
       <summary>Answer Codex from the island</summary>
       <description>When on, Isle adds hooks to Codex's hooks.json so it hears when Codex needs you or is done; off removes them.</description>
     </key>
+    <key name="agent-alerts-opencode" type="b">
+      <default>true</default>
+      <summary>Answer OpenCode from the island</summary>
+      <description>When on, Isle adds a plugin of its own to OpenCode so it hears when OpenCode needs you or is done; off removes it.</description>
+    </key>
     <key name="agent-asks-codex" type="b">
       <default>true</default>
       <summary>Codex's permission cards on the island</summary>
       <description>When on, what Codex asks to do waits for Allow or Deny on the island; off, it goes back to Codex at once, which asks or approves by itself. Its alert when it is done shows either way.</description>
+    </key>
+    <key name="agent-sessions" type="b">
+      <default>true</default>
+      <summary>Show what the AI agents are doing</summary>
+      <description>When on, Isle adds hooks for each step of a session to the agents it is connected to, and shows their sessions on the closed island and the Agents page; off removes them.</description>
+    </key>
+    <key name="agent-questions" type="b">
+      <default>true</default>
+      <summary>Answer the AI agents' questions and plans from the island</summary>
+      <description>Claude Code's questions and plans, and OpenCode's questions, come to the island as well as its terminal; the first answer counts. Codex's, with its live sessions on, come to the island alone until answered or given back.</description>
+    </key>
+    <key name="agent-messages" type="b">
+      <default>true</default>
+      <summary>Write to the AI agents from the island</summary>
+      <description>A field on the Agents page, and Reply when one is done: what is written goes to that session as if typed in its terminal. It needs the live sessions.</description>
+    </key>
+    <key name="agent-marks" type="s">
+      <choices>
+        <choice value="quiet"/>
+        <choice value="state"/>
+        <choice value="dots"/>
+        <choice value="marks"/>
+        <choice value="numbers"/>
+        <choice value="none"/>
+      </choices>
+      <default>"quiet"</default>
+      <summary>How the closed island shows the agents' sessions</summary>
+      <description>quiet: the agent's logo alone, which breathes at work, with a sign once it needs you or is over; state: its logo in a ring that says its state. Or the logo with a dot or a mark for each, or how many. None: only the Agents page shows them.</description>
+    </key>
+    <key name="agent-ring-account" type="s">
+      <default>"own"</default>
+      <summary>Whose plan the ring round an agent's logo shows</summary>
+      <description>With several accounts of an agent: own (the session's), all (a ring for each, two at most), or one account's, as claude or claude:work.</description>
+    </key>
+    <key name="agent-numbers" type="b">
+      <default>true</default>
+      <summary>Show the numbers on the Agents page</summary>
+      <description>The tasks of the session, and how much of its plan's limits is used.</description>
+    </key>
+    <key name="agent-alert-waiting" type="b">
+      <default>true</default>
+      <summary>Say when an AI agent waits for the user</summary>
+    </key>
+    <key name="agent-alert-done" type="b">
+      <default>true</default>
+      <summary>Say when an AI agent is done</summary>
+    </key>
+    <key name="agent-hidden-accounts" type="as">
+      <default>[]</default>
+      <summary>Accounts of the AI agents left out of the island</summary>
+      <description>As claude (the usual one) or claude:work. Nothing of theirs shows, and they ask in their terminals alone.</description>
+    </key>
+    <key name="agent-ring" type="s">
+      <choices>
+        <choice value="usage"/>
+        <choice value="tasks"/>
+        <choice value="none"/>
+      </choices>
+      <default>"usage"</default>
+      <summary>What the ring round an agent's logo on the closed island fills with</summary>
+      <description>How much of its plan is used (with AI usage on), the tasks done of its sessions at work, or no ring.</description>
     </key>
     <key name="agents-announced" type="as">
       <default>[]</default>
@@ -617,6 +683,11 @@
       <default>[]</default>
       <summary>Shortcut to the Devices page</summary>
       <description>Opens the island on the Devices page from anywhere, holding the keyboard; pressed again, it closes. None at first.</description>
+    </key>
+    <key name="shortcut-agents" type="as">
+      <default>[]</default>
+      <summary>Shortcut to the Agents page</summary>
+      <description>Opens the island on the Agents page from anywhere while an agent has a session open, holding the keyboard; pressed again, it closes. None at first.</description>
     </key>
     <key name="shortcut-usage" type="as">
       <default>[]</default>
@@ -802,6 +873,16 @@
       <summary>How the AI plans show on the Usage page</summary>
       <description>single: one plan at a time, scrolled through. rows: every plan on the page, a line each, its limits side by side. columns: every plan on the page side by side, each one’s limits below it.</description>
     </key>
+    <key name="usage-resets" type="s">
+      <choices>
+        <choice value="left"/>
+        <choice value="time"/>
+        <choice value="both"/>
+      </choices>
+      <default>'left'</default>
+      <summary>How the Usage page says when a limit resets</summary>
+      <description>left: the time left. time: the time of day it does, with its day if not soon. both: one and the other; where there is little room, the time left alone.</description>
+    </key>
     <key name="usage-opencode" type="b">
       <default>true</default>
       <summary>Show OpenCode's usage</summary>
@@ -853,6 +934,69 @@
     <key name="chimes" type="b">
       <default>true</default>
       <summary>Play a sound when a focus session or break ends, and for reminders</summary>
+    </key>
+    <key name="online-tasks" type="b">
+      <default>false</default>
+      <summary>Show the tasks of the accounts in GNOME's Online Accounts</summary>
+      <description>On the Reminders page, Home and the closed island's count. Until it is on, Isle opens none of their lists.</description>
+    </key>
+    <key name="task-lists" type="as">
+      <default>[]</default>
+      <summary>The online task lists that show, by id, in order</summary>
+      <description>Filled in with the lists that can be changed as online-tasks is turned on.</description>
+    </key>
+    <key name="super-productivity" type="b">
+      <default>false</default>
+      <summary>Show Super Productivity's projects among the task lists, and the task it times on the closed island</summary>
+      <description>Through its local REST API, on this computer. Until it is on, Isle never asks it.</description>
+    </key>
+    <key name="tasks-offered" type="b">
+      <default>false</default>
+      <summary>The Reminders page has offered the accounts' tasks, once</summary>
+    </key>
+    <key name="tasks-show" type="s">
+      <choices>
+        <choice value="today"/>
+        <choice value="all"/>
+      </choices>
+      <default>"today"</default>
+      <summary>Which tasks show: due by today, or all that are open</summary>
+      <description>This computer's reminders, which have no day, always show. A list looked into on the Reminders page shows all it has.</description>
+    </key>
+    <key name="task-list-default" type="s">
+      <default>""</default>
+      <summary>The list new reminders go to</summary>
+      <description>"local" for this computer, or a list's id as in task-lists, or "sp:INBOX_PROJECT" for Super Productivity's inbox. Empty, or while that list takes none: this computer while it has reminders, else the first list that takes one. A list looked into on the Reminders page goes first.</description>
+    </key>
+    <key name="task-list-order" type="as">
+      <default>[]</default>
+      <summary>The order the task lists stand in, by id</summary>
+      <description>Set by dragging them on the Reminders page. Lists it does not name follow those it does.</description>
+    </key>
+    <key name="tasks-layout" type="s">
+      <choices>
+        <choice value="auto"/>
+        <choice value="list"/>
+        <choice value="split"/>
+        <choice value="cards"/>
+      </choices>
+      <default>"auto"</default>
+      <summary>How the Reminders page lays out online tasks</summary>
+      <description>auto is one list for one account, and lists beside their tasks for more.</description>
+    </key>
+    <key name="tasks-timer" type="s">
+      <choices>
+        <choice value="time"/>
+        <choice value="title"/>
+        <choice value="off"/>
+      </choices>
+      <default>"time"</default>
+      <summary>What the closed island shows of the task being timed</summary>
+      <description>With Super Productivity on: its time beside the clock, the title only for a moment as it starts; its title and time; or nothing, and it is on the Reminders page alone.</description>
+    </key>
+    <key name="tasks-count" type="b">
+      <default>false</default>
+      <summary>How many tasks are left, beside the closed island's clock</summary>
     </key>
   </schema>
 </schemalist>

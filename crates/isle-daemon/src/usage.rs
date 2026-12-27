@@ -21,6 +21,7 @@ use tokio::sync::Notify;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::{fdo, interface};
 
+use crate::accounts::Account;
 use crate::assistant::AgyUsageError;
 use crate::assistant::Installed;
 use crate::clock::now_ms;
@@ -81,6 +82,9 @@ pub struct Usage {
 pub struct Provider {
     pub id: String,
     pub name: String,
+    /// Which of the user's accounts, where there are more; empty for the usual one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub account: String,
     pub plan: String,
     /// Each limit the plan has, as it reports them: a 5-hour session, a week, a model's week…
     pub windows: Vec<Window>,
@@ -117,6 +121,8 @@ struct Config {
     agy: bool,
     opencode: bool,
     qwen: bool,
+    /// The accounts that Settings leave out, by their plans' ids.
+    hidden: Vec<String>,
     /// The AI assistant turned on: off, a plan seen here starts no AI to list its models.
     #[serde(default = "on")]
     assistant: bool,
@@ -141,6 +147,7 @@ impl Default for Config {
             agy: false,
             opencode: false,
             qwen: false,
+            hidden: Vec::new(),
             assistant: true,
             warn: 80.0,
             critical: 95.0,
@@ -175,7 +182,7 @@ impl UsageService {
 
 #[interface(name = "io.github.zickrian.isle.Usage1")]
 impl UsageService {
-    /// JSON `{enabled, claude, codex, grok, agy, assistant, warn, critical}`, from Settings.
+    /// JSON `{enabled, claude, codex, grok, agy, opencode, qwen, hidden, assistant, warn, critical}`, from Settings.
     fn set_config(&mut self, config: &str) -> fdo::Result<()> {
         self.config =
             serde_json::from_str(config).map_err(|err| fdo::Error::InvalidArgs(err.to_string()))?;
@@ -190,7 +197,8 @@ impl UsageService {
         self.refresh.notify_one();
     }
 
-    /// JSON `{providers: [{id, name, plan, windows: [{label, percent, resets_at_ms}], updated_ms, note}]}`.
+    /// JSON `{providers: [{id, name, plan, windows: [{label, percent, resets_at_ms}], updated_ms, note}]}`; with
+    /// `account` for one of several, its id then `claude:<account>`.
     #[zbus(property)]
     fn usage(&self) -> String {
         serde_json::to_string(&self.usage).unwrap_or_default()
@@ -327,12 +335,7 @@ fn run_quota_cli(command: &mut Command) -> io::Result<Output> {
 pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
     let mut store: Store<Alerted> = Store::new("usage-alerts");
     let mut alerted = store.load();
-    let mut claude: Option<Provider> = None;
-    let mut asked_claude: Option<Instant> = None;
-    let mut claude_wait = CLAUDE_EVERY;
-    // Failures in a row, and how the last ask went wrong (`None`: it did not).
-    let mut failures = 0;
-    let mut last_error = None;
+    let mut claude: Vec<ClaudeReader> = Vec::new();
     let mut grok: Option<Provider> = None;
     let mut asked_grok: Option<Instant> = None;
     let mut grok_wait = CLAUDE_EVERY;
@@ -382,47 +385,20 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
             continue;
         }
         let mut providers = Vec::new();
-        if config.claude && claude_sign_in().exists() {
-            let due = |every| asked_claude.is_none_or(|at: Instant| at.elapsed() >= every);
-            // Opening the page asks sooner, but never while Claude's server is given time after failing.
-            if (forced && page_wait(last_error).is_some_and(due)) || (!paused && due(claude_wait)) {
-                asked_claude = Some(Instant::now());
-                let fresh = tokio::task::spawn_blocking(read_claude).await.ok();
-                failures = if matches!(fresh, Some(Ok(_))) {
-                    0
-                } else {
-                    failures + 1
-                };
-                last_error = match &fresh {
-                    Some(Err(why)) => Some(*why),
-                    _ => None,
-                };
-                claude_wait = wait_after(fresh.as_ref().map(|r| r.as_ref().map(|_| ())), failures);
-                // Another plan than the assistant knows: it looks at the models again.
-                if let Some(Ok(fresh)) = &fresh {
-                    crate::assistant::plan_seen("claude", &fresh.plan);
-                }
-                claude = match (fresh, claude.take()) {
-                    (Some(Ok(fresh)), _) => Some(fresh),
-                    // The last numbers stay, saying why they are old.
-                    (Some(Err(why)), Some(mut last)) => Some(Provider {
-                        note: why.note().into(),
-                        ..std::mem::take(&mut last)
-                    }),
-                    (Some(Err(why)), None) => Some(Provider {
-                        note: why.note().into(),
-                        ..claude_shell()
-                    }),
-                    (None, last) => last,
-                };
-            }
-            providers.extend(claude.clone());
+        // Each account signed in, on its own: one that fails or ran out holds back no other. Turned off (or signed
+        // out) and on again, it is read at once, not after a wait left from before.
+        let accounts = if config.claude {
+            let hidden = config.hidden.clone();
+            tokio::task::spawn_blocking(move || crate::accounts::signed_in(&hidden))
+                .await
+                .unwrap_or_default()
         } else {
-            // Turned off (or signed out): turned on again, it is read at once, not after a wait left from before.
-            claude = None;
-            asked_claude = None;
-            failures = 0;
-            last_error = None;
+            Vec::new()
+        };
+        claude = ClaudeReader::keep(claude, accounts);
+        for reader in &mut claude {
+            reader.refresh(forced, paused).await;
+            providers.extend(reader.provider.clone());
         }
         if config.grok && grok_auth().exists() {
             let due = |every| asked_grok.is_none_or(|at: Instant| at.elapsed() >= every);
@@ -604,9 +580,10 @@ pub async fn run(iface: InterfaceRef<UsageService>, refresh: Arc<Notify>) {
             wait.saturating_sub(asked.map_or(Duration::ZERO, |at| at.elapsed()))
         };
         let claude_due_in = claude
-            .as_ref()
+            .iter()
             .filter(|_| !paused)
-            .map(|_| due_in(asked_claude, claude_wait));
+            .map(|reader| due_in(reader.asked, reader.wait))
+            .min();
         let grok_due_in = grok
             .as_ref()
             .filter(|_| !paused)
@@ -767,6 +744,8 @@ fn marks_passed(
                 // "Antigravity Gemini": the pool's name alone would read as another AI.
                 let name = if provider.id.starts_with("agy") {
                     format!("Antigravity {}", provider.name)
+                } else if !provider.account.is_empty() {
+                    format!("{} ({})", provider.name, provider.account)
                 } else {
                     provider.name.clone()
                 };
@@ -807,25 +786,105 @@ impl ClaudeError {
     }
 }
 
-/// Where Claude Code keeps its sign-in.
-fn claude_sign_in() -> std::path::PathBuf {
-    crate::assistant::claude_config_dir().join(".credentials.json")
+/// One Claude account's limits, asked for on its own.
+struct ClaudeReader {
+    account: Account,
+    provider: Option<Provider>,
+    asked: Option<Instant>,
+    wait: Duration,
+    /// Failures in a row, and how the last ask went wrong (`None`: it did not).
+    failures: usize,
+    last_error: Option<ClaudeError>,
 }
 
-/// Claude with its plan, before any limits are read.
-fn claude_shell() -> Provider {
+impl ClaudeReader {
+    fn new(account: Account) -> Self {
+        Self {
+            account,
+            provider: None,
+            asked: None,
+            wait: CLAUDE_EVERY,
+            failures: 0,
+            last_error: None,
+        }
+    }
+
+    /// A reader for each of `accounts`, those of `readers` still there going on.
+    fn keep(mut readers: Vec<Self>, accounts: Vec<Account>) -> Vec<Self> {
+        let mut kept = |account: Account| {
+            let at = readers.iter().position(|reader| reader.account == account);
+            at.map_or_else(|| Self::new(account), |at| readers.swap_remove(at))
+        };
+        accounts.into_iter().map(&mut kept).collect()
+    }
+
+    /// Whether to ask now. Opening the page (`forced`) asks sooner, but never while Claude's server is given time after
+    /// failing.
+    fn due(&self, forced: bool, paused: bool) -> bool {
+        let due = |every| self.asked.is_none_or(|at| at.elapsed() >= every);
+        (forced && page_wait(self.last_error).is_some_and(due)) || (!paused && due(self.wait))
+    }
+
+    async fn refresh(&mut self, forced: bool, paused: bool) {
+        if !self.due(forced, paused) {
+            return;
+        }
+        self.asked = Some(Instant::now());
+        let account = self.account.clone();
+        let fresh = tokio::task::spawn_blocking(move || read_claude(&account))
+            .await
+            .ok();
+        // Another plan than the assistant, which uses the usual account, knows: it looks at the models again.
+        if let Some(Ok(fresh)) = &fresh
+            && self.account.name.is_empty()
+        {
+            crate::assistant::plan_seen("claude", &fresh.plan);
+        }
+        self.take(fresh);
+    }
+
+    /// What an ask brought; `None` when the read itself broke.
+    fn take(&mut self, fresh: Option<Result<Provider, ClaudeError>>) {
+        self.failures = if matches!(fresh, Some(Ok(_))) {
+            0
+        } else {
+            self.failures + 1
+        };
+        self.last_error = match &fresh {
+            Some(Err(why)) => Some(*why),
+            _ => None,
+        };
+        self.wait = wait_after(
+            fresh.as_ref().map(|r| r.as_ref().map(|_| ())),
+            self.failures,
+        );
+        self.provider = match (fresh, self.provider.take()) {
+            (Some(Ok(fresh)), _) => Some(fresh),
+            // The last numbers stay, saying why they are old.
+            (Some(Err(why)), last) => Some(Provider {
+                note: why.note().into(),
+                ..last.unwrap_or_else(|| claude_shell(&self.account))
+            }),
+            (None, last) => last,
+        };
+    }
+}
+
+/// Claude with its plan on `account`, before any limits are read.
+fn claude_shell(account: &Account) -> Provider {
     Provider {
-        id: "claude".into(),
+        id: account.id(),
         name: "Claude".into(),
+        account: account.name.clone(),
         // As the assistant's Settings and Claude Code name it ("Team").
-        plan: crate::assistant::claude_plan(),
+        plan: crate::assistant::claude_plan(account),
         ..Provider::default()
     }
 }
 
 /// Claude's limits now, with Claude Code's sign-in (read, never refreshed: that is Claude Code's to do).
-fn read_claude() -> Result<Provider, ClaudeError> {
-    let text = std::fs::read_to_string(claude_sign_in()).map_err(|_| ClaudeError::SignIn)?;
+fn read_claude(account: &Account) -> Result<Provider, ClaudeError> {
+    let text = std::fs::read_to_string(account.sign_in()).map_err(|_| ClaudeError::SignIn)?;
     let sign_in: Value = serde_json::from_str(&text).map_err(|_| ClaudeError::SignIn)?;
     let oauth = &sign_in["claudeAiOauth"];
     let token = oauth["accessToken"].as_str().ok_or(ClaudeError::SignIn)?;
@@ -854,7 +913,7 @@ fn read_claude() -> Result<Provider, ClaudeError> {
     Ok(Provider {
         windows: claude_windows(&response),
         updated_ms: now_ms(),
-        ..claude_shell()
+        ..claude_shell(account)
     })
 }
 
@@ -1608,6 +1667,54 @@ mod tests {
             wait_after(Some(Err(&ClaudeError::NeedsRefresh)), 3),
             CLAUDE_AT_MOST
         );
+    }
+
+    #[test]
+    fn each_claude_account_waits_and_fails_on_its_own() {
+        let account = |name: &str| Account {
+            name: name.into(),
+            dir: format!("/none/{name}").into(),
+            state: format!("/none/{name}.json").into(),
+        };
+        let mut readers = ClaudeReader::keep(Vec::new(), vec![account(""), account("pro")]);
+        assert!(readers.iter().all(|reader| reader.due(false, false)));
+        for reader in &mut readers {
+            reader.asked = Some(Instant::now());
+        }
+        let window = Window {
+            label: "Week".into(),
+            percent: 40.0,
+            resets_at_ms: 0,
+        };
+        let fresh = Provider {
+            windows: vec![window],
+            ..claude_shell(&account(""))
+        };
+        readers[0].take(Some(Ok(fresh)));
+        readers[1].take(Some(Err(ClaudeError::Busy)));
+        assert_eq!((readers[0].failures, readers[1].failures), (0, 1));
+        assert_eq!(
+            (readers[0].wait, readers[1].wait),
+            (CLAUDE_EVERY, BUSY_RETRIES[0])
+        );
+        let cards: Vec<_> = readers
+            .iter()
+            .filter_map(|reader| reader.provider.clone())
+            .collect();
+        assert_eq!(
+            (cards[0].id.as_str(), cards[0].note.as_str()),
+            ("claude", "")
+        );
+        assert_eq!(
+            (cards[1].id.as_str(), cards[1].account.as_str()),
+            ("claude:pro", "pro")
+        );
+        assert!(cards[1].windows.is_empty() && !cards[1].note.is_empty());
+        // One signed out and one new: the one that stays goes on as it was.
+        let readers = ClaudeReader::keep(readers, vec![account("work"), account("")]);
+        assert_eq!(readers[0].provider, None);
+        assert_eq!(readers[1].provider.as_ref(), Some(&cards[0]));
+        assert!(!readers[1].due(false, false));
     }
 
     #[test]

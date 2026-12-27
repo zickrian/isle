@@ -2,7 +2,11 @@
 // Copyright (C) 2026 zickrian
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
 
 /// agy's item: as agy 1.5 stores it.
 const AGY: [(&str, &str); 2] = [("service", "gemini"), ("username", "antigravity")];
@@ -13,17 +17,13 @@ static AGY_IN: AtomicBool = AtomicBool::new(false);
 #[zbus::proxy(
     interface = "org.freedesktop.Secret.Service",
     default_service = "org.freedesktop.secrets",
-    default_path = "/org/freedesktop/secrets",
-    gen_blocking = false
+    default_path = "/org/freedesktop/secrets"
 )]
 trait Secrets {
     fn search_items(
         &self,
         attributes: HashMap<&str, &str>,
-    ) -> zbus::Result<(
-        Vec<zbus::zvariant::OwnedObjectPath>,
-        Vec<zbus::zvariant::OwnedObjectPath>,
-    )>;
+    ) -> zbus::Result<(Vec<zbus::OwnedObjectPath>, Vec<zbus::OwnedObjectPath>)>;
 }
 
 /// Whether agy's sign-in is in the keyring.
@@ -53,23 +53,61 @@ pub async fn refresh() {
 /// Keeps what `agy` says true: asked now, and again whenever one of the keyring's items is added, changed or removed
 /// (agy signing in or out).
 pub async fn watch(bus: zbus::Connection) {
-    use futures_util::StreamExt;
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface("org.freedesktop.Secret.Collection")
-        .map(|rule| rule.build());
-    let changes = match rule {
-        Ok(rule) => zbus::MessageStream::for_match_rule(rule, &bus, None)
-            .await
-            .ok(),
-        Err(_) => None,
-    };
-    ask(&bus).await;
-    let Some(mut changes) = changes else {
-        return;
-    };
-    while changes.next().await.is_some() {
+    let changes = Changes::of(&bus, &[ITEMS]).await;
+    loop {
         ask(&bus).await;
+        changes.next().await;
+    }
+}
+
+/// Tells of the keyring's items added, changed or removed.
+pub const ITEMS: &str = "org.freedesktop.Secret.Collection";
+/// Tells of a whole keyring made, unlocked, locked or removed.
+pub const KEYRINGS: &str = "org.freedesktop.Secret.Service";
+
+/// The keyring's signals, many at once as one. They are taken in as they come, whatever else goes on: left waiting,
+/// they would hold up all else on isled's bus, the answers to its own questions too.
+pub struct Changes {
+    came: Arc<Notify>,
+    listening: JoinHandle<()>,
+}
+
+impl Changes {
+    /// Listens to `interfaces` (`ITEMS`, `KEYRINGS`) from here on; never tells of one that can't be heard.
+    pub async fn of(bus: &zbus::Connection, interfaces: &[&'static str]) -> Self {
+        use futures_util::StreamExt;
+        let mut heard = Vec::new();
+        for interface in interfaces {
+            let rule = zbus::MatchRule::builder()
+                .msg_type(zbus::message::Type::Signal)
+                .interface(*interface)
+                .build();
+            if let Ok(rule) = rule
+                && let Ok(stream) = zbus::MessageStream::for_match_rule(rule, bus, None).await
+            {
+                heard.push(stream);
+            }
+        }
+        let came = Arc::<Notify>::default();
+        let tell = came.clone();
+        let listening = tokio::spawn(async move {
+            let mut heard = futures_util::stream::select_all(heard);
+            while heard.next().await.is_some() {
+                tell.notify_one();
+            }
+        });
+        Self { came, listening }
+    }
+
+    /// Waits for news since the last time.
+    pub async fn next(&self) {
+        self.came.notified().await;
+    }
+}
+
+impl Drop for Changes {
+    fn drop(&mut self) {
+        self.listening.abort();
     }
 }
 
@@ -77,7 +115,6 @@ pub async fn watch(bus: zbus::Connection) {
 mod tests {
     use super::*;
     use std::process::Stdio;
-    use std::sync::Arc;
 
     /// A keyring on a bus of the test's own: the items it holds (their attributes), and its collection's ItemCreated
     /// signal.
@@ -90,14 +127,10 @@ mod tests {
         fn search_items(
             &self,
             attributes: HashMap<String, String>,
-        ) -> (
-            Vec<zbus::zvariant::OwnedObjectPath>,
-            Vec<zbus::zvariant::OwnedObjectPath>,
-        ) {
-            let item = zbus::zvariant::OwnedObjectPath::try_from(
-                "/org/freedesktop/secrets/collection/login/1",
-            )
-            .unwrap();
+        ) -> (Vec<zbus::OwnedObjectPath>, Vec<zbus::OwnedObjectPath>) {
+            let item =
+                zbus::OwnedObjectPath::try_from("/org/freedesktop/secrets/collection/login/1")
+                    .unwrap();
             let matches = self.items.lock().unwrap().iter().any(|held| {
                 attributes
                     .iter()
@@ -119,7 +152,7 @@ mod tests {
         #[zbus(signal)]
         async fn item_created(
             emitter: &zbus::object_server::SignalEmitter<'_>,
-            item: zbus::zvariant::ObjectPath<'_>,
+            item: zbus::ObjectPath<'_>,
         ) -> zbus::Result<()>;
     }
 
@@ -141,7 +174,6 @@ mod tests {
         .unwrap();
         let connect = || async {
             zbus::connection::Builder::address(address.trim())
-                .unwrap()
                 .build()
                 .await
                 .unwrap()
@@ -188,8 +220,7 @@ mod tests {
             ("xdg:schema", "org.freedesktop.Secret.Generic"),
         ]));
         let item =
-            zbus::zvariant::ObjectPath::try_from("/org/freedesktop/secrets/collection/login/1")
-                .unwrap();
+            zbus::ObjectPath::try_from("/org/freedesktop/secrets/collection/login/1").unwrap();
         let emitter = zbus::object_server::SignalEmitter::new(&keyring, collection).unwrap();
         FakeCollection::item_created(&emitter, item.clone())
             .await

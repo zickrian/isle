@@ -10,7 +10,7 @@ import {CARD_PAGES, EDGE, GAP, ONE_ROW_CARDS, SIDE_ROOM, SIZES, balancedRows, ca
 import {DEFAULT_ORDER} from '../../gnome-extension/src/pageOrder.js';
 import {textZoom} from '../../gnome-extension/src/textSizeRules.js';
 
-const ALL = DEFAULT_ORDER.filter(name => name !== 'home' && name !== 'shelf');
+const ALL = DEFAULT_ORDER.filter(name => !['home', 'agents', 'shelf'].includes(name));
 const DISPLAYS = [[1280, 800], [1366, 768], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]];
 const SHOULDER = 22;
 

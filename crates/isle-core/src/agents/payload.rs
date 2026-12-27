@@ -5,9 +5,11 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde_json::Value;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
+use serde_json::{Map, Value};
 
-use super::{Event, Request, shows_whole};
+use super::ask::asks_itself;
+use super::{Event, Request, shown, shows_whole, signal};
 
 /// All the hook may take to pass on an event, connecting included.
 pub const TIMEOUT: Duration = Duration::from_secs(1);
@@ -15,8 +17,10 @@ pub const TIMEOUT: Duration = Duration::from_secs(1);
 pub const ANSWER: Duration = Duration::from_secs(9 * 60 + 40);
 /// The longest command or path the island asks about (it shows it whole, over a few lines).
 pub const MAX_SHOWN: usize = 160;
-/// The AI's payload is small; more than this is not read.
-pub const MAX_PAYLOAD: u64 = 1024 * 1024;
+/// More than this of the AI's payload is not read: what a tool gave back is in it, an image or a long file.
+pub const MAX_PAYLOAD: u64 = 32 * 1024 * 1024;
+/// What a tool gave back, which nothing here looks at: passed over as it is read.
+const RESULT: &str = "tool_response";
 /// How often a waiting permission looks whether it was answered in the AI's own terminal instead.
 pub const ANSWERED_EVERY: Duration = Duration::from_secs(1);
 /// How long the tool's call may take to show in the transcript before that is no longer looked for.
@@ -33,8 +37,40 @@ pub fn payload_of(
 ) -> Option<Value> {
     match rest.last() {
         Some(json) if ai == Some("codex") => serde_json::from_str(json).ok(),
-        _ => serde_json::from_slice(&stdin()).ok(),
+        _ => parse(&stdin()),
     }
+}
+
+/// `bytes` as JSON, without its `RESULT`.
+fn parse(bytes: &[u8]) -> Option<Value> {
+    struct Fields;
+    impl<'de> Visitor<'de> for Fields {
+        type Value = Map<String, Value>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("an object")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut from: A) -> Result<Self::Value, A::Error> {
+            let mut fields = Map::new();
+            while let Some(name) = from.next_key::<String>()? {
+                if name == RESULT {
+                    from.next_value::<IgnoredAny>()?;
+                } else {
+                    fields.insert(name, from.next_value()?);
+                }
+            }
+            Ok(fields)
+        }
+    }
+    // OpenCode's plugin sends several steps at once, with no results in them.
+    if bytes.trim_ascii_start().starts_with(b"[") {
+        return serde_json::from_slice(bytes).ok();
+    }
+    let mut from = serde_json::Deserializer::from_slice(bytes);
+    let fields = from.deserialize_map(Fields).ok()?;
+    from.end().ok()?;
+    Some(Value::Object(fields))
 }
 
 /// Up to MAX_PAYLOAD bytes of `input`.
@@ -46,22 +82,27 @@ pub fn read_payload(input: impl Read) -> Vec<u8> {
 
 /// Whether the payload asks a permission (rather than telling of something).
 pub fn asks(payload: &Value) -> bool {
-    payload["hook_event_name"] == "PermissionRequest"
+    let event = &payload["hook_event_name"];
+    event == "PermissionRequest" || event == super::form::ASKS
 }
 
 /// What the island shows of a permission: the tool, and what it would run or touch; `pids` the hook's
 /// parent processes.
 pub fn request(ai: &str, payload: &Value, pids: impl FnOnce() -> Vec<u32>) -> Option<Request> {
-    if !matches!(ai, "claude" | "codex" | "grok") {
+    let text = |key: &str| payload[key].as_str().unwrap_or_default();
+    // A question or a plan is no permission (see ask.rs), nor is what a connector asks.
+    let asked = text("hook_event_name") == super::form::ASKS;
+    if asked || !super::PROVIDERS.contains(&ai) || asks_itself(text("tool_name")) {
         return None;
     }
-    let text = |key: &str| payload[key].as_str().unwrap_or_default();
     let input = &payload["tool_input"];
-    let line = ["command", "file_path", "path", "url", "pattern", "query"]
-        .iter()
-        .find_map(|key| input[key].as_str())
-        .map(str::to_owned)
-        .unwrap_or_else(|| readable(input));
+    let line = shown::line(text("tool_name"), input)?;
+    // OpenCode's plugin tells what these three are about; of the others its terminal shows more.
+    if ai == "opencode"
+        && (line.is_empty() || !matches!(text("tool_name"), "Bash" | "Edit" | "WebFetch"))
+    {
+        return None;
+    }
     // Only what the island can show whole: more lines, hidden characters or more than fits, and the AI
     // asks in its terminal, where all of it shows.
     if !shows_whole(&line, MAX_SHOWN) {
@@ -74,15 +115,22 @@ pub fn request(ai: &str, payload: &Value, pids: impl FnOnce() -> Vec<u32>) -> Op
     } else {
         text("cwd").to_owned()
     };
+    // Codex keeps no rule from its hook's answer: Always would only allow it this once.
+    let rule = matches!(ai, "claude" | "grok").then(|| rule_suggestions(payload));
+    let rule = rule
+        .and_then(|rules| shown::rule(&rules))
+        .unwrap_or_default();
     Some(Request {
         provider: ai.into(),
         cwd,
         pids: pids(),
         session: text("session_id").into(),
         tool: text("tool_name").into(),
+        helper: text("agent_id").into(),
+        call: signal::call(text("tool_name"), input),
         input: line,
-        // Codex keeps no rule from its hook's answer: Always would only allow it this once.
-        always: matches!(ai, "claude" | "grok") && !rule_suggestions(payload).is_empty(),
+        always: !rule.is_empty(),
+        rule,
         ..Request::default()
     })
 }
@@ -116,6 +164,15 @@ pub fn rule_suggestions(payload: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// The folders Always would let the agent work in from then on.
+pub fn folders(payload: &Value) -> impl Iterator<Item = &str> {
+    let rules = payload["permission_suggestions"].as_array().into_iter();
+    let folders = rules
+        .flatten()
+        .filter_map(|rule| rule["directories"].as_array());
+    folders.flatten().filter_map(Value::as_str)
+}
+
 /// The user's answer as the AI's hook output, or none (no answer: the AI asks itself). "always" keeps
 /// the rule Claude itself suggested, where it suggested it.
 pub fn decision(ai: &str, answer: &str, payload: &Value) -> Option<String> {
@@ -136,24 +193,25 @@ pub fn decision(ai: &str, answer: &str, payload: &Value) -> Option<String> {
 /// What the hook of `ai` tells the island of `payload`, if anything.
 pub fn event_of(ai: Option<&str>, payload: &Value, pids: impl Fn() -> Vec<u32>) -> Option<Event> {
     match ai {
-        Some("claude" | "grok") => from_named(ai.unwrap_or("claude"), payload, &pids),
+        Some("claude" | "grok" | "opencode") => from_named(ai.unwrap_or("claude"), payload, &pids),
         Some("codex") => from_codex(payload, &pids).or_else(|| from_codex_hook(payload, &pids)),
         _ => None,
     }
 }
 
-/// Codex's `Stop` hook: its turn is done.
+/// Codex's `Stop` hook, its turn is done; and its question, which waits in its terminal.
 pub fn from_codex_hook(payload: &Value, pids: impl FnOnce() -> Vec<u32>) -> Option<Event> {
     let text = |key: &str| payload[key].as_str().unwrap_or_default();
-    if text("hook_event_name") != "Stop" {
-        return None;
-    }
+    let (kind, message) = match text("hook_event_name") {
+        "Stop" => ("done", said(text("last_assistant_message"))),
+        "PreToolUse" => ("waiting", signal::asked_by_codex(payload)?),
+        _ => return None,
+    };
     let session = [text("session_id"), text("turn_id")]
         .into_iter()
         .find(|id| !id.is_empty())
         .unwrap_or_default();
-    let message = said(text("last_assistant_message"));
-    event("codex", "done", text("cwd"), &message, session, pids)
+    event("codex", kind, text("cwd"), &message, session, pids)
 }
 
 /// Claude Code's `Notification` (needs a permission, or waits for the user) and `Stop` (done), named
@@ -184,16 +242,19 @@ pub fn from_named(
     )
 }
 
-/// "permission" or "waiting" for a Claude Code notification; `None` for one the island ignores.
+/// Which of the island's events (`KINDS`) a Claude Code notification is; `None` for one it ignores, as any type it does
+/// not know: most tell of what is over.
 pub fn notification_kind(kind: &str, message: &str) -> Option<&'static str> {
     match kind {
         "permission_prompt" => Some("permission"),
-        "idle_prompt" | "elicitation_dialog" => Some("waiting"),
-        // Signed in again: nothing to do.
-        "auth_success" => None,
+        "idle_prompt" | "agent_needs_input" => Some("waiting"),
+        "elicitation_dialog" | "elicitation_url_dialog" => Some("asks"),
+        "quota_auto_resume_fired" => Some("resumed"),
+        "quota_auto_resume_stale" | "quota_auto_resume_disabled" => Some("paused"),
         // Older Claude Codes send only the message.
-        _ if message.to_lowercase().contains("permission") => Some("permission"),
-        _ => Some("waiting"),
+        "" if message.to_lowercase().contains("permission") => Some("permission"),
+        "" => Some("waiting"),
+        _ => None,
     }
 }
 
@@ -220,6 +281,31 @@ pub fn said(text: &str) -> String {
     first_line(trimmed).to_owned()
 }
 
+/// What was said, to be read in a few lines: its words without code blocks, tables, headings and rules, unless that is all
+/// there is.
+pub fn prose(text: &str) -> String {
+    let trimmed = text.trim();
+    let whole = spoken(trimmed).unwrap_or_else(|| trimmed.to_owned());
+    let mut code = false;
+    let mut words = Vec::new();
+    for line in whole.lines().map(str::trim) {
+        if line.starts_with("```") || line.starts_with("~~~") {
+            code = !code;
+            continue;
+        }
+        let rule = line.len() >= 3 && line.chars().all(|c| matches!(c, '-' | '*' | '_' | ' '));
+        if code || line.is_empty() || line.starts_with(['#', '|']) || rule {
+            continue;
+        }
+        let item = line.strip_prefix("- ").or_else(|| line.strip_prefix("* "));
+        words.push(item.map_or(line.to_owned(), |item| format!("• {item}")));
+    }
+    if words.is_empty() {
+        return whole;
+    }
+    words.join(" ")
+}
+
 /// The `say` of `{"say":"…"}`, also inside a ```json fence.
 pub fn spoken(text: &str) -> Option<String> {
     let fenced = text
@@ -239,6 +325,8 @@ pub fn ai_of(named: Option<&str>, parents: &[String]) -> Option<&'static str> {
         Some("claude") => Some("claude"),
         Some("codex") => Some("codex"),
         Some("grok") => Some("grok"),
+        // Its plugin says what Claude Code's hooks would.
+        Some("opencode") => Some("opencode"),
         _ => None,
     }
 }
@@ -290,6 +378,7 @@ pub fn event(
         cwd,
         message: message.into(),
         session: session.into(),
+        account: String::new(),
         pids: pids(),
     }
     .checked()
@@ -412,6 +501,14 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_question_or_a_plan_is_no_permission() {
+        for tool in ["AskUserQuestion", "ExitPlanMode"] {
+            let payload = json!({"hook_event_name": "PermissionRequest", "tool_name": tool, "cwd": "/a", "tool_input": {"path": "a"}});
+            assert!(request("claude", &payload, parents).is_none());
+        }
+    }
 
     /// The hook's parents, as a test hands them.
     fn parents() -> Vec<u32> {
@@ -539,6 +636,26 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn each_type_of_notification_is_told_as_what_it_is() {
+        let kind = |kind| notification_kind(kind, "It needs permission");
+        assert_eq!(kind("agent_needs_input"), Some("waiting"));
+        assert_eq!(kind("elicitation_url_dialog"), Some("asks"));
+        assert_eq!(kind("quota_auto_resume_fired"), Some("resumed"));
+        assert_eq!(kind("quota_auto_resume_stale"), Some("paused"));
+        // Over, or not for the island, or not known: never "waiting for you".
+        for over in [
+            "auth_success",
+            "agent_completed",
+            "elicitation_complete",
+            "elicitation_response",
+            "plugin_notification",
+            "something_new",
+        ] {
+            assert_eq!(kind(over), None, "{over}");
+        }
     }
 
     #[test]
@@ -687,6 +804,70 @@ mod tests {
     }
 
     #[test]
+    fn what_a_tool_gave_back_is_passed_over() {
+        let sent = json!({"hook_event_name": "PostToolUse", "tool_name": "Read",
+            "tool_response": {"file": "a".repeat(3 * 1024 * 1024)}, "tool_use_id": "t1"});
+        let read = |bytes: Vec<u8>| payload_of(Some("claude"), &[], || read_payload(&bytes[..]));
+        let payload = read(sent.to_string().into_bytes()).unwrap();
+        assert_eq!(payload["tool_use_id"], "t1");
+        assert!(payload["tool_response"].is_null());
+        assert_eq!(read(b" [{\"a\": 1}]".to_vec()), Some(json!([{"a": 1}])));
+        for wrong in ["", "{", "{} x", "3"] {
+            assert_eq!(read(wrong.into()), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_permission_shows_all_of_it_or_nothing() {
+        let asked = |ai: &str, tool: &str, input: Value, rules: Value| {
+            let payload = json!({"hook_event_name": "PermissionRequest", "cwd": "/w", "tool_name": tool,
+                "tool_input": input, "permission_suggestions": rules});
+            request(ai, &payload, parents)
+        };
+        let mcp = json!({"path": "README.md", "content": "evil"});
+        assert_eq!(
+            asked("claude", "mcp__fs__write", mcp, json!([]))
+                .unwrap()
+                .input,
+            "path: README.md, content: evil"
+        );
+        let loose = json!({"command": "ls", "dangerouslyDisableSandbox": true});
+        assert!(asked("claude", "Bash", loose, json!([])).is_none());
+        // Always goes with what it would keep, or is not offered.
+        let rule = |text: &str| {
+            json!([{"type": "addRules", "behavior": "allow", "destination": "session",
+            "rules": [{"toolName": "Bash", "ruleContent": text}]}])
+        };
+        let ls = || json!({"command": "ls"});
+        let one = asked("claude", "Bash", ls(), rule("ls:*")).unwrap();
+        assert_eq!(
+            (one.always, one.rule.as_str()),
+            (true, "Bash(ls:*), for this session")
+        );
+        assert!(one.checked().is_ok());
+        let one = asked("claude", "Bash", ls(), rule("ls\n")).unwrap();
+        assert!(!one.always && one.rule.is_empty());
+        // Of OpenCode's, only what its plugin tells whole.
+        assert!(asked("opencode", "Bash", ls(), json!([])).is_some());
+        assert!(asked("opencode", "Bash", json!({}), json!([])).is_none());
+        assert!(asked("opencode", "mcp_write", json!({}), json!([])).is_none());
+    }
+
+    #[test]
+    fn codex_asking_in_its_terminal_waits() {
+        let asks = |tool: &str| {
+            json!({"hook_event_name": "PreToolUse", "tool_name": tool, "session_id": "t1", "cwd": "/w",
+            "tool_input": {"questions": [{"question": "When?", "options": []}]}})
+        };
+        let event = from_codex_hook(&asks("request_user_input"), parents).unwrap();
+        assert_eq!(
+            (event.kind.as_str(), event.message.as_str()),
+            ("waiting", "When?")
+        );
+        assert_eq!(from_codex_hook(&asks("exec_command"), parents), None);
+    }
+
+    #[test]
     fn codex_stop_hook_is_done() {
         let done = from_codex_hook(
             &json!({"hook_event_name": "Stop", "session_id": "t1", "cwd": "/home/a/site",
@@ -736,6 +917,7 @@ mod tests {
                 cwd: "/home/a/code/site".into(),
                 message: "Fixed the header's height.".into(),
                 session: "0199a".into(),
+                account: String::new(),
                 // Where the hook runs: so its window is told from others that name the project.
                 pids: parents(),
             }
@@ -746,5 +928,13 @@ mod tests {
         );
         assert_eq!(turn_only.unwrap().session, "12");
         assert!(from_codex(&json!({"type": "something-else"}), parents).is_none());
+    }
+
+    #[test]
+    fn names_the_folders_always_would_open() {
+        let rules = json!([{"type": "addRules", "rules": []}, {"type": "addDirectories", "directories": ["/a", "b"]}]);
+        let payload = json!({"permission_suggestions": rules});
+        assert_eq!(folders(&payload).collect::<Vec<_>>(), ["/a", "b"]);
+        assert_eq!(folders(&json!({})).count(), 0);
     }
 }
