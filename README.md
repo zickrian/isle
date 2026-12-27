@@ -13,7 +13,7 @@ your screen.
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 ![GNOME Shell 46–51](https://img.shields.io/badge/GNOME%20Shell-46%E2%80%9351-4a86cf.svg)
 ![Windows](https://img.shields.io/badge/Windows-0078d4.svg)
-![Rust 1.92+](https://img.shields.io/badge/Rust-1.92%2B-orange.svg)
+![Rust 1.95+](https://img.shields.io/badge/Rust-1.95%2B-orange.svg)
 [![Buy me a coffee](https://img.shields.io/badge/support-buy%20me%20a%20coffee-ffdd00.svg)](https://sociabuzz.com/zickrian/tribe)
 
 <img src="docs/images/demo.webp" alt="Isle on a GNOME desktop: the assistant playing music when asked, a command waiting for Run, Home and the other pages one hover away, and Claude Code asking for permission" width="800">
@@ -181,7 +181,7 @@ cd isle-*-x86_64-linux
 ./install.sh
 ```
 
-From source you need [Rust](https://rustup.rs) 1.92 or newer (1.88 without the shelf helper; Ubuntu 24.04's own `cargo`
+From source you need [Rust](https://rustup.rs) 1.95 or newer (Ubuntu 24.04's own `cargo`
 is too old), GTK 4 for the Shelf's drag and drop, and for speech recognition cmake, libclang and, to run on the graphics
 card, the Vulkan headers and glslc:
 

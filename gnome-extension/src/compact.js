@@ -18,9 +18,11 @@ import * as Cava from './cava.js';
 import {listener} from './cavaCore.js';
 import * as Playback from './playback.js';
 import * as Theme from './theme.js';
+import {closedCount, countTotal, spentNow, timedParts, titleRoom} from './taskRules.js';
+import {TaskStore, today} from './taskStore.js';
 import {watchClock} from './wallClock.js';
 import {leftOf} from './timerRules.js';
-import {Art, Bars, PrivacyDots, RecordingDot, Ring, icon, restsAt} from './widgets.js';
+import {Art, Bars, PrivacyDots, RecordingDot, Ring, icon, listDot, restsAt} from './widgets.js';
 
 /** Sizes hanging below the top bar, and inside it with smaller text, in CSS pixels. `clock` is the island with
  * nothing beside the clock. Every sign is the height of the line of the time beside it (17 px type), on its centre
@@ -56,6 +58,21 @@ const LARGE_CLOCK_SIDE = {hanging: 28, inBar: 26};
 /** The song's title and artist in the clock's place (Settings) take this much at most, in CSS pixels; past it they
  * are cut short. */
 const SONG_MAX = 200;
+/** The title of the task being timed is cut short to the width of the side opposite, but never to less than this, in
+ * CSS pixels (see `titleRoom`). */
+const TITLE_LEAST = 64;
+/** With only its time on the closed island, a task's title shows this long as its timing starts (ms). */
+const INTRODUCTION_MS = 4000;
+/** Its dot's size, as in the stylesheet. */
+const TRACK_DOT = 10;
+/** Room each side of the figure in the tile of the tasks left, at least, in CSS pixels. */
+const TILE_SIDE = 2;
+/** Under that figure, a dot for each list: their size, the room between them and over them, in CSS pixels; and the
+ * smallest tile that holds them, under which there is only the figure. */
+const TILE_DOT = 4;
+const TILE_DOT_GAP = 1;
+const TILE_GAP = 2;
+const TILE_WITH_DOTS = 16;
 /** A new song: the cover and title fade out, the island takes its new width, and they fade back in (ms). */
 const SONG_OUT_MS = 160;
 const SONG_IN_DELAY_MS = 200;
@@ -149,6 +166,30 @@ class InkEndLayout extends CentreLayout {
         const after = logical.width ? (logical.x + logical.width - ink.x - ink.width) * width / logical.width : 0;
         const x = Math.round(box.x2 - width + after), y = Math.round(box.y1 + (box.get_height() - height) / 2);
         label.allocate(new Clutter.ActorBox({x1: x, y1: y, x2: x + width, y2: y + height}));
+    }
+});
+
+/** Lays a figure over a row (its dots), centred together by what is seen: the figure's ink, not its line, which has
+ * room above and below that would push the two apart and off the middle. */
+const FigureLayout = GObject.registerClass(
+class FigureLayout extends CentreLayout {
+    vfunc_allocate(container, box) {
+        const [label, row] = container.get_children();
+        const [, width] = label.get_preferred_width(-1);
+        const [, height] = label.get_preferred_height(width);
+        // As in `InkEndLayout`: Pango's extents, at the label's size.
+        const [ink, logical] = label.clutter_text.get_layout().get_pixel_extents();
+        const scale = logical.height ? height / logical.height : 1;
+        const [, rowWidth] = row.get_preferred_width(-1);
+        const [, rowHeight] = row.get_preferred_height(rowWidth);
+        const below = row.visible ? Math.round(px(TILE_GAP)) + rowHeight : 0;
+        const top = Math.round(box.y1 + (box.get_height() - ink.height * scale - below) / 2);
+        const x = Math.round(box.x1 + (box.get_width() - ink.width * scale) / 2 - ink.x * scale);
+        const y = Math.round(top - ink.y * scale);
+        label.allocate(new Clutter.ActorBox({x1: x, y1: y, x2: x + width, y2: y + height}));
+        const rowX = Math.round(box.x1 + (box.get_width() - rowWidth) / 2);
+        const rowY = Math.round(top + ink.height * scale + below - rowHeight);
+        row.allocate(new Clutter.ActorBox({x1: rowX, y1: rowY, x2: rowX + rowWidth, y2: rowY + rowHeight}));
     }
 });
 
@@ -258,6 +299,39 @@ export const CompactView = GObject.registerClass({
         this._trail.add_child(this._privacyDots);
         this._bars = new Bars({height: 14});
         // The timer alone: the time left on the right ("17:32"), in its colour, as the ring on the left runs down.
+        /** The tasks left, a side each (see `closedCount`). */
+        this._tasks = new TaskStore(daemon, settings);
+        this._countLeft = new St.BoxLayout({style_class: 'isle-compact-counts', y_align: Clutter.ActorAlign.CENTER});
+        this._countRight = new St.BoxLayout({style_class: 'isle-compact-counts', y_align: Clutter.ActorAlign.CENTER,
+            x_align: Clutter.ActorAlign.END});
+        this._counted = null;
+        // While a song leads and nothing else shows, in place of its bars: how many in all over their lists' colours, in
+        // a tile as the cover's.
+        this._countTile = new St.Widget({style_class: 'isle-art', layout_manager: new FigureLayout(), y_align: Clutter.ActorAlign.CENTER});
+        this._countTotal = new St.Label({style_class: 'isle-compact-count-total'});
+        this._countTotal.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+        this._countDots = new St.BoxLayout({style: `spacing: ${TILE_DOT_GAP}px;`});
+        this._countTile.add_child(this._countTotal);
+        this._countTile.add_child(this._countDots);
+        // The task being timed: its mark (its list's colour, a ring filling toward its estimate if it has one), its title
+        // and its time. `_trackStart` holds what is left of the clock, `_trackFinish` what is right of it: see `timedParts`.
+        this._tracked = null;
+        this._trackRing = new Ring({size: 20, lineWidth: 2.5});
+        this._trackDot = new St.Widget({style_class: 'isle-list-dot isle-compact-track-dot', y_align: Clutter.ActorAlign.CENTER});
+        this._trackMarks = new St.Widget({layout_manager: new Clutter.BinLayout(), y_align: Clutter.ActorAlign.CENTER});
+        this._trackTitle = new St.Label({style_class: 'isle-compact-song', y_align: Clutter.ActorAlign.CENTER});
+        this._trackTitle.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this._trackStart = new St.BoxLayout({style_class: 'isle-compact-track', y_align: Clutter.ActorAlign.CENTER});
+        this._trackMarks.add_child(this._trackRing);
+        this._trackMarks.add_child(this._trackDot);
+        this._trackTime = new St.Label({style_class: 'isle-compact-countdown', y_align: Clutter.ActorAlign.CENTER});
+        this._trackTime.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+        this._trackEnd = new St.Widget({layout_manager: new InkEndLayout(), y_align: Clutter.ActorAlign.CENTER});
+        this._trackEnd.add_child(this._trackTime);
+        this._trackFinish = new St.BoxLayout({style_class: 'isle-compact-track', y_align: Clutter.ActorAlign.CENTER});
+        /** The task whose title was shown as its timing started, or is being (`_introducing`): see `_introduce`. */
+        this._introduced = null;
+        this._introducing = false;
         this._countdown = new St.Label({style_class: 'isle-compact-countdown', y_align: Clutter.ActorAlign.CENTER});
         this._countdown.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
         // At the island's end, its ink as far in as the ring's opposite (see `InkEndLayout`).
@@ -280,7 +354,7 @@ export const CompactView = GObject.registerClass({
         // The sides are told not to expand, or their children's x_expand (which the alignment needs) would widen them.
         for (const actor of [this._ring, this._art, this._dot, this._recordingDot, this._callSign, this._bars, this._micOff,
             this._serviceDown, this._assistant, this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt,
-            this._minutes])
+            this._minutes, this._countTile, this._trackStart, this._trackFinish, this._trackEnd, this._trackRing, this._trackDot])
             actor.set({x_align: Clutter.ActorAlign.CENTER, x_expand: true});
 
         row.add_child(this._left);
@@ -293,9 +367,13 @@ export const CompactView = GObject.registerClass({
         row.add_child(this._tertiary);
 
         this._daemonChanged = daemon.connect('changed', (_daemon, key) => {
-            if (['nowPlaying', 'pomodoro', 'share'].includes(key))
+            if (['nowPlaying', 'pomodoro', 'share'].includes(key) ||
+                (['tasks', 'taskLists'].includes(key) && this._settings.get_boolean('tasks-count')) ||
+                (key === 'taskLists' && this._settings.get_boolean('super-productivity')))
                 this._refresh();
         });
+        for (const key of ['tasks-timer', 'tasks-count', 'tasks-show', 'task-list-order', 'online-tasks', 'super-productivity'])
+            settings.connectObject(`changed::${key}`, () => this._refresh(), this);
         settings.connectObject('changed::standalone-island', () => this._refresh(), this);
         this._settingsChanged = settings.connect('changed::privacy-indicators', () => this._refresh());
         this._songChanged = settings.connect('changed::compact-song-title', () => this._refresh());
@@ -322,6 +400,8 @@ export const CompactView = GObject.registerClass({
             this._tickRecording();
             this._tickCall();
             this._refreshRing();
+            this._tickTracked();
+            this._tickIntroduction();
             // Measure what could not be off the stage: the sides and the centre.
             if (this.mapped)
                 this._refit();
@@ -372,6 +452,7 @@ export const CompactView = GObject.registerClass({
      * call, the bell or the unseen dot. Null over the clock or between signs: the island then opens as it sees fit. */
     pageUnder(x, y) {
         const signs = [
+            ['reminders', [this._trackTitle, this._trackEnd, this._trackMarks, this._countTile]],
             ['focus', [this._ring, this._secondRing, this._thirdRing, this._countdown, this._minutes]],
             ['music', [this._art, this._secondArt, this._thirdArt, this._bars]],
             ['call', [this._phone, this._secondPhone, this._callSign, this._callTime, this._micOff]],
@@ -437,7 +518,10 @@ export const CompactView = GObject.registerClass({
         // Nothing is ever cut: the minutes left take their whole width (wider than the ring's square by an even number
         // of pixels, so both sides stay alike), and the island grows round them.
         const words = this._countdown.get_stage() ? Math.ceil(this._countdown.get_preferred_width(-1)[1]) : 0;
-        setWidth(this._minutes, square + 2 * Math.max(0, Math.ceil((words - square) / 2)));
+        const atEnd = width => square + 2 * Math.max(0, Math.ceil((width - square) / 2));
+        setWidth(this._minutes, atEnd(words));
+        const figure = this._countTile.get_stage() ? Math.ceil(this._countTotal.get_preferred_width(-1)[1]) : 0;
+        setWidth(this._countTile, atEnd(figure + 2 * Math.round(px(TILE_SIDE))));
         // Each part measured itself, never a box round one just resized: Clutter may still hand back the box's
         // size from before.
         const dots = this._privacyDots.visible ? widthOf(this._privacyDots) : 0;
@@ -446,23 +530,50 @@ export const CompactView = GObject.registerClass({
         const between = stage ? this._trail.get_theme_node().get_length('spacing') : 0;
         const signs = this._rightSlots.filter(slot => slot.visible);
         const last = signs.at(-1);
+        const partWidths = new Map();
+        if (this._tracked && stage) {
+            // The same of the timed task's time, where it is the last; its mark in a square only at the island's start.
+            const time = Math.ceil(this._trackTime.get_preferred_width(-1)[1]);
+            partWidths.set(this._trackEnd, last?.child === this._trackFinish ? atEnd(time) : time);
+            partWidths.set(this._trackMarks, this._trackStart.get_first_child() === this._trackMarks
+                ? square : Math.round(px(this._tracked.estimate_ms ? size.ring : TRACK_DOT)));
+            for (const [part, width] of partWidths)
+                setWidth(part, width);
+            partWidths.set(this._secondArt, square);
+        }
+        // From its parts, for the same reason.
+        const widthOfParts = box => {
+            const parts = box.get_children();
+            return Math.ceil(parts.reduce((sum, part) => sum + partWidths.get(part), 0) +
+                box.get_theme_node().get_length('spacing') * (parts.length - 1));
+        };
         let right = 0;
         for (const slot of signs) {
-            const width = slot === last ? Math.max(square, widthOf(slot.child)) : widthOf(slot.child);
+            const own = slot.child === this._trackFinish && stage ? widthOfParts(slot.child) : widthOf(slot.child);
+            const width = slot === last ? Math.max(square, own) : own;
             setWidth(slot, width);
             right += width + (slot === last ? 0 : between);
             // In the island (a capsule's is round): the cover square again.
             if (slot.child instanceof Art)
                 reshape(slot.child, size.art, size.artRadius);
         }
-        // The left sign in the square at the island's start; a call's, with its length, as wide as that is.
-        const lead = this._lead.visible ? Math.max(square, widthOf(this._lead.child)) : square;
-        setWidth(this._lead, lead);
+        // The left sign in the square at the island's start; a call's, with its length, as wide as that is, and so a
+        // timed task's title, cut short to the right side, or its mark with the song's cover.
         const spacing = right && dots ? between : 0;
+        const rightSide = Math.max(right + spacing + dots, dots && square);
+        let start = this._lead.visible ? widthOf(this._lead.child) : 0;
+        if (this._lead.child === this._trackStart && stage) {
+            if (this._trackTitle.get_parent() === this._trackStart)
+                partWidths.set(this._trackTitle, this._fitWords(this._trackTitle, titleRoom(rightSide, px(TITLE_LEAST))));
+            if (this._secondArt.get_parent() === this._trackStart)
+                reshape(this._secondArt, size.art, size.artRadius);
+            start = widthOfParts(this._trackStart);
+        }
+        const lead = Math.max(square, start);
+        setWidth(this._lead, lead);
         // The dots alone sit in the end's square, as a sign would.
         this._trail.x_align = right ? Clutter.ActorAlign.END : Clutter.ActorAlign.CENTER;
         const leftSide = this._lead.visible ? lead : 0;
-        const rightSide = Math.max(right + spacing + dots, dots && square);
         // Both sides as wide as the wider, so the time is in the island's middle.
         const side = Math.max(leftSide, rightSide);
         // Only the second and third activities cross the gap, each into a round capsule as wide as the pill is tall,
@@ -533,7 +644,7 @@ export const CompactView = GObject.registerClass({
             const dayGap = date ? Math.ceil(this._clockDate.get_theme_node().get_margin(St.Side.RIGHT)) : 0;
             // The time as wide at every scale (see `textWidth`), so the island is too.
             time = this._privacy.recording ? textWidth(this._elapsed) * displayScale()
-                : this._showsSong ? this._fitSong()
+                : this._showsSong ? this._fitWords(this._song, px(SONG_MAX))
                 : labels.reduce((sum, label) => sum + textWidth(label), 0) * displayScale() +
                   this._clock.get_theme_node().get_length('spacing') * (labels.length - 1) + dayGap;
             moonRoom = moon && !side ? (this._moonBalance.visible ? 2 : 1) * (moon + this._centerRow.get_theme_node().get_length('spacing')) : 0;
@@ -548,22 +659,23 @@ export const CompactView = GObject.registerClass({
         this._contentWidth = evenWidth(2 * inset + 2 * (side + gap) + time + moonRoom);
     }
 
-    /** The song's label as wide as its words, SONG_MAX at most (cut short past it); that width, in stage pixels. */
-    _fitSong() {
-        const text = this._song.clutter_text;
+    /** `label` (the song's or the timed task's) as wide as its words, `most` at most (cut short past it); that
+     * width, all in stage pixels. */
+    _fitWords(label, most) {
+        const text = label.clutter_text;
         // Measured only for new words or another size of type, and on a copy laid out with no width: the label's
         // own, once cut short, would answer with the width it was cut to.
-        const key = `${this._songMarkup}\n${text.font_name}`;
-        if (key !== this._songKey) {
-            this._songKey = key;
+        const key = `${text.text}\n${text.font_name}\n${most}`;
+        if (key !== label._fittedFor) {
+            label._fittedFor = key;
             const layout = text.get_layout().copy();
             layout.set_width(-1);
             // The layout is made at the display's own scale (a 200% display Mutter scales, St at 1): in stage px.
-            this._songWidth = Math.min(Math.ceil(layout.get_pixel_size()[0] / text.get_resource_scale()), Math.round(px(SONG_MAX)));
+            label._wordsWidth = Math.min(Math.ceil(layout.get_pixel_size()[0] / text.get_resource_scale()), Math.round(most));
         }
-        if (!this._song.natural_width_set || this._song.natural_width !== this._songWidth)
-            this._song.width = this._songWidth;
-        return this._songWidth;
+        if (!label.natural_width_set || label.natural_width !== label._wordsWidth)
+            label.width = label._wordsWidth;
+        return label._wordsWidth;
     }
 
     /** The island's height sets how far in the signs sit: measured again when it changes. */
@@ -706,7 +818,11 @@ export const CompactView = GObject.registerClass({
         this._secondArt.resize(size.art, size.artRadius);
         this._thirdArt.resize(size.art, size.artRadius);
         this._assistant.resize(size.art, size.bot);
+        this._countTile.height = Math.round(px(size.art));
+        this._countDots.visible = size.art >= TILE_WITH_DOTS;
+        this._countTile.style = `border-radius: ${cssLength(size.artRadius)};`;
         this._ring.resize(size.ring);
+        this._trackRing.resize(size.ring);
         this._secondRing.resize(size.ring);
         this._thirdRing.resize(size.ring);
         this._bars.maxHeight = size.bars;
@@ -737,10 +853,14 @@ export const CompactView = GObject.registerClass({
         const onCall = this._call.active;
         const widthBefore = this.preferredWidth;
 
-        // The first activity that applies takes the left: recording, a call, the music, the timer. The next two, if
-        // any, show their signs on the right (or each in a capsule, with Split pills).
-        const activities = [recording && 'recording', onCall && 'call', hasTrack && 'music', timerActive && 'timer']
-            .filter(Boolean);
+        // The first activity that applies takes the left: recording, a call, the task being timed, the music, the timer.
+        // The next two, if any, show their signs on the right (or each in a capsule, with Split pills). Without isled
+        // nobody knows whether the task still is timed.
+        const timerShows = this._settings.get_string('tasks-timer');
+        this._tracked = !this._isServiceDown && timerShows !== 'off' ? this._tasks.tracked : null;
+        this._introduce(timerShows === 'time' ? this._tracked?.task : null);
+        const activities = [recording && 'recording', onCall && 'call', this._tracked && 'task', hasTrack && 'music',
+            timerActive && 'timer'].filter(Boolean);
         const [primary, second, third] = activities;
         // On a call the green phone already says the microphone is on, unless another app records too.
         const privacy = this._showingPrivacy() ? this._privacy : {};
@@ -749,22 +869,27 @@ export const CompactView = GObject.registerClass({
         const phone = Boolean(this._daemon.state.share?.active);
         const dots = {camera: privacy.camera, microphone, screenShare: privacy.screenShare, phone};
         // Left: the activity's sign, else the unread dot.
-        let left = {recording: this._recordingDot, call: this._callSign, music: this._art, timer: this._ring}[primary] ?? null;
+        let left = {recording: this._recordingDot, call: this._callSign, task: this._trackStart, music: this._art, timer: this._ring}[primary] ?? null;
         if (!left && this._unseen)
             left = this._dot;
-        if (this._lead.child !== left)
-            this._swap(this._lead, left);
-        this._lead.visible = Boolean(left);
         // Right: isled down, or the assistant at work, alone; else a call's muted microphone, then the next two
         // activities' signs (the song's bars before the timer's, beside its cover), or with none what goes with the
-        // first (the song's bars, the timer's minutes left).
-        const next = {music: this._secondArt, timer: this._secondRing, call: this._secondPhone}[second] ?? null;
-        const after = {music: this._thirdArt, timer: this._thirdRing}[third] ?? null;
-        const secondary = this._pill && this._split ? next : null;
-        const tertiary = secondary ? after : null;
-        const others = secondary ? [] : [next, after].filter(Boolean);
-        const own = {music: this._bars, timer: this._minutes}[primary] ?? null;
-        let right = others.length ? (primary === 'music' && others.length === 1 ? [own, ...others] : others) : own ? [own] : [];
+        // first (the song's bars, the timer's minutes left). The timed task's time is always there.
+        const next = {music: this._secondArt, timer: this._secondRing, call: this._secondPhone, task: this._trackFinish}[second] ?? null;
+        const after = {music: this._thirdArt, timer: this._thirdRing, task: this._trackFinish}[third] ?? null;
+        const rest = [next, after].filter(Boolean);
+        // The timed task's time is too wide for a round capsule: it stays in the island.
+        const [secondary = null, tertiary = null] = this._pill && this._split ? rest.filter(sign => sign !== this._trackFinish) : [];
+        const inside = rest.filter(sign => sign !== secondary && sign !== tertiary);
+        const timed = this._tracked ? timedParts({
+            leads: primary === 'task',
+            titled: timerShows === 'title' || this._introducing,
+            music: inside.includes(this._secondArt),
+        }) : {left: [], right: []};
+        const others = timed.left.includes('cover') ? inside.filter(sign => sign !== this._secondArt) : inside;
+        const songSign = (primary === 'music' && !others.length ? this._countBesideSong() : null) ?? this._bars;
+        const own = {task: this._trackFinish, music: songSign, timer: this._minutes}[primary] ?? null;
+        let right = primary === 'task' ? [own, ...others] : others.length ? (primary === 'music' && others.length === 1 ? [own, ...others] : others) : own ? [own] : [];
         if (onCall && this._call.muted)
             right = [this._micOff, ...right.filter(sign => sign !== own)];
         if (primary === 'call' && !right.length)
@@ -774,6 +899,23 @@ export const CompactView = GObject.registerClass({
         this._assistant.alive = right[0] === this._assistant;
         if (this._isServiceDown)
             right = [this._serviceDown];
+        // The tasks left beside the clock, alone: whatever else shows a sign comes before them.
+        const alone = !left && !right.length && !activities.length && !Object.values(dots).some(Boolean);
+        if (alone && this._settings.get_boolean('tasks-count'))
+            this._countTasks();
+        else
+            this._counted = null;
+        if (this._counted) {
+            left = this._countLeft;
+            right = [this._countRight];
+        }
+        // Before the signs take their places: a cover the timed task no longer holds is free to go to another.
+        const parts = {cover: this._secondArt, mark: this._trackMarks, title: this._trackTitle, time: this._trackEnd};
+        this._hold(this._trackStart, timed.left.map(part => parts[part]));
+        this._hold(this._trackFinish, timed.right.map(part => parts[part]));
+        if (this._lead.child !== left)
+            this._swap(this._lead, left);
+        this._lead.visible = Boolean(left);
         this._privacyDots.update(dots);
         this._putIn(this._secondary, secondary);
         this._putIn(this._tertiary, tertiary);
@@ -822,6 +964,7 @@ export const CompactView = GObject.registerClass({
         const track = hasTrack ? `${nowPlaying.title}\n${nowPlaying.artist ?? ''}` : '';
         // The title in the clock's place: only while the song plays and leads, so a pause gives the time back.
         this._showsSong = playing && primary === 'music' && !recording && this._settings.get_boolean('compact-song-title');
+        this._syncTracked();
         // Another song while one shows: the old cover and title fade out first, and what follows waits for that.
         if (track && this._track && track !== this._track && this.mapped && St.Settings.get().enable_animations) {
             if (this._nextTrack === null) {
@@ -874,7 +1017,6 @@ export const CompactView = GObject.registerClass({
             this._song.ease(fade);
     }
 
-    /** Puts `sign` in `side`, fading in once on screen: one sign giving way to another reads as a change. */
     /** A split capsule holding `sign` (or nothing, hidden), faded in as `_swap` does; placed in `_fit`. */
     _putIn(capsule, sign) {
         capsule.visible = Boolean(sign);
@@ -889,16 +1031,38 @@ export const CompactView = GObject.registerClass({
             return;
         sign.get_parent()?.remove_child(sign);
         capsule.add_child(sign);
-        if (!this.mapped || !St.Settings.get().enable_animations)
-            return;
-        sign.remove_transition('opacity');
-        sign.opacity = 0;
-        sign.ease({opacity: 255, duration: 200, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        this._fadeIn(sign);
     }
 
+    /** Has `box` hold `signs` alone, in that order, out of wherever they were; those new to it fade in if it shows. */
+    _hold(box, signs) {
+        const held = box.get_children();
+        if (held.length === signs.length && held.every((sign, at) => sign === signs[at]))
+            return;
+        box.remove_all_children();
+        for (const sign of signs) {
+            sign.get_parent()?.remove_child(sign);
+            // Out of a capsule, laid out by `box`, not where the capsule placed it.
+            sign.fixed_position_set = false;
+            box.add_child(sign);
+            // Whole, whatever fade its move cut short.
+            sign.remove_transition('opacity');
+            sign.opacity = 255;
+            if (box.mapped && !held.includes(sign))
+                this._fadeIn(sign);
+        }
+    }
+
+    /** Puts `sign` in `side`, fading in once on screen: one sign giving way to another reads as a change. */
     _swap(side, sign) {
         side.child = sign;
-        if (!sign || !this.mapped || !St.Settings.get().enable_animations)
+        if (sign)
+            this._fadeIn(sign);
+    }
+
+    /** Fades `sign` in, once this view is on screen. */
+    _fadeIn(sign) {
+        if (!this.mapped || !St.Settings.get().enable_animations)
             return;
         // To full: a paused song's bars or timer's ring are dimmed after (see `_refresh`).
         sign.remove_transition('opacity');
@@ -953,6 +1117,64 @@ export const CompactView = GObject.registerClass({
             this._later('ring', shown ? remaining % 1000 + 20 : RING_REFRESH_S * 1000, () => this._refreshRing());
     }
 
+    /** With only its time shown, `task`'s title shows too for a moment as its timing starts; null where it needs none. */
+    _introduce(task) {
+        const next = task ?? null;
+        if (next !== this._introduced) {
+            this._introduced = next;
+            this._introducing = next !== null;
+            this._cancel('introduction');
+        }
+        this._tickIntroduction();
+    }
+
+    /** Counted from when it is seen: a task started on the open island is introduced as that closes. */
+    _tickIntroduction() {
+        if (!this._introducing || !this.mapped || this._timeouts.introduction)
+            return;
+        this._later('introduction', INTRODUCTION_MS, () => {
+            this._introducing = false;
+            this._refresh();
+        });
+    }
+
+    /** The task being timed, if it shows: its list's colour, its title and its time. */
+    _syncTracked() {
+        if (!this._tracked) {
+            this._cancel('tracked');
+            return;
+        }
+        const {title, color, estimate_ms: estimate} = this._tracked;
+        this._trackRing.visible = Boolean(estimate);
+        this._trackDot.visible = !estimate;
+        this._trackRing.color = [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16) / 255);
+        const style = `background-color: ${color};`;
+        if (this._trackDot.style !== style)
+            this._trackDot.style = style;
+        if (this._trackTitle.text !== title)
+            this._trackTitle.text = title;
+        this._tickTracked();
+    }
+
+    /** Its time, each second while it is on screen. */
+    _tickTracked() {
+        if (!this._tracked || !this.mapped) {
+            this._cancel('tracked');
+            return;
+        }
+        const {ms, share} = spentNow(this._tracked, Format.nowMs());
+        this._trackRing.progress = share ?? 0;
+        const estimate = this._tracked.estimate_ms;
+        this._trackRing.accessible_name = this._trackDot.accessible_name =
+            `Timing ${this._tracked.title}${estimate ? `, ${Math.round(share * 100)}% of ${Format.duration(estimate)}` : ''}`;
+        const length = this._trackTime.text.length;
+        this._trackTime.text = Format.duration(Math.floor(ms / 1000) * 1000);
+        // Longer (9:59 to 10:00): its side is measured again.
+        if (this._trackTime.text.length !== length)
+            this._refit();
+        this._later('tracked', 1000 - ms % 1000 + 10, () => this._tickTracked());
+    }
+
     /** Bars dance only when on screen, the user is here and the song plays. */
     _syncBars() {
         const playing = this.mapped && !this._idle && Playback.isPlaying(this._daemon.state.nowPlaying);
@@ -998,10 +1220,55 @@ export const CompactView = GObject.registerClass({
         this._later('recording', 1000 - (elapsedMs % 1000) + 10, () => this._tickRecording());
     }
 
+    /** The tile with how many tasks are left, to go in place of the song's bars; null with the count off
+     * or nothing left to do. */
+    _countBesideSong() {
+        const total = this._settings.get_boolean('tasks-count') ? countTotal(this._tasks.groups(), this._tasks.view) : null;
+        if (!total)
+            return null;
+        const {dots, text} = total;
+        if (this._countTotal.text !== text) {
+            this._countTotal.text = text;
+            this._countTile.accessible_name = `Tasks left: ${text}`;
+        }
+        const colors = dots.join();
+        if (this._countColors !== colors) {
+            this._countColors = colors;
+            this._countDots.destroy_all_children();
+            for (const color of dots)
+                this._countDots.add_child(listDot(color, TILE_DOT));
+        }
+        return this._countTile;
+    }
+
+    /** Fills the count's two sides, `_counted` null with nothing left to do. */
+    _countTasks() {
+        const counted = closedCount(this._tasks.groups(), this._tasks.view);
+        const key = JSON.stringify(counted);
+        if (counted && key !== this._countShown) {
+            this._countShown = key;
+            for (const [box, {dots, text}, end] of [[this._countLeft, counted.left, false], [this._countRight, counted.right, true]]) {
+                box.destroy_all_children();
+                const parts = dots.map(color => listDot(color, dots.length > 1 ? 6 : 8));
+                if (text)
+                    parts.push(new St.Label({text, style_class: 'isle-compact-count', y_align: Clutter.ActorAlign.CENTER}));
+                // Mirrored on the right: its dot at the island's end, as the left one is at its start.
+                for (const part of end ? parts.reverse() : parts)
+                    box.add_child(part);
+            }
+        }
+        this._counted = counted;
+    }
+
     /** Sets the clock's text; `watchClock` calls it again as the minute changes. */
     _tickClock() {
         const before = `${this._clockTime.text}${this._meridiem.text}`;
         const dateBefore = this._clockDate.text;
+        // Past midnight other tasks are due today.
+        const day = today();
+        if (this._day && day !== this._day && this._settings.get_boolean('tasks-count'))
+            this._refresh();
+        this._day = day;
         const {time, meridiem} = Format.clockParts();
         this._clockTime.text = time;
         this._meridiem.text = meridiem;
@@ -1054,9 +1321,11 @@ export const CompactView = GObject.registerClass({
             this._settings.disconnect(id);
         this._privacy.disconnect(this._privacyChanged);
         this._call.disconnect(this._callChanged);
-        // Slots may hold actors that are not currently children. (The call's length before its sign, which may hold it.)
+        // Slots may hold actors that are not currently children. (The call's length before its sign, which may hold it;
+        // so the timed task's parts before its two sides.)
         for (const actor of [this._ring, this._art, this._dot, this._recordingDot, this._bars, this._callTime, this._callSign, this._micOff, this._assistant, this._serviceDown,
-            this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt, this._minutes]) {
+            this._secondRing, this._secondArt, this._secondPhone, this._thirdRing, this._thirdArt, this._minutes, this._countLeft, this._countRight, this._countTile,
+            this._trackEnd, this._trackMarks, this._trackTitle, this._trackStart, this._trackFinish]) {
             if (!actor.get_parent())
                 actor.destroy();
         }

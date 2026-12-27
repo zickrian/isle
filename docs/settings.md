@@ -182,6 +182,26 @@ on the Shelf's row to give it to the clipboard history instead.
 The last two need [cava](https://github.com/karlstav/cava) from your distribution's packages. Isle runs it only while
 what it moves is on screen. It listens on this computer and sends nothing.
 
+### Reminders
+
+On GNOME, the tasks of the accounts in GNOME's Settings → Online Accounts (Google, Nextcloud and others) can show beside
+your reminders. So can the projects of [Super Productivity](https://super-productivity.com), with its timer.
+
+| Setting | What it does | Default |
+|---|---|---|
+| Tasks from your accounts | Shows the lists that can be changed; until it is on, Isle opens none | Off |
+| Super Productivity | Its projects and tasks, with its timer | Off |
+| Access token | Kept in your keyring; × removes it, to put in another. In Super Productivity, open Settings → General, scroll down to Misc Settings, turn on the local REST API and copy its access token | None |
+| Task lists | A switch for each list. Calendars that may hold tasks too are behind Show, and Hide puts them away | The lists Isle found |
+| New reminders go to | This computer, one of the lists that are on, or Super Productivity's Inbox; a list you are looking into goes first. Automatic, or while that list is out of reach: this computer while it has reminders, else the first list that takes one | Automatic |
+| Layout | Automatic is one list for one account, and lists beside the tasks for more, or for several projects of Super Productivity; or One list, Lists and tasks, Cards | Automatic |
+| Tasks to show | Today (with what is overdue, and reminders without a day) or All; on the page, Home and the count | Today |
+| Timer when closed | The task Super Productivity is timing, beside the closed island's clock: Time only, the title just for a moment as it starts; Title and time; or Off | Time only |
+| Count when closed | How many are left, on both sides of the closed island's clock, while nothing else shows there; or beside a song's cover, in place of its bars | Off |
+
+On the Reminders page itself: hold a list and move it to put the lists in another order, and click the two chips beside
+"New reminder" to pick where the next ones go and for which day.
+
 ### Timer
 
 | Setting | What it does | Default |

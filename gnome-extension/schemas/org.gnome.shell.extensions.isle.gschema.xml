@@ -854,5 +854,68 @@
       <default>true</default>
       <summary>Play a sound when a focus session or break ends, and for reminders</summary>
     </key>
+    <key name="online-tasks" type="b">
+      <default>false</default>
+      <summary>Show the tasks of the accounts in GNOME's Online Accounts</summary>
+      <description>On the Reminders page, Home and the closed island's count. Until it is on, Isle opens none of their lists.</description>
+    </key>
+    <key name="task-lists" type="as">
+      <default>[]</default>
+      <summary>The online task lists that show, by id, in order</summary>
+      <description>Filled in with the lists that can be changed as online-tasks is turned on.</description>
+    </key>
+    <key name="super-productivity" type="b">
+      <default>false</default>
+      <summary>Show Super Productivity's projects among the task lists, and the task it times on the closed island</summary>
+      <description>Through its local REST API, on this computer. Until it is on, Isle never asks it.</description>
+    </key>
+    <key name="tasks-offered" type="b">
+      <default>false</default>
+      <summary>The Reminders page has offered the accounts' tasks, once</summary>
+    </key>
+    <key name="tasks-show" type="s">
+      <choices>
+        <choice value="today"/>
+        <choice value="all"/>
+      </choices>
+      <default>"today"</default>
+      <summary>Which tasks show: due by today, or all that are open</summary>
+      <description>This computer's reminders, which have no day, always show. A list looked into on the Reminders page shows all it has.</description>
+    </key>
+    <key name="task-list-default" type="s">
+      <default>""</default>
+      <summary>The list new reminders go to</summary>
+      <description>"local" for this computer, or a list's id as in task-lists, or "sp:INBOX_PROJECT" for Super Productivity's inbox. Empty, or while that list takes none: this computer while it has reminders, else the first list that takes one. A list looked into on the Reminders page goes first.</description>
+    </key>
+    <key name="task-list-order" type="as">
+      <default>[]</default>
+      <summary>The order the task lists stand in, by id</summary>
+      <description>Set by dragging them on the Reminders page. Lists it does not name follow those it does.</description>
+    </key>
+    <key name="tasks-layout" type="s">
+      <choices>
+        <choice value="auto"/>
+        <choice value="list"/>
+        <choice value="split"/>
+        <choice value="cards"/>
+      </choices>
+      <default>"auto"</default>
+      <summary>How the Reminders page lays out online tasks</summary>
+      <description>auto is one list for one account, and lists beside their tasks for more.</description>
+    </key>
+    <key name="tasks-timer" type="s">
+      <choices>
+        <choice value="time"/>
+        <choice value="title"/>
+        <choice value="off"/>
+      </choices>
+      <default>"time"</default>
+      <summary>What the closed island shows of the task being timed</summary>
+      <description>With Super Productivity on: its time beside the clock, the title only for a moment as it starts; its title and time; or nothing, and it is on the Reminders page alone.</description>
+    </key>
+    <key name="tasks-count" type="b">
+      <default>false</default>
+      <summary>How many tasks are left, beside the closed island's clock</summary>
+    </key>
   </schema>
 </schemalist>

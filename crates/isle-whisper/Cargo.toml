@@ -3,8 +3,7 @@ name = "isle-whisper"
 description = "Speech recognition for Isle's voice assistant: whisper.cpp on the GPU through Vulkan, or on the processor"
 version.workspace = true
 edition.workspace = true
-# whisper-rs-sys needs 1.88.
-rust-version = "1.88"
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true

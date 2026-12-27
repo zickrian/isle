@@ -16,6 +16,7 @@ import {Bot, COLORS, NATURAL, SHAPES, paletteFor} from './src/bot.js';
 import {paintRim} from './src/glow.js';
 import {CARD_PAGES} from './src/homeRules.js';
 import {PROVIDER_ORDER, moveAmong, movePage, pageOrder, storedOrder} from './src/pageOrder.js';
+import {readable} from './src/taskRules.js';
 import {listenForSuperV} from './src/shortcutRecorder.js';
 import * as WorldClocks from './src/worldClocks.js';
 
@@ -24,6 +25,7 @@ const DAEMON_PATH = '/io/github/zickrian/isle/Daemon';
 const POMODORO_INTERFACE = 'io.github.zickrian.isle.Pomodoro1';
 const CLIPBOARD_INTERFACE = 'io.github.zickrian.isle.Clipboard1';
 const AGENTS_INTERFACE = 'io.github.zickrian.isle.Agents1';
+const TASKS_INTERFACE = 'io.github.zickrian.isle.Tasks1';
 const ASSISTANT_INTERFACE = 'io.github.zickrian.isle.Assistant1';
 
 // Runs in a process of its own when Settings opens, never inside GNOME Shell.
@@ -339,6 +341,7 @@ export default class IslePreferences extends ExtensionPreferences {
         page.add(shortcutsGroup(settings));
         this._addMusic(page, settings);
         this._addTimer(page, settings);
+        remindersGroups(settings, window).forEach(group => page.add(group));
         this._addClipboard(page, settings, window);
         page.add(appUsageGroup(settings, window));
         page.add(systemMonitorGroup(settings));
@@ -1742,6 +1745,217 @@ function appUsageGroup(settings, window) {
     return group;
 }
 
+/** The accounts' tasks: one switch for all, one a list, and how they show. */
+function remindersGroups(settings, window) {
+    const main = new Adw.PreferencesGroup({title: 'Reminders'});
+    main.add(switchRow(settings, 'online-tasks', 'Tasks from your accounts',
+        'Google, Nextcloud and others in GNOME’s Online Accounts, beside your reminders'));
+    main.add(switchRow(settings, 'super-productivity', 'Super Productivity',
+        'Its projects beside your reminders, with its timer'));
+    const lists = new Adw.PreferencesGroup({title: 'Task lists', visible: false});
+    let rows = [];
+    let sources = [];
+    let all = false;
+    let gone = false;
+    const show = () => {
+        rows.forEach(row => lists.remove(row));
+        rows = [];
+        const chosen = settings.get_strv('task-lists');
+        // A calendar says nothing of whether it holds tasks: put away unless chosen, or asked for.
+        const quiet = sources.filter(({id, calendar}) => calendar && !chosen.includes(id));
+        for (const {id, name, account, color} of sources.filter(source => all || !quiet.includes(source))) {
+            const row = new Adw.SwitchRow({title: name, subtitle: account, use_markup: false, active: chosen.includes(id)});
+            const dot = new Gtk.Label({use_markup: true, label: `<span foreground="${readable(color)}">●</span>`,
+                accessible_role: Gtk.AccessibleRole.PRESENTATION});
+            row.add_prefix(dot);
+            row.list = id;
+            row.connect('notify::active', () => {
+                const rest = settings.get_strv('task-lists').filter(each => each !== id);
+                settings.set_strv('task-lists', row.active ? [...rest, id] : rest);
+            });
+            rows.push(row);
+        }
+        // Chosen once, its account removed since: a way to be rid of it.
+        for (const id of chosen.filter(each => !sources.some(source => source.id === each))) {
+            const row = new Adw.ActionRow({title: 'Removed list', subtitle: 'It is no longer in your accounts'});
+            row.list = id;
+            row.add_suffix(removeButton(() => settings.set_strv('task-lists', settings.get_strv('task-lists').filter(each => each !== id)), 'Remove the list'));
+            rows.push(row);
+        }
+        if (quiet.length) {
+            const more = new Adw.ActionRow({title: all ? 'Calendars' : quiet.length === 1 ? '1 calendar' : `${quiet.length} calendars`,
+                subtitle: 'Their events are on the Calendar page; some hold tasks too'});
+            const button = new Gtk.Button({label: all ? 'Hide' : 'Show', valign: Gtk.Align.CENTER});
+            button.connect('clicked', () => {
+                all = !all;
+                show();
+            });
+            more.add_suffix(button);
+            rows.push(more);
+        }
+        if (!sources.length)
+            rows.push(new Adw.ActionRow({title: 'No task lists found', subtitle: 'Add an account in GNOME’s Settings, under Online Accounts'}));
+        rows.forEach(row => lists.add(row));
+    };
+    const into = choiceRow(settings, 'task-list-default', 'New reminders go to', 'Unless you are looking into another list', []);
+    /** The lists turned on, each a place for new reminders. */
+    const offer = () => {
+        const online = settings.get_boolean('online-tasks');
+        const projects = settings.get_boolean('super-productivity');
+        const chosen = settings.get_strv('task-lists');
+        const on = online ? sources.filter(({id}) => chosen.includes(id)) : [];
+        const choices = [['', 'Automatic'], ['local', 'This computer'],
+            // Two accounts' lists of one name are told apart by whose they are.
+            ...on.map(({id, name, account}) => [id, on.filter(each => each.name === name).length > 1 ? `${name} · ${account}` : name])];
+        // Its projects are behind its token, not for Settings to ask for.
+        if (projects)
+            choices.push(['sp:INBOX_PROJECT', 'Super Productivity’s Inbox']);
+        const now = settings.get_string('task-list-default');
+        if (!choices.some(([id]) => id === now))
+            choices.push([now, 'A list that is off']);
+        into.offer(choices);
+        into.visible = online || projects;
+    };
+    // Asked for once they are on, never before.
+    const sync = () => {
+        lists.visible = settings.get_boolean('online-tasks');
+        offer();
+        if (!lists.visible)
+            return;
+        Gio.DBus.session.call(DAEMON, DAEMON_PATH, TASKS_INTERFACE, 'Sources', null, new GLib.VariantType('(s)'),
+            Gio.DBusCallFlags.NONE, -1, null, (conn, result) => {
+                try {
+                    sources = JSON.parse(conn.call_finish(result).deepUnpack()[0]);
+                } catch (e) {
+                    // Not known, so nothing is said of the lists there are.
+                    console.warn(`Isle: could not ask for the task lists: ${e.message}`);
+                    return;
+                }
+                if (!gone) {
+                    show();
+                    offer();
+                }
+            });
+    };
+    // Isle fills the lists in as the switch is turned on: they show then. A switch here changes them too, and its row
+    // stays, or it would go from under the pointer.
+    const handlers = [
+        settings.connect('changed::online-tasks', sync),
+        settings.connect('changed::super-productivity', offer),
+        settings.connect('changed::task-lists', () => {
+            const chosen = settings.get_strv('task-lists');
+            const shown = rows.filter(row => row.list && (row.active ?? true)).map(row => row.list);
+            if (chosen.length !== shown.length || chosen.some(id => !shown.includes(id)))
+                show();
+            offer();
+        }),
+    ];
+    window.connect('close-request', () => {
+        gone = true;
+        handlers.splice(0).forEach(id => settings.disconnect(id));
+        return false;
+    });
+    sync();
+    const look = new Adw.PreferencesGroup();
+    look.add(into);
+    look.add(choiceRow(settings, 'tasks-layout', 'Layout', 'Automatic: one list, or lists beside the tasks with several accounts or projects',
+        [['auto', 'Automatic'], ['list', 'One list'], ['split', 'Lists and tasks'], ['cards', 'Cards']]));
+    look.add(choiceRow(settings, 'tasks-show', 'Tasks to show', 'Today includes what is overdue, and reminders without a day',
+        [['today', 'Today'], ['all', 'All']]));
+    const timer = choiceRow(settings, 'tasks-timer', 'Timer when closed', 'The task Super Productivity is timing, on the closed island',
+        [['time', 'Time only'], ['title', 'Title and time'], ['off', 'Off']]);
+    settings.bind('super-productivity', timer, 'visible', Gio.SettingsBindFlags.GET);
+    look.add(timer);
+    look.add(switchRow(settings, 'tasks-count', 'Count when closed', 'How many are left, beside the closed island’s clock'));
+    return [main, superProductivityGroup(settings, window), lists, look];
+}
+
+/** Super Productivity's access token, kept in the keyring, where isled reads it (its `tasks/sp/token.rs`): never in Isle's
+ * settings, which any app can read. */
+function superProductivityGroup(settings, window) {
+    const group = new Adw.PreferencesGroup({
+        title: 'Super Productivity',
+        description: 'In Super Productivity, open Settings → General and scroll down to Misc Settings. Turn on the local REST API there, copy its access token and paste it here.',
+    });
+    settings.bind('super-productivity', group, 'visible', Gio.SettingsBindFlags.GET);
+    let gone = false;
+    window.connect('close-request', () => {
+        gone = true;
+        return false;
+    });
+    // Asked for by itself: without libsecret's bindings the rest of Settings opens all the same.
+    import('gi://Secret').then(({default: Secret}) => {
+        if (gone)
+            return;
+        const item = {service: 'super-productivity'};
+        const schema = Secret.Schema.new('io.github.zickrian.isle.Token', Secret.SchemaFlags.NONE,
+            {service: Secret.SchemaAttributeType.STRING});
+        const row = new Adw.PasswordEntryRow({title: 'Access token', show_apply_button: true});
+        const say = title => window.add_toast(new Adw.Toast({title}));
+        const saved = new Adw.ActionRow({title: 'Access token saved', subtitle: 'In your keyring', visible: false});
+        // One or the other: another token is put in once the saved one is removed.
+        const sync = there => {
+            saved.visible = there;
+            row.visible = !there;
+        };
+        row.connect('apply', () => {
+            const token = row.text.trim();
+            // As isled takes it (its `is_token`).
+            if (!/^[!-~]{1,200}$/.test(token)) {
+                say('That is not an access token');
+                return;
+            }
+            Secret.password_store(schema, item, Secret.COLLECTION_DEFAULT, 'Isle: Super Productivity', token, null, (_source, result) => {
+                try {
+                    Secret.password_store_finish(result);
+                } catch (e) {
+                    console.warn(`Isle: could not save the access token: ${e.message}`);
+                    if (!gone)
+                        say('Your keyring did not save it');
+                    return;
+                }
+                if (gone)
+                    return;
+                row.text = '';
+                sync(true);
+            });
+        });
+        // Whether there is one, not what it is: nothing is unlocked for it.
+        const look = then => Secret.password_search(schema, item, Secret.SearchFlags.NONE, null, (_source, result) => {
+            try {
+                const there = Secret.password_search_finish(result).length > 0;
+                if (!gone) {
+                    sync(there);
+                    then?.(there);
+                }
+            } catch (e) {
+                console.warn(`Isle: could not ask the keyring for the access token: ${e.message}`);
+            }
+        });
+        saved.add_suffix(removeButton(() => Secret.password_clear(schema, item, null, (_source, result) => {
+            try {
+                Secret.password_clear_finish(result);
+            } catch (e) {
+                console.warn(`Isle: could not remove the access token: ${e.message}`);
+                if (!gone)
+                    say('Your keyring did not remove it');
+                return;
+            }
+            // One in a locked keyring stays, with no error.
+            if (!gone)
+                look(there => there && say('Unlock your keyring to remove it'));
+        }), 'Remove the access token'));
+        group.add(saved);
+        group.add(row);
+        look();
+    }).catch(e => {
+        console.warn(`Isle: no libsecret: ${e.message}`);
+        if (!gone)
+            group.add(new Adw.ActionRow({title: 'The access token can’t be saved', subtitle: 'Install libsecret’s GObject bindings, then open Settings again'}));
+    });
+    return group;
+}
+
 /** GNOME's World Clocks: the cities, each with its time and a remove button, and a search to add one. */
 function worldClocksGroup(settings, window) {
     const shell = WorldClocks.shellSettings();
@@ -2231,6 +2445,13 @@ function choiceRow(settings, key, title, subtitle, choices) {
             settings.set_value(key, new GLib.Variant(settings.get_value(key).get_type_string(), value));
     });
     row.connect('destroy', () => settings.disconnect(changed));
+    /** Has other choices from here on. */
+    row.offer = next => {
+        choices = next;
+        syncing = true;
+        row.model = Gtk.StringList.new(choices.map(([, label]) => label));
+        sync();
+    };
     return row;
 }
 
@@ -2244,10 +2465,10 @@ function spinRow(settings, key, title, subtitle, min, max) {
 }
 
 /** A small × beside a shortcut that takes it off; `onClick` does. */
-function removeButton(onClick) {
+function removeButton(onClick, words = 'Remove the shortcut') {
     const button = new Gtk.Button({icon_name: 'window-close-symbolic', valign: Gtk.Align.CENTER,
-        css_classes: ['flat', 'circular'], tooltip_text: 'Remove the shortcut'});
-    button.update_property([Gtk.AccessibleProperty.LABEL], ['Remove the shortcut']);
+        css_classes: ['flat', 'circular'], tooltip_text: words});
+    button.update_property([Gtk.AccessibleProperty.LABEL], [words]);
     button.connect('clicked', onClick);
     return button;
 }

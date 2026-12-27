@@ -9,11 +9,11 @@ use isle_core::battery::low_level;
 use tokio::time::Instant;
 
 use zbus::Connection;
+use zbus::OwnedVariant;
 use zbus::fdo::PropertiesProxy;
 use zbus::names::InterfaceName;
 use zbus::object_server::InterfaceRef;
 use zbus::proxy::CacheProperties;
-use zbus::zvariant::OwnedValue;
 
 use super::{Battery, SystemEvent, SystemService, publish, settled};
 
@@ -38,8 +38,8 @@ const STATE_PENDING_CHARGE: u32 = 5;
 /// Follows UPower's battery for the state and the plugged, full and low alerts, until the bus closes.
 pub async fn watch(system: Connection, iface: InterfaceRef<SystemService>) -> anyhow::Result<()> {
     let properties = PropertiesProxy::builder(&system)
-        .destination(DESTINATION)?
-        .path(PATH)?
+        .destination(DESTINATION)
+        .path(PATH)
         .cache_properties(CacheProperties::No)
         .build()
         .await?;
@@ -124,7 +124,7 @@ impl Reading {
 }
 
 /// The battery and whether it is fully charged, or `None` without a battery.
-fn read(all: &HashMap<String, OwnedValue>) -> Option<(Reading, bool)> {
+fn read(all: &HashMap<String, OwnedVariant>) -> Option<(Reading, bool)> {
     let u32_of = |key: &str| all.get(key).and_then(|v| u32::try_from(v).ok());
 
     let present = all

@@ -401,6 +401,11 @@ with the wheel or touchpad and never show a scrollbar.
   waits with them, an agent's ask goes back to its terminal, and what waited shows once the app leaves
   full screen (or in the overview). On X11 (GNOME 49 and older) the hidden island leaves the input
   region there too.
+- *The tasks left* (GNOME; `tasks-count`, off by default), beside the clock only while nothing else has a side: with one list
+  its dot on the left and how many on the right; with two, a dot and a figure each side, mirrored; with more, up to
+  three dots on the left and the total on the right. "99+" past 99, nothing with none left. Both sides hold something or neither
+  does, each as wide as the wider, so the clock stays in the middle. With music alone, the total takes the place of the song's
+  bars, over the dots of up to three lists, in a tile of the cover's size and corners, so both sides look alike; a click there opens Reminders.
 - Centre: the clock (24- or 12-hour as Settings → Island → Time format says, by default as GNOME's clock; with 12 hours a smaller, dimmer AM or PM beside it, unless Settings → Island → Show AM/PM is off), exactly centred; with Settings → Island → Show the date, the day before it ("Fri 6", as large, 70% white, 6 px from it), day and time centred together and the island only as much wider as they need, beside the unseen dot and beside an activity too (music, a call, the timer), the island widening for it; not while a song's title stands in for the time; while the screen records,
   how long it has been recording in its place. A call keeps the clock (its length is on the open
   island). With Settings → Island → Clock in the island off (#62), the closed island (and its copies) keeps
@@ -477,18 +482,18 @@ with the wheel or touchpad and never show a scrollbar.
   of its own, and hides it again once it is back in the centre. A clock moved anywhere else (an extension
   that remakes the whole bar) stays hidden, as before.
 - One island, the activities on each side of the clock, as wide as they need and no wider. Left: the first activity that applies, in the order
-  screen recording → a call → music (a song playing or paused, until its player closes; a browser's
+  screen recording → a call → on GNOME, the task Super Productivity is timing → music (a song playing or paused, until its player closes; a browser's
   video or voice note until it is over, at its end or paused a minute; none with the Music page left out) → the timer (a session or break under way); with none, a white dot while
-  notifications are unseen; a call's green phone is followed by its length ("4:12", green, the timer's type)
+  notifications are unseen, else the tasks left (below); a call's green phone is followed by its length ("4:12", green, the timer's type)
   when the right holds something else. Right, a warning or the bot alone, else all that apply, in this order:
   1. a warning (Isle's service stopped; a click offers to restart it);
   2. the bot, 18 px, in the look chosen, blinking and glancing every few seconds (the assistant works
      on a request or a command runs with the island closed; a click shows it);
   3. a red crossed-out microphone while a call is muted;
   4. the second and the third activity's signs, 6 px apart: the timer's ring (running down with the phase),
-     the song's cover, or a call's green phone; the song's music bars before the timer's ring when the
+     the song's cover, a call's green phone, or the timed task's mark and time; the song's music bars before the timer's ring when the
      music leads and the timer is the only other;
-  5. with no other activity, what goes with the first: the song's music bars; the timer's time left
+  5. with no other activity, what goes with the first: the song's music bars (or the tasks left, with their count on); the timer's time left
      ("17:32", to the second, in the timer's colour, 13.5 px bold, 14 on Large); a call's length.
 
   Tidy to the pixel: the cover, the timer's ring and the music bars are one width (18 px; 20 on Large), the ring's line 2.5 px, the bars 4 px shorter, the phone 16 px and the bell 14, all on the time's centre line, each as odd or even as
@@ -589,7 +594,7 @@ is quiet, the same in every card: the page's icon over one dim line.
   Calendar page.
 - **Reminders**: as many open ones as fit, up to three, each on up to two lines with its ring (ticking one works in
   place, a second tap within 0.9 s undoes it), "+N more", or "All done"; the count of open ones in orange by the
-  caption.
+  caption. With more than one list, each has its list's dot. Which ones: as on the Reminders page.
 - **Notifications**: the count of unseen on a red pill, the latest two as they fit (app icon, who, up to two lines of
   what), what they
   say hidden while the screen is shared as on the page; "No notifications". Home showing them does not count as
@@ -622,7 +627,7 @@ the alert hides its preview and action. Ctrl+V in the assistant also attaches a 
 
 Settings → Island → Split pills (off by default; Pill only) keeps the first activity, its companion and the clock
 together (the cover, clock and bars). A second and a third activity (a call, the music, the timer, in that order
-after a recording) each get a round capsule of their own, as wide as the pill is tall, 4 px apart, their sign in the
+after a recording; not a timed task, whose time stays in the island) each get a round capsule of their own, as wide as the pill is tall, 4 px apart, their sign in the
 middle (a cover there is the ring's size); music alone stays one pill. The capsules part once the island rests, joined
 at first as a drop pinching in two (320 ms); while it moves, and for the open island, the small tab and alerts, it
 keeps a single outline. Windows does the same.
@@ -993,6 +998,73 @@ with an orange dot and strikes the title through at once; it lingers 0.9 s
 up. Closing the island in that moment keeps it done. Empty: "No Reminders",
 or "All Done" once today's are ticked off. Done ones are cleared at
 midnight.
+
+*Tasks from the accounts* (GNOME; `online-tasks`, off until turned on) join them: the task lists of GNOME's Online
+Accounts (Google, Nextcloud, Microsoft and any other that keeps tasks), through Evolution Data Server, which signs in
+and syncs; Isle never sees a password or a token. A page with none turned on offers them once, in a line under the
+reminders ("Not now", "Show tasks"), knowing the lists' names only: no list is opened before the answer. Turned on,
+the lists that can be changed show, but for calendars and lists on this computer that hold no task; Settings → Pages
+→ Reminders has a switch for each, the calendars that may hold tasks shown and put away with a button. Events stay on the Calendar page, tasks here.
+
+- *Layout* (`tasks-layout`, `auto`): one account is one list, with a filter in the header when it has several; with
+  more (this computer's reminders count as one while there are any) the lists stand on the left, 176 px, each a
+  dot in its colour, its name and how many are left, and the tasks on the right. Cards (a chip a list, a card a task)
+  only when picked. It is chosen as the page opens and holds until it closes, so nothing moves under the pointer.
+- *Which show* (`tasks-show`, `today`): those overdue or due today, and this computer's reminders, which have no day;
+  or all. Soonest due first. A list looked into shows all it has left, and the figure beside a list
+  is always that. The page, Home and the closed island's count
+  follow the same setting.
+- A row ends with its list's dot and when it is due (Yesterday, in red once late, Today or its time, Tomorrow, the weekday within
+  a week, else the date). A colour too dark for black is lightened, and is never the only sign of a list.
+- A task that repeats shows with a faint ring: only its own app completes one, as it makes the next. A list that is
+  read only, offline or signed out keeps its tasks on show, their rings faint.
+- *Another order*: the lists are put in another by holding one and moving it, in the column, among the cards' chips or in
+  the list picker; the others make way, and near an edge it scrolls on. Ctrl with an arrow does it from the keyboard.
+  The order (`task-list-order`) is Isle's own, the same on the page, in the picker and for the closed island's dots:
+  Super Productivity has no way to be told one. A list not placed yet comes after those that are.
+- *Another day*: clicking when a task is due (without a day, a calendar shown on hover) opens the day picker over the
+  page: Today, Tomorrow, Next week, No date, and a month beside them. A time it had is kept. Not for a task that
+  repeats, a list that can't be changed, nor this computer's reminders, which have no day.
+- At most 100 are drawn, the soonest, then "+N more"; the figures count them all.
+- Delete takes a second press of × within 6 s, as the task goes from the account too.
+- A new one goes to the list looked into, else to the one chosen in Settings (`task-list-default`: this computer, a list
+  that is on, or Super Productivity's Inbox), else, or while that one is out of reach, to this computer's while it has
+  any, else to the first list that takes it; a chip at the end of the field says which, with a second one for its day, Today among today's.
+  Clicking them picks another list or project, or another day, for the new ones until the page closes; Settings stays as it is. One that
+  doesn't show where it was added is told of under the list ("Added to Thesis · Tomorrow"). A title holds 500 characters there.
+- Nothing is queued: a change the server can't take now is undone and says why under the list for 6 s, a new one's
+  words back in the field. One without an answer in 20 s "may still go through", and is not offered again. A list out of
+  reach or signed out is named there, with Retry, and is tried again by itself as its account changes; one whose
+  account was removed can be taken out in Settings. Home says why a tick there was refused, in the "+N more" line.
+- Two lists of one name ("My Tasks" of two Google accounts) show whose each is: "My Tasks · ana".
+
+*Super Productivity* (GNOME; `super-productivity`, off until turned on) joins them the same way, with a switch of its
+own: each of its projects is a list in the project's colour, and tasks in none are in "No project", which takes no new
+ones. With more than one project they stand beside the tasks. Isle asks its local REST API on this computer, with the
+access token pasted in Settings, which is kept in the keyring.
+
+- *Its timer*: ▶, always on a row or a card, starts timing the task, which makes it Super Productivity's current one, in place of any other; the one being timed keeps ■ and its
+  time on show ("12:36 / 1:00:00" with an estimate), whatever day it is due, and its row or card is filled with its
+  project's colour, at 32%. One timed on another of its devices is
+  left alone: Isle says to stop it there first.
+- *On the closed island* (`tasks-timer`) it is an activity as the others, after a recording and a call and before the
+  music and the timer. Its mark is a dot in the project's colour, or with an estimate a ring filling toward it and full
+  past it. The clock is in the middle, both sides as wide, and what is on them as near to that as it can be:
+  - *Title and time* (`title`): the title on the left; on the right the mark and the time, then the next two
+    activities' signs. The title is cut short to the width of the right side, so it has more room the more is there, but
+    never to less than 64 px.
+  - *Time only* (`time`, the default): the mark on the left, after the song's cover if there is one (not with Split pills, where the
+    cover has its capsule); on the right the time, then the timer's ring. As a task starts being timed, or another takes
+    its place, it shows as Title and time for 4 s, counted from when the closed island is seen.
+  - *Off* (`off`): not there.
+  After a recording or a call, its mark and its time are on the right, without the title. Without isled it goes.
+- A task with subtasks is not deleted from Isle, as they would go with it.
+- *When it is asked*, as it tells of nothing by itself: every 5 s while the Reminders page is open; every 15 s, only for
+  what is being timed, while something is and the closed island shows it; as Home opens; as its app opens, closes or its window is left or come back to;
+  as something in the keyring changes; and after a change made here. At rest, never. While it starts, five more times in the first minute.
+- Closed, or its API off, its lists stay as they were, their rings faint, and the page says so. Without a token, or with
+  one it no longer takes, the page says to paste it in Settings; with the keyring locked, to unlock it. Isle never has the
+  system ask for that, or for a new keyring. One or two answers missed in a row change nothing on show.
 
 **Calendar** (title "Calendar"), as a calendar widget. Left: the
 month in red capitals with the year (click: back to today) and ‹ › to move

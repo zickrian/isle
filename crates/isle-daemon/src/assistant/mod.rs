@@ -15,7 +15,7 @@ mod codex;
 mod eval;
 mod files;
 mod grok;
-mod keyring;
+pub mod keyring;
 mod mic;
 mod models;
 mod music;

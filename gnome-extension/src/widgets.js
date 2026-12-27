@@ -125,6 +125,12 @@ export function label(text, styleClass, props = {}) {
     return made;
 }
 
+/** A small dot in a list's `color` (from `readable`, so fit for a style). */
+export function listDot(color, size = 8) {
+    return new St.Widget({style_class: 'isle-list-dot', y_align: Clutter.ActorAlign.CENTER,
+        style: `width: ${size}px; height: ${size}px; background-color: ${color};`});
+}
+
 /** Its wrapping, ellipsizing label (aligned FILL) no taller than `lines` lines: given that height, Pango ends the last
  * in "…". */
 export const Lines = GObject.registerClass(
@@ -340,6 +346,28 @@ export function iconButton(iconName, styleClass, onClick, {size = 16, accessible
     });
     button.connect('clicked', () => onClick());
     return pressable(button);
+}
+
+/** Has Tab and the arrows move the keyboard's focus among what is in `box`; its field keeps those it writes with. */
+export function walkByKeys(box) {
+    // Told of keys only so.
+    box.reactive = true;
+    box.connect('key-press-event', (_box, event) => {
+        const direction = {
+            [Clutter.KEY_Tab]: event.get_state() & Clutter.ModifierType.SHIFT_MASK ? St.DirectionType.TAB_BACKWARD : St.DirectionType.TAB_FORWARD,
+            [Clutter.KEY_ISO_Left_Tab]: St.DirectionType.TAB_BACKWARD,
+            [Clutter.KEY_Up]: St.DirectionType.UP,
+            [Clutter.KEY_Down]: St.DirectionType.DOWN,
+            [Clutter.KEY_Left]: St.DirectionType.LEFT,
+            [Clutter.KEY_Right]: St.DirectionType.RIGHT,
+        }[event.get_key_symbol()];
+        // Ctrl+Tab is the island's own.
+        if (direction === undefined || event.get_state() & Clutter.ModifierType.CONTROL_MASK)
+            return Clutter.EVENT_PROPAGATE;
+        const tab = direction === St.DirectionType.TAB_FORWARD || direction === St.DirectionType.TAB_BACKWARD;
+        box.navigate_focus(global.stage.get_key_focus(), direction, tab);
+        return Clutter.EVENT_STOP;
+    });
 }
 
 /** The gear's icon in the open island's header, in CSS pixels (expanded.js). */
