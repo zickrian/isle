@@ -2,6 +2,7 @@
 // Copyright (C) 2026 zickrian
 
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import St from 'gi://St';
 
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
@@ -9,9 +10,10 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {holdReason} from './eyeRules.js';
 import {focusSession} from './focusRules.js';
+import {IdleWatch} from './idleWatch.js';
 
-/** No key or pointer for this long: nobody is there. */
-const AWAY_MS = 3 * 60 * 1000;
+/** No key or pointer for this long: nobody is there, and the time to the next break starts over. */
+const AWAY_MS = 60 * 1000;
 /** Hands off the keyboard and pointer for this long start a break that is due. */
 const PAUSE_MS = 3000;
 const VEIL_OPACITY = 150;
@@ -34,7 +36,19 @@ export class EyeBreaks extends Signals.EventEmitter {
         this._notifications = notifications;
         this._placeVeil = placeVeil;
         this._monitor = global.backend.get_core_idle_monitor();
-        this._awayWatch = this._activeWatch = this._pauseWatch = 0;
+        const idle = {
+            idleTime: () => this._monitor.get_idletime(),
+            after: (ms, then) => GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+                then();
+                return GLib.SOURCE_REMOVE;
+            }),
+            cancel: timer => GLib.source_remove(timer),
+        };
+        this._awayWatch = new IdleWatch(idle, AWAY_MS, () => this._onAway());
+        this._pauseWatch = new IdleWatch(idle, PAUSE_MS, () => this._daemon.call('eyeBreak', 'InputPaused'));
+        /** Mutter's watch for the user's return, while away. */
+        this._activeWatch = 0;
+        this._watching = this._pauseWanted = false;
         this._open = this._hidden = this._alert = false;
         this._held = false;
         this._veils = [];
@@ -75,12 +89,13 @@ export class EyeBreaks extends Signals.EventEmitter {
         this._sync();
     }
 
-    /** Whether somebody is there now: the watch fires only for the next absence, and off, none tells of a return. */
+    /** Whether somebody is there now; off, nothing tells of a return. */
     _sendAway() {
-        if (this._awayWatch && this._monitor.get_idletime() >= AWAY_MS)
-            this._onAway();
-        else
+        this._awayWatch.stop();
+        if (!this._watching || this._monitor.get_idletime() < AWAY_MS)
             this._daemon.call('eyeBreak', 'SetAway', -1);
+        if (this._watching)
+            this._awayWatch.start();
     }
 
     _sendConfig() {
@@ -99,8 +114,8 @@ export class EyeBreaks extends Signals.EventEmitter {
             } : null,
         }));
         // Off, nothing is watched.
-        if (on && !this._awayWatch) {
-            this._awayWatch = this._monitor.add_idle_watch(AWAY_MS, () => this._onAway());
+        if (on && !this._watching) {
+            this._watching = true;
             this._sendAway();
         } else if (!on) {
             this._dropWatches();
@@ -111,7 +126,7 @@ export class EyeBreaks extends Signals.EventEmitter {
         this._daemon.call('eyeBreak', 'SetAway', this._monitor.get_idletime());
         this._activeWatch ||= this._monitor.add_user_active_watch(() => {
             this._activeWatch = 0;
-            this._daemon.call('eyeBreak', 'SetAway', -1);
+            this._sendAway();
         });
     }
 
@@ -151,18 +166,13 @@ export class EyeBreaks extends Signals.EventEmitter {
 
     /** While a break is due, letting go of the keyboard and pointer starts it. */
     _watchPause(wanted) {
-        if (!wanted) {
-            if (this._pauseWatch)
-                this._monitor.remove_watch(this._pauseWatch);
-            this._pauseWatch = 0;
+        if (wanted === this._pauseWanted)
             return;
-        }
-        if (this._pauseWatch)
-            return;
-        const paused = () => this._daemon.call('eyeBreak', 'InputPaused');
-        this._pauseWatch = this._monitor.add_idle_watch(PAUSE_MS, paused);
-        if (this._monitor.get_idletime() >= PAUSE_MS)
-            paused();
+        this._pauseWanted = wanted;
+        if (wanted)
+            this._pauseWatch.start();
+        else
+            this._pauseWatch.stop();
     }
 
     /** A dark veil over each display, under the island. It takes no clicks: work goes on through it if it must. */
@@ -193,9 +203,12 @@ export class EyeBreaks extends Signals.EventEmitter {
     }
 
     _dropWatches() {
-        for (const watch of [this._awayWatch, this._activeWatch, this._pauseWatch].filter(Boolean))
-            this._monitor.remove_watch(watch);
-        this._awayWatch = this._activeWatch = this._pauseWatch = 0;
+        this._watching = false;
+        this._awayWatch.stop();
+        this._watchPause(false);
+        if (this._activeWatch)
+            this._monitor.remove_watch(this._activeWatch);
+        this._activeWatch = 0;
     }
 
     /** The screen locks, or Isle is turned off: nobody is there to rest their eyes. */

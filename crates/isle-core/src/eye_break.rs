@@ -121,8 +121,8 @@ pub struct EyeBreaks {
     /// When the cycle under way began.
     started_at: i64,
     ends_at: Option<i64>,
-    /// When the time that calls for a long break began.
-    long_since: i64,
+    /// Time at the screen since the last long rest: enough of it calls for a long break.
+    long_ms: i64,
     /// The break due or under way is a long one.
     long: bool,
     /// The length of the break under way, whatever the settings say meanwhile.
@@ -161,7 +161,7 @@ impl EyeBreaks {
             self.quiet_until = None;
             self.enter(Phase::Off, None);
         } else if !was_on {
-            self.long_since = now;
+            self.long_ms = 0;
             self.stretch_ms = 0;
             self.restart(now);
         } else if self.put_off_ms.is_none() {
@@ -218,7 +218,7 @@ impl EyeBreaks {
         self.count(if slept { ends_at } else { now });
         self.counted_to = now;
         if slept {
-            self.rested(now - ends_at, now);
+            self.rested(now - ends_at);
         }
         match self.phase {
             Phase::Resting => {
@@ -227,7 +227,7 @@ impl EyeBreaks {
                     self.tally.long_done += u32::from(self.long);
                     self.rested_away = self.away_since.is_some();
                     self.finished_at = Some(now);
-                    self.rested(self.resting_ms, now);
+                    self.rested(self.resting_ms);
                 }
                 self.restart(now);
                 return !slept;
@@ -258,7 +258,7 @@ impl EyeBreaks {
                 self.away_since = None;
                 let rested = now - since >= self.config.rest_ms();
                 if rested {
-                    self.rested(now - since, now);
+                    self.rested(now - since);
                 }
                 if self.phase != Phase::Away {
                     return;
@@ -302,11 +302,12 @@ impl EyeBreaks {
         }
     }
 
-    /// "Rest now", whatever holds breaks back; a pause goes on after it.
+    /// "Rest now", whatever holds breaks back; a pause goes on after it. It is the break that was to come, so a long
+    /// one where the island says the next is.
     pub fn rest_now(&mut self, now: i64) {
         if self.phase != Phase::Off && self.phase != Phase::Resting {
             self.count(now);
-            self.long = self.long_at(now);
+            self.long = self.view().long || self.long_at(now);
             self.rest(now);
         }
     }
@@ -371,9 +372,10 @@ impl EyeBreaks {
         std::mem::take(&mut self.tally)
     }
 
-    /// Whether a break at `at` is a long one.
+    /// Whether a break at `at` is a long one, with someone at the screen until then.
     fn long_at(&self, at: i64) -> bool {
-        self.config.long_breaks && at - self.long_since >= self.config.long_every_ms()
+        let ahead = (at - self.counted_to).max(0);
+        self.config.long_breaks && self.long_ms + ahead >= self.config.long_every_ms()
     }
 
     /// Counts the time at the screen until `now` by how things stood so far.
@@ -387,14 +389,15 @@ impl EyeBreaks {
         }
         self.tally.screen_ms += time;
         self.stretch_ms += time;
+        self.long_ms += time;
         self.tally.longest_ms = self.tally.longest_ms.max(self.stretch_ms);
     }
 
     /// The eyes rested for `length`; long enough, that was the long break too.
-    fn rested(&mut self, length: i64, now: i64) {
+    fn rested(&mut self, length: i64) {
         self.stretch_ms = 0;
         if length >= self.config.long_rest_ms() {
-            self.long_since = now;
+            self.long_ms = 0;
         }
     }
 
@@ -577,6 +580,36 @@ mod tests {
         assert_eq!(eyes.view().phase, Phase::Due);
         eyes.input_paused(3 * EVERY);
         assert_eq!(eyes.view().phase, Phase::Resting);
+    }
+
+    #[test]
+    fn rest_now_is_the_longer_break_when_that_is_the_next() {
+        let mut eyes = started();
+        for _ in 0..2 {
+            let at = eyes.deadline().unwrap();
+            eyes.tick(at);
+            eyes.input_paused(at);
+            assert!(eyes.tick(eyes.deadline().unwrap()));
+        }
+        // The page says "Longer break at …": not twenty seconds, ten minutes early.
+        assert!(eyes.view().long);
+        eyes.rest_now(eyes.deadline().unwrap() - 10 * MINUTE_MS);
+        assert!(eyes.view().long);
+        assert_eq!(eyes.view().duration_ms, LONG_REST);
+    }
+
+    #[test]
+    fn four_minutes_away_each_time_do_not_bring_the_long_break_early() {
+        let mut eyes = started();
+        let mut now = 0;
+        for _ in 0..14 {
+            now += MINUTE_MS;
+            eyes.set_away(Some(now), now);
+            now += 4 * MINUTE_MS;
+            eyes.set_away(None, now);
+        }
+        // Seventy minutes on the clock, fourteen worked.
+        assert!(!eyes.view().long);
     }
 
     #[test]

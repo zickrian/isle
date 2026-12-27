@@ -10,7 +10,7 @@ All notable changes to Isle are listed here. The format follows
 
 - **Eye breaks** (GNOME, Settings → Pages → Eyes): every 20 minutes the island asks you to look far away for 20 seconds,
   and after an hour at the screen to step away for 5 minutes. It waits until you let go of the keyboard and mouse, and for calls, a shared
-  screen, full-screen apps and Do Not Disturb to end; three minutes away count as a break and the time starts over. An eye in a ring shows what to do and
+  screen, full-screen apps and Do Not Disturb to end; a minute away counts as a break and the time starts over. An eye in a ring shows what to do and
   how long is left. Put a break off as often as you like, stop them for any length with Not now, or every day with Quiet
   hours; nothing is ever locked. Insights shows the last seven days, kept on this computer. Off by default.
 

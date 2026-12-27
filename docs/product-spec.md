@@ -857,17 +857,18 @@ it ends). The × under the pointer skips it, before or during. Nothing is ever l
 went. Dim the screen (off as Isle comes) puts a black veil at 59% over every display, under the island, in 900 ms, gone
 in 350.
 
-*A longer break* is the first one due after 60 minutes since the last (Settings: 30–180; it lasts 5 min, 1–15), so with
-Isle's rhythm every third; skipped, the next one is long again. Leaving the desk doesn't end it.
+*A longer break* is the first one due after 60 minutes at the screen since the last (Settings: 30–180; it lasts 5 min, 1–15), so with
+Isle's rhythm every third; time away or resting is not counted. Skipped, the next one is long again, and Rest now takes it early
+where the page says the next is longer. Leaving the desk doesn't end it.
 
 *Held back*: a call, a shared or recorded screen, a full-screen window, Do Not Disturb (not the one a focus session
 turned on), the open island and another alert on it hold a break until they end; one that begins during a break puts it
 off the same way, but for the last two: the break runs on, an alert shows over it, and what is left of it shows after.
 A focus session doesn't, unless Settings → During focus sessions too is off. Rest now goes over all of them.
 
-*Away*: three minutes without a key or the pointer, a locked screen or a suspended computer count as a break (a longer
+*Away*: a minute without a key or the pointer, a locked screen or a suspended computer count as a break (a longer
 one from 5 min; a break that ended meanwhile is that same one), and the time starts over once somebody is back; a shorter lock goes on counting. A video watched in a
-window without touching anything counts as away too.
+window without touching anything counts as away too, whether or not its app keeps the screen on.
 
 **Shelf** (title "Shelf"): things to keep close, in two tabs on a
 segmented control (switching crossfades), and a third, Phone, while sharing

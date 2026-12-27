@@ -213,13 +213,15 @@ longer ones too, how a break looks, and whether to try one.
 | Clear figures | Removes what Insights shows, kept on this computer for 30 days | |
 
 **Not now** on the Eyes page stops them for as long as you pick, and **Resume** brings them back. The **×** under the
-pointer skips one break. Calls, screen sharing, full-screen apps and Do Not Disturb hold a break until they end. Three
-minutes without a key or the pointer, a locked screen or a suspended computer count as one.
+pointer skips one break. Calls, screen sharing, full-screen apps and Do Not Disturb hold a break until they end. A
+minute without a key or the pointer, a locked screen or a suspended computer counts as one, and the time starts over.
 
 Why these numbers: 20 seconds every 20 minutes is the 20-20-20 rule of the
 [American Optometric Association](https://www.aoa.org/AOA/Documents/Practice%20Management/Patient%20and%20Community%20Education%20Downloads/Q23_DigitalEyeStrain_Flyer_Flat.pdf).
 Studies of it disagree ([for](https://pubmed.ncbi.nlm.nih.gov/35963776/),
-[against](https://pesquisa.bvsalud.org/ses/resource/pt/mdl-36473088)). Five minutes an hour lessened eyestrain in
+[against](https://pesquisa.bvsalud.org/ses/resource/pt/mdl-36473088)). The British
+[Health and Safety Executive](https://www.hse.gov.uk/msd/dse/work-routine.htm) gives 5 to 10 minutes every hour as an
+example of short breaks often; five minutes an hour lessened eyestrain in
 [two](https://stacks.cdc.gov/view/cdc/198356) [field studies](https://stacks.cdc.gov/view/cdc/186286) of data-entry
 work. The blink is from a [study of blinking exercises](https://research.aston.ac.uk/en/publications/optimisation-of-blinking-exercises-for-dry-eye-disease/).
 It is a reminder, not medical advice: see an optometrist about eyes that keep hurting.
