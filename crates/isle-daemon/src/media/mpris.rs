@@ -13,8 +13,8 @@ use zbus::fdo::{DBusProxy, PropertiesProxy};
 use zbus::names::{BusName, InterfaceName, OwnedBusName, OwnedUniqueName};
 use zbus::object_server::InterfaceRef;
 use zbus::proxy::CacheProperties;
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, MatchRule, MessageStream, proxy};
+use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
 use super::gap::GapBridge;
 use super::lyrics::{self, Lyrics, LyricsStatus, TrackQuery};
@@ -70,8 +70,7 @@ const UNREAD: &[&str] = &[
 /// The MPRIS player controls Isle uses.
 #[proxy(
     interface = "org.mpris.MediaPlayer2.Player",
-    default_path = "/org/mpris/MediaPlayer2",
-    gen_blocking = false
+    default_path = "/org/mpris/MediaPlayer2"
 )]
 pub trait Player {
     /// Toggles playback.
@@ -95,8 +94,7 @@ pub trait Player {
 /// The player's app, to bring its window forward.
 #[proxy(
     interface = "org.mpris.MediaPlayer2",
-    default_path = "/org/mpris/MediaPlayer2",
-    gen_blocking = false
+    default_path = "/org/mpris/MediaPlayer2"
 )]
 pub trait App {
     /// Shows the player's window.
@@ -268,11 +266,11 @@ pub async fn watch(
     // Subscribe before listing, so no player can slip in between; only players' names, not every app's.
     let owners_rule = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
-        .sender("org.freedesktop.DBus")?
-        .interface("org.freedesktop.DBus")?
-        .member("NameOwnerChanged")?
-        .arg0ns(NAME_PREFIX.trim_end_matches('.'))?
-        .build();
+        .sender("org.freedesktop.DBus")
+        .interface("org.freedesktop.DBus")
+        .member("NameOwnerChanged")
+        .arg0ns(NAME_PREFIX.trim_end_matches('.'))
+        .build()?;
     let mut owners = MessageStream::for_match_rule(owners_rule, &conn, None).await?;
     let (events, mut received) = mpsc::unbounded_channel();
     let mut watcher = Watcher {
@@ -468,13 +466,13 @@ impl Watcher {
     /// Listens for a player's changes in bursts; its app is read with its first read (see `refresh`).
     async fn connect(&mut self, name: OwnedBusName) -> zbus::Result<Entry> {
         let player = PlayerProxy::builder(&self.conn)
-            .destination(name.clone())?
+            .destination(name.clone())
             .cache_properties(CacheProperties::No)
             .build()
             .await?;
         let properties = PropertiesProxy::builder(&self.conn)
-            .destination(name.clone())?
-            .path(OBJECT_PATH)?
+            .destination(name.clone())
+            .path(OBJECT_PATH)
             .cache_properties(CacheProperties::No)
             .build()
             .await?;
@@ -1158,12 +1156,12 @@ fn lyrics_step(online: Option<bool>, query: &TrackQuery, length_coming: bool) ->
 }
 
 /// Reads what Isle shows from a player's `GetAll` reply, with safe defaults for what is missing.
-fn snapshot(all: &HashMap<String, OwnedValue>) -> Snapshot {
+fn snapshot(all: &HashMap<String, OwnedVariant>) -> Snapshot {
     let get = |key: &str| all.get(key).map(|value| &**value);
     let flag = |key: &str| get(key).and_then(boolean).unwrap_or(false);
 
-    let metadata: HashMap<String, &Value> = match get("Metadata") {
-        Some(Value::Dict(dict)) => dict
+    let metadata: HashMap<String, &Variant> = match get("Metadata") {
+        Some(Variant::Dict(dict)) => dict
             .iter()
             .filter_map(|(key, value)| Some((string(key)?, unwrap_variant(value))))
             .collect(),
@@ -1193,7 +1191,7 @@ fn snapshot(all: &HashMap<String, OwnedValue>) -> Snapshot {
         album: meta("xesam:album").and_then(string).unwrap_or_default(),
         art_url: meta("mpris:artUrl").and_then(string).unwrap_or_default(),
         track_id: meta("mpris:trackid").and_then(|value| match value {
-            Value::ObjectPath(path) => Some(path.clone().into()),
+            Variant::ObjectPath(path) => Some(path.clone().into()),
             // Some players send the id as a plain string.
             other => string(other).and_then(|s| OwnedObjectPath::try_from(s).ok()),
         }),
@@ -1221,9 +1219,9 @@ fn worth_reading<'a>(changed: impl IntoIterator<Item = &'a str>, invalidated: bo
 }
 
 /// The value inside any number of nested variants.
-fn unwrap_variant<'a>(value: &'a Value<'a>) -> &'a Value<'a> {
+fn unwrap_variant<'a>(value: &'a Variant<'a>) -> &'a Variant<'a> {
     match value {
-        Value::Value(inner) => unwrap_variant(inner),
+        Variant::Variant(inner) => unwrap_variant(inner),
         other => other,
     }
 }
@@ -1236,32 +1234,32 @@ fn file_title(url: &str) -> Option<String> {
 }
 
 /// A string or object path, as players send either.
-fn string(value: &Value<'_>) -> Option<String> {
+fn string(value: &Variant<'_>) -> Option<String> {
     match unwrap_variant(value) {
-        Value::Str(s) => Some(s.to_string()),
-        Value::ObjectPath(path) => Some(path.to_string()),
+        Variant::Str(s) => Some(s.to_string()),
+        Variant::ObjectPath(path) => Some(path.to_string()),
         _ => None,
     }
 }
 
 /// A list of strings; a lone string counts as a list of one.
-fn strings(value: &Value<'_>) -> Vec<String> {
+fn strings(value: &Variant<'_>) -> Vec<String> {
     match unwrap_variant(value) {
-        Value::Array(array) => array.iter().filter_map(string).collect(),
+        Variant::Array(array) => array.iter().filter_map(string).collect(),
         other => string(other).into_iter().collect(),
     }
 }
 
 /// Any integer type a player might use, or a float cut down.
-fn integer(value: &Value<'_>) -> Option<i64> {
+fn integer(value: &Variant<'_>) -> Option<i64> {
     match unwrap_variant(value) {
-        Value::I64(n) => Some(*n),
-        Value::U64(n) => i64::try_from(*n).ok(),
-        Value::I32(n) => Some(i64::from(*n)),
-        Value::U32(n) => Some(i64::from(*n)),
-        Value::F64(n) => Some(*n as i64),
+        Variant::I64(n) => Some(*n),
+        Variant::U64(n) => i64::try_from(*n).ok(),
+        Variant::I32(n) => Some(i64::from(*n)),
+        Variant::U32(n) => Some(i64::from(*n)),
+        Variant::F64(n) => Some(*n as i64),
         // Firefox has sent the length as a string of digits.
-        Value::Str(text) => text
+        Variant::Str(text) => text
             .parse::<i64>()
             .ok()
             .or_else(|| text.parse::<f64>().ok().map(|n| n as i64)),
@@ -1620,17 +1618,17 @@ fn paced(mut next: Snapshot, pace: Pace) -> Snapshot {
 }
 
 /// A float, or an integer some players send for the rate.
-fn float(value: &Value<'_>) -> Option<f64> {
+fn float(value: &Variant<'_>) -> Option<f64> {
     match unwrap_variant(value) {
-        Value::F64(n) => Some(*n),
+        Variant::F64(n) => Some(*n),
         other => integer(other).map(|n| n as f64),
     }
 }
 
 /// A plain boolean.
-fn boolean(value: &Value<'_>) -> Option<bool> {
+fn boolean(value: &Variant<'_>) -> Option<bool> {
     match unwrap_variant(value) {
-        Value::Bool(b) => Some(*b),
+        Variant::Bool(b) => Some(*b),
         _ => None,
     }
 }
@@ -1915,7 +1913,7 @@ mod tests {
 
     #[test]
     fn another_video_under_firefoxs_one_track_id_is_another_track() {
-        let id = zbus::zvariant::OwnedObjectPath::try_from("/org/mpris/MediaPlayer2/firefox").ok();
+        let id = zbus::OwnedObjectPath::try_from("/org/mpris/MediaPlayer2/firefox").ok();
         let previous = Snapshot {
             track_id: id.clone(),
             ..shot("First video", 60_000_000, 1_000, 300_000_000)
@@ -2489,8 +2487,8 @@ mod bus_tests {
 
     use tokio::time::{Instant, sleep};
     use zbus::object_server::InterfaceRef;
-    use zbus::zvariant::{OwnedValue, Value};
     use zbus::{Connection, connection, interface};
+    use zbus::{OwnedVariant, Variant};
 
     use super::super::MediaService;
     use super::watch;
@@ -2523,7 +2521,6 @@ mod bus_tests {
 
         async fn connect(&self) -> Connection {
             connection::Builder::address(self.address.as_str())
-                .unwrap()
                 .build()
                 .await
                 .unwrap()
@@ -2563,11 +2560,14 @@ mod bus_tests {
         }
 
         #[zbus(property)]
-        fn metadata(&self) -> HashMap<String, OwnedValue> {
-            let title = OwnedValue::try_from(Value::from(self.title)).unwrap();
+        fn metadata(&self) -> HashMap<String, OwnedVariant> {
+            let title = OwnedVariant::try_from(Variant::from(self.title)).unwrap();
             HashMap::from([
                 ("xesam:title".to_owned(), title),
-                ("mpris:length".to_owned(), OwnedValue::from(180_000_000_i64)),
+                (
+                    "mpris:length".to_owned(),
+                    OwnedVariant::from(180_000_000_i64),
+                ),
             ])
         }
 

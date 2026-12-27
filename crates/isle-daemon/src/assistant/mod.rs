@@ -15,7 +15,7 @@ mod codex;
 mod eval;
 mod files;
 mod grok;
-mod keyring;
+pub mod keyring;
 mod mic;
 mod models;
 mod music;
@@ -52,7 +52,7 @@ use self::brain::{Brain, Failure};
 pub use self::brain::{Installed, Provider, install_dirs};
 use self::chat::{Chat, ChatImages, Item, Keep, Pasted, Saved};
 pub use self::child::kill_all;
-pub use self::claude::config_dir as claude_config_dir;
+pub use self::claude::{config_dir as claude_config_dir, state_file as claude_state_file};
 pub use self::codex::user_home as codex_home;
 pub use self::grok::{
     billing_url as grok_billing_url, client_version as grok_client_version, plan as grok_plan,

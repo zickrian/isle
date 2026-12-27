@@ -4,6 +4,8 @@
 import GLib from 'gi://GLib';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 
+import {appName} from './agentRules.js';
+import {alwaysKeeps} from './askRules.js';
 import * as Format from './format.js';
 import * as Playback from './playback.js';
 import {shownText} from './notificationRules.js';
@@ -470,15 +472,14 @@ export function meeting(event, link, join, onShown) {
     return alert;
 }
 
-const AGENT_NAMES = {claude: 'Claude', codex: 'Codex', grok: 'Grok'};
-const AGENT_APPS = {claude: 'Claude Code', codex: 'Codex', grok: 'Grok'};
 /** The agent's icon and accent colour; Claude's for anything unknown. */
-const agentIcon = provider => provider === 'codex' ? 'isle-openai' : provider === 'grok' ? 'isle-grok' : 'isle-claude';
-const agentTone = provider => provider === 'codex' ? 'codex' : provider === 'grok' ? 'grok' : 'claude';
+const agentIcon = provider => ({codex: 'isle-openai', grok: 'isle-grok', opencode: 'isle-opencode'})[provider] ?? 'isle-claude';
+const shortName = provider => provider === 'claude' ? 'Claude' : appName(provider);
+const agentTone = provider => ['codex', 'grok', 'opencode'].includes(provider) ? provider : 'claude';
 
 /** An AI agent needs the user, or is done ({provider, kind, project, message}); `show` brings its window up. */
 export function agent(event, show) {
-    const name = AGENT_NAMES[event.provider] ?? 'Your AI';
+    const name = shortName(event.provider);
     const waiting = event.kind === 'permission' || event.kind === 'waiting';
     const title = {permission: `${name} needs your OK`, waiting: `${name} is waiting for you`}[event.kind] ?? `${name} is done`;
     // Said once: the title already says it needs an OK; the tool it asks for, as a question.
@@ -595,7 +596,7 @@ export function phoneReceived(names, onShown) {
     };
 }
 
-/** An AI agent asks to run something ({provider, project, tool, input, always}), shown by the assistant;
+/** An AI agent asks to run something ({provider, project, tool, input, always, rule}), shown by the assistant;
  * `answer(choice)` sends allow, deny or always back. */
 export function agentAsks(request, look, answer) {
     // Allow is the one to press; Always (Claude keeps a rule for next time) is offered, never pressed for you.
@@ -607,9 +608,11 @@ export function agentAsks(request, look, answer) {
     return {
         key: `agent-ask:${request.id}`,
         bot: {look, glyph: '!'},
-        title: `${request.project || AGENT_APPS[request.provider]} needs permission`,
-        subtitle: request.project ? AGENT_APPS[request.provider] : '',
-        code: toolLine(request.tool, request.input),
+        title: `${request.project || appName(request.provider)} needs permission`,
+        // An edit asked here had a change that could not be shown whole: Allow would be blind to it.
+        subtitle: /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(request.tool) ? 'Its change can’t be shown here: see the terminal'
+            : request.project || request.account ? [appName(request.provider), request.account].filter(Boolean).join(' · ') : '',
+        code: [toolLine(request.tool, request.input), request.always && alwaysKeeps(request.rule)].filter(Boolean).join('\n'),
         tone: 'warn',
         // Read as it is drawn: the theme may change while it shows.
         get glow() {
@@ -617,6 +620,22 @@ export function agentAsks(request, look, answer) {
         },
         actions,
         // It waits on the user: it stays until answered, or until the agent stops asking.
+        sticky: true,
+        duration: 600000,
+        priority: 'instant',
+    };
+}
+
+/** What an agent asks on a card of its own (a question, a plan, an edit); `card` is what askCard.js needs. */
+export function agentCard(key, card) {
+    return {
+        key,
+        card,
+        agent: card.question.provider,
+        tone: 'warn',
+        get glow() {
+            return Theme.translucent() ? GLASS_ASKING_GLOW : ASKING_GLOW;
+        },
         sticky: true,
         duration: 600000,
         priority: 'instant',
@@ -631,7 +650,7 @@ export function agentDone(event, look, show) {
         bot: {look, glyph: 'check', form: 'success'},
         title: summary,
         titleLines: 2,
-        subtitle: `${[event.project, AGENT_APPS[event.provider]].filter(Boolean).join(' · ')} finished`,
+        subtitle: `${[event.project, appName(event.provider)].filter(Boolean).join(' · ')} finished`,
         tone: 'good',
         get glow() {
             return Theme.translucent() ? GLASS_DONE_GLOW : DONE_GLOW;
@@ -686,13 +705,26 @@ export function agentConnected(provider, look, settings) {
     return {
         key: `agent-connected:${provider}`,
         bot: {look, glyph: 'check', form: 'success'},
-        title: `${AGENT_APPS[provider]} is connected`,
+        title: `${appName(provider)} is connected`,
         subtitle: provider === 'codex' ? 'In Codex, type /hooks once and allow Isle' : 'Answer it from here when it asks',
         tone: 'good',
         actions: [
             {label: 'Settings', callback: settings},
             {label: 'OK', primary: true, callback: () => {}},
         ],
+        duration: REMINDER_DURATION,
+    };
+}
+
+/** Isle's hooks in Codex changed: Codex runs none of the new ones until the user looks them over. */
+export function agentReview(look) {
+    return {
+        key: 'agent-review:codex',
+        bot: {look, glyph: 'check', form: 'success'},
+        title: 'One step left in Codex',
+        subtitle: 'Type /hooks there and allow Isle, to see its sessions here',
+        tone: 'neutral',
+        actions: [{label: 'OK', primary: true, callback: () => {}}],
         duration: REMINDER_DURATION,
     };
 }
@@ -716,7 +748,7 @@ export function modelSwitched(provider, plan, picked, used) {
 
 /** The alerts from `provider` could not be turned on; `reason` is isled's. */
 export function agentRefused(provider, reason) {
-    const name = AGENT_NAMES[provider] ?? 'Your AI';
+    const name = shortName(provider);
     return {
         key: `agent-refused:${provider}`,
         icon: agentIcon(provider),

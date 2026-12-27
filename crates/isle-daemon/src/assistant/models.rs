@@ -293,10 +293,10 @@ fn read_json(path: &std::path::Path) -> Value {
         .unwrap_or_default()
 }
 
-/// Claude's plan as its sign-in says and Claude Code names it ("Team", "Max"); empty without one.
-pub fn claude_plan() -> String {
-    let credentials = read_json(&super::claude::config_dir().join(".credentials.json"));
-    let state = read_json(&super::claude::state_file());
+/// `account`'s plan as its sign-in says and Claude Code names it ("Team", "Max"); empty without one.
+pub fn claude_plan(account: &crate::accounts::Account) -> String {
+    let credentials = read_json(&account.sign_in());
+    let state = read_json(&account.state);
     claude_plan_of(&credentials["claudeAiOauth"], &state["oauthAccount"])
 }
 

@@ -3,8 +3,7 @@ name = "isle-shelf"
 description = "Drag-and-drop window for Isle's file shelf, placed over the island by the GNOME extension"
 version.workspace = true
 edition.workspace = true
-# What gtk-rs 0.11 needs.
-rust-version = "1.92"
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true

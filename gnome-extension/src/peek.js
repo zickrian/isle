@@ -7,6 +7,7 @@ import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
+import {AskCard} from './askCard.js';
 import {BotIcon} from './botIcon.js';
 import {VERTICAL, iconSize, onUiScale, px} from './compat.js';
 import {paced} from './motion.js';
@@ -223,6 +224,19 @@ export const PeekView = GObject.registerClass({
             this._forget();
         // Its button stays under its words while it updates in place, the same button under the pointer.
         under = Boolean(alert.action) && (under || alert.key === this._underKey);
+        // A question or a plan has a card of its own in the row's place.
+        if (alert.card && !fresh && this._card?.ask === alert.card)
+            return;
+        this._card?.destroy();
+        this._card = alert.card ? new AskCard(alert.card) : null;
+        this._row.visible = !this._card;
+        if (this._card) {
+            this.add_child(this._card);
+            this._shown = alert;
+            this._closable = false;
+            this.showClose(false);
+            return;
+        }
         const rgb = Theme.toneColor(alert.tone, TONE_COLORS);
         const color = css(rgb);
         const gicon = alert.gicon ? ownIcon(alert.gicon) : icon(alert.icon ?? 'dialog-information-symbolic');
@@ -468,6 +482,8 @@ export const PeekView = GObject.registerClass({
 
     /** The height below the top bar this alert needs: less with a title alone. */
     get preferredHeight() {
+        if (this._card)
+            return this._card.fit()[1];
         this._fit();
         // One that asks: as tall as its lines, code and buttons, with even room above and below.
         if (this._asks || this._code.visible) {
@@ -534,6 +550,8 @@ export const PeekView = GObject.registerClass({
 
     /** The width the island should have for this alert. */
     get preferredWidth() {
+        if (this._card)
+            return this._card.fit()[0];
         this._fit();
         const [, natural] = this._row.get_preferred_width(-1);
         if (this._asks || this._code.visible) {
@@ -555,6 +573,11 @@ export const PeekView = GObject.registerClass({
             bin.child = child;
         // An empty slot takes no room (nor the row's spacing), so the rest stays centred.
         bin.visible = child !== null;
+    }
+
+    /** The question or plan on show, if one is (see askCard.js). */
+    get card() {
+        return this._card ?? null;
     }
 
     /** Frees the pieces no alert is showing right now. */

@@ -1,0 +1,279 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 zickrian
+
+import Clutter from 'gi://Clutter';
+import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
+import St from 'gi://St';
+
+import {AgentMark, agentLogo} from '../agentMarks.js';
+import {appName, doing, helpers, keyOf, lasted, progress, share, sorted} from '../agentRules.js';
+import {VERTICAL} from '../compat.js';
+import {label} from '../widgets.js';
+import {Page} from './page.js';
+import {Bar} from './usage.js';
+
+/** The lines of what a session does, each this tall, and what is over and under them, in CSS pixels. */
+const LINE_HEIGHT = 20;
+const AROUND_LINES = 64;
+const GREEN = [48 / 255, 209 / 255, 88 / 255];
+
+/** The Agents page: the sessions at the left, and at the right what the one picked is doing. There only while an agent has
+ * a session open. Signals: `seen`, what is over has been looked at; `open-session`, to go to the session's window;
+ * `answer-session`, to answer what it asks. */
+export const AgentsPage = GObject.registerClass({
+    Signals: {
+        'seen': {},
+        'open-session': {param_types: [GObject.TYPE_JSOBJECT]},
+        'answer-session': {param_types: [GObject.TYPE_JSOBJECT]},
+    },
+}, class AgentsPage extends Page {
+    /** `windowOf` gives a session's window, or null when not sure of it. */
+    _init(daemon, windowOf, {height}) {
+        super._init(daemon, {
+            style_class: 'isle-page isle-agents',
+            layout_manager: new Clutter.BinLayout(),
+            height,
+        });
+        this.name = 'agents';
+        this._windowOf = windowOf;
+        this._sessions = [];
+        this._picked = null;
+        this._available = false;
+        this._answerable = new Set();
+
+        const columns = new St.BoxLayout({style_class: 'isle-agent-columns', x_expand: true, y_expand: true});
+        this.add_child(columns);
+        this._list = new St.BoxLayout({...VERTICAL, style_class: 'isle-agent-list'});
+        this._scroll = new St.ScrollView({
+            style_class: 'isle-agent-list-scroll',
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.EXTERNAL,
+            y_expand: true,
+            // Its rows expand within it; it keeps its own width.
+            x_expand: false,
+        });
+        this._scroll.set_child(this._list);
+        columns.add_child(this._scroll);
+
+        this._detail = new St.BoxLayout({...VERTICAL, style_class: 'isle-agent-detail', x_expand: true, y_expand: true});
+        columns.add_child(this._detail);
+        const head = new St.BoxLayout({style_class: 'isle-agent-head'});
+        this._logo = new St.Bin({y_align: Clutter.ActorAlign.CENTER});
+        this._title = label('', 'isle-agent-title');
+        this._agent = label('', 'isle-agent-note', {x_expand: true});
+        this._since = label('', 'isle-agent-time');
+        for (const part of [this._logo, this._title, this._agent, this._since])
+            head.add_child(part);
+        this._detail.add_child(head);
+        this._lines = new St.BoxLayout({...VERTICAL, y_expand: true});
+        this._detail.add_child(this._lines);
+        const foot = new St.BoxLayout({style_class: 'isle-agent-foot'});
+        this._bar = new St.Bin({style_class: 'isle-agent-bar', y_align: Clutter.ActorAlign.CENTER});
+        this._progress = label('', 'isle-agent-note', {x_expand: true});
+        this._open = new St.Button({style_class: 'isle-pill isle-pill-small', label: 'Open', can_focus: true, track_hover: true,
+            y_align: Clutter.ActorAlign.CENTER});
+        this._open.connect('clicked', () => this.emit('open-session', this._session));
+        this._answer = new St.Button({style_class: 'isle-pill isle-pill-small isle-pill-white', label: 'Answer', can_focus: true, track_hover: true,
+            y_align: Clutter.ActorAlign.CENTER});
+        this._answer.connect('clicked', () => this.emit('answer-session', this._session));
+        for (const part of [this._bar, this._progress, this._open, this._answer])
+            foot.add_child(part);
+        this._detail.add_child(foot);
+
+        this.watch(['agentSessions'], () => this._update());
+        this._update();
+    }
+
+    /** The sessions (their keys) with a question or a plan the island can answer. */
+    set answerable(sessions) {
+        this._answerable = sessions;
+        if (this.active)
+            this._draw();
+    }
+
+    /** Only while an agent has a session open. */
+    get available() {
+        return !this.hidden && this._available;
+    }
+
+    /** One that waits for the user is worth opening on. */
+    get relevant() {
+        return this._sessions.some(({state}) => state === 'waiting');
+    }
+
+    /** The session picked, or the first. */
+    get _session() {
+        return this._sessions.find(session => keyOf(session) === this._picked) ?? this._sessions[0] ?? null;
+    }
+
+    onActivate() {
+        this._draw();
+        this.emit('seen');
+    }
+
+    onDeactivate() {
+        // Next time it opens on the one that matters most by then.
+        this._picked = null;
+    }
+
+    onPageHeight() {
+        this._linesKey = null;
+        if (this.active)
+            this._draw();
+    }
+
+    warmUp() {
+        this._draw();
+    }
+
+    _update() {
+        this._sessions = sorted(this.daemon.state.agentSessions ?? []);
+        const available = this._sessions.length > 0;
+        if (available !== this._available) {
+            this._available = available;
+            this.emit('availability-changed');
+        }
+        if (!this.active)
+            return;
+        this._draw();
+        this.emit('seen');
+    }
+
+    _draw() {
+        this._drawList();
+        const session = this._session;
+        this._detail.visible = Boolean(session);
+        if (!session)
+            return;
+        this._drawHead(session);
+        this._drawLines(session);
+        this._tick();
+    }
+
+    _drawList() {
+        const picked = this._session && keyOf(this._session);
+        const key = JSON.stringify([picked, this._sessions.map(session =>
+            [keyOf(session), session.account, session.project, session.state, session.done, session.total, doing(session)])]);
+        if (key === this._listKey)
+            return;
+        this._listKey = key;
+        // The rows stay, so the one with the keyboard keeps it and a mark that turns does not start over.
+        const rows = new Map(this._list.get_children().map(row => [row._key, row]));
+        this._sessions.forEach((session, at) => {
+            const id = keyOf(session);
+            const row = rows.get(id) ?? this._row(session);
+            rows.delete(id);
+            if (row.get_parent())
+                this._list.set_child_at_index(row, at);
+            else
+                this._list.insert_child_at_index(row, at);
+            row.checked = id === picked;
+            row._mark.draw(session.state, session.state === 'working' ? share(session) : null);
+            row._name.text = session.project || appName(session.provider);
+            row.accessible_name = [row._name.text, this._agentName(session), doing(session), progress(session)].filter(Boolean).join(', ');
+        });
+        for (const row of rows.values())
+            row.destroy();
+    }
+
+    _row(session) {
+        const content = new St.BoxLayout({style_class: 'isle-agent-row-content', x_expand: true, x_align: Clutter.ActorAlign.FILL});
+        const row = new St.Button({style_class: 'isle-task-list', child: content, can_focus: true, toggle_mode: true, x_expand: true});
+        row._key = keyOf(session);
+        row._mark = new AgentMark();
+        row._name = label('', 'isle-task-list-name', {x_expand: true});
+        content.add_child(row._mark);
+        content.add_child(row._name);
+        if (session.account)
+            content.add_child(label(session.account, 'isle-agent-note'));
+        content.add_child(agentLogo(session.provider, 12));
+        // Reached with the keys past the edge, it comes on screen.
+        row.connect('key-focus-in', () => {
+            const {vadjustment} = this._scroll;
+            const {y1, y2} = row.get_allocation_box();
+            vadjustment.value = Math.max(y2 - vadjustment.page_size, Math.min(vadjustment.value, y1));
+        });
+        row.connect('clicked', () => {
+            this._picked = row._key;
+            this._draw();
+        });
+        return row;
+    }
+
+    _agentName({provider, account}) {
+        return account ? `${appName(provider)} · ${account}` : appName(provider);
+    }
+
+    _drawHead(session) {
+        if (this._logo._provider !== session.provider) {
+            this._logo._provider = session.provider;
+            this._logo.child = agentLogo(session.provider, 16);
+        }
+        this._title.text = session.project || appName(session.provider);
+        this._agent.text = this._agentName(session);
+        this._open.visible = Boolean(this._windowOf(session));
+        this._answer.visible = this._answerable.has(keyOf(session));
+        this._answer.accessible_name = `Answer ${session.project || appName(session.provider)}`;
+        this._open.accessible_name = `Open ${this._title.text}`;
+        const part = share(session);
+        this._bar.visible = part !== null;
+        if (part !== null && part !== this._bar._share) {
+            this._bar._share = part;
+            this._bar.child = new Bar(part, 'normal', GREEN);
+        }
+        this._progress.text = [progress(session), session.helpers.length ? helpers(session.helpers.length) : ''].filter(Boolean).join(' · ');
+    }
+
+    /** Its last steps, its subagents and, when no step says it, what it is at. */
+    _drawLines(session) {
+        const room = Math.max(3, Math.floor((this.pageHeight - AROUND_LINES) / LINE_HEIGHT));
+        const working = session.state === 'working';
+        const subagents = session.helpers.slice(0, Math.max(1, Math.floor(room / 2)));
+        const now = working && session.steps.some(({ended}) => ended === null) ? [] : [{state: session.state, text: doing(session)}];
+        const steps = session.steps.slice(-Math.max(1, room - subagents.length - now.length));
+        const lines = [
+            ...steps.map(({label: text, started, ended, failed}) =>
+                ({state: ended === null ? 'working' : failed ? 'failed' : 'done', text, started, ended})),
+            ...subagents.map(({name, doing: text}) => ({state: 'working', text: `${name || 'Subagent'}${text ? `: ${text}` : ''}`})),
+            ...now,
+        ];
+        const key = JSON.stringify([keyOf(session), lines]);
+        if (key === this._linesKey)
+            return;
+        this._linesKey = key;
+        this._lines.destroy_all_children();
+        this._running = [];
+        for (const {state, text, started, ended} of lines) {
+            const over = ended !== null && ended !== undefined;
+            const line = new St.BoxLayout({style_class: 'isle-agent-line'});
+            const mark = new AgentMark();
+            mark.draw(state);
+            mark.opacity = over ? 140 : 255;
+            line.add_child(mark);
+            const words = label(text, over ? 'isle-agent-step' : 'isle-agent-step now', {x_expand: true});
+            words.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            line.add_child(words);
+            if (started !== undefined) {
+                const time = label(over ? lasted(ended - started) : '', 'isle-agent-time');
+                line.add_child(time);
+                if (!over)
+                    this._running.push([time, started]);
+            }
+            this._lines.add_child(line);
+        }
+    }
+
+    /** The times that run, each second while the page is on screen. */
+    _tick() {
+        const session = this._session;
+        if (!session)
+            return;
+        const now = Date.now();
+        this._since.text = lasted(now - session.since);
+        for (const [time, started] of this._running ?? [])
+            time.text = lasted(now - started);
+        if (this.active)
+            this.later('tick', 1000 - now % 1000 + 10, () => this._tick());
+    }
+});

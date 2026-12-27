@@ -57,6 +57,27 @@ const INTERFACES = {
             <property name="Items" type="s" access="read"/>`),
         properties: {Items: 'tasks'},
     },
+    onlineTasks: {
+        xml: node('Tasks1', `
+            <method name="Suggest"><arg type="as" direction="out"/></method>
+            <method name="Sources"><arg type="s" direction="out"/></method>
+            <method name="SetLists"><arg name="lists" type="as" direction="in"/></method>
+            <method name="Get"><arg type="s" direction="out"/></method>
+            <method name="Add"><arg name="list" type="s" direction="in"/><arg name="title" type="s" direction="in"/><arg name="due" type="s" direction="in"/></method>
+            <method name="SetDone"><arg name="list" type="s" direction="in"/><arg name="task" type="s" direction="in"/><arg name="done" type="b" direction="in"/></method>
+            <method name="Rename"><arg name="list" type="s" direction="in"/><arg name="task" type="s" direction="in"/><arg name="title" type="s" direction="in"/></method>
+            <method name="SetDue"><arg name="list" type="s" direction="in"/><arg name="task" type="s" direction="in"/><arg name="due" type="s" direction="in"/></method>
+            <method name="Remove"><arg name="list" type="s" direction="in"/><arg name="task" type="s" direction="in"/></method>
+            <method name="Refresh"/>
+            <method name="SetSuperProductivity"><arg name="on" type="b" direction="in"/><arg name="timer" type="b" direction="in"/></method>
+            <method name="SetWatching"><arg name="watching" type="b" direction="in"/></method>
+            <method name="Look"/>
+            <method name="StartTracking"><arg name="list" type="s" direction="in"/><arg name="task" type="s" direction="in"/></method>
+            <method name="StopTracking"><arg name="list" type="s" direction="in"/><arg name="task" type="s" direction="in"/></method>
+            <signal name="Changed"/>`),
+        // No property, which any program could read: `taskLists` is asked for as isled says it changed.
+        properties: {},
+    },
     shelf: {
         xml: node('Shelf1', `
             <method name="Add"><arg name="uris" type="as" direction="in"/></method>
@@ -149,6 +170,12 @@ const INTERFACES = {
             <method name="SetHooked"><arg name="provider" type="s" direction="in"/><arg name="on" type="b" direction="in"/></method>
             <method name="Resolve"><arg name="id" type="s" direction="in"/><arg name="decision" type="s" direction="in"/></method>
             <method name="SetPresent"><arg name="present" type="b" direction="in"/></method>
+            <method name="SetLive"><arg name="on" type="b" direction="in"/><arg name="changed" type="as" direction="out"/></method>
+            <method name="Sessions"><arg name="sessions" type="s" direction="out"/></method>
+            <signal name="SessionsChanged"/>
+            <method name="SetQuestions"><arg name="on" type="b" direction="in"/></method>
+            <method name="Answer"><arg name="id" type="s" direction="in"/><arg name="reply" type="s" direction="in"/></method>
+            <signal name="Questioned"><arg name="question" type="s"/></signal>
             <signal name="Event"><arg name="event" type="s"/></signal>
             <signal name="Asking"><arg name="request" type="s"/></signal>
             <signal name="Withdrawn"><arg name="id" type="s"/></signal>
@@ -176,6 +203,10 @@ const INTERFACES = {
         properties: {State: 'assistant', History: 'chat'},
     },
 };
+/** D-Bus's errors for a call nobody took on. */
+const UNSENT = ['ServiceUnknown', 'NameHasNoOwner', 'UnknownObject', 'UnknownInterface', 'UnknownMethod', 'AccessDenied']
+    .map(name => `org.freedesktop.DBus.Error.${name}`);
+
 /** State keys whose property is plain text rather than JSON. */
 const PLAIN = new Set(['updates']);
 /** The states whose shape is checked before they are taken (see `_update`). */
@@ -191,6 +222,8 @@ export class Daemon extends Signals.EventEmitter {
         this.state = {};
         /** The JSON each key last had, to tell a real change from the same value sent again. */
         this._raw = {};
+        /** What is being asked for (see `_read`), by its key; true, to be asked again after. */
+        this._reading = new Map();
         this._proxies = {};
         /** Calls each proxy awaits; one is disposed only once they are answered (see `destroy`). */
         this._inFlight = new Map();
@@ -264,6 +297,8 @@ export class Daemon extends Signals.EventEmitter {
                     this.emit('appeared', name);
             });
             // Whatever it was doing for the voice assistant is lost with it; not when it first starts.
+            if (name === 'agents')
+                proxy.connect('notify::g-name-owner', () => this._update('agentSessions', null));
             if (name === 'assistant') {
                 let owner = proxy.g_name_owner;
                 proxy.connect('notify::g-name-owner', () => {
@@ -329,9 +364,34 @@ export class Daemon extends Signals.EventEmitter {
         this.emit('changed', key);
     }
 
+    /** Asks interface `name` for `state[key]`, which it only says has changed (the online lists' tasks, the agents'
+     * sessions); news that comes meanwhile asks once more after. */
+    async _read(name, method, key) {
+        if (this._reading.has(key)) {
+            this._reading.set(key, true);
+            return;
+        }
+        do {
+            this._reading.set(key, false);
+            const {result} = await this.attemptQuietly(name, method);
+            if (this._destroyed)
+                return;
+            // Failed (isled stopping): what shows stays until it is back.
+            if (result)
+                this._update(key, result[0]);
+        } while (this._reading.get(key));
+        this._reading.delete(key);
+    }
+
     /** Passes a D-Bus signal on under its Isle name. */
     _onSignal(name, signal, args) {
         switch (signal) {
+        case 'Changed':
+            this._read('onlineTasks', 'Get', 'taskLists');
+            break;
+        case 'SessionsChanged':
+            this._read('agents', 'Sessions', 'agentSessions');
+            break;
         case 'PhaseFinished':
             this.emit('pomodoro-finished', ...args);
             break;
@@ -352,6 +412,13 @@ export class Daemon extends Signals.EventEmitter {
                 this.emit('agent-asking', JSON.parse(args[0]));
             } catch (e) {
                 console.warn(`Isle: invalid permission request: ${e.message}`);
+            }
+            break;
+        case 'Questioned':
+            try {
+                this.emit('agent-question', JSON.parse(args[0]));
+            } catch (e) {
+                console.warn(`Isle: invalid question: ${e.message}`);
             }
             break;
         case 'Alert':
@@ -386,7 +453,8 @@ export class Daemon extends Signals.EventEmitter {
         return await this.call('calendar', 'Add', date, text) ? [''] : null;
     }
 
-    /** As `call`, with why it failed: {result, error}; `error` is isled's own message when it refused. */
+    /** As `call`, with why it failed: {result, error}; `error` is isled's own message when it refused,
+     * `unsent` that isled never took it on. */
     attempt(name, method, ...args) {
         return this._attempt(name, method, args, false);
     }
@@ -399,7 +467,7 @@ export class Daemon extends Signals.EventEmitter {
     _attempt(name, method, args, quiet) {
         const proxy = this._proxies[name];
         if (!proxy)
-            return Promise.resolve({result: null, error: null});
+            return Promise.resolve({result: null, error: null, unsent: true});
         return new Promise(resolve => {
             try {
                 proxy[`${method}Remote`](...args, (result, error) => {
@@ -418,13 +486,14 @@ export class Daemon extends Signals.EventEmitter {
                         'org.freedesktop.DBus.Error.LimitsExceeded'].includes(name);
                     // "GDBus.Error:org.freedesktop.DBus.Error.Failed: <isled's words>"
                     resolve({result: error ? null : result, error: refused ? error.message.replace(/^GDBus\.Error:[\w.]+:\s*/, '') : null,
+                        unsent: UNSENT.includes(name),
                         unknownMethod: name === 'org.freedesktop.DBus.Error.UnknownMethod'});
                 });
                 this._inFlight.set(proxy, (this._inFlight.get(proxy) ?? 0) + 1);
             } catch (e) {
                 // Arguments that do not fit the method's signature.
                 console.warn(`Isle: ${method} failed: ${e.message}`);
-                resolve({result: null, error: null});
+                resolve({result: null, error: null, unsent: true});
             }
         });
     }

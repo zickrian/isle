@@ -18,8 +18,11 @@ import {Page} from './page.js';
 const MARKS = {warn: 80, critical: 95};
 /** Each provider's colour, for its bars: its own (see palette.js). */
 const ACCENTS = Palette.AI;
-/** A provider's own id for its colour and logo: Antigravity's pools ("agy-argon") are Antigravity's. */
-const own = id => id.split('-')[0];
+/** A provider's own id for its colour and logo: Antigravity's pools ("agy-argon") are Antigravity's, another account
+ * ("claude:work") its AI's. */
+const own = id => id.split(/[-:]/)[0];
+/** Its name, with the account where it is not the usual one. */
+const titled = ({name, account}) => (account ? `${name} · ${account}` : name);
 const FALLBACK = Palette.BLUE;
 
 /** With every plan on the page, Antigravity's pools as one plan: a limit for each pool, the one most used of its
@@ -162,7 +165,7 @@ class UsagePage extends Page {
         return grouped(this._providers()).filter(provider => provider.windows.length).map(provider => {
             const most = provider.windows.reduce((a, b) => (b.percent > a.percent ? b : a));
             const shown = Math.round(Math.max(0, Math.min(100, most.percent)));
-            return {id: provider.id, name: provider.name, share: shown / 100, percent: shown,
+            return {id: provider.id, name: titled(provider), share: shown / 100, percent: shown,
                 level: this._level(shown), accent: ACCENTS[own(provider.id)] ?? FALLBACK};
         });
     }
@@ -269,7 +272,7 @@ class UsagePage extends Page {
             return;
         for (let i = 0; i < count; i++) {
             const dot = new St.Button({style_class: `isle-usage-dot${i === index ? ' shown' : ''}`, can_focus: true,
-                accessible_name: this._providers()[i].name});
+                accessible_name: titled(this._providers()[i])});
             dot.connect('clicked', () => this._show(i));
             this._dots.add_child(dot);
         }
@@ -370,7 +373,7 @@ class UsagePage extends Page {
         // The provider, its plan, and how fresh the numbers are (or what is wrong).
         const head = new St.BoxLayout({style_class: 'isle-usage-head'});
         head.add_child(mark(provider.id));
-        head.add_child(label(provider.name, 'isle-usage-name'));
+        head.add_child(label(titled(provider), 'isle-usage-name'));
         if (provider.plan)
             head.add_child(label(provider.plan, 'isle-usage-plan'));
         const fromCodex = provider.note?.startsWith('As of');
@@ -424,7 +427,7 @@ class UsagePage extends Page {
             const who = new St.BoxLayout({style_class: 'isle-usage-who', width: px(NAME_WIDTH), y_align: Clutter.ActorAlign.CENTER});
             who.add_child(mark(provider.id, 16));
             const names = new St.BoxLayout({...VERTICAL, y_align: Clutter.ActorAlign.CENTER});
-            names.add_child(label(provider.name, 'isle-usage-name small'));
+            names.add_child(label(titled(provider), 'isle-usage-name small'));
             if (roomy && provider.plan)
                 names.add_child(label(provider.plan, 'isle-usage-plan-plain'));
             who.add_child(names);
@@ -449,7 +452,7 @@ class UsagePage extends Page {
             const column = new St.BoxLayout({...VERTICAL, style_class: 'isle-usage-column', x_expand: true});
             const head = new St.BoxLayout({style_class: 'isle-usage-head'});
             head.add_child(mark(provider.id, 16));
-            head.add_child(label(provider.name, 'isle-usage-name small'));
+            head.add_child(label(titled(provider), 'isle-usage-name small'));
             if (provider.plan)
                 head.add_child(label(provider.plan, 'isle-usage-plan-plain', {y_align: Clutter.ActorAlign.CENTER}));
             column.add_child(head);

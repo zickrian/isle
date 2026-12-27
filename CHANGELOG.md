@@ -6,6 +6,36 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Your agents at work** (GNOME, Settings → Alerts → AI Agents → Live sessions): what each Claude Code and Codex session is
+  doing, beside the closed island's clock and on an Agents page: its steps, subagents and tasks, and whether it waits
+  for you. The ring round the agent's logo shows how much of your plan is used, or the tasks done.
+- **Answer your agent's questions and plans** (GNOME, Settings → Alerts → AI Agents → Questions and plans): Claude Code's
+  questions come to the island with their choices and a field for your own words, and its plans to read and approve or
+  send back. Its terminal asks as well; the first answer counts.
+- **See an edit before you allow it** (GNOME): the lines that go and those that come, on the island.
+- **OpenCode on the island** (GNOME): its permissions, questions, edits and sessions, as Claude Code's.
+- **Several Claude accounts** (GNOME): each folder Claude Code is signed in with (`CLAUDE_CONFIG_DIR=~/.claude-work`) has its
+  own limits on the Usage page, and its sessions, questions and alerts say whose they are.
+- **Tasks from your online accounts** (GNOME, Settings → Pages → Reminders, #120): Google, Nextcloud and the other
+  accounts in GNOME's Online Accounts, beside your reminders on the Reminders page and Home. Tick, add, rename and
+  delete them there, give them another day, choose the list and the day of a new one, and drag the lists into the
+  order you like. Off until you turn it on; Isle never sees a password or a token.
+- **Super Productivity** (GNOME, the same place, off by default): its projects beside your reminders, to tick, add,
+  rename and delete tasks, give them another day, and start and stop its timer. The task being timed shows beside the closed island's clock, with its
+  project's colour, or a ring filling toward its estimate: time only, title and time, or not at all. Through its local REST API, on this computer only.
+- **Count when closed** (GNOME, the same place, off by default): how many tasks are left, beside the closed
+  island's clock, or beside the cover of the song playing.
+
+### Changed
+
+- **Building from source needs Rust 1.95** (it was 1.92, or 1.88 without the shelf helper): one version for every part.
+- **What an agent asks goes to GNOME Shell alone** (GNOME): the command or its last words went to every program listening on
+  the session bus.
+- **An agent's permission is asked on the island only when all of it can be shown there** (GNOME): a command that asks to run
+  outside the sandbox, and a path whose link leads elsewhere, are asked in its terminal alone.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a

@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 zickrian
+
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {test} from 'node:test';
+
+import * as Agents from '../../gnome-extension/src/agentRules.js';
+
+const session = (id, phase, more = {}) => ({provider: 'claude', account: '', session: id, waiting: false, phase, since: 0, why: '', compacting: false,
+    steps: [], helpers: [], done: 0, total: 0, ...more});
+
+test('the one that waits for the user comes first', () => {
+    const all = [session('a', 'done'), session('b', 'working'), session('c', 'working', {waiting: true}), session('d', 'working', {since: 9})];
+    assert.deepEqual(Agents.sorted(all).map(each => each.session), ['c', 'd', 'b', 'a']);
+});
+
+test('says what it is doing', () => {
+    const say = more => Agents.doing({...session('a', 'working', more), state: 'working'});
+    assert.equal(say({}), 'Thinking');
+    assert.equal(say({steps: [{label: 'Running cargo', ended: null}, {label: 'Reading a.rs', ended: 3}]}), 'Running cargo');
+    assert.equal(say({helpers: [{}, {}]}), '2 subagents');
+    assert.equal(say({compacting: true}), 'Tidying its memory');
+    assert.equal(Agents.doing({...session('a', 'failed', {why: 'new_kind'}), state: 'failed'}), 'Stopped by an error');
+    assert.equal(Agents.progress({done: 3, total: 7}), '3 of 7 tasks');
+    assert.equal(Agents.progress({done: 0, total: 0}), '');
+});
+
+const codex = (id, phase, more) => ({...session(id, phase, more), provider: 'codex'});
+
+const mark = (state, share = null) => ({state, share});
+const none = new Map();
+
+test('the closed island has a mark for each session, by agent', () => {
+    assert.deepEqual(Agents.closed([session('a', 'idle')], none, 0), []);
+    const all = [codex('x', 'working', {done: 1, total: 4}), session('a', 'done'), session('c', 'working', {waiting: true}), session('b', 'working')];
+    assert.deepEqual(Agents.closed(all, none, 10), [
+        {provider: 'claude', account: '', count: 3, marks: [mark('waiting'), mark('working'), mark('done')]},
+        {provider: 'codex', account: '', count: 1, marks: [mark('working', 0.25)]},
+    ]);
+});
+
+test('one that is over goes once seen, or in a while', () => {
+    const shown = (seen, now) => Agents.closed([session('a', 'done', {since: 100})], new Map(seen), now).length;
+    assert.equal(shown([], 200), 1);
+    assert.equal(shown([['claude:a', 50]], 200), 1);
+    assert.equal(shown([['claude:a', 150]], 200), 0);
+    assert.equal(shown([], 100 + Agents.DONE_FOR), 0);
+    const next = (phase, seen = []) => Agents.nextGone([session('a', phase, {since: 100})], new Map(seen), 200);
+    assert.deepEqual([next('done'), next('working'), next('done', [['claude:a', 150]])], [100 + Agents.DONE_FOR, null, null]);
+    assert.equal(Agents.closed([session('a', 'working')], new Map([['claude:a', 9]]), 10).length, 1);
+});
+
+test('many sessions, or numbers, are the first and a count', () => {
+    const many = (waits = null) => ['a', 'b', 'c', 'd'].map(id => session(id, 'working', {waiting: id === waits}));
+    const first = count => [{provider: 'claude', account: '', count, marks: [mark('waiting')]}];
+    assert.deepEqual(Agents.closed(many('c'), none, 0), first(4));
+    assert.equal(Agents.closed(many().slice(0, 3), none, 0)[0].marks.length, 3);
+    assert.deepEqual(Agents.closed(many('c'), none, 0, true), first(1));
+    assert.equal(Agents.closed(many(), none, 0, true)[0].count, 4);
+});
+
+test('two agents at most, never leaving out one that waits', () => {
+    const names = waiting => Agents.closed([session('a', 'working', {since: 9}), codex('x', 'working', {since: 8}),
+        {...session('g', 'working', {waiting}), provider: 'grok'}], none, 10).map(each => each.provider);
+    assert.deepEqual(names(false), ['claude', 'codex']);
+    assert.deepEqual(names(true), ['claude', 'grok']);
+});
+
+test('each account is an agent of its own', () => {
+    const all = [session('p', 'working', {account: 'pro', since: 9, done: 1, total: 2}), session('a', 'working')];
+    assert.deepEqual(Agents.closed(all, none, 10).map(Agents.agentOf), ['claude', 'claude:pro']);
+    assert.equal(Agents.tasksDone(all, 'claude'), null);
+    assert.equal(Agents.tasksDone(all, 'claude:pro'), 0.5);
+});
+
+test('a screen reader hears it in words', () => {
+    const say = (marks, count = marks.length, more = {}) =>
+        Agents.said({provider: 'claude', account: '', count, marks: marks.map(state => mark(state)), ...more}, {share: 0.421});
+    assert.equal(say(['waiting', 'working']), 'Claude Code, 2 sessions, 1 waiting for you, 42% of the plan used');
+    assert.equal(say(['done'], 1, {account: 'pro'}), 'Claude Code (pro), 1 session, finished, 42% of the plan used');
+    assert.equal(say(['waiting'], 6), 'Claude Code, 6 sessions, the first waiting for you, 42% of the plan used');
+});
+
+test('the ring may be the tasks of every session at work', () => {
+    const all = [session('a', 'working', {done: 1, total: 2}), session('b', 'working', {done: 2, total: 6}),
+        session('c', 'done', {done: 5, total: 5}), codex('x', 'working')];
+    assert.equal(Agents.tasksDone(all, 'claude'), 3 / 8);
+    assert.equal(Agents.tasksDone(all, 'codex'), null);
+});
+
+test('the ring is the plan limit nearest to running out', () => {
+    const usage = windows => ({providers: [{id: 'claude', windows}]});
+    const used = (windows, now = 5) => Agents.planUsed(usage(windows), 'claude', now, {warn: 80, critical: 95});
+    assert.deepEqual(used([{percent: 42, resets_at_ms: 9}, {percent: 86, resets_at_ms: 9}]), {share: 0.86, level: 'warn'});
+    assert.deepEqual(used([{percent: 97, resets_at_ms: 9}]), {share: 0.97, level: 'critical'});
+    assert.equal(used([{percent: 97, resets_at_ms: 5}]), null);
+    assert.equal(used([]), null);
+    assert.equal(Agents.planUsed(null, 'claude', 5, {warn: 80, critical: 95}), null);
+    assert.equal(Agents.planUsed(usage([{percent: 5}]), 'codex', 5, {warn: 80, critical: 95}), null);
+});
+
+test('time is short', () => {
+    assert.deepEqual([-5, 42000, 125000, 7300000].map(Agents.lasted), ['0s', '42s', '2m', '2h']);
+});
+
+test('every agent isled tells of has a name, and one it does not know yet too', async () => {
+    const source = await readFile(new URL('../../crates/isle-core/src/agents/mod.rs', import.meta.url), 'utf8');
+    const known = JSON.parse(source.match(/pub const PROVIDERS: \[&str; \d+\] = (\[[^\]]+\]);/)[1]);
+    assert.deepEqual(known, Object.keys(Agents.PROVIDERS));
+    assert.ok(known.every(provider => Agents.appName(provider) !== Agents.appName('newer')));
+    assert.equal(Agents.appName('newer'), 'An agent');
+});

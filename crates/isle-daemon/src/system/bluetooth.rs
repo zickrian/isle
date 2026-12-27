@@ -11,8 +11,8 @@ use zbus::fdo::{ObjectManagerProxy, PropertiesProxy};
 use zbus::message::Type as MessageType;
 use zbus::names::InterfaceName;
 use zbus::object_server::InterfaceRef;
-use zbus::zvariant::{ObjectPath, OwnedValue};
 use zbus::{Connection, MatchRule, MessageStream};
+use zbus::{ObjectPath, OwnedVariant};
 
 use super::{BluetoothDevice, SystemEvent, SystemService, publish};
 
@@ -30,8 +30,8 @@ type Generations = Arc<Mutex<HashMap<String, u64>>>;
 /// battery goes low.
 pub async fn watch(system: Connection, iface: InterfaceRef<SystemService>) -> anyhow::Result<()> {
     let manager = ObjectManagerProxy::builder(&system)
-        .destination(BLUEZ)?
-        .path("/")?
+        .destination(BLUEZ)
+        .path("/")
         .build()
         .await?;
     // Only devices' and their batteries' changes: adapters and media transports change often.
@@ -67,7 +67,7 @@ pub async fn watch(system: Connection, iface: InterfaceRef<SystemService>) -> an
                 let header = message.header();
                 let Some(path) = header.path() else { continue };
                 let Ok((interface, changed, _)) =
-                    message.body().deserialize::<(String, HashMap<String, OwnedValue>, Vec<String>)>()
+                    message.body().deserialize::<(String, HashMap<String, OwnedVariant>, Vec<String>)>()
                 else {
                     continue;
                 };
@@ -104,11 +104,11 @@ pub async fn watch(system: Connection, iface: InterfaceRef<SystemService>) -> an
 async fn properties_changed(system: &Connection, interface: &str) -> zbus::Result<MessageStream> {
     let rule = MatchRule::builder()
         .msg_type(MessageType::Signal)
-        .sender(BLUEZ)?
-        .interface("org.freedesktop.DBus.Properties")?
-        .member("PropertiesChanged")?
-        .arg(0, interface)?
-        .build();
+        .sender(BLUEZ)
+        .interface("org.freedesktop.DBus.Properties")
+        .member("PropertiesChanged")
+        .arg(0, interface)
+        .build()?;
     MessageStream::for_match_rule(rule, system, None).await
 }
 
@@ -227,8 +227,8 @@ async fn set_battery(
 /// A device's name and icon, and its battery if it reports one.
 async fn read_device(system: &Connection, path: &ObjectPath<'_>) -> zbus::Result<BluetoothDevice> {
     let properties = PropertiesProxy::builder(system)
-        .destination(BLUEZ)?
-        .path(path.to_owned())?
+        .destination(BLUEZ)
+        .path(path.to_owned())
         .build()
         .await?;
     let device = properties

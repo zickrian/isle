@@ -118,10 +118,10 @@ export function terminalLine(command) {
 
 /** Whether a window `title` names `project` as a word of its own: "isle — Terminal", not "WhatsApp" for "app". */
 export function namesProject(title, project) {
-    if (!project)
+    // Most titles do not have it at all, and a pattern for each window and session takes long to make.
+    if (!project || !title.includes(project))
         return false;
-    const escaped = project.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`(^|[^\\p{L}\\p{N}_-])${escaped}($|[^\\p{L}\\p{N}_-])`, 'u').test(title);
+    return new RegExp(`(^|[^\\p{L}\\p{N}_-])${literal(project)}($|[^\\p{L}\\p{N}_-])`, 'u').test(title);
 }
 
 /** Whether `argv` only stops one of Isle's commands. */

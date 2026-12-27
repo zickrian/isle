@@ -8,40 +8,37 @@ use toml_edit::{Array, DocumentMut, Item, value};
 
 use super::file;
 use super::json_hooks::{self, Spec};
-use crate::assistant::Installed;
+use super::version::{self, Version};
+use crate::assistant::Provider;
 
 /// The hook events Isle listens to (isle-core's, the same on Windows); an approval waits for the user's answer
 /// up to ten minutes.
 pub const SPEC: Spec = isle_core::agents::hooks::CODEX;
 /// The first Codex with hooks.
-const HOOKS_SINCE: (u32, u32) = (0, 124);
+const HOOKS_SINCE: Version = (0, 124, 0);
+/// The first Codex that knows every step of a session Isle listens to.
+const LIVE_SINCE: Version = (0, 177, 0);
 
 /// `$CODEX_HOME/hooks.json`, else `~/.codex/hooks.json`.
 pub fn hooks_path() -> PathBuf {
     config_path().with_file_name("hooks.json")
 }
 
+const LIVE: Spec = isle_core::agents::hooks::CODEX_LIVE;
+
 /// Whether the installed Codex has hooks; unknown counts as yes (a current one).
 fn has_hooks() -> bool {
-    let Some(program) = crate::assistant::Provider::Codex.program() else {
-        return true;
-    };
-    let output = std::process::Command::new(program)
-        .arg("--version")
-        .output();
-    let text = output
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default();
-    version(&text).is_none_or(|(major, minor)| (major, minor) >= HOOKS_SINCE)
+    version::of(Provider::Codex).is_none_or(|found| found >= HOOKS_SINCE)
 }
 
-/// "codex-cli 0.163.0" → (0, 163).
-fn version(text: &str) -> Option<(u32, u32)> {
-    let numbers = text
-        .split_whitespace()
-        .find(|word| word.chars().next().is_some_and(|c| c.is_ascii_digit()))?;
-    let mut parts = numbers.split('.').map(|part| part.parse::<u32>().ok());
-    Some((parts.next()??, parts.next()??))
+/// The hooks to put in: with each step of the sessions if `live`, in a Codex known to have them all.
+fn spec(live: bool) -> &'static Spec {
+    let found = || version::of(Provider::Codex);
+    if live && json_hooks::knows(found(), LIVE_SINCE, &hooks_path(), &LIVE) {
+        &LIVE
+    } else {
+        &SPEC
+    }
 }
 
 /// Whether Codex runs Isle's hooks (or, an older one, notifies Isle). An older `notify` left after Codex
@@ -51,13 +48,14 @@ pub fn hooked(path: &Path) -> bool {
 }
 
 /// Isle's hooks in hooks.json, and an older `notify` of Isle's taken out; an old Codex gets `notify`.
-pub fn install(path: &Path, isled: &str, command: &str) -> anyhow::Result<()> {
+/// Whether its hooks changed, which Codex then has the user look over.
+pub fn install(path: &Path, isled: &str, command: &str, live: bool) -> anyhow::Result<bool> {
     if !has_hooks() {
-        return install_notify(path, isled);
+        return install_notify(path, isled).map(|()| false);
     }
-    json_hooks::install(&hooks_path(), command, &SPEC)?;
+    let changed = json_hooks::install(&hooks_path(), command, spec(live))?;
     remove_notify(path)?;
-    Ok(())
+    Ok(changed)
 }
 
 /// Takes Isle's hooks and `notify` out; whether there were any.
@@ -160,14 +158,6 @@ mod tests {
     use crate::agents::file::tests::scratch;
 
     const ISLED: &str = "/usr/bin/isled";
-
-    #[test]
-    fn reads_codexs_version() {
-        assert_eq!(version("codex-cli 0.163.0\n"), Some((0, 163)));
-        assert_eq!(version("codex-cli 0.98.2"), Some((0, 98)));
-        assert_eq!(version("nonsense"), None);
-        assert!((0, 98) < HOOKS_SINCE && (0, 163) >= HOOKS_SINCE);
-    }
 
     #[test]
     fn notify_goes_in_above_the_tables_and_comes_out_again() {

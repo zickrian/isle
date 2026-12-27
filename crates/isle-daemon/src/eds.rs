@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -9,7 +9,7 @@ use futures_util::future::join_all;
 use log::{debug, warn};
 use serde::Serialize;
 use zbus::Connection;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+use zbus::{OwnedObjectPath, OwnedVariant};
 
 /// Each calendar service EDS has had, newest first.
 const FACTORIES: [&str; 2] = [
@@ -28,11 +28,21 @@ const LEFT_OUT: [&str; 4] = ["contacts", "weather", "webcal", "local"];
 /// `E_CAL_OPERATION_FLAG_CONFLICT_FAIL` and `…_DISABLE_ITIP_MESSAGE`, for calendar changes.
 const OPERATION_CONFLICT_FAIL: u32 = 1;
 const OPERATION_NO_INVITATIONS: u32 = 1 << 4;
+/// Why a calendar that only reads refuses a change, as the island shows it.
+pub const READ_ONLY: &str = "this calendar is read only";
+/// The account's server is out of reach: EDS would keep the change and send it some time later.
+pub const OFFLINE: &str = "offline";
+/// Why a step that ran out of time failed.
+pub const TIMED_OUT: &str = "timed out";
+/// A change was sent, and no word came back.
+pub const UNSURE: &str = "no answer yet · it may still go through";
+/// A change waits this long for its server's word.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Each step (opening a calendar can reach its server) gives up after this.
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// Adding an event waits this long for its server: given up on sooner, it may still arrive, and the
 /// event kept in Isle too would show twice.
-const CREATE_TIMEOUT: Duration = Duration::from_secs(30);
+pub const CREATE_TIMEOUT: Duration = Duration::from_secs(30);
 /// A calendar's server that doesn't take a connection within this counts as out of reach.
 const REACH_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -50,7 +60,40 @@ const PROXY_FOR: Duration = Duration::from_secs(60);
 const SETTLE_STEP: Duration = Duration::from_millis(500);
 const SETTLE_TRIES: u32 = 6;
 
-/// Whether an event got to a calendar.
+/// What a source holds: EDS opens events and tasks apart, and says of a server's folder that takes both as two sources.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Events,
+    Tasks,
+}
+
+impl Kind {
+    /// The factory's method that opens one.
+    fn open(self) -> &'static str {
+        match self {
+            Self::Events => "OpenCalendar",
+            Self::Tasks => "OpenTaskList",
+        }
+    }
+
+    /// The group in a source's key file that says it is one.
+    fn group(self) -> &'static str {
+        match self {
+            Self::Events => "Calendar",
+            Self::Tasks => "Task List",
+        }
+    }
+
+    /// Its objects, as iCalendar calls them.
+    fn component(self) -> &'static str {
+        match self {
+            Self::Events => "VEVENT",
+            Self::Tasks => "VTODO",
+        }
+    }
+}
+
+/// Whether an event or a task got to its calendar.
 pub enum Created {
     /// There, or already there from an earlier try.
     Yes,
@@ -62,7 +105,7 @@ pub enum Created {
     Unsure,
 }
 
-/// A calendar a new event can go to.
+/// A calendar a new event can go to, or a task list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Target {
     pub uid: String,
@@ -74,17 +117,49 @@ pub struct Target {
     /// Its server's host and port, to tell whether it can be reached; none for one on this computer.
     #[serde(skip)]
     pub server: Option<(String, u16)>,
+    /// GNOME's own, in no account.
+    #[serde(skip)]
+    pub local: bool,
 }
 
 /// `step`, or an error once it has taken `TIMEOUT`.
 pub async fn timed<T>(step: impl Future<Output = zbus::Result<T>>) -> zbus::Result<T> {
     tokio::time::timeout(TIMEOUT, step)
         .await
-        .unwrap_or_else(|_| Err(zbus::Error::Failure("timed out".into())))
+        .unwrap_or_else(|_| Err(zbus::Error::Failure(TIMED_OUT.into())))
+}
+
+/// A change's own call: out of time, it may still be made, which is not to have failed.
+async fn sent<T>(change: impl Future<Output = zbus::Result<T>>) -> zbus::Result<T> {
+    match tokio::time::timeout(WRITE_TIMEOUT, change).await {
+        Ok(Err(err)) if unanswered(&err) => Err(zbus::Error::Failure(UNSURE.into())),
+        Ok(told) => told,
+        Err(_) => Err(zbus::Error::Failure(UNSURE.into())),
+    }
+}
+
+/// Whether `err` tells only that no answer came, EDS gone with the call in hand: what it was asked may be done.
+fn unanswered(err: &zbus::Error) -> bool {
+    const NONE: [&str; 3] = [
+        "org.freedesktop.DBus.Error.NoReply",
+        "org.freedesktop.DBus.Error.Timeout",
+        "org.freedesktop.DBus.Error.TimedOut",
+    ];
+    use zbus::DBusError;
+    match err {
+        zbus::Error::MethodError(name, ..) => NONE.contains(&name.as_str()),
+        zbus::Error::FDO(standard) => NONE.contains(&standard.name().as_str()),
+        _ => false,
+    }
 }
 
 /// Opens the calendar `source` for isled: its object path and bus name.
 pub async fn open_calendar(bus: &Connection, source: &str) -> zbus::Result<(String, String)> {
+    open(bus, Kind::Events, source).await
+}
+
+/// Opens `source`, a calendar or a task list, for isled: its object path and bus name.
+pub async fn open(bus: &Connection, kind: Kind, source: &str) -> zbus::Result<(String, String)> {
     let mut failure = None;
     for factory in FACTORIES {
         match bus
@@ -92,7 +167,7 @@ pub async fn open_calendar(bus: &Connection, source: &str) -> zbus::Result<(Stri
                 Some(factory),
                 FACTORY_PATH,
                 Some(FACTORY),
-                "OpenCalendar",
+                kind.open(),
                 &(source,),
             )
             .await
@@ -159,43 +234,49 @@ async fn proxied() -> bool {
     proxied
 }
 
-/// Adds `ical` (one VEVENT) to `target`, unless its server is out of reach; `sending` is called as
-/// the server is handed it.
-pub async fn create_event(
+/// Adds `ical` (one VEVENT or VTODO, as `kind` says) to `target`, unless its server is out of reach; `sending` is
+/// called as the server is handed it, and `within` is how long to wait for its word then (`CREATE_TIMEOUT`).
+pub async fn create_object(
     bus: &Connection,
+    kind: Kind,
     target: &Target,
     ical: &str,
+    within: Duration,
     sending: impl FnOnce(),
 ) -> Created {
     if !reachable(target).await {
         return Created::Offline;
     }
     let source = target.uid.as_str();
-    let (path, name) = match timed(open_calendar(bus, source)).await {
+    let (path, name) = match timed(open(bus, kind, source)).await {
         Ok(opened) => opened,
         Err(err) => return Created::No(err),
     };
     let (path, name) = (path.as_str(), name.as_str());
-    let created = match timed(bus.call_method(Some(name), path, Some(CALENDAR), "Open", &())).await
-    {
+    let online = async {
+        timed(bus.call_method(Some(name), path, Some(CALENDAR), "Open", &())).await?;
+        match flag(bus, name, path, "Online").await {
+            // An event is tried all the same: it is kept in Isle if it fails. A task has nowhere else to be, and one
+            // queued unseen would be added twice.
+            Err(_) if kind == Kind::Events => Ok(true),
+            told => told,
+        }
+    };
+    let created = match online.await {
         Err(err) => Created::No(err),
         // Offline, EDS would only queue it, to send who knows when: it is kept in Isle instead.
-        Ok(_)
-            if flag(bus, name, path, "Online")
-                .await
-                .is_ok_and(|online| !online) =>
-        {
-            Created::Offline
-        }
-        Ok(_) => {
+        Ok(false) => Created::Offline,
+        Ok(true) => {
             sending();
             let objects = (vec![ical], 0u32);
             let create =
                 bus.call_method(Some(name), path, Some(CALENDAR), "CreateObjects", &objects);
-            match tokio::time::timeout(CREATE_TIMEOUT, create).await {
+            match tokio::time::timeout(within, create).await {
                 Ok(Ok(_)) => Created::Yes,
                 // Sent before, with no word back: it got there.
                 Ok(Err(err)) if is_cal_error(&err, CalError::AlreadyExists) => Created::Yes,
+                // An event is not left at that: Isle would rather show it twice than lose it.
+                Ok(Err(err)) if kind == Kind::Tasks && unanswered(&err) => Created::Unsure,
                 Ok(Err(err)) => Created::No(err),
                 Err(_) => Created::Unsure,
             }
@@ -227,20 +308,24 @@ pub async fn remove_event(bus: &Connection, source: &str, uid: &str) {
     }
 }
 
-/// Updates or removes one event on a writable calendar, after checking the original object.
-pub async fn change_event(
+/// Updates or removes one event or task on a writable calendar, after checking the original object.
+pub async fn change_object<E: From<zbus::Error>>(
     bus: &Connection,
+    kind: Kind,
     source: &str,
     uid: &str,
-    change: impl FnOnce(&str) -> zbus::Result<Option<String>>,
-) -> zbus::Result<()> {
-    let (path, name) = timed(open_calendar(bus, source)).await?;
+    change: impl FnOnce(&str) -> Result<Option<String>, E>,
+) -> Result<(), E> {
+    let (path, name) = timed(open(bus, kind, source)).await?;
     let (path, name) = (path.as_str(), name.as_str());
     let calendar = Some(CALENDAR);
     let result = async {
         timed(bus.call_method(Some(name), path, calendar, "Open", &())).await?;
         if !flag(bus, name, path, "Writable").await? {
-            return Err(zbus::Error::Failure("this calendar is read only".into()));
+            return Err(zbus::Error::Failure(READ_ONLY.into()).into());
+        }
+        if kind == Kind::Tasks && !flag(bus, name, path, "Online").await? {
+            return Err(zbus::Error::Failure(OFFLINE.into()).into());
         }
         let object: String =
             timed(bus.call_method(Some(name), path, calendar, "GetObject", &(uid, "")))
@@ -250,11 +335,11 @@ pub async fn change_event(
         // Ask the provider to fail on conflicts and leave invitations alone.
         let flags = OPERATION_CONFLICT_FAIL | OPERATION_NO_INVITATIONS;
         if let Some(updated) = change(&object)? {
-            let args = (vec![vevent(&updated)], "this", flags);
-            timed(bus.call_method(Some(name), path, calendar, "ModifyObjects", &args)).await?;
+            let args = (vec![component(&updated, kind)], "this", flags);
+            sent(bus.call_method(Some(name), path, calendar, "ModifyObjects", &args)).await?;
         } else {
             let args = (vec![(uid, "")], "this", flags);
-            timed(bus.call_method(Some(name), path, calendar, "RemoveObjects", &args)).await?;
+            sent(bus.call_method(Some(name), path, calendar, "RemoveObjects", &args)).await?;
         }
         Ok(())
     }
@@ -263,28 +348,30 @@ pub async fn change_event(
     result
 }
 
-/// The event alone out of `object`: EDS 3.56 hands it back in its VCALENDAR, and `ModifyObjects` refuses one so
-/// wrapped as an invalid object (every CalDAV calendar, Google's included).
-fn vevent(object: &str) -> &str {
-    let Some(start) = object.find("BEGIN:VEVENT") else {
+/// The event or task alone out of `object`: EDS 3.56 hands it back in its VCALENDAR, and `ModifyObjects` refuses one
+/// so wrapped as an invalid object (every CalDAV calendar, Google's included).
+fn component(object: &str, kind: Kind) -> &str {
+    let name = kind.component();
+    let Some(start) = object.find(&format!("BEGIN:{name}")) else {
         return object;
     };
+    let last = format!("END:{name}");
     let end = object[start..]
-        .find("END:VEVENT")
-        .map_or(object.len(), |at| start + at + "END:VEVENT".len());
+        .find(&last)
+        .map_or(object.len(), |at| start + at + last.len());
     &object[start..end]
 }
 
 /// Calendar errors isled tells apart (`E_CAL_CLIENT_ERROR`'s codes).
 #[derive(Clone, Copy)]
-enum CalError {
+pub enum CalError {
     NotFound = 1,
     AlreadyExists = 4,
 }
 
 /// Whether `err` is EDS's calendar error `code`. It reaches D-Bus by its code alone
 /// (`…_e_2dcal_2dclient_2derror_2dquark.Code4`), its words in the user's language.
-fn is_cal_error(err: &zbus::Error, code: CalError) -> bool {
+pub fn is_cal_error(err: &zbus::Error, code: CalError) -> bool {
     matches!(err, zbus::Error::MethodError(name, ..) if cal_error_named(name.as_str(), code))
 }
 
@@ -301,12 +388,12 @@ fn cal_error_named(name: &str, code: CalError) -> bool {
 }
 
 /// A yes-or-no property of the opened calendar at `path` ("Online", "Writable").
-async fn flag(bus: &Connection, name: &str, path: &str, property: &str) -> zbus::Result<bool> {
+pub async fn flag(bus: &Connection, name: &str, path: &str, property: &str) -> zbus::Result<bool> {
     let properties = Some("org.freedesktop.DBus.Properties");
     let reply =
         timed(bus.call_method(Some(name), path, properties, "Get", &(CALENDAR, property))).await?;
-    let value: OwnedValue = reply.body().deserialize()?;
-    Ok(bool::try_from(&*value)?)
+    let value: OwnedVariant = reply.body().deserialize()?;
+    bool::try_from(&*value)
 }
 
 /// The desktop's calendars a new event can go to, to choose from, by account and name: read only ones
@@ -326,9 +413,21 @@ pub async fn calendars(bus: &Connection) -> Option<Vec<Target>> {
 /// `None` when EDS couldn't be asked (not running yet), rather than no calendars.
 pub async fn accounts_calendars(bus: &Connection) -> Option<Vec<Target>> {
     match timed(sources(bus)).await {
-        Ok(sources) => Some(targets(&sources)),
+        Ok(sources) => Some(targets(&sources, Kind::Events)),
         Err(err) => {
             debug!("could not list the desktop's calendars: {err}");
+            None
+        }
+    }
+}
+
+/// The desktop's task lists, read only ones too, each with whether it is a calendar as well (a server's folder that
+/// takes both). `None` when EDS couldn't be asked.
+pub async fn task_lists(bus: &Connection) -> Option<Vec<(Target, bool)>> {
+    match timed(sources(bus)).await {
+        Ok(sources) => Some(lists(&sources)),
+        Err(err) => {
+            debug!("could not list the desktop's task lists: {err}");
             None
         }
     }
@@ -375,27 +474,7 @@ async fn writable(bus: &Connection, target: &Target) -> bool {
     let Ok((path, name)) = timed(open_calendar(bus, uid)).await else {
         return true;
     };
-    let mut answer = flag(bus, &name, &path, "Writable").await.ok();
-    // Not open yet, a calendar reads as read only until it is.
-    if answer == Some(false) {
-        let open = bus.call_method(
-            Some(name.as_str()),
-            path.as_str(),
-            Some(CALENDAR),
-            "Open",
-            &(),
-        );
-        answer = None;
-        if reachable(target).await && timed(open).await.is_ok() {
-            for _ in 0..SETTLE_TRIES {
-                answer = flag(bus, &name, &path, "Writable").await.ok();
-                if answer != Some(false) {
-                    break;
-                }
-                tokio::time::sleep(SETTLE_STEP).await;
-            }
-        }
-    }
+    let answer = settled_writable(bus, target, &name, &path).await;
     close_calendar(bus, &path, &name, uid).await;
     if let Some(answer) = answer {
         WRITABLE
@@ -406,9 +485,95 @@ async fn writable(bus: &Connection, target: &Target) -> bool {
     answer.unwrap_or(true)
 }
 
+/// Whether the calendar or list opened at `path` can be changed, or `None` when that can't be told now.
+pub async fn settled_writable(
+    bus: &Connection,
+    target: &Target,
+    name: &str,
+    path: &str,
+) -> Option<bool> {
+    let writable = || async { flag(bus, name, path, "Writable").await.ok() };
+    let mut answer = writable().await;
+    // Not open yet, a calendar reads as read only until it is.
+    if answer == Some(false) {
+        let open = bus.call_method(Some(name), path, Some(CALENDAR), "Open", &());
+        answer = None;
+        if reachable(target).await && timed(open).await.is_ok() {
+            for _ in 0..SETTLE_TRIES {
+                answer = writable().await;
+                if answer != Some(false) {
+                    break;
+                }
+                tokio::time::sleep(SETTLE_STEP).await;
+            }
+        }
+    }
+    answer
+}
+
+/// How a source's account stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Account {
+    /// There is no such source (any more).
+    Missing,
+    /// It wants signing in to again.
+    SignedOut,
+    Fine,
+}
+
+/// How `uid`'s account stands, as EDS last found; `Fine` when it can't say.
+pub async fn account(bus: &Connection, uid: &str) -> Account {
+    let Ok(sources) = timed(source_properties(bus)).await else {
+        return Account::Fine;
+    };
+    let mut found = sources
+        .iter()
+        .filter(|source| text(source, "UID").as_deref() == Some(uid));
+    match found.next().map(|source| text(source, "ConnectionStatus")) {
+        None => Account::Missing,
+        Some(Some(status)) if status == "awaiting-credentials" => Account::SignedOut,
+        Some(_) => Account::Fine,
+    }
+}
+
+/// Calls `say` whenever the desktop's accounts change (one added, removed or signed in to), until the bus goes.
+pub async fn accounts_changed(bus: &Connection, say: impl Fn()) -> zbus::Result<()> {
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(SOURCES)
+        .path_namespace(SOURCES_PATH)
+        .build()?;
+    let mut changes = zbus::MessageStream::for_match_rule(rule, bus, None).await?;
+    while futures_util::StreamExt::next(&mut changes).await.is_some() {
+        // An account comes with all its lists at once, and connecting takes several steps: told once.
+        while tokio::time::timeout(SETTLE_STEP, futures_util::StreamExt::next(&mut changes))
+            .await
+            .is_ok_and(|change| change.is_some())
+        {}
+        say();
+    }
+    Ok(())
+}
+
 /// Every EDS source: its uid and its key file.
 async fn sources(bus: &Connection) -> zbus::Result<HashMap<String, String>> {
-    type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
+    let sources = source_properties(bus).await?;
+    Ok(sources
+        .iter()
+        .filter_map(|source| Some((text(source, "UID")?, text(source, "Data")?)))
+        .collect())
+}
+
+/// A text property among `properties`.
+fn text(properties: &HashMap<String, OwnedVariant>, name: &str) -> Option<String> {
+    <&str>::try_from(&**properties.get(name)?)
+        .ok()
+        .map(str::to_owned)
+}
+
+/// What EDS says of each of its sources.
+async fn source_properties(bus: &Connection) -> zbus::Result<Vec<HashMap<String, OwnedVariant>>> {
+    type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedVariant>>>;
     let objects: Objects = bus
         .call_method(
             Some(SOURCES),
@@ -420,15 +585,9 @@ async fn sources(bus: &Connection) -> zbus::Result<HashMap<String, String>> {
         .await?
         .body()
         .deserialize()?;
-    let text = |value: Option<&OwnedValue>| {
-        value.and_then(|value| <&str>::try_from(&**value).ok().map(str::to_owned))
-    };
     Ok(objects
         .into_values()
-        .filter_map(|interfaces| {
-            let source = interfaces.get(SOURCE)?;
-            Some((text(source.get("UID"))?, text(source.get("Data"))?))
-        })
+        .filter_map(|mut interfaces| interfaces.remove(SOURCE))
         .collect())
 }
 
@@ -466,8 +625,32 @@ fn value<'a>(file: &KeyFile<'a>, group: &str, key: &str) -> &'a str {
         .unwrap_or("")
 }
 
-/// The calendars among `sources` (uid → key file) that take new events, each with its account.
-fn targets(sources: &HashMap<String, String>) -> Vec<Target> {
+/// The task lists among `sources` (uid → key file), each with whether the same folder is a calendar too.
+fn lists(sources: &HashMap<String, String>) -> Vec<(Target, bool)> {
+    let folder = |file: &KeyFile| {
+        let path = value(file, "WebDAV Backend", "ResourcePath");
+        let host = value(file, "Authentication", "Host");
+        (!path.is_empty()).then(|| (host.to_owned(), path.trim_end_matches('/').to_owned()))
+    };
+    let calendars: HashSet<(String, String)> = sources
+        .values()
+        .map(|data| key_file(data))
+        .filter(|file| file.contains_key(Kind::Events.group()))
+        .filter_map(|file| folder(&file))
+        .collect();
+    targets(sources, Kind::Tasks)
+        .into_iter()
+        .map(|target| {
+            let shared = folder(&key_file(&sources[&target.uid]))
+                .is_some_and(|folder| calendars.contains(&folder));
+            (target, shared)
+        })
+        .collect()
+}
+
+/// The calendars among `sources` (uid → key file) that take new events, or the task lists, each with its account.
+fn targets(sources: &HashMap<String, String>, kind: Kind) -> Vec<Target> {
+    let group = kind.group();
     let files: HashMap<&str, KeyFile> = sources
         .iter()
         .map(|(uid, data)| (uid.as_str(), key_file(data)))
@@ -475,12 +658,12 @@ fn targets(sources: &HashMap<String, String>) -> Vec<Target> {
     let mut found: Vec<Target> = files
         .iter()
         .filter_map(|(uid, file)| {
-            let backend = value(file, "Calendar", "BackendName");
+            let backend = value(file, group, "BackendName");
             let enabled = |group| value(file, group, "Enabled") != "false";
-            if !file.contains_key("Calendar")
-                || LEFT_OUT.contains(&backend)
+            if !file.contains_key(group)
+                || (kind == Kind::Events && LEFT_OUT.contains(&backend))
                 || !enabled("Data Source")
-                || !enabled("Calendar")
+                || !enabled(group)
             {
                 return None;
             }
@@ -509,9 +692,10 @@ fn targets(sources: &HashMap<String, String>) -> Vec<Target> {
                 uid: (*uid).to_owned(),
                 name: name.to_owned(),
                 account: account.to_owned(),
-                color: value(file, "Calendar", "Color").to_owned(),
+                color: value(file, group, "Color").to_owned(),
                 server: (!host.is_empty())
                     .then(|| (host.to_owned(), if port == 0 { 443 } else { port })),
+                local: backend == "local",
             })
         })
         .collect();
@@ -537,9 +721,9 @@ mod tests {
         let wrapped = format!(
             "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTIMEZONE\r\nTZID:Asia/Jakarta\r\nEND:VTIMEZONE\r\n{event}\r\nEND:VCALENDAR"
         );
-        assert_eq!(vevent(&wrapped), event);
-        assert_eq!(vevent(event), event);
-        assert_eq!(vevent("not a calendar"), "not a calendar");
+        assert_eq!(component(&wrapped, Kind::Events), event);
+        assert_eq!(component(event, Kind::Events), event);
+        assert_eq!(component("not a calendar", Kind::Events), "not a calendar");
     }
 
     #[test]
@@ -572,6 +756,10 @@ mod tests {
     const PERSONAL: &str =
         "[Data Source]\nDisplayName=Personal\nEnabled=true\n[Calendar]\nBackendName=local\n";
 
+    fn events(sources: &HashMap<String, String>) -> Vec<Target> {
+        targets(sources, Kind::Events)
+    }
+
     fn sources(entries: &[(&str, &str)]) -> HashMap<String, String> {
         entries
             .iter()
@@ -581,7 +769,7 @@ mod tests {
 
     #[test]
     fn an_accounts_calendar_is_offered_with_its_account() {
-        let found = targets(&sources(&[
+        let found = events(&sources(&[
             ("acct", GOOGLE_ACCOUNT),
             ("cal", GOOGLE_CALENDAR),
             ("birthdays", BIRTHDAYS),
@@ -595,6 +783,7 @@ mod tests {
                 account: "someone@gmail.com".into(),
                 color: "#9fe1e7".into(),
                 server: Some(("apidata.googleusercontent.com".into(), 443)),
+                local: false,
             }]
         );
     }
@@ -602,9 +791,9 @@ mod tests {
     #[test]
     fn calendars_turned_off_are_left_out() {
         let off = GOOGLE_ACCOUNT.replace("CalendarEnabled=true", "CalendarEnabled=false");
-        assert!(targets(&sources(&[("acct", &off), ("cal", GOOGLE_CALENDAR)])).is_empty());
+        assert!(events(&sources(&[("acct", &off), ("cal", GOOGLE_CALENDAR)])).is_empty());
         let disabled = GOOGLE_CALENDAR.replace("Enabled=true", "Enabled=false");
-        assert!(targets(&sources(&[("acct", GOOGLE_ACCOUNT), ("cal", &disabled)])).is_empty());
+        assert!(events(&sources(&[("acct", GOOGLE_ACCOUNT), ("cal", &disabled)])).is_empty());
     }
 
     #[test]
@@ -613,7 +802,7 @@ mod tests {
         let work_calendar = GOOGLE_CALENDAR
             .replace("Parent=acct", "Parent=work")
             .replace("someone@gmail.com", "Team");
-        let found = targets(&sources(&[
+        let found = events(&sources(&[
             ("work", &work),
             ("team", &work_calendar),
             ("acct", GOOGLE_ACCOUNT),
@@ -638,13 +827,79 @@ mod tests {
             "DisplayName=someone@gmail.com",
             "DisplayName=Holidays in Indonesia",
         );
-        let found = targets(&sources(&[
+        let found = events(&sources(&[
             ("acct", GOOGLE_ACCOUNT),
             ("cal", GOOGLE_CALENDAR),
             ("hol", &holidays),
         ]));
         let order: Vec<_> = found.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(order, ["someone@gmail.com", "Holidays in Indonesia"]);
+    }
+
+    const LIST: &str = "[Data Source]\nDisplayName=My Tasks\nEnabled=true\nParent=acct\n\
+        [Task List]\nBackendName=gtasks\nColor=#4285f4\n";
+    const NEXTCLOUD: &str = "[Data Source]\nDisplayName=Personal\nEnabled=true\nParent=acct\n\
+        [Authentication]\nHost=cloud.example.org\nPort=443\n\
+        [WebDAV Backend]\nResourcePath=/dav/personal/\n[Task List]\nBackendName=caldav\n";
+
+    #[test]
+    fn task_lists_are_told_from_calendars() {
+        let on_this_computer = PERSONAL.replace("[Calendar]", "[Task List]");
+        let sources = sources(&[
+            ("acct", GOOGLE_ACCOUNT),
+            ("cal", GOOGLE_CALENDAR),
+            ("list", LIST),
+            ("system-task-list", &on_this_computer),
+        ]);
+        let found = lists(&sources);
+        let order: Vec<_> = found
+            .iter()
+            .map(|(t, _)| (t.uid.as_str(), t.color.as_str()))
+            .collect();
+        // The desktop's own list too: Isle keeps no other copy of it, as it does of events.
+        assert_eq!(order, [("system-task-list", ""), ("list", "#4285f4")]);
+        assert_eq!(found[1].0.account, "someone@gmail.com");
+        assert_eq!(targets(&sources, Kind::Events).len(), 1);
+    }
+
+    #[test]
+    fn an_account_turned_off_offers_no_lists() {
+        let off = GOOGLE_ACCOUNT.replace("CalendarEnabled=true", "CalendarEnabled=false");
+        assert!(lists(&sources(&[("acct", &off), ("list", LIST)])).is_empty());
+        let disabled = LIST.replace("Enabled=true", "Enabled=false");
+        assert!(lists(&sources(&[("acct", GOOGLE_ACCOUNT), ("list", &disabled)])).is_empty());
+    }
+
+    #[test]
+    fn a_list_that_is_a_calendar_as_well_says_so() {
+        let calendar = NEXTCLOUD.replace("[Task List]", "[Calendar]");
+        let other = NEXTCLOUD.replace("/dav/personal/", "/dav/tasks/");
+        let elsewhere = other
+            .replace("[Task List]", "[Calendar]")
+            .replace("cloud.example.org", "other.example.org");
+        let found = lists(&sources(&[
+            ("a", NEXTCLOUD),
+            ("a-calendar", &calendar),
+            ("b", &other),
+            ("b-elsewhere", &elsewhere),
+        ]));
+        let shared: Vec<_> = found
+            .iter()
+            .map(|(t, shared)| (t.uid.as_str(), *shared))
+            .collect();
+        assert_eq!(shared, [("a", true), ("b", false)]);
+    }
+
+    #[test]
+    fn a_task_is_sent_alone_too() {
+        let task = "BEGIN:VTODO\r\nUID:a\r\nEND:VTODO";
+        assert_eq!(
+            component(
+                &format!("BEGIN:VCALENDAR\r\n{task}\r\nEND:VCALENDAR"),
+                Kind::Tasks
+            ),
+            task
+        );
     }
 
     #[tokio::test]
@@ -655,6 +910,7 @@ mod tests {
             account: "me".into(),
             color: String::new(),
             server: Some(("127.0.0.1".into(), port)),
+            local: false,
         };
         // A port just let go may be taken at once by another test running beside this one: tried on another.
         let mut target = at(0);

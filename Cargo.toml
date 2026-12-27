@@ -18,8 +18,8 @@ default-members = ["crates/isle-assistant", "crates/isle-core", "crates/isle-dae
 [workspace.package]
 version = "1.9.2"
 edition = "2024"
-# isle-core and isled use let chains (1.88); isle-shelf sets its own, for gtk-rs.
-rust-version = "1.88"
+# Every crate's: 1.95 is what the next D-Bus and keyring libraries need.
+rust-version = "1.95"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/zickrian/isle"
 # Released as programs, not on crates.io.
@@ -36,6 +36,8 @@ env_logger = { version = "0.11", default-features = false }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # Dates and times in the local time zone, read from the system's own zoneinfo.
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "perf-inline"] }
+# Reads a secret from the user's keyring, encrypted on its way; all in Rust, over zbus.
+oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
 gdk4-x11 = "0.11"
 gtk4 = { version = "0.11", features = ["v4_12"] }
 # Phone sharing's tiny HTTP server reads request heads with it; nothing else of a web stack.
@@ -58,7 +60,7 @@ tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process"
 # No gzip: the few small JSON answers are not worth a deflate implementation.
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
 x11rb = "0.14"
-zbus = { version = "5", default-features = false, features = ["tokio"] }
+zbus = { version = "6", default-features = false, features = ["tokio", "proxy", "service"] }
 
 [profile.release]
 lto = "fat"

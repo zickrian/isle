@@ -1,51 +1,60 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
+mod asks;
 mod claude;
 mod codex;
 mod file;
 pub mod hook;
 mod json_hooks;
+mod live;
+mod opencode;
+mod version;
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
 use futures_util::StreamExt;
 use inotify::{EventMask, Inotify, WatchMask};
 use log::{debug, warn};
-use serde::Serialize;
-use tokio::sync::oneshot;
+use serde::{Deserialize, Serialize};
 use tokio::time::{Instant, sleep_until};
 use zbus::names::UniqueName;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::{fdo, interface};
 
+use self::asks::{Asks, Island, Turn, on_bus, screen_locked, wait_for_answer};
+use self::live::Live;
 use crate::assistant::{Installed, Provider};
 
 /// A config file is looked at again once it has been quiet this long.
 const SETTLE: Duration = Duration::from_millis(250);
 
 // What a hook sends and how it is checked are every system's: isle-core's agents.
-use isle_core::agents::{ANSWER_WITHIN, Limiter, MAX_WAITING, STILL_ASKING, cut};
+use isle_core::agents::ask::Ask;
+use isle_core::agents::session::Origin;
 pub use isle_core::agents::{Event, Request};
+use isle_core::agents::{Limiter, cut, signal};
 
 /// The AIs whose alerts Isle can show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ai {
     Claude,
     Codex,
+    Opencode,
 }
 
 impl Ai {
-    const ALL: [Ai; 2] = [Ai::Claude, Ai::Codex];
+    const ALL: [Ai; 3] = [Ai::Claude, Ai::Codex, Ai::Opencode];
 
     /// As Settings and the hooks name it.
     fn id(self) -> &'static str {
         match self {
             Ai::Claude => "claude",
             Ai::Codex => "codex",
+            Ai::Opencode => "opencode",
         }
     }
 
@@ -59,14 +68,16 @@ impl Ai {
         match self {
             Ai::Claude => "Claude Code",
             Ai::Codex => "Codex",
+            Ai::Opencode => "OpenCode",
         }
     }
 
-    /// The config file its hooks go in.
+    /// The config file its hooks go in, or the plugin they are.
     fn config(self) -> PathBuf {
         match self {
             Ai::Claude => claude::settings_path(),
             Ai::Codex => codex::config_path(),
+            Ai::Opencode => opencode::plugin_path(),
         }
     }
 
@@ -85,6 +96,7 @@ impl Ai {
         let files = match self {
             Ai::Claude => vec![self.config()],
             Ai::Codex => vec![self.config(), codex::hooks_path()],
+            Ai::Opencode => vec![self.config(), opencode::package_path()],
         };
         files
             .iter()
@@ -104,6 +116,7 @@ impl Ai {
         match self {
             Ai::Claude => Provider::Claude.program().is_some(),
             Ai::Codex => Provider::Codex.program().is_some(),
+            Ai::Opencode => opencode::found(),
         }
     }
 
@@ -112,26 +125,62 @@ impl Ai {
         match self {
             Ai::Claude => claude::hooked(&self.config()),
             Ai::Codex => codex::hooked(&self.config()),
+            Ai::Opencode => opencode::hooked(&self.config()),
         }
     }
 
-    /// Puts Isle's hook in its config, pointing at this isled.
-    fn hook(self) -> anyhow::Result<()> {
+    /// The configs of the user's other accounts.
+    fn others(self) -> Vec<PathBuf> {
+        match self {
+            Ai::Claude => claude::other_settings(),
+            Ai::Codex | Ai::Opencode => Vec::new(),
+        }
+    }
+
+    /// Puts Isle's hooks in its config, pointing at this isled, with each step of its sessions if `live`, and in
+    /// those of `others`; whether that changed them. One of those that can't be written is only logged.
+    fn hook(self, live: bool, others: &[PathBuf]) -> anyhow::Result<bool> {
         let isled = isled_path()?;
         let isled = isled
             .to_str()
             .with_context(|| format!("isled's path {} is not UTF-8", isled.display()))?;
         match self {
-            Ai::Claude => claude::install(&self.config(), &claude::command(isled, "claude")),
-            Ai::Codex => codex::install(&self.config(), isled, &claude::command(isled, "codex")),
+            Ai::Claude => {
+                let command = claude::command(isled, "claude");
+                // Asked once for all the accounts: one slow to say it holds this up once.
+                let found = live.then(claude::version).flatten();
+                let install =
+                    |path: &Path| claude::install(path, &command, claude::spec(live, found, path));
+                let mut changed = install(&self.config())?;
+                for path in others {
+                    changed |= install(path).unwrap_or_else(|err| {
+                        warn!("could not add the hooks of another account: {err:#}");
+                        false
+                    });
+                }
+                Ok(changed)
+            }
+            Ai::Codex => {
+                let command = claude::command(isled, "codex");
+                codex::install(&self.config(), isled, &command, live)
+            }
+            Ai::Opencode => {
+                opencode::install(&self.config(), &opencode::package_path(), isled, live)
+            }
         }
     }
 
     /// Whether there was a hook to take out.
     fn unhook(self) -> anyhow::Result<bool> {
         match self {
-            Ai::Claude => claude::remove(&self.config()),
+            Ai::Claude => {
+                // Each on its own: one that can't be read keeps no other from being cleaned.
+                let files = std::iter::once(self.config()).chain(claude::any_settings());
+                let done: Vec<_> = files.map(|path| claude::remove(&path)).collect();
+                done.into_iter().try_fold(false, |any, one| Ok(any | one?))
+            }
             Ai::Codex => codex::remove(&self.config()),
+            Ai::Opencode => opencode::remove(&self.config()),
         }
     }
 }
@@ -155,14 +204,21 @@ struct Status {
     edited_ms: u64,
 }
 
-/// Both AIs' status, for the `Agents` property.
+/// Each AI's status, for the `Agents` property.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 struct Agents {
     claude: Status,
     codex: Status,
+    opencode: Status,
 }
 
 impl Agents {
+    /// `read`, off the threads that serve the bus: an AI may be asked its version.
+    async fn now() -> Self {
+        let read = tokio::task::spawn_blocking(Self::read).await;
+        read.unwrap_or_default()
+    }
+
     /// Read from disk each time, so a hook added or removed by hand shows.
     fn read() -> Self {
         let status = |ai: Ai| Status {
@@ -173,6 +229,7 @@ impl Agents {
         Self {
             claude: status(Ai::Claude),
             codex: status(Ai::Codex),
+            opencode: status(Ai::Opencode),
         }
     }
 }
@@ -182,78 +239,40 @@ fn refusal(ai: Ai, error: &str) -> String {
     isle_core::agents::refusal(ai.name(), error)
 }
 
-/// Whether GNOME's screen is locked (its ScreenSaver says so within a second); unknown counts as not.
-async fn screen_locked(bus: &zbus::Connection) -> bool {
-    let call = bus.call_method(
-        Some("org.gnome.ScreenSaver"),
-        "/org/gnome/ScreenSaver",
-        Some("org.gnome.ScreenSaver"),
-        "GetActive",
-        &(),
-    );
-    match tokio::time::timeout(Duration::from_secs(1), call).await {
-        Ok(Ok(reply)) => reply.body().deserialize::<bool>().unwrap_or(false),
-        _ => false,
+/// The longest question or plan a hook sends.
+const MAX_ASKED: usize = 256 * 1024;
+/// The longest permission or event it sends, an edit's change in it: any program can send one.
+const MAX_SENT: usize = 1024 * 1024;
+
+fn read_sent<T: serde::de::DeserializeOwned>(json: &str) -> fdo::Result<T> {
+    if json.len() > MAX_SENT {
+        return Err(fdo::Error::InvalidArgs("too long".into()));
     }
+    serde_json::from_str(json).map_err(|err| fdo::Error::InvalidArgs(err.to_string()))
 }
 
-/// Whether the island is there to answer asks, as the extension last said (see `SetPresent`).
-#[derive(Debug, Clone, Default, PartialEq)]
-enum Island {
-    /// Never told (an older extension never says): taken as there, as before.
-    #[default]
-    Unknown,
-    /// There, in GNOME Shell on this bus name: the name leaving the bus takes the island with it.
-    There(UniqueName<'static>),
-    Gone,
+/// What `isled --agent-hook` sends of a question or a plan: whose it is, the subagent's name if one asks, and the
+/// tool call as the agent made it.
+#[derive(Debug, Serialize, Deserialize)]
+struct Asked {
+    from: Origin,
+    #[serde(default)]
+    name: String,
+    tool: String,
+    input: serde_json::Value,
 }
 
-impl Island {
-    /// GNOME Shell's bus name, while it has the island.
-    fn shell(&self) -> Option<UniqueName<'static>> {
-        match self {
-            Island::There(shell) => Some(shell.clone()),
-            _ => None,
+impl Asked {
+    fn read(json: &str) -> Result<Self, String> {
+        if json.len() > MAX_ASKED {
+            return Err("too long".into());
         }
-    }
-}
-
-/// Permissions waiting for the user, by id, and where each answer goes; and whether anyone can answer.
-#[derive(Default)]
-struct Asks {
-    waiting: HashMap<String, oneshot::Sender<String>>,
-    island: Island,
-}
-
-impl Asks {
-    /// The island came, in GNOME Shell on bus name `shell`, or went (`None`): then every ask waiting is
-    /// let go, and the AIs ask in their terminals.
-    fn island(&mut self, shell: Option<UniqueName<'static>>) {
-        self.island = match shell {
-            Some(shell) => Island::There(shell),
-            None => {
-                for (_, answer) in self.waiting.drain() {
-                    answer.send(String::new()).ok();
-                }
-                Island::Gone
-            }
-        };
-    }
-
-    /// GNOME Shell's `shell` left the bus: the island it had is gone, not one a newer shell has.
-    fn left(&mut self, shell: &UniqueName<'_>) {
-        if matches!(&self.island, Island::There(there) if there == shell) {
-            self.island(None);
-        }
-    }
-
-    /// Takes ask `id` to wait for `answer`; false with no island there, or too many waiting already.
-    fn wait(&mut self, id: String, answer: oneshot::Sender<String>) -> bool {
-        if self.island == Island::Gone || self.waiting.len() >= MAX_WAITING {
-            return false;
-        }
-        self.waiting.insert(id, answer);
-        true
+        let asked: Asked = serde_json::from_str(json).map_err(|err| err.to_string())?;
+        Ok(Self {
+            from: asked.from.checked()?,
+            name: cut(&asked.name, 40),
+            ..asked
+        })
     }
 }
 
@@ -262,7 +281,10 @@ impl Asks {
 pub struct AgentsService {
     limiter: std::sync::Mutex<Limiter>,
     asks: std::sync::Mutex<Asks>,
-    asked: std::sync::atomic::AtomicU64,
+    live: Arc<Live>,
+    /// Held while the AIs' configs are written, one change at a time: the other accounts' given hooks so far, so one
+    /// the user takes them out of by hand is let be.
+    configs: tokio::sync::Mutex<Vec<PathBuf>>,
 }
 
 impl AgentsService {
@@ -271,6 +293,104 @@ impl AgentsService {
         self.asks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Has the island ask what `turn` does, told of it by `show` with its id, and waits for the answer; "" when
+    /// the island will not answer.
+    async fn put(
+        &self,
+        connection: &zbus::Connection,
+        header: &zbus::message::Header<'_>,
+        emitter: &SignalEmitter<'_>,
+        turn: Turn,
+        ask: Option<Ask>,
+        show: impl AsyncFnOnce(&SignalEmitter<'_>, String) -> zbus::Result<()>,
+    ) -> fdo::Result<String> {
+        // No island to show it (Isle off, the screen locked): the AI asks in its terminal at once.
+        let island = self.asks().island.clone();
+        if island == Island::Gone {
+            return Ok(String::new());
+        }
+        // Never told (isled restarted meanwhile): the screen locked has no island either.
+        if island == Island::Unknown && screen_locked(connection).await {
+            return Ok(String::new());
+        }
+        let dbus = zbus::fdo::DBusProxy::new(connection).await.ok();
+        // GNOME Shell gone from the bus (it stopped or restarted) took the island with it.
+        if let Some(shell) = island.shell()
+            && !on_bus(dbus.as_ref(), &shell).await
+        {
+            self.asks().left(&shell);
+        }
+        // What an agent asks may hold secrets: GNOME Shell's to hear, no other program's. With none on the
+        // bus nobody can answer.
+        let Some(emitter) = crate::caller::to_shell(emitter).await else {
+            return Ok(String::new());
+        };
+        let (id, answered, shell) = {
+            let mut asks = self.asks();
+            let Some((id, answered)) = asks.wait(turn.clone(), ask) else {
+                return Ok(String::new());
+            };
+            (id, answered, asks.island.shell())
+        };
+        if let Err(err) = show(&emitter, id.clone()).await {
+            self.asks().over(&id);
+            return Err(err.into());
+        }
+        let asker = header.sender().map(|name| name.to_owned());
+        let watched: Vec<UniqueName<'static>> = asker.into_iter().chain(shell).collect();
+        let answer = wait_for_answer(dbus.as_ref(), &watched, answered).await;
+        // Over, one way or another: the island lets it go.
+        let still = self.asks().over(&id);
+        if still || answer.is_empty() {
+            Self::withdrawn(&emitter, &id).await.ok();
+        }
+        if !answer.is_empty() {
+            self.live
+                .answered(&turn.provider, &turn.session, &turn.helper, turn.call);
+        }
+        Ok(answer)
+    }
+
+    /// Whether another account was found since the last `refresh`.
+    async fn unhooked(&self) -> bool {
+        let given = self.configs.lock().await;
+        claude::other_settings()
+            .iter()
+            .any(|path| !given.contains(path))
+    }
+
+    /// Gives the AIs already hooked the hooks they should have now: the sessions wanted or not, or an AI
+    /// updated. The ids of those whose hooks changed.
+    async fn refresh(&self) -> Vec<String> {
+        let mut given = self.configs.lock().await;
+        let live = self.live.on();
+        let before = given.clone();
+        let changed = tokio::task::spawn_blocking(move || {
+            let mut after = Vec::new();
+            let hooked = Ai::ALL.into_iter().filter(|ai| ai.hooked());
+            let changed = hooked
+                .filter(|ai| {
+                    let mut others = ai.others();
+                    others.retain(|path| !before.contains(path) || claude::hooked(path));
+                    after.extend(others.iter().cloned());
+                    ai.hook(live, &others).unwrap_or_else(|err| {
+                        warn!("could not change {}'s hooks: {err:#}", ai.name());
+                        false
+                    })
+                })
+                .map(|ai| ai.id().to_owned())
+                .collect();
+            (changed, after)
+        });
+        let (changed, after) = changed.await.unwrap_or_default();
+        for path in after {
+            if !given.contains(&path) {
+                given.push(path);
+            }
+        }
+        changed
     }
 }
 
@@ -288,19 +408,66 @@ impl AgentsService {
         crate::caller::shell_only(connection, &header).await?;
         let ai = Ai::from_id(provider)
             .ok_or_else(|| fdo::Error::InvalidArgs(format!("no AI called `{provider}`")))?;
-        let done =
-            tokio::task::spawn_blocking(move || if on { ai.hook() } else { ai.unhook().map(drop) })
-                .await
-                .map_err(|err| fdo::Error::Failed(err.to_string()))?;
+        let live = self.live.on();
+        let done = {
+            let _turn = self.configs.lock().await;
+            tokio::task::spawn_blocking(move || {
+                if on {
+                    ai.hook(live, &ai.others())
+                } else {
+                    ai.unhook()
+                }
+            })
+            .await
+            .map_err(|err| fdo::Error::Failed(err.to_string()))?
+        };
+        if !on && done.is_ok() {
+            self.live.forget(ai.id());
+        }
         if let Err(err) = self.agents_changed(&emitter).await {
             warn!("could not publish the AI alerts: {err}");
         }
         // The details go to the log; the island says it in a line anyone reads.
-        done.map_err(|err| {
+        done.map(drop).map_err(|err| {
             warn!("could not change {}'s hooks: {err:#}", ai.name());
             fdo::Error::Failed(refusal(ai, &format!("{err:#}")))
         })
     }
+
+    /// Whether the island shows the agents' sessions: only then are they kept, and their hooks put in. The ids
+    /// of the AIs whose hooks changed (Codex has the user look them over). GNOME Shell's only.
+    async fn set_live(
+        &self,
+        on: bool,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> fdo::Result<Vec<String>> {
+        crate::caller::shell_only(connection, &header).await?;
+        self.live.set(on);
+        Ok(self.refresh().await)
+    }
+
+    /// From `isled --agent-hook`: one step of a session, as JSON `{from, signal, agent}`.
+    async fn signal(&self, json: &str) -> fdo::Result<()> {
+        let sent = live::Sent::read(json).map_err(fdo::Error::InvalidArgs)?;
+        self.asks().passed(&sent);
+        self.live.take(sent);
+        Ok(())
+    }
+
+    /// The agents' sessions, as JSON. GNOME Shell's only.
+    async fn sessions(
+        &self,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> fdo::Result<String> {
+        crate::caller::shell_only(connection, &header).await?;
+        Ok(self.live.json())
+    }
+
+    /// To GNOME Shell alone: `Sessions` has something new.
+    #[zbus(signal)]
+    async fn sessions_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     /// From `isled --agent-hook`: JSON `{provider, kind, project, cwd, message, session}`.
     async fn report(
@@ -308,8 +475,7 @@ impl AgentsService {
         json: &str,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> fdo::Result<()> {
-        let event: Event =
-            serde_json::from_str(json).map_err(|err| fdo::Error::InvalidArgs(err.to_string()))?;
+        let event: Event = read_sent(json)?;
         let event = event.checked().map_err(fdo::Error::InvalidArgs)?;
         let allowed = self
             .limiter
@@ -323,6 +489,10 @@ impl AgentsService {
             );
             return Ok(());
         }
+        // What an agent says is GNOME Shell's to hear, no other program's.
+        let Some(emitter) = crate::caller::to_shell(&emitter).await else {
+            return Ok(());
+        };
         let json = serde_json::to_string(&event).unwrap_or_default();
         Ok(Self::event(&emitter, &json).await?)
     }
@@ -336,49 +506,91 @@ impl AgentsService {
         #[zbus(header)] header: zbus::message::Header<'_>,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> fdo::Result<String> {
-        let request: Request =
-            serde_json::from_str(json).map_err(|err| fdo::Error::InvalidArgs(err.to_string()))?;
+        let request: Request = read_sent(json)?;
         let mut request = request.checked().map_err(fdo::Error::InvalidArgs)?;
-        let number = self
-            .asked
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        request.id = format!("{}-{number}", request.provider);
-        // No island to show it (Isle off, the screen locked): the AI asks in its terminal at once.
-        let island = self.asks().island.clone();
-        if island == Island::Gone {
-            return Ok(String::new());
-        }
-        // Never told (isled restarted meanwhile): the screen locked has no island either.
-        if island == Island::Unknown && screen_locked(connection).await {
-            return Ok(String::new());
-        }
-        let dbus = zbus::fdo::DBusProxy::new(connection).await.ok();
-        // GNOME Shell gone from the bus (it stopped or restarted) took the island with it.
-        if let Some(shell) = island.shell()
-            && !on_bus(dbus.as_ref(), &shell).await
-        {
-            self.asks().left(&shell);
-        }
-        let (answer, answered) = oneshot::channel();
-        let shell = {
-            let mut asks = self.asks();
-            if !asks.wait(request.id.clone(), answer) {
-                return Ok(String::new());
-            }
-            asks.island.shell()
+        let turn = Turn {
+            provider: request.provider.clone(),
+            session: request.session.clone(),
+            helper: std::mem::take(&mut request.helper),
+            call: std::mem::take(&mut request.call),
+            at: live::now(),
         };
-        let shown = serde_json::to_string(&request).unwrap_or_default();
-        Self::asking(&emitter, &shown).await?;
-        let asker = header.sender().map(|name| name.to_owned());
-        let watched: Vec<UniqueName<'static>> = asker.into_iter().chain(shell).collect();
-        let decision = wait_for_answer(dbus.as_ref(), &watched, answered).await;
-        // Over, one way or another: the island lets it go.
-        let still = self.asks().waiting.remove(&request.id);
-        if still.is_some() {
-            Self::withdrawn(&emitter, &request.id).await.ok();
-        }
-        Ok(decision)
+        let show = async |emitter: &SignalEmitter<'_>, id: String| {
+            request.id = id;
+            let shown = serde_json::to_string(&request).unwrap_or_default();
+            Self::asking(emitter, &shown).await
+        };
+        self.put(connection, &header, &emitter, turn, None, show)
+            .await
     }
+
+    /// From `isled --agent-hook`: a question or a plan, as JSON `{from, name, tool, input}`. Waits for the user's
+    /// reply, as JSON (see isle-core's `ask::Reply`); "" when the island will not answer: the terminal asks too.
+    async fn ask(
+        &self,
+        json: &str,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<String> {
+        if !self.asks().questions() {
+            return Ok(String::new());
+        }
+        let asked = Asked::read(json).map_err(fdo::Error::InvalidArgs)?;
+        // Read here, not in the hook: any program of the session can call this.
+        let ask = Ask::of(&asked.tool, &asked.input)
+            .ok_or_else(|| fdo::Error::InvalidArgs("nothing the island can show whole".into()))?;
+        let turn = Turn {
+            provider: asked.from.provider.clone(),
+            session: asked.from.session.clone(),
+            helper: asked.from.helper.clone(),
+            call: signal::call(&asked.tool, &asked.input),
+            at: asked.from.at,
+        };
+        let show = async |emitter: &SignalEmitter<'_>, id: String| {
+            let from = &asked.from;
+            let shown = serde_json::json!({
+                "id": id, "provider": from.provider, "account": from.account, "session": from.session,
+                "project": from.project, "pids": from.pids, "helper": asked.name, "ask": ask,
+            });
+            Self::questioned(emitter, &shown.to_string()).await
+        };
+        self.put(connection, &header, &emitter, turn, Some(ask.clone()), show)
+            .await
+    }
+
+    /// Whether the island takes the agents' questions and plans too; off, those waiting go back to their
+    /// terminals. GNOME Shell's only.
+    async fn set_questions(
+        &self,
+        on: bool,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> fdo::Result<()> {
+        crate::caller::shell_only(connection, &header).await?;
+        self.asks().set_questions(on);
+        Ok(())
+    }
+
+    /// The user's reply, as JSON, to question or plan `id`. Refused if it does not answer just what was asked, which
+    /// goes on waiting. GNOME Shell's only.
+    async fn answer(
+        &self,
+        id: &str,
+        reply: &str,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> fdo::Result<()> {
+        crate::caller::shell_only(connection, &header).await?;
+        self.asks()
+            .answer(id, reply)
+            .map_err(fdo::Error::InvalidArgs)
+    }
+
+    /// To GNOME Shell alone: an agent has a question or a plan, as JSON `{id, provider, account, session, project,
+    /// pids, helper, ask}`, with its `id` for `Answer`.
+    #[zbus(signal)]
+    async fn questioned(emitter: &SignalEmitter<'_>, json: &str) -> zbus::Result<()>;
 
     /// Whether the island is there to answer asks: the extension says so as it starts, and not as it goes
     /// (Isle turned off, the screen locked). GNOME Shell's only.
@@ -412,77 +624,59 @@ impl AgentsService {
                 cut(decision, 20)
             )));
         }
-        let answer = self.asks().waiting.remove(id);
-        if let Some(answer) = answer {
-            answer.send(decision.to_owned()).ok();
-        }
+        self.asks().resolve(id, decision);
         Ok(())
     }
 
-    /// An AI asks a permission: the JSON `Decide` got, with its `id` for `Resolve`.
+    /// To GNOME Shell alone: an AI asks a permission, the JSON `Decide` got, with its `id` for `Resolve`.
     #[zbus(signal)]
     async fn asking(emitter: &SignalEmitter<'_>, json: &str) -> zbus::Result<()>;
 
-    /// Permission `id` needs no answer any more (answered in the terminal, or it waited too long).
+    /// To GNOME Shell alone: permission `id` needs no answer any more (answered in the terminal, or it waited
+    /// too long).
     #[zbus(signal)]
     async fn withdrawn(emitter: &SignalEmitter<'_>, id: &str) -> zbus::Result<()>;
 
     /// JSON `{claude: {found, hooked}, codex: {found, hooked}}`, read afresh.
     #[zbus(property)]
-    fn agents(&self) -> String {
-        serde_json::to_string(&Agents::read()).unwrap_or_default()
+    async fn agents(&self) -> String {
+        serde_json::to_string(&Agents::now().await).unwrap_or_default()
     }
 
-    /// An AI needs the user or finished: the checked event as JSON.
+    /// To GNOME Shell alone: an AI needs the user or finished, the checked event as JSON.
     #[zbus(signal)]
     async fn event(emitter: &SignalEmitter<'_>, json: &str) -> zbus::Result<()>;
 }
 
-/// The user's answer, or "" if none comes in time or one of `watched` leaves the bus: the hook asking (the
-/// AI moved on), or GNOME Shell with the island.
-async fn wait_for_answer(
-    dbus: Option<&fdo::DBusProxy<'_>>,
-    watched: &[UniqueName<'static>],
-    mut answered: oneshot::Receiver<String>,
-) -> String {
-    let deadline = Instant::now() + ANSWER_WITHIN;
+/// Tells GNOME Shell whenever the agents' sessions change.
+pub async fn tell_sessions(iface: InterfaceRef<AgentsService>) {
+    let live = iface.get().await.live.clone();
     loop {
-        tokio::select! {
-            answer = &mut answered => return answer.unwrap_or_default(),
-            () = tokio::time::sleep(STILL_ASKING) => {
-                if Instant::now() >= deadline {
-                    return String::new();
-                }
-                for name in watched {
-                    if !on_bus(dbus, name).await {
-                        return String::new();
-                    }
-                }
-            }
+        live.next_change().await;
+        if let Some(emitter) = crate::caller::to_shell(iface.signal_emitter()).await
+            && let Err(err) = AgentsService::sessions_changed(&emitter).await
+        {
+            debug!("could not tell of the agents' sessions: {err}");
         }
-    }
-}
-
-/// Whether `name` is still on the bus; true when that can't be told.
-async fn on_bus(dbus: Option<&fdo::DBusProxy<'_>>, name: &UniqueName<'_>) -> bool {
-    match dbus {
-        Some(dbus) => dbus
-            .name_has_owner(name.as_ref().into())
-            .await
-            .unwrap_or(true),
-        None => true,
     }
 }
 
 /// Publishes `Agents` again whenever an AI's config file changes (the user, or the AI, edited it).
 pub async fn watch(iface: InterfaceRef<AgentsService>) {
-    let mut published = Agents::read();
+    let mut published = Agents::now().await;
     loop {
         if let Err(err) = watch_configs(&iface, &mut published).await {
             debug!("stopped watching the AIs' configs: {err}");
             return;
         }
     }
+}
+
+/// Whether a folder in home may be another account's of Claude Code.
+fn is_account(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
+        .and_then(isle_core::agents::account::named)
+        .is_some()
 }
 
 /// Returns when a config folder came or went, to watch afresh.
@@ -495,7 +689,8 @@ async fn watch_configs(
     let files: Vec<PathBuf> = Ai::ALL
         .into_iter()
         .map(Ai::config)
-        .chain([codex::hooks_path()])
+        .chain([codex::hooks_path(), opencode::package_path()])
+        .chain(claude::other_settings())
         .collect();
     // Also where their programs land when installed (npm, nvm, volta, bun…), so a new one is found at once.
     // A folder not there yet is watched through its nearest parent until it appears.
@@ -538,6 +733,26 @@ async fn watch_configs(
             WatchMask::CREATE | WatchMask::MOVED_TO | WatchMask::MASK_ADD,
         )
         .ok();
+    // Another account's folder, as Claude Code is first run with it or signs in there.
+    let at_home = watches
+        .add(
+            &home,
+            WatchMask::CREATE | WatchMask::MOVED_TO | WatchMask::MASK_ADD,
+        )
+        .ok();
+    // One is an account's once Claude Code's state is in it; written all the time from then on, it is watched only
+    // until it is there.
+    let state = std::ffi::OsStr::new(".claude.json");
+    let empty: Vec<_> = std::fs::read_dir(&home)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| is_account(&entry.file_name()) && !entry.path().join(state).exists())
+        .filter_map(|entry| {
+            let appear = WatchMask::CREATE | WatchMask::MOVED_TO | WatchMask::ONLYDIR;
+            watches.add(entry.path(), appear | WatchMask::MASK_ADD).ok()
+        })
+        .collect();
     let mut watched = false;
     for file in &files {
         let Some(dir) = file.parent() else { continue };
@@ -547,7 +762,8 @@ async fn watch_configs(
             | WatchMask::CREATE
             | WatchMask::DELETE
             | WatchMask::DELETE_SELF
-            | WatchMask::MOVE_SELF;
+            | WatchMask::MOVE_SELF
+            | WatchMask::MASK_ADD;
         if watches.add(dir, changes).is_ok() {
             watched = true;
         } else if let Some(parent) = dir.parent()
@@ -565,6 +781,7 @@ async fn watch_configs(
     let programs = [
         std::ffi::OsStr::new("claude"),
         std::ffi::OsStr::new("codex"),
+        std::ffi::OsStr::new("opencode"),
     ];
     let names: Vec<&std::ffi::OsStr> = files
         .iter()
@@ -581,7 +798,9 @@ async fn watch_configs(
                 let event = event.context("inotify stopped")??;
                 let gone = EventMask::DELETE_SELF | EventMask::MOVE_SELF | EventMask::IGNORED | EventMask::Q_OVERFLOW;
                 let named = event.name.as_deref().is_some_and(|name| names.contains(&name));
-                let new_node = nodes.as_ref() == Some(&event.wd);
+                let new_node = nodes.as_ref() == Some(&event.wd)
+                    || (at_home.as_ref() == Some(&event.wd) && event.name.as_deref().is_some_and(is_account))
+                    || (empty.contains(&event.wd) && event.name.as_deref() == Some(state));
                 let appeared = ahead
                     .iter()
                     .any(|(wd, name)| *wd == event.wd && event.name.as_deref() == Some(name.as_os_str()));
@@ -594,10 +813,14 @@ async fn watch_configs(
             }
             () = sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
                 due = None;
-                let now = Agents::read();
+                let service = iface.get().await;
+                // Another version may know more of a session's steps, or fewer; another account has none yet.
+                if service.live.on() || service.unhooked().await {
+                    service.refresh().await;
+                }
+                let now = Agents::now().await;
                 if now != *published {
                     *published = now;
-                    let service = iface.get().await;
                     if let Err(err) = service.agents_changed(iface.signal_emitter()).await {
                         warn!("could not publish the AI alerts: {err}");
                     }
@@ -675,40 +898,6 @@ mod tests {
     }
 
     #[test]
-    fn asks_wait_only_while_the_island_is_there() {
-        let shell = UniqueName::try_from(":1.12").unwrap();
-        let mut asks = Asks::default();
-        // Never told (an older extension): asks wait, as before.
-        let (answer, mut first) = oneshot::channel();
-        assert!(asks.wait("claude-0".into(), answer));
-        asks.island(Some(shell.clone()));
-        let (answer, mut second) = oneshot::channel();
-        assert!(asks.wait("codex-1".into(), answer));
-        // Another shell leaving the bus changes nothing; this one leaving lets every ask go at once.
-        asks.left(&UniqueName::try_from(":1.40").unwrap());
-        assert!(first.try_recv().is_err() && asks.waiting.len() == 2);
-        asks.left(&shell);
-        assert_eq!(first.try_recv().unwrap(), "");
-        assert_eq!(second.try_recv().unwrap(), "");
-        assert!(asks.waiting.is_empty());
-        // Gone: a new ask doesn't wait, until the island is back.
-        let (answer, _) = oneshot::channel();
-        assert!(!asks.wait("codex-2".into(), answer));
-        asks.island(Some(UniqueName::try_from(":1.77").unwrap()));
-        let (answer, _) = oneshot::channel();
-        assert!(asks.wait("codex-3".into(), answer));
-        // Turned off: the same.
-        asks.island(None);
-        assert!(asks.waiting.is_empty() && asks.island == Island::Gone);
-        // At most `MAX_WAITING` at once.
-        asks.island(Some(shell));
-        for number in 0..MAX_WAITING {
-            assert!(asks.wait(format!("claude-{number}"), oneshot::channel().0));
-        }
-        assert!(!asks.wait("claude-x".into(), oneshot::channel().0));
-    }
-
-    #[test]
     fn agents_are_published_as_json() {
         let agents = Agents {
             claude: Status {
@@ -716,11 +905,11 @@ mod tests {
                 hooked: false,
                 edited_ms: 42,
             },
-            codex: Status::default(),
+            ..Agents::default()
         };
         assert_eq!(
             serde_json::to_string(&agents).unwrap(),
-            r#"{"claude":{"found":true,"hooked":false,"edited_ms":42},"codex":{"found":false,"hooked":false,"edited_ms":0}}"#
+            r#"{"claude":{"found":true,"hooked":false,"edited_ms":42},"codex":{"found":false,"hooked":false,"edited_ms":0},"opencode":{"found":false,"hooked":false,"edited_ms":0}}"#
         );
     }
 }

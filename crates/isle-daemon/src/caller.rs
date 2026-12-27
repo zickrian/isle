@@ -2,7 +2,8 @@
 // Copyright (C) 2026 zickrian
 
 use zbus::message::Header;
-use zbus::names::BusName;
+use zbus::names::{BusName, UniqueName};
+use zbus::object_server::SignalEmitter;
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, fdo};
 
@@ -19,6 +20,14 @@ pub async fn shell_only(connection: &Connection, header: &Header<'_>) -> fdo::Re
             "only GNOME Shell may call this".into(),
         ))
     }
+}
+
+/// `emitter` for GNOME Shell alone; `None` with no GNOME Shell to tell. A signal sent to nobody in particular
+/// reaches every program that listens on the bus.
+pub async fn to_shell<'a>(emitter: &SignalEmitter<'a>) -> Option<SignalEmitter<'a>> {
+    let shell = shell_owner(emitter.connection()).await?;
+    let shell = UniqueName::try_from(shell).ok()?;
+    Some(emitter.clone().set_destination(shell.into()))
 }
 
 /// The unique name GNOME Shell has on the bus, if it runs.

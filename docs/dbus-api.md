@@ -8,7 +8,8 @@ milliseconds unless the name says `_us` (microseconds).
 
 Methods that read what the user copied (`Clipboard1.GetText` and `Search`), steer the
 assistant (every `Assistant1` method but `ClearChat`), answer an AI agent
-(`Agents1.Resolve` and `SetPresent`), change an AI's settings (`Agents1.SetHooked`) or share
+(`Agents1.Resolve`, `Answer`, `SetPresent` and `SetQuestions`), change an AI's settings (`Agents1.SetHooked` and `SetLive`), read what the
+agents do (`Agents1.Sessions`) or share
 with a phone (`Share1.Start`, `Stop` and `Answer`) answer GNOME Shell only, where the extension runs; any other caller gets
 `org.freedesktop.DBus.Error.AccessDenied`.
 
@@ -86,6 +87,31 @@ each is written.
 | `Add(s text) → t id` | | Adds a task; a blank title is refused, and one over 200 characters, or a 501st task, with `LimitsExceeded`. |
 | `SetDone(t id, b done)`, `Rename(t id, s title)`, `Remove(t id)`, `ClearDone()` | | Finished tasks are cleared at midnight. `Rename` refuses a title over 200 characters as `Add` does. |
 | `Items` | `s` | `[{id, title, done, done_at_ms}]`; `done_at_ms` is when the task was ticked off, or null. A longer title an older isled kept is shown cut to 200 characters, and kept whole. |
+
+## io.github.zickrian.isle.Tasks1
+
+The open tasks of the online lists turned on in Settings (Google Tasks, Nextcloud, Microsoft To Do, GNOME's own),
+through Evolution Data Server: GNOME Online Accounts signs in, and isled never sees a password or token. Every method but
+`Sources` is GNOME Shell's alone (`AccessDenied` otherwise), and the tasks are no property, which any program on the bus could read.
+isled keeps no copy on disk. A list's id is its provider and that provider's own id, `eds:<source uid>`. Super
+Productivity's projects are lists too, `sp:<project id>`, after the others, through its local REST API; its access token is
+read from the keyring and never comes this way.
+
+| Member | Signature | |
+|---|---|---|
+| `Sources() → s` | | The lists there are, `[{id, name, account, color, calendar, local}]`; `calendar` is one that is a calendar as well, `local` GNOME's own on this computer. Their names only: none is opened. The one method any program may call, as EDS itself tells any as much. Fails (Failed) while EDS can't be asked. |
+| `Suggest() → as` | | The lists worth turning on: not read only, nor a calendar or a list on this computer that holds no task. Opens each. Fails (Failed) when there is none and some could not be opened: ask again later. |
+| `SetLists(as lists)` | | Follows exactly these (50 at most), in this order; the extension sends it as it finds isled. Followed lists are live views, not polled. |
+| `Get() → s` | | `[{id, name, account, color, can: {add, complete, rename, remove, due, track}, state, tasks: [{id, title, due: {day, time}, recurring}], tracked: {task, title, color, spent_ms, estimate_ms, at_ms}}]`, soonest due first. `state` is `loading`, `ready`, `offline`, `signed-out`, `locked` (Super Productivity's token is in a locked keyring) or `unavailable`; `day` is `YYYY-MM-DD` and `time` `HH:MM` or null, in local time. At most 1,000 tasks a list; titles are cut to 500 characters, without control or direction marks. |
+| `Add(s list, s title, s due)` | | `due` is `YYYY-MM-DD` or `""`. Any change that takes longer than 20 seconds is answered with `org.freedesktop.DBus.Error.Timeout`, and may still go through: it is not to be sent again. |
+| `SetDone(s list, s task, b done)`, `Rename(s list, s task, s title)`, `Remove(s list, s task)` | | Changed in the account; everything Isle doesn't know in the task stays. Refused (Failed, in words to show) offline, on a read-only list, on a repeating task, and when it was changed elsewhere meanwhile. |
+| `SetDue(s list, s task, s due)` | | Another day, `YYYY-MM-DD`, or `""` for none, where `can.due`. A task due at a time keeps it, on the new day. Refused as the others are, and (InvalidArgs) for a day that does not exist. |
+| `SetSuperProductivity(b on, b timer)` | | Follows Super Productivity, or stops and forgets it; the extension sends it as it finds isled. `timer`: the task it times shows on the closed island, so it is asked every 15 seconds while one is timed; without it, only with the page open. Before any of its projects were read there is one list, `sp:not read`, telling its `state`: `offline` when it isn't open, `signed-out` without a token it takes. |
+| `SetWatching(b watching)` | | Whether the Reminders page is open: Super Productivity is asked every 5 seconds meanwhile. |
+| `Look()` | | Super Productivity was just opened, closed or used: it is asked once what is new. |
+| `StartTracking(s list, s task)`, `StopTracking(s list, s task)` | | Times a task, where `can.track`, or stops if it is still the one being timed; `tracked` then says which, its time so far as of `at_ms` (Unix time) and going up since, and its estimate (0: none). Starting is refused while another device times one. |
+| `Refresh()` | | Has the servers asked for news, at most once a minute; those of lists that fail, each time. |
+| `Changed()` | signal | `Get` has something new. Goes to every program, so it carries nothing. |
 
 ## io.github.zickrian.isle.Calendar1
 
@@ -317,28 +343,36 @@ read again. Turned off, nothing runs.
 |---|---|---|
 | `SetConfig(s config)` | | `{enabled, claude, codex, grok, agy, assistant, warn, critical}`, from Settings; off until set. `agy` is off unless sent. `assistant` false: a plan seen here starts no AI to list its models, and Antigravity is not asked. |
 | `Refresh()` | | The page opened: reads again now (Claude at most every two minutes, Antigravity every 30). |
-| `Usage` | `s` | `{providers: [{id, name, plan, windows: [{label, percent, resets_at_ms}], updated_ms, note}]}`; a provider not signed in is left out. Antigravity is a card per pool agy lists: `agy` (Gemini), `agy-claude-gpt`, `agy-argon`, each with plan `Antigravity`. |
+| `Usage` | `s` | `{providers: [{id, name, plan, windows: [{label, percent, resets_at_ms}], updated_ms, note}]}`; a provider not signed in is left out. Antigravity is a card per pool agy lists: `agy` (Gemini), `agy-claude-gpt`, `agy-argon`, each with plan `Antigravity`. Another Claude account has the id `claude:<account>` and `account`, its name. |
 | `Alert` (signal) | `ssdx` | `(provider, window, percent, resets_at_ms)`: a limit passed the warning or the critical share, once per window. |
 
 ## io.github.zickrian.isle.Agents1
 
-AI coding agents on the island: Claude Code and Codex ask their permissions
+AI coding agents on the island: Claude Code, Codex and OpenCode ask their permissions
 there (`Decide`), and say when they are waiting or done (`Report`). The
 extension turns each on for an agent it finds (Settings can turn it off),
 which puts hooks in that AI's own config, running isled as a client
-(`isled --agent-hook claude|codex`).
+(`isled --agent-hook claude|codex|opencode`).
 
 | Member | Signature | |
 |---|---|---|
-| `SetHooked(s provider, b on)` | | Puts Isle's hook in `claude`'s or `codex`'s config, or takes it out (below). GNOME Shell only. Fails with `Failed` and a message to show (`Codex already sends its notifications to another program`, a config that does not parse); an unknown `provider` is `InvalidArgs`. |
-| `Decide(s json)` | `s` | From the hook: `{provider, project, cwd, session, tool, input, always, pids}` (`input` the command or file exactly as the AI would run it, cut to 300 characters, `InvalidArgs` with a line break or a character that hides or reorders text; `always` whether the AI offers to keep a rule, which only Claude Code and Grok do; `pids` the hook's parent processes, nearest first, at most 32, so the island can tell the agent's own window by its process). Emits `Asking` and waits, at most 9½ minutes, for `Resolve`: returns `allow`, `always` or `deny`, or `""` when the island will not answer (the AI then asks in its own terminal). Returns `""` at once with 8 already waiting, or while the island is away (`SetPresent`). When the caller leaves the bus first (the user answered in the terminal), it ends and emits `Withdrawn`. |
+| `SetHooked(s provider, b on)` | | Puts Isle's hook in `claude`'s, `codex`'s or `opencode`'s config, or takes it out (below). GNOME Shell only. Fails with `Failed` and a message to show (`Codex already sends its notifications to another program`, a config that does not parse); an unknown `provider` is `InvalidArgs`. |
+| `Decide(s json)` | `s` | From the hook: `{provider, project, cwd, session, tool, input, always, rule, helper, call, pids}`, at most 1 MiB (`input` the command or file exactly as the AI would run it, cut to 300 characters, `InvalidArgs` with a line break or a character that hides or reorders text; `always` whether the AI offers to keep a rule, which only Claude Code and Grok do, and `rule` what it would keep, in words, there just when `always` is; `helper` the subagent that asks and `call` a number for what it asks, for isled alone and not in `Asking`; `pids` the hook's parent processes, nearest first, at most 32, so the island can tell the agent's own window by its process). Emits `Asking` and waits, at most 9½ minutes, for `Resolve`: returns `allow`, `always` or `deny`, or `""` when the island will not answer (the AI then asks in its own terminal). Returns `""` at once with 8 already waiting, with no GNOME Shell on the bus, or while the island is away (`SetPresent`). When the caller leaves the bus first (the user answered in the terminal), it ends and emits `Withdrawn`. An `Edit` or `Write` of Claude Code, or an edit of OpenCode's, whose change can be shown whole has it in `change`: `{from, lines: [{kind, text}], added, removed, every}`, `kind` being `same`, `removed` or `added`, `from` the first line's number or `null`; at most 200 lines of 400 characters, none with hidden characters, or `InvalidArgs`. `account`, left out for the usual one, says which of the user's Claude accounts asks. |
+| `SetQuestions(b on)` | | Whether the island answers questions and plans. Off (as isled starts), `Ask` returns `""` at once, those waiting too. GNOME Shell only. |
+| `Ask(s json)` | `s` | From the hook, for Claude Code's `AskUserQuestion` and `ExitPlanMode`, and OpenCode's questions as the former: `{from, name, tool, input}`, at most 256 KiB, `from` as in `Signal` and `name` the subagent's. isled reads `input` itself and refuses (`InvalidArgs`) what the island could not show whole. Waits for `Answer` and returns the reply; `""` when the agent's terminal is to ask alone. |
+| `Questioned` (signal) | `s` | `{id, provider, account, session, project, pids, helper, ask}`; `ask` is `{kind: "questions", questions: [{text, header, many, choices: [{label, description, preview}]}]}` or `{kind: "plan", text}`. To GNOME Shell alone. |
+| `Answer(s id, s reply)` | | The island's reply to `Questioned` `id`: `{kind: "answers", answers: [{picked: [0], own: null}]}` (one per question, in order; `own` the user's words), `{kind: "approve"}` or `{kind: "change", note}`. One that does not fit what was asked is `InvalidArgs`, and it goes on waiting. An approved plan never raises the permission mode. GNOME Shell only. |
 | `Resolve(s id, s decision)` | | The island's answer to `Asking` `id`. GNOME Shell only. |
 | `SetPresent(b present)` | | Whether the island is there to answer `Asking`: the extension says `true` once it is built and whenever isled appears, `false` as it is turned off (the screen locks too). Away, every `Decide` waiting returns `""` at once, and new ones do too until it is back; the caller leaving the bus (GNOME Shell stopping or restarting) counts as away, seen within 2 s. Never told (an older extension never says), isled takes the island as there. GNOME Shell only. |
-| `Asking` (signal) | `s` | The `Decide` JSON with its `id`. |
+| `Asking` (signal) | `s` | The `Decide` JSON with its `id`. To GNOME Shell alone, as `Withdrawn` and `Event`: what an agent asks or says may hold secrets, and a signal sent to nobody in particular reaches every program on the bus. |
 | `Withdrawn` (signal) | `s` | `id` needs no answer any more. |
-| `Report(s json)` | | From the hook: `{provider, kind, project, cwd, message, session, pids}`. Unknown providers or kinds are `InvalidArgs`. Texts are put on one line and cut (`message` to 160 characters, `project` to 60, `session` to 100); a `cwd` that is not absolute is dropped, and `project` defaults to its last folder. An event follows another of the same `provider` and `kind` by at least 300 ms, or is dropped. |
-| `Agents` | `s` | `{claude: {found, hooked, edited_ms}, codex: {found, hooked, edited_ms}}`: `found`, the CLI is installed; `hooked`, Isle's hook is in its config; `edited_ms`, when its config files last changed, so every edit is published (a hook refused over a mistake in the file is tried again then). Read afresh on each `Get`, and published again after `SetHooked` and whenever either config file changes. |
-| `Event(s json)` | signal | `{provider, kind, project, cwd, message, session, pids}`; `provider` is `claude` or `codex`, `kind` is `permission`, `waiting` or `done`, `project` the name of the folder it works in, `session` its session (Codex: thread) id or `""`. |
+| `Report(s json)` | | From the hook: `{provider, kind, project, cwd, message, session, pids}`, at most 1 MiB. Unknown providers or kinds are `InvalidArgs`. Texts are put on one line and cut (`message` to 160 characters, `project` to 60, `session` to 100); a `cwd` that is not absolute is dropped, and `project` defaults to its last folder. An event follows another of the same `provider` and `kind` by at least 300 ms, or is dropped. |
+| `SetLive(b on)` | `as` | Whether the island shows the agents' sessions. On, isled keeps them and adds the hooks for each step to the AIs already hooked; off, it takes those hooks out and forgets every session. Returns the ids of the AIs whose hooks changed (Codex has the user look new ones over in `/hooks`). Off until told; the extension sends its setting whenever isled appears. GNOME Shell only. |
+| `Signal(s json)` | | From the hook: one step of a session, `{from: {provider, account, session, helper, project, pids, at}, signal: {kind, …}, agent}`, at most 8 KiB. `helper` is the subagent it came from, `at` when the hook started, or when OpenCode's plugin says (ms: hooks that run beside the agent arrive in any order), `agent` the agent's own process, with whose end the session goes. A tool's step carries a label in Isle's words (`Running cargo`, `Editing main.rs`), never what the tool was given or returned. Ignored while off. |
+| `Sessions()` | `s` | `[{provider, account, session, project, pids, phase, since, why, compacting, waiting, steps: [{label, started, ended, failed}], helpers: [{name, doing}], done, total}]`: at most 24 sessions, 12 steps and 16 subagents each. `phase` is `idle`, `working`, `done` or `failed` (`why`: the agent's own code for it), `done` and `total` its list of tasks, `waiting` whether it waits for the user's answer, on the island or in its terminal. In memory only; one goes when it ends, when its process does, or after 30 minutes quiet (12 hours while at work). GNOME Shell only. |
+| `SessionsChanged` (signal) | | `Sessions` has something new; at most ten times a second. To GNOME Shell alone. |
+| `Agents` | `s` | `{claude: {found, hooked, edited_ms}, codex: {…}, opencode: {…}}`: `found`, the CLI is installed; `hooked`, Isle's hook is in its config; `edited_ms`, when its config files last changed, so every edit is published (a hook refused over a mistake in the file is tried again then). Read afresh on each `Get`, and published again after `SetHooked` and whenever either config file changes. |
+| `Event(s json)` | signal | `{provider, kind, project, cwd, message, session, pids}`; `provider` is `claude`, `codex`, `grok` or `opencode`, `kind` is `permission`, `waiting` or `done`, `project` the name of the folder it works in, `session` its session (Codex: thread) id or `""`. |
 
 The hooks, put in idempotently; taking them out removes only Isle's, and a
 file is copied to `<name>.isle-backup` once, before Isle first changes it.
@@ -358,10 +392,16 @@ file that does not parse is never written.
   `notify = ["<isled>", "--agent-hook", "codex"]` in its `config.toml` (made
   if missing), with its comments and layout kept; a `notify` that runs
   another program is left alone, and `SetHooked` fails.
+- **OpenCode** 1: `plugins/isle.js` in `$XDG_CONFIG_HOME/opencode`, else
+  `~/.config/opencode`, a file all Isle's (no backup; one there that is not
+  Isle's is left alone, and `SetHooked` fails). Loaded inside OpenCode, it
+  runs `isled --agent-hook opencode` with Claude Code's words for the same
+  events, and hands the answer to OpenCode: a permission once or rejected,
+  never kept (its rule may allow more than what was shown).
 
 `<isled>` is the running isled's own path (`~/.local/bin/isled` or
 `/usr/bin/isled`). The client reads the hook JSON from standard input (at
-most 1 MB). A `PermissionRequest` goes to `Decide` (without starting isled)
+most 32 MiB, what a tool returned skipped). A `PermissionRequest` goes to `Decide` (without starting isled)
 and the answer is printed as the hook's decision,
 `{"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision":
 {"behavior": "allow" | "deny", …}}}`, with Claude's own suggested rule as

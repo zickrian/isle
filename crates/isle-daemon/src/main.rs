@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
+mod accounts;
 mod agents;
 mod app_usage;
 mod assistant;
@@ -19,6 +20,7 @@ mod share;
 mod shelf;
 mod store;
 mod system;
+mod tasks;
 mod todo;
 mod updates;
 mod uri;
@@ -42,6 +44,7 @@ use crate::reminders::RemindersService;
 use crate::share::ShareService;
 use crate::shelf::ShelfService;
 use crate::system::SystemService;
+use crate::tasks::TasksService;
 use crate::todo::TodoService;
 use crate::updates::UpdatesService;
 use crate::usage::UsageService;
@@ -55,10 +58,10 @@ Usage: isled [--version | --doctor | --report | --unhook-all | --help]
   --version     print the version
   --doctor      check the service, speech recognition, each AI's install and sign-in, and its alerts
   --report      everything a bug report needs: versions, the doctor's check and recent logs
-  --unhook-all  take Isle's alert hooks out of Claude Code's and Codex's settings
+  --unhook-all  take Isle's alert hooks out of Claude Code, Codex and OpenCode
   --help        print this
 
-Claude Code and Codex run `isled --agent-hook claude|codex` themselves, once their alerts are on.";
+Claude Code, Codex and OpenCode run `isled --agent-hook claude|codex|opencode` themselves, once their alerts are on.";
 
 /// glibc keeps freed memory to use again, so one big picture or download held isled's memory up for
 /// good: big blocks go back to the system once freed, and one pool serves both threads.
@@ -120,7 +123,7 @@ async fn run() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     // Before anything reads the environment or starts a thread.
     login_env::import();
-    let session = connection::Builder::session()?
+    let session = connection::Builder::session()
         .build()
         .await
         .context("could not connect to the session bus")?;
@@ -151,6 +154,9 @@ async fn run() -> anyhow::Result<()> {
     server.at(OBJECT_PATH, media).await?;
     server.at(OBJECT_PATH, PomodoroService::load()).await?;
     server.at(OBJECT_PATH, TodoService::load()).await?;
+    server
+        .at(OBJECT_PATH, TasksService::new(session.clone()))
+        .await?;
     server.at(OBJECT_PATH, ShelfService::load()).await?;
     server.at(OBJECT_PATH, ShareService::default()).await?;
     server.at(OBJECT_PATH, ClipboardService::load()).await?;
@@ -174,6 +180,7 @@ async fn run() -> anyhow::Result<()> {
     let updates = server.interface::<_, UpdatesService>(OBJECT_PATH).await?;
     tokio::spawn(updates::run(updates, updates_wake));
     let agents = server.interface::<_, AgentsService>(OBJECT_PATH).await?;
+    tokio::spawn(agents::tell_sessions(agents.clone()));
     tokio::spawn(agents::watch(agents));
     tokio::spawn(shelf::prune(
         server.interface::<_, ShelfService>(OBJECT_PATH).await?,
@@ -196,6 +203,9 @@ async fn run() -> anyhow::Result<()> {
         }
     });
     tokio::spawn(todo::run(todo));
+    tokio::spawn(tasks::run(
+        server.interface::<_, TasksService>(OBJECT_PATH).await?,
+    ));
     tokio::spawn(app_usage::run(app_usage));
     tokio::spawn(assistant::run(assistant, own_data, assistant_commands));
     tokio::spawn(assistant::watch_keyring(session.clone()));
@@ -207,7 +217,7 @@ async fn run() -> anyhow::Result<()> {
 
     // Claim the name last, so callers never see a half-initialised service; never taking it from another.
     let claimed = session
-        .request_name_with_flags(BUS_NAME, RequestNameFlags::DoNotQueue.into())
+        .request_name_with_flags(BUS_NAME, RequestNameFlags::DO_NOT_QUEUE)
         .await
         .with_context(|| format!("could not own {BUS_NAME}"))?;
     if claimed != RequestNameReply::PrimaryOwner {
@@ -222,10 +232,10 @@ async fn run() -> anyhow::Result<()> {
     // session, which would leave it polling with nobody to tell.
     let lost = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
-        .sender("org.freedesktop.DBus")?
-        .interface("org.freedesktop.DBus")?
-        .member("NameLost")?
-        .build();
+        .sender("org.freedesktop.DBus")
+        .interface("org.freedesktop.DBus")
+        .member("NameLost")
+        .build()?;
     let mut events = zbus::MessageStream::for_match_rule(lost, &session, None).await?;
     // systemd stops it with SIGTERM (at logout too).
     let mut terminate = signal(SignalKind::terminate())?;

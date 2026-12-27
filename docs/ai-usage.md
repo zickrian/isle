@@ -1,7 +1,7 @@
 # AI usage and AI agents
 
 - [Plans' limits](#plans-limits) on the Usage page
-- [AI agents](#ai-agents): answering Claude Code and Codex from the island
+- [AI agents](#ai-agents): answering Claude Code, Codex and OpenCode from the island, their questions, plans and edits
 
 ## Plans' limits
 
@@ -24,6 +24,8 @@ On Windows, Isle shows Claude, ChatGPT and Antigravity.
 - **When it asks.** Opening the Usage page asks sooner, at most every two minutes (Antigravity as above). Nothing is
   asked on its own while the screen is locked, and nothing at all with AI usage turned off. Offline, as at login before
   the network is up, Isle tries Claude again within a minute; when its server fails it waits longer each time.
+- **Several Claude accounts** (GNOME). Claude Code run with a folder of its own (`CLAUDE_CONFIG_DIR=~/.claude-work claude`) keeps
+  another sign-in there. Isle shows each account's limits apart, "Claude · work"; two folders of one account show once.
 - **Sign-ins.** Isle never signs in or refreshes a sign-in itself.
 - **ChatGPT offline.** When ChatGPT can't be asked (offline, or Codex's sign-in ran out), its numbers come from Codex's
   own logs, as of your last use of Codex.
@@ -39,7 +41,7 @@ What is sent for each is in [SECURITY.md](../SECURITY.md#what-leaves-your-comput
 
 ## AI agents
 
-When Claude Code or Codex needs your permission, the island asks: **Allow** or **Deny**, and **Always** for Claude Code
+When Claude Code, Codex or OpenCode needs your permission, the island asks: **Allow** or **Deny**, and **Always** for Claude Code
 where it suggests a rule. It also says when an agent is done.
 
 **Connecting.** Isle connects to each as it finds it, also one installed later, and says so once. It adds its hooks to
@@ -47,16 +49,49 @@ where it suggests a rule. It also says when an agent is done.
 - `~/.claude/settings.json`: PermissionRequest, Notification and Stop;
 - `~/.codex/hooks.json`: PermissionRequest and Stop. Codex asks once, at its next start, whether to trust them (or trust
   them in `/hooks`). A Codex older than 0.124 gets `notify` in its `config.toml` instead, for done alerts only.
+- `~/.config/opencode/plugins/isle.js` (GNOME): a plugin of Isle's own, for OpenCode 1. OpenCode loads it at its next start; it needs
+  to have been opened once before.
+
+**Several accounts.** Each folder named `~/.claude-<name>` that Claude Code was run with (`CLAUDE_CONFIG_DIR`) is connected
+too (GNOME), once where they share a `settings.json`. Its sessions, questions and alerts say its name, and the ring round the logo is
+that account's plan. Take Isle's hooks out of one by hand and they stay out until Isle's service starts again; the switch in Settings is for all.
+
+**Live sessions.** Isle also follows what each session is doing: its steps, subagents and tasks. This adds hooks that run
+beside the agent, which never waits for them, in Claude Code 2.1.335 or later and Codex 0.177 or later; an older one, or
+one whose version Isle can't tell, keeps only those above. Codex asks once more to trust the new ones.
+
+They show beside the closed island's clock and on an Agents page (GNOME): a green ring that fills with the session's
+tasks, or turns with no list, while it works; an amber "!" when it waits for you; a tick when it is done; a cross when an
+error stopped it. The ring round the agent's logo is how much of your plan is used. Only names show, of a file, a program or a site:
+never a command, what a file holds or what was said. **Settings → Alerts → AI Agents → Live sessions** turns it off, and Isle takes
+those hooks out.
+
+**Edits.** Before Claude Code or OpenCode changes a file, the island shows the lines that go and those that come. A long change is
+read to its end before **Allow** takes a press; one that can't be shown whole (over 200 lines, or with hidden characters; in OpenCode, also in several places at once)
+asks with the file's name alone, and says so: its terminal shows it.
+
+**Left to the terminal.** What the island could not show for what it is never comes to it, and the agent asks in its terminal alone: a
+command with line breaks or hidden characters, one that asks to run outside Claude Code's sandbox, a file reached through a link (GNOME), and in
+OpenCode a patch that moves files and any tool but its commands, edits and pages.
+
+**Questions and plans.** Claude Code's questions come to the island (GNOME) with their choices: press one, or its number, or type
+your own answer. A plan comes whole: read it to the end, then **Approve**, or **Ask for changes** and say what. Once
+approved, Claude Code still asks before each edit. Its terminal asks at the same time, and the first answer counts: **Later**, or Esc,
+only puts the card away, and **Answer** on the Agents page brings it back (with **Live sessions** off there is no such page: answer in the
+terminal). A subagent's question shows in the terminal only once the island lets it go. While you type in a card, every other alert
+waits behind it. **Settings → Alerts → AI Agents → Questions and plans** turns it off. Codex
+takes no answer to its questions from a hook, so they stay in its terminal. OpenCode's questions work the same way as Claude Code's.
 
 **Answering.** Each hook runs `isled --agent-hook` (Isle itself on Windows), which asks the island and waits for your
 answer. With no answer (the alert put away, the agent's window in front, Do Not Disturb, Isle not running) it says
-nothing, and the agent asks in its terminal as it would without Isle. Answering in Claude Code's terminal first takes
-the alert away. **Always** keeps the rule Claude Code itself suggests, usually in the project's
-`.claude/settings.local.json`.
+nothing, and the agent asks in its terminal as it would without Isle. Answering in Claude Code's or OpenCode's terminal first
+takes the alert away; Claude Code says so only once the command has ended, so a long one keeps its alert until then, and pressing it does
+nothing any more. **Deny** in OpenCode ends its turn, as **Reject** there does. **Always** keeps the rule Claude Code itself suggests, usually in the project's
+`.claude/settings.local.json`; the alert says which ("Always keeps: …"), and one that can't be shown whole is not offered.
 
 **Codex approving by itself.** Turn off **Settings → Alerts → AI Agents → Codex permission cards**, and what Codex asks
 goes straight back to it, so its own approval is not kept waiting. Its alert when it is done stays.
 
 **Turning it off.** Your own hooks and settings are kept as they are. Turning an agent's switch off in
-**Settings → Alerts → AI Agents**, or uninstalling Isle, takes out Isle's entries only. The hooks send nothing off the
+**Settings → Alerts → AI Agents**, or uninstalling Isle, takes out Isle's entries and OpenCode's plugin only. The hooks send nothing off the
 computer.

@@ -58,22 +58,14 @@ jobs:
       - name: Read rust-version
         id: msrv
         run: |
-          echo "core=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
-          echo "shelf=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' crates/isle-shelf/Cargo.toml)" >> "$GITHUB_OUTPUT"
+          echo "rust=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: ${{ steps.msrv.outputs.core }}
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ steps.msrv.outputs.shelf }}
+          toolchain: ${{ steps.msrv.outputs.rust }}
       - uses: Swatinem/rust-cache@v2
-      - name: isle-core and isled on their rust-version
+      - name: The whole workspace on its rust-version
         env:
-          TOOLCHAIN: ${{ steps.msrv.outputs.core }}
-        run: cargo "+$TOOLCHAIN" check --locked
-      - name: The whole workspace on isle-shelf's rust-version
-        env:
-          TOOLCHAIN: ${{ steps.msrv.outputs.shelf }}
+          TOOLCHAIN: ${{ steps.msrv.outputs.rust }}
         run: cargo "+$TOOLCHAIN" check --locked --workspace
 
   deny:
