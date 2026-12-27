@@ -6,6 +6,18 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Tasks from your online accounts** (GNOME, Settings → Pages → Reminders, #120): Google, Nextcloud and the other
+  accounts in GNOME's Online Accounts, beside your reminders on the Reminders page and Home. Tick, add, rename and
+  delete them there. Off until you turn it on; Isle never sees a password or a token.
+- **Count when closed** (GNOME, the same place, off by default): how many tasks are left, beside the closed
+  island's clock.
+
+### Changed
+
+- **Building from source needs Rust 1.95** (it was 1.92, or 1.88 without the shelf helper): one version for every part.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a

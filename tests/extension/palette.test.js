@@ -37,6 +37,9 @@ test('black words have a light ground in their own rule', () => {
     const bare = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
         .filter(([, , body]) => /(^|[;\s])color: #000000/.test(body) && !/background-color: #/.test(body))
         .flatMap(([, selectors]) => selectors.split(',').map(selector => selector.trim()));
-    // A chosen timer preset's ground is a widget of its own, which slides under it (choices.js).
-    assert.deepEqual(bare.filter(selector => !selector.includes('.isle-timer-preset:checked')), []);
+    // A chosen timer preset's ground is a widget of its own, which slides under it (choices.js); a chosen list's is the
+    // chip its words are in.
+    assert.match(css, /\n\.isle-task-chips \.isle-task-list:checked \{ background-color: #ffffff; \}/);
+    const grounded = ['.isle-timer-preset:checked', '.isle-task-chips .isle-task-list:checked .'];
+    assert.deepEqual(bare.filter(selector => !grounded.some(part => selector.includes(part))), []);
 });

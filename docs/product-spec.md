@@ -401,6 +401,10 @@ with the wheel or touchpad and never show a scrollbar.
   waits with them, an agent's ask goes back to its terminal, and what waited shows once the app leaves
   full screen (or in the overview). On X11 (GNOME 49 and older) the hidden island leaves the input
   region there too.
+- *The tasks left* (GNOME; `tasks-count`, off by default), beside the clock only while nothing else has a side: with one list
+  its dot on the left and how many on the right; with two, a dot and a figure each side, mirrored; with more, up to
+  three dots on the left and the total on the right. "99+" past 99, nothing with none left. Both sides hold something or neither
+  does, each as wide as the wider, so the clock stays in the middle.
 - Centre: the clock (24- or 12-hour as Settings → Island → Time format says, by default as GNOME's clock; with 12 hours a smaller, dimmer AM or PM beside it, unless Settings → Island → Show AM/PM is off), exactly centred; with Settings → Island → Show the date, the day before it ("Fri 6", as large, 70% white, 6 px from it), day and time centred together and the island only as much wider as they need, beside the unseen dot and beside an activity too (music, a call, the timer), the island widening for it; not while a song's title stands in for the time; while the screen records,
   how long it has been recording in its place. A call keeps the clock (its length is on the open
   island). With Settings → Island → Clock in the island off (#62), the closed island (and its copies) keeps
@@ -479,7 +483,7 @@ with the wheel or touchpad and never show a scrollbar.
 - One island, the activities on each side of the clock, as wide as they need and no wider. Left: the first activity that applies, in the order
   screen recording → a call → music (a song playing or paused, until its player closes; a browser's
   video or voice note until it is over, at its end or paused a minute; none with the Music page left out) → the timer (a session or break under way); with none, a white dot while
-  notifications are unseen; a call's green phone is followed by its length ("4:12", green, the timer's type)
+  notifications are unseen, else the tasks left (below); a call's green phone is followed by its length ("4:12", green, the timer's type)
   when the right holds something else. Right, a warning or the bot alone, else all that apply, in this order:
   1. a warning (Isle's service stopped; a click offers to restart it);
   2. the bot, 18 px, in the look chosen, blinking and glancing every few seconds (the assistant works
@@ -589,7 +593,7 @@ is quiet, the same in every card: the page's icon over one dim line.
   Calendar page.
 - **Reminders**: as many open ones as fit, up to three, each on up to two lines with its ring (ticking one works in
   place, a second tap within 0.9 s undoes it), "+N more", or "All done"; the count of open ones in orange by the
-  caption.
+  caption. With more than one list, each has its list's dot. Which ones: as on the Reminders page.
 - **Notifications**: the count of unseen on a red pill, the latest two as they fit (app icon, who, up to two lines of
   what), what they
   say hidden while the screen is shared as on the page; "No notifications". Home showing them does not count as
@@ -993,6 +997,34 @@ with an orange dot and strikes the title through at once; it lingers 0.9 s
 up. Closing the island in that moment keeps it done. Empty: "No Reminders",
 or "All Done" once today's are ticked off. Done ones are cleared at
 midnight.
+
+*Tasks from the accounts* (GNOME; `online-tasks`, off until turned on) join them: the task lists of GNOME's Online
+Accounts (Google, Nextcloud, Microsoft and any other that keeps tasks), through Evolution Data Server, which signs in
+and syncs; Isle never sees a password or a token. A page with none turned on offers them once, in a line under the
+reminders ("Not now", "Show tasks"), knowing the lists' names only: no list is opened before the answer. Turned on,
+the lists that can be changed show, but for calendars and lists on this computer that hold no task; Settings → Pages
+→ Reminders has a switch for each. Events stay on the Calendar page, tasks here.
+
+- *Layout* (`tasks-layout`, `auto`): one account is one list, with a filter in the header when it has several; with
+  more (this computer's reminders count as one while there are any) the lists stand on the left, 176 px, each a
+  dot in its colour, its name and how many are left, and the tasks on the right. Cards (a chip a list, a card a task)
+  only when picked. It is chosen as the page opens and holds until it closes, so nothing moves under the pointer.
+- *Which show* (`tasks-show`, `today`): those overdue or due today, and this computer's reminders, which have no day;
+  or all. Soonest due first. A list looked into shows all it has left. The page, Home and the closed island's count
+  follow the same setting.
+- A row ends with its list's dot and when it is due (Yesterday, in red once late, Today or its time, Tomorrow, the weekday within
+  a week, else the date). A colour too dark for black is lightened, and is never the only sign of a list.
+- A task that repeats shows with a faint ring: only its own app completes one, as it makes the next. A list that is
+  read only, offline or signed out keeps its tasks on show, their rings faint.
+- At most 100 are drawn, the soonest, then "+N more"; the figures count them all.
+- Delete takes a second press of × within 6 s, as the task goes from the account too.
+- A new one goes to the list looked into, else to this computer's while it has any, else to the first list that
+  takes it; the field says which. Added among today's it is due today. A title holds 500 characters there.
+- Nothing is queued: a change the server can't take now is undone and says why under the list for 6 s, a new one's
+  words back in the field. One without an answer in 20 s "may still go through", and is not offered again. A list out of
+  reach or signed out is named there, with Retry, and is tried again by itself as its account changes; one whose
+  account was removed can be taken out in Settings. Home says why a tick there was refused, in the "+N more" line.
+- Two lists of one name ("My Tasks" of two Google accounts) show whose each is: "My Tasks · ana".
 
 **Calendar** (title "Calendar"), as a calendar widget. Left: the
 month in red capitals with the year (click: back to today) and ‹ › to move

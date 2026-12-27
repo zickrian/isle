@@ -51,6 +51,7 @@ import {MediaPage} from './pages/media.js';
 import {NotificationsPage} from './pages/notifications.js';
 import {ShelfPage} from './pages/shelf.js';
 import {TasksPage} from './pages/tasks.js';
+import {TaskStore} from './taskStore.js';
 import {TimerPage} from './pages/timer.js';
 import {UsagePage} from './pages/usage.js';
 import {SystemPage} from './pages/system.js';
@@ -498,7 +499,7 @@ export class Controller {
             () => new MediaPage(this._daemon, this._audio, this._settings, size),
             () => new NotificationsPage(this._daemon, this._notifications, size),
             () => new TimerPage(this._daemon, size),
-            () => new TasksPage(this._daemon, size),
+            () => new TasksPage(this._daemon, this._settings, size),
             () => new ShelfPage(this._daemon, this._clipboard, this._settings, size),
             () => new CalendarPage(this._daemon, this._settings, size),
             () => new AppsPage(this._daemon, this._appUsage, size),
@@ -757,6 +758,9 @@ export class Controller {
         for (const key of ['usage-enabled', 'usage-claude', 'usage-codex', 'usage-grok', 'usage-agy', 'usage-opencode',
             'usage-qwen', 'usage-warn', 'usage-critical', 'usage-order', 'usage-layout'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncUsage()));
+        this._taskStore = new TaskStore(this._daemon, this._settings);
+        this._settingsChanged.push(this._settings.connect('changed::online-tasks', () => this._onOnlineTasks()));
+        this._settingsChanged.push(this._settings.connect('changed::task-lists', () => this._syncTaskLists()));
         for (const key of ['event-alerts', 'event-alert-minutes'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncEventAlerts()));
         for (const key of ['hidden-pages', 'world-clocks', 'app-usage', 'devices-page', 'system-enabled', 'open-size'])
@@ -865,6 +869,10 @@ export class Controller {
                 this._syncLyrics();
             else if (name === 'calendar')
                 this._syncEventAlerts();
+            else if (name === 'onlineTasks') {
+                this._syncTaskLists();
+                this._taskStore.suggest();
+            }
             else if (name === 'appUsage')
                 this._syncAppUsage();
             else if (name === 'agents') {
@@ -1541,6 +1549,20 @@ export class Controller {
         const minutes = this._settings.get_boolean('event-alerts') ? this._settings.get_int('event-alert-minutes') : null;
         this._expanded.pageNamed('calendar').alarmLead = minutes;
         this._daemon.attemptQuietly('calendar', 'SetAlertMinutes', minutes ?? -1);
+    }
+
+    /** The online task lists isled follows: those chosen, or none while they are off. */
+    _syncTaskLists() {
+        const lists = this._settings.get_boolean('online-tasks') ? this._settings.get_strv('task-lists') : [];
+        this._daemon.attemptQuietly('onlineTasks', 'SetLists', lists);
+    }
+
+    /** Online tasks were turned on or off. */
+    async _onOnlineTasks() {
+        await this._taskStore.suggest(true);
+        // Isle stopped meanwhile.
+        if (this._settings)
+            this._syncTaskLists();
     }
 
     /** The tabs' order (Settings → Island → Pages): the call's first, then as set, else Isle's own order. */

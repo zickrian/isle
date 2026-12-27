@@ -16,6 +16,7 @@ import {Bot, COLORS, NATURAL, SHAPES, paletteFor} from './src/bot.js';
 import {paintRim} from './src/glow.js';
 import {CARD_PAGES} from './src/homeRules.js';
 import {PROVIDER_ORDER, moveAmong, movePage, pageOrder, storedOrder} from './src/pageOrder.js';
+import {readable} from './src/taskRules.js';
 import {listenForSuperV} from './src/shortcutRecorder.js';
 import * as WorldClocks from './src/worldClocks.js';
 
@@ -24,6 +25,7 @@ const DAEMON_PATH = '/io/github/zickrian/isle/Daemon';
 const POMODORO_INTERFACE = 'io.github.zickrian.isle.Pomodoro1';
 const CLIPBOARD_INTERFACE = 'io.github.zickrian.isle.Clipboard1';
 const AGENTS_INTERFACE = 'io.github.zickrian.isle.Agents1';
+const TASKS_INTERFACE = 'io.github.zickrian.isle.Tasks1';
 const ASSISTANT_INTERFACE = 'io.github.zickrian.isle.Assistant1';
 
 // Runs in a process of its own when Settings opens, never inside GNOME Shell.
@@ -339,6 +341,7 @@ export default class IslePreferences extends ExtensionPreferences {
         page.add(shortcutsGroup(settings));
         this._addMusic(page, settings);
         this._addTimer(page, settings);
+        remindersGroups(settings, window).forEach(group => page.add(group));
         this._addClipboard(page, settings, window);
         page.add(appUsageGroup(settings, window));
         page.add(systemMonitorGroup(settings));
@@ -1742,6 +1745,100 @@ function appUsageGroup(settings, window) {
     return group;
 }
 
+/** The accounts' tasks: one switch for all, one a list, and how they show. */
+function remindersGroups(settings, window) {
+    const main = new Adw.PreferencesGroup({title: 'Reminders'});
+    main.add(switchRow(settings, 'online-tasks', 'Tasks from your accounts',
+        'Google, Nextcloud and others in GNOME’s Online Accounts, beside your reminders'));
+    const lists = new Adw.PreferencesGroup({title: 'Task lists', visible: false});
+    let rows = [];
+    let sources = [];
+    let all = false;
+    let gone = false;
+    const show = () => {
+        rows.forEach(row => lists.remove(row));
+        rows = [];
+        const chosen = settings.get_strv('task-lists');
+        // A calendar says nothing of whether it holds tasks: put away unless chosen, or asked for.
+        const quiet = sources.filter(({id, calendar}) => calendar && !chosen.includes(id));
+        for (const {id, name, account, color} of sources.filter(source => all || !quiet.includes(source))) {
+            const row = new Adw.SwitchRow({title: name, subtitle: account, use_markup: false, active: chosen.includes(id)});
+            const dot = new Gtk.Label({use_markup: true, label: `<span foreground="${readable(color)}">●</span>`,
+                accessible_role: Gtk.AccessibleRole.PRESENTATION});
+            row.add_prefix(dot);
+            row.list = id;
+            row.connect('notify::active', () => {
+                const rest = settings.get_strv('task-lists').filter(each => each !== id);
+                settings.set_strv('task-lists', row.active ? [...rest, id] : rest);
+            });
+            rows.push(row);
+        }
+        // Chosen once, its account removed since: a way to be rid of it.
+        for (const id of chosen.filter(each => !sources.some(source => source.id === each))) {
+            const row = new Adw.ActionRow({title: 'Removed list', subtitle: 'It is no longer in your accounts'});
+            row.list = id;
+            row.add_suffix(removeButton(() => settings.set_strv('task-lists', settings.get_strv('task-lists').filter(each => each !== id)), 'Remove the list'));
+            rows.push(row);
+        }
+        if (quiet.length && !all) {
+            const more = new Adw.ActionRow({title: quiet.length === 1 ? '1 calendar' : `${quiet.length} calendars`,
+                subtitle: 'Their events are on the Calendar page; some hold tasks too'});
+            const button = new Gtk.Button({label: 'Show', valign: Gtk.Align.CENTER});
+            button.connect('clicked', () => {
+                all = true;
+                show();
+            });
+            more.add_suffix(button);
+            rows.push(more);
+        }
+        if (!sources.length)
+            rows.push(new Adw.ActionRow({title: 'No task lists found', subtitle: 'Add an account in GNOME’s Settings, under Online Accounts'}));
+        rows.forEach(row => lists.add(row));
+    };
+    // Asked for once they are on, never before.
+    const sync = () => {
+        lists.visible = settings.get_boolean('online-tasks');
+        if (!lists.visible)
+            return;
+        Gio.DBus.session.call(DAEMON, DAEMON_PATH, TASKS_INTERFACE, 'Sources', null, new GLib.VariantType('(s)'),
+            Gio.DBusCallFlags.NONE, -1, null, (conn, result) => {
+                try {
+                    sources = JSON.parse(conn.call_finish(result).deepUnpack()[0]);
+                } catch (e) {
+                    // Not known, so nothing is said of the lists there are.
+                    console.warn(`Isle: could not ask for the task lists: ${e.message}`);
+                    return;
+                }
+                if (!gone)
+                    show();
+            });
+    };
+    // Isle fills the lists in as the switch is turned on: they show then. A switch here changes them too, and its row
+    // stays, or it would go from under the pointer.
+    const handlers = [
+        settings.connect('changed::online-tasks', sync),
+        settings.connect('changed::task-lists', () => {
+            const chosen = settings.get_strv('task-lists');
+            const shown = rows.filter(row => row.list && (row.active ?? true)).map(row => row.list);
+            if (chosen.length !== shown.length || chosen.some(id => !shown.includes(id)))
+                show();
+        }),
+    ];
+    window.connect('close-request', () => {
+        gone = true;
+        handlers.splice(0).forEach(id => settings.disconnect(id));
+        return false;
+    });
+    sync();
+    const look = new Adw.PreferencesGroup();
+    look.add(choiceRow(settings, 'tasks-layout', 'Layout', 'Automatic: one list, or lists beside the tasks with several accounts',
+        [['auto', 'Automatic'], ['list', 'One list'], ['split', 'Lists and tasks'], ['cards', 'Cards']]));
+    look.add(choiceRow(settings, 'tasks-show', 'Tasks to show', 'Today includes what is overdue, and reminders without a day',
+        [['today', 'Today'], ['all', 'All']]));
+    look.add(switchRow(settings, 'tasks-count', 'Count when closed', 'How many are left, beside the closed island’s clock'));
+    return [main, lists, look];
+}
+
 /** GNOME's World Clocks: the cities, each with its time and a remove button, and a search to add one. */
 function worldClocksGroup(settings, window) {
     const shell = WorldClocks.shellSettings();
@@ -2244,10 +2341,10 @@ function spinRow(settings, key, title, subtitle, min, max) {
 }
 
 /** A small × beside a shortcut that takes it off; `onClick` does. */
-function removeButton(onClick) {
+function removeButton(onClick, words = 'Remove the shortcut') {
     const button = new Gtk.Button({icon_name: 'window-close-symbolic', valign: Gtk.Align.CENTER,
-        css_classes: ['flat', 'circular'], tooltip_text: 'Remove the shortcut'});
-    button.update_property([Gtk.AccessibleProperty.LABEL], ['Remove the shortcut']);
+        css_classes: ['flat', 'circular'], tooltip_text: words});
+    button.update_property([Gtk.AccessibleProperty.LABEL], [words]);
     button.connect('clicked', onClick);
     return button;
 }

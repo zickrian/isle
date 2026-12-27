@@ -6,6 +6,7 @@ pub mod app_usage;
 pub mod battery;
 pub mod calendar;
 pub mod clipboard;
+pub mod ical;
 pub mod lrc;
 pub mod pomodoro;
 pub mod release;
@@ -13,9 +14,11 @@ pub mod reminders;
 pub mod shelf;
 pub mod speech;
 pub mod system;
+pub mod tasks;
 pub mod todo;
 pub mod track;
 pub mod voice;
+pub mod vtodo;
 
 pub const SHARE_PAGE_HTML: &str = include_str!("share_page.html");
 

@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 zickrian
+
+// What the Reminders page, Home's card and the closed island show of this computer's reminders and the online lists.
+
+/** This computer's own reminders, as a list among the online ones. */
+export const LOCAL = 'local';
+export const LAYOUTS = ['list', 'split', 'cards'];
+/** The most the closed island counts to, and the most lists it shows a dot for. */
+const MOST = 99;
+const DOTS = 3;
+/** The page draws at most this many tasks once online ones are among them: a list of a thousand, which anyone it is
+ * shared with can make, would hold the whole desktop up for a second. */
+const MOST_DRAWN = 100;
+/** A list without a colour of its own. */
+const GREY = '#c8c8cc';
+/** How light (0 to 255) a colour is at least, to be seen as a small dot on black. */
+const LIGHT = 115;
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** `color` as "#rrggbb" light enough for black; grey for what is no colour. A server's text: only what is made here
+ * goes into a style. */
+export function readable(color) {
+    const hex = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(color ?? '')?.[1];
+    if (!hex)
+        return GREY;
+    const rgb = [0, 2, 4].map(at => parseInt(hex.slice(at, at + 2), 16));
+    const light = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    // Toward white by just what it lacks.
+    const share = light < LIGHT ? (LIGHT - light) / (255 - light) : 0;
+    return `#${rgb.map(part => Math.ceil(part + (255 - part) * share).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Every list with its open tasks: `lists` as isled has them, then this computer's `reminders` when there are any, or
+ * nothing else. Each task knows its list (`group`) and has a `key` no other has. */
+export function groupsOf(reminders, lists) {
+    const named = lists.map(({name}) => name);
+    const groups = lists.map(({tasks, color, name, account, ...list}) => {
+        // Google calls everyone's first list the same: two accounts' are told apart by whose they are.
+        const shared = named.filter(each => each === name).length > 1 && account;
+        // Without a name its account is gone from the desktop: Settings can turn it off.
+        const shown = !name ? 'Removed list' : shared ? `${name} · ${account.split('@')[0]}` : name;
+        return {...list, name: shown, account, color: readable(color), gone: !name && list.state === 'unavailable', tasks};
+    });
+    const open = reminders.filter(({done}) => !done).sort((a, b) => a.id - b.id);
+    if (open.length || !groups.length) {
+        groups.push({
+            id: LOCAL, name: 'On this computer', account: '', color: GREY, state: 'ready',
+            can: {add: true, complete: true, rename: true, remove: true},
+            tasks: open.map(({id, title}) => ({id, title, due: null, recurring: false})),
+        });
+    }
+    return groups.map(group => {
+        const whole = {...group};
+        whole.tasks = group.tasks.map(task => ({...task, key: `${group.id}\n${task.id}`, group: whole}));
+        return whole;
+    });
+}
+
+/** Whether `task` is one for `today` ("YYYY-MM-DD"): due by then, or this computer's, which have no day. */
+function isForToday(task, today) {
+    return task.due ? task.due.day <= today : task.group.id === LOCAL;
+}
+
+/** Soonest due first, those without a day last; alike ones as their lists have them. */
+function byDue(a, b) {
+    const when = ({due}) => (due ? `${due.day} ${due.time ?? ''}` : '~');
+    const [first, second] = [when(a), when(b)];
+    return first < second ? -1 : first > second ? 1 : 0;
+}
+
+/** The tasks to show: all the `picked` list has left, or of every list what `show` says ("today" or "all"). */
+export function shownTasks(groups, {show, today, picked = null}) {
+    const group = groups.find(({id}) => id === picked);
+    if (group)
+        return [...group.tasks];
+    return groups.flatMap(({tasks}) => tasks).filter(task => show === 'all' || isForToday(task, today)).sort(byDue);
+}
+
+/** Those of `tasks` to draw, and how many are `left` out. */
+export function drawn(tasks) {
+    const most = tasks.some(({group}) => group.id !== LOCAL) ? MOST_DRAWN : tasks.length;
+    return {tasks: tasks.slice(0, most), left: Math.max(0, tasks.length - most)};
+}
+
+/** The lists with something to show, each with how much. */
+export function withPending(groups, {show, today}) {
+    return groups.map(group => ({group, count: shownTasks([group], {show, today}).length})).filter(({count}) => count);
+}
+
+/** How the page is laid out: as chosen in Settings, else one list for one account, or lists beside the tasks. */
+export function layoutOf(chosen, groups) {
+    if (groups.every(({id}) => id === LOCAL))
+        return 'list';
+    if (LAYOUTS.includes(chosen))
+        return chosen;
+    return new Set(groups.map(({id, account}) => (id === LOCAL ? LOCAL : `at ${account}`))).size > 1 ? 'split' : 'list';
+}
+
+/** Whether `group`'s tasks can be changed now, as far as `can` (add, complete, rename, remove) goes. */
+export function allows(group, can) {
+    return group.state === 'ready' && group.can[can];
+}
+
+/** Whether Isle may do `can` to `task` now; a repeating one only its own app completes, as it makes the next. */
+export function mayChange(task, can) {
+    return allows(task.group, can) && !task.recurring;
+}
+
+/** The list a new reminder goes to: the `picked` one, else this computer's, else the first that takes one; null when
+ * none does. */
+export function target(groups, picked) {
+    const group = groups.find(({id}) => id === picked);
+    if (group)
+        return allows(group, 'add') ? group : null;
+    return groups.find(({id}) => id === LOCAL) ?? groups.find(each => allows(each, 'add')) ?? null;
+}
+
+/** Days from `today` to `day`. Counted at noon in UTC, which no change of clocks moves. */
+function daysTo(day, today) {
+    return Math.round((Date.parse(`${day}T12:00Z`) - Date.parse(`${today}T12:00Z`)) / 86400000);
+}
+
+/** When a task is due, in a word or two, and whether that day has passed; `clock` writes a time ("16:30") as the
+ * user's clock does. */
+export function dueLabel(due, today, clock = time => time) {
+    if (!due)
+        return {text: '', late: false};
+    const away = daysTo(due.day, today);
+    const [year, month, day] = due.day.split('-').map(Number);
+    let text = `${day} ${MONTHS[month - 1]}`;
+    if (away === 0)
+        text = due.time ? clock(due.time) : 'Today';
+    else if (Math.abs(away) === 1)
+        text = away > 0 ? 'Tomorrow' : 'Yesterday';
+    else if (away > 1 && away < 7)
+        text = DAYS[new Date(`${due.day}T12:00Z`).getUTCDay()];
+    else if (Math.abs(away) > 300)
+        text += ` ${year}`;
+    return {text, late: away < 0};
+}
+
+/** What the closed island shows beside the clock: dots and a figure each side, or null with nothing left to do. Both
+ * sides always hold something, so the time stays in the middle of what is seen. */
+export function closedCount(groups, {show, today}) {
+    const pending = withPending(groups, {show, today});
+    const figure = count => (count > MOST ? `${MOST}+` : String(count));
+    const total = figure(pending.reduce((sum, {count}) => sum + count, 0));
+    if (!pending.length)
+        return null;
+    if (pending.length === 2) {
+        const [left, right] = pending.map(({group, count}) => ({dots: [group.color], text: figure(count)}));
+        return {left, right};
+    }
+    return {
+        left: {dots: pending.slice(0, DOTS).map(({group}) => group.color), text: ''},
+        right: {dots: [], text: total},
+    };
+}
