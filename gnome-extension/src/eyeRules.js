@@ -22,6 +22,11 @@ export const PAUSES = [[15, '15 min'], [30, '30 min'], [60, '1 h'], [120, '2 h']
 const PAUSE_STOPS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720, 1440];
 const MORNING_HOUR = 5;
 
+/** The `minutes` without a key or pointer after which nobody is there, in ms; 0 is never, short of a locked screen. */
+export function awayMs(minutes) {
+    return minutes > 0 ? minutes * 60000 : Infinity;
+}
+
 /** What to do during a break; `form` is how the eye is drawn. */
 const FAR = {form: 'far', title: 'Look far away', subtitle: '20 feet (6 m) or more'};
 const WALK = {form: 'far', title: 'Step away for a while', subtitle: 'Stand up, stretch, look into the distance'};

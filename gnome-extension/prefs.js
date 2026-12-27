@@ -1733,7 +1733,7 @@ function systemMonitorGroup(settings) {
 function eyeBreaksGroup(settings, window) {
     const group = new Adw.PreferencesGroup({
         title: 'Eye Breaks',
-        description: 'Calls, screen sharing, full-screen apps and Do Not Disturb hold a break until they end. Three minutes away count as one. A reminder, not medical advice.',
+        description: 'Calls, screen sharing, full-screen apps and Do Not Disturb hold a break until they end. A reminder, not medical advice.',
     });
     const long = expander(settings, 'eye-break-long', 'Longer break', 'After a while at the screen, time to stand up', [
         spinRow(settings, 'eye-break-long-every', 'After', 'Minutes at the screen', 30, 180),
@@ -1744,6 +1744,7 @@ function eyeBreaksGroup(settings, window) {
         choiceRow(settings, 'eye-break-quiet-from', 'From', '', times),
         choiceRow(settings, 'eye-break-quiet-to', 'To', '', times),
     ]);
+    const away = [1, 2, 3, 5, 10, 15, 30].map(minutes => [minutes, `${minutes} min`]);
     const clear = new Adw.ActionRow({title: 'Clear figures', subtitle: 'The Eyes page’s last 30 days, kept on this computer'});
     const clearButton = new Gtk.Button({label: 'Clear…', valign: Gtk.Align.CENTER});
     clearButton.connect('clicked', () => confirm(window, {
@@ -1762,6 +1763,9 @@ function eyeBreaksGroup(settings, window) {
         switchRow(settings, 'eye-break-dim', 'Dim the screen', 'A dark veil over every display; clicks and keys go through'),
         switchRow(settings, 'eye-break-guide', 'Guide me', 'Look far away first, then blink fully'),
         switchRow(settings, 'eye-break-wait', 'Wait until I let go', 'Of the keyboard and mouse, however long that takes'),
+        choiceRow(settings, 'eye-break-away', 'Count me as away after',
+            'Without a key or the mouse; the time to the next break then starts over. Longer suits reading and videos',
+            [...away, [0, 'Only when locked']]),
         switchRow(settings, 'eye-break-in-focus', 'During focus sessions too', 'Off, a break waits for the session to end'),
         switchRow(settings, 'eye-break-sound', 'Sound when it ends', 'With Sounds on under Alerts'),
     ];

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
+import {awayMs} from '../../gnome-extension/src/eyeRules.js';
 import {IdleWatch} from '../../gnome-extension/src/idleWatch.js';
 
 /** A clock and a user: `run(ms)` lets time go by, `touch()` is a key. */
@@ -92,4 +93,28 @@ test('stopped as it tells, it stays stopped', () => {
     watch.start();
     at.run(3000);
     assert.equal(at.waiting, false);
+});
+
+test('given another time, it goes by that; with none, it never tells', () => {
+    const at = desk();
+    let told = 0;
+    const watch = new IdleWatch(at.source, 60000, () => told++);
+    watch.start();
+    watch.stop();
+    watch.ms = 600000;
+    watch.start();
+    at.run(599999);
+    assert.equal(told, 0);
+    at.run(1);
+    assert.equal(told, 1);
+    watch.ms = awayMs(0);
+    watch.start();
+    assert.equal(at.waiting, false);
+    assert.equal(told, 1);
+});
+
+test('minutes without input that count as away; 0 is only a locked screen', () => {
+    assert.equal(awayMs(1), 60000);
+    assert.equal(awayMs(10), 600000);
+    assert.equal(awayMs(0), Infinity);
 });

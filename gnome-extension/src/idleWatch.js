@@ -5,17 +5,18 @@
  * watches stand still while any app keeps the screen on (a video in the background, an AI at work), whoever is there:
  * this one asks for the idle time itself, no more often than it can have run out.
  *
+ * `ms` may change while it is stopped; at `Infinity` it never calls.
  * `source`: `idleTime()` in ms, `after(ms, then)` returning a timer, and `cancel(timer)`. */
 export class IdleWatch {
     constructor(source, ms, onIdle) {
         this._source = source;
-        this._ms = ms;
+        this.ms = ms;
         this._onIdle = onIdle;
         this._timer = null;
     }
 
     start() {
-        if (this._timer === null)
+        if (this._timer === null && this.ms < Infinity)
             this._check();
     }
 
@@ -27,7 +28,7 @@ export class IdleWatch {
 
     _check() {
         this._timer = null;
-        const left = this._ms - this._source.idleTime();
+        const left = this.ms - this._source.idleTime();
         if (left > 0)
             this._timer = this._source.after(left, () => this._check());
         else

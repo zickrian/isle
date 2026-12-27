@@ -8,12 +8,10 @@ import St from 'gi://St';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {holdReason} from './eyeRules.js';
+import {awayMs, holdReason} from './eyeRules.js';
 import {focusSession} from './focusRules.js';
 import {IdleWatch} from './idleWatch.js';
 
-/** No key or pointer for this long: nobody is there, and the time to the next break starts over. */
-const AWAY_MS = 60 * 1000;
 /** Hands off the keyboard and pointer for this long start a break that is due. */
 const PAUSE_MS = 3000;
 const VEIL_OPACITY = 150;
@@ -44,7 +42,7 @@ export class EyeBreaks extends Signals.EventEmitter {
             }),
             cancel: timer => GLib.source_remove(timer),
         };
-        this._awayWatch = new IdleWatch(idle, AWAY_MS, () => this._onAway());
+        this._awayWatch = new IdleWatch(idle, this._awayMs, () => this._onAway());
         this._pauseWatch = new IdleWatch(idle, PAUSE_MS, () => this._daemon.call('eyeBreak', 'InputPaused'));
         /** Mutter's watch for the user's return, while away. */
         this._activeWatch = 0;
@@ -63,6 +61,7 @@ export class EyeBreaks extends Signals.EventEmitter {
             [call, call.connect('changed', () => this._sync())],
             [notifications, notifications.connect('dnd-changed', () => this._sync())],
             ...CONFIG_KEYS.map(key => [settings, settings.connect(`changed::${key}`, () => this._sendConfig())]),
+            [settings, settings.connect('changed::eye-break-away', () => this._sendAway())],
             ...['eye-break-in-focus', 'focus-dnd-owned', 'eye-break-dim'].map(key =>
                 [settings, settings.connect(`changed::${key}`, () => this._sync())]),
             [Main.layoutManager, Main.layoutManager.connect('monitors-changed', () => this._dropVeils())],
@@ -89,10 +88,16 @@ export class EyeBreaks extends Signals.EventEmitter {
         this._sync();
     }
 
+    /** No key or pointer for this long: nobody is there, and the time to the next break starts over. */
+    get _awayMs() {
+        return awayMs(this._settings.get_int('eye-break-away'));
+    }
+
     /** Whether somebody is there now; off, nothing tells of a return. */
     _sendAway() {
         this._awayWatch.stop();
-        if (!this._watching || this._monitor.get_idletime() < AWAY_MS)
+        this._awayWatch.ms = this._awayMs;
+        if (!this._watching || this._monitor.get_idletime() < this._awayWatch.ms)
             this._daemon.call('eyeBreak', 'SetAway', -1);
         if (this._watching)
             this._awayWatch.start();

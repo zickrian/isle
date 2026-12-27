@@ -613,6 +613,12 @@
       <summary>Wait until the keyboard and pointer are let go of before an eye break</summary>
       <description>However long that takes.</description>
     </key>
+    <key name="eye-break-away" type="i">
+      <range min="0" max="60"/>
+      <default>1</default>
+      <summary>Minutes without a key or pointer that count as an eye break</summary>
+      <description>The time to the next break then starts over. More of them suit reading and videos; 0 counts only a locked screen.</description>
+    </key>
     <key name="eye-break-in-focus" type="b">
       <default>true</default>
       <summary>Eye breaks during focus sessions too</summary>

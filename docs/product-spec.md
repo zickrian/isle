@@ -861,6 +861,9 @@ in 350.
 Isle's rhythm every third; time away or resting is not counted. Skipped, the next one is long again, and Rest now takes it early
 where the page says the next is longer. Leaving the desk doesn't end it.
 
+*Away*: a minute without a key or pointer move counts as a break, and the time to the next starts over (Settings: Count me
+as away after, 1–30 min, or Only when locked). A longer one suits reading and videos, where the hands rest and the eyes do not.
+
 *Held back*: a call, a shared or recorded screen, a full-screen window, Do Not Disturb (not the one a focus session
 turned on), the open island and another alert on it hold a break until they end; one that begins during a break puts it
 off the same way, but for the last two: the break runs on, an alert shows over it, and what is left of it shows after.
