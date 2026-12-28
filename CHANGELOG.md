@@ -6,6 +6,12 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The pointer on a notification's alert keeps it there** (GNOME), with its ×, as it already did for one with a button,
+  instead of opening the Notifications page. A click still opens the notification, and resting on the closed island
+  still opens the island.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a
