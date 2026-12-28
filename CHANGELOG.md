@@ -6,6 +6,12 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Read a long notification as it comes** (GNOME): an alert whose text is cut at two lines grows to show all of it while
+  the pointer rests on it. Its chevron keeps it open, the pointer away, until you close it, fold it, click it or click
+  anywhere else; that click still reaches the window under it. A text that fits is as it was.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a

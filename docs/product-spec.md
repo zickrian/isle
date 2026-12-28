@@ -44,7 +44,7 @@ while Isle runs (Text Size, a display, its scale), the island is built anew at t
 |---|---|---|---|---|
 | Compact | as wide as it shows: 116 at least with the clock alone (88 a pill), 158 with a sign each side (162 a pill) × B | 10 | 7 | Clock, centred; the first activity left (a call with its length); the next two activities' signs, or what goes with the first, right, privacy dots after it |
 | Compact, hanging | as wide as it shows: 124 at least with the clock alone (92 a pill), 176 with a sign each side × (P + 30; Settings 24–40) | 16 | 10 | As above |
-| Peek (alert) | fits its content, up to 400 wide (a notification's never under 290) × (P + 50); 50 high off a black bar; 9 px round the badge above, below and on its left; words, the value or a button end 14 px from the right edge, clear of the corner's curve | 18, however tall it grows (a command to confirm, a long answer), its glow on the same outline; a pill's 28 | 13 | Badge · title/subtitle (a notification's words on up to two lines) · value, level bar or button, centred |
+| Peek (alert) | fits its content, up to 400 wide (a notification's never under 290) × (P + 50); 50 high off a black bar; 9 px round the badge above, below and on its left; words, the value or a button end 14 px from the right edge, clear of the corner's curve | 18, however tall it grows (a command to confirm, a long answer), its glow on the same outline; a pill's 28 | 13 | Badge · title/subtitle (a notification's words on up to two lines; unfolded, all of them, see Alerts) · value, level bar or button, centred |
 | Peek with buttons | fits its words up to 440, its buttons whole up to 560; buttons that don't fit go on to a line below; 16 px round one lit along its edges | 28 | 13 | Badge · title/subtitle · code · small buttons under the words, from the left |
 | Expanded | at least 600 × (P + 170) on every page; wider when its tabs and status need room (about 650 with the usual tabs; with Icon-only tabs, `icon-only-tabs`, no tab shows its name and the open tab keeps its pill around its icon alone, so the header is about 100 px shorter); in the top bar it keeps 8 px clear of the bar's own items on either side (the wider side counting for both, read at the items' own width), and Home's cards wrap sooner to stay clear, where it still fits there at its least width; where it doesn't (another extension filling a side of the bar), it opens over the bar's items at its usual width (#130); 720 for lyrics; on Home as wide as its widest row of cards (20 + cards + 8 px gaps + 20): up to three cards one row, from four two rows balanced by width (Music counts as two, never alone in a row), the top one the larger half, up to the display less 16 px each side beyond the shoulders. Never past the display on any page: a header too wide for it drops the open tab's name. With Settings → Island → Size on Large, 720 wide (840 for lyrics) × (P + 230): every page 210 tall, each laid out for the room (the cover and the timer's ring 146 px, the month's days 24 px (22 with six weeks), more rows of notifications and reminders, the call's window copy larger), the type 12% larger (see Size, below) and the clipboard's cards as tall as the page leaves them (170 × 166) | 32 | 22 | Header row (tabs) · page, 20 px in from the sides and the bottom |
 
@@ -293,7 +293,9 @@ place, dimmed, so the layout never jumps.
 | Click | Open now (an alert opens on its page) | Normal button clicks |
 | Middle-click | Play / pause | Play / pause |
 | Right-click | On an alert: put it away; else bring the call, or the music player, to the front | Bring the music player to the front |
-| Pointer on an alert | Holds it; it goes 1.5 s after the pointer leaves (one asking, a reminder or an event keeps its own time). One the pointer doesn't open (with a button) and an answer show a × on their icon to put them away | – |
+| Pointer on an alert | Holds it; it goes 1.5 s after the pointer leaves (one asking, a reminder or an event keeps its own time). One the pointer doesn't open (with a button, or with more to read) and an answer show a × on their icon to put them away | – |
+| Pointer rests on a notification's alert whose words are cut | It unfolds: all its words show; it folds as the pointer leaves, then goes as above | – |
+| Click the chevron on it | Keeps it open, all its words shown, until its ×, the chevron again, a click on it or a click anywhere else | – |
 | Two-finger swipe up / down on an alert | Put it away / open it | – |
 | Hold an alert that can be put away and slide it left or right | It follows the pointer, fading; let go 40% of its width or more and it slides out over 180 ms and is put away, short of that it springs back. One that asks (Allow, Deny) is not dragged; the pointer resting on one held aside does not open the island | – |
 | Super+V (GNOME's calendar shortcut) | Open the Calendar page, held open (Settings → Pages → Shortcuts may give it to the clipboard history instead, search ready, pressed on the Shelf's row; with the page it opens left out of the island, it opens the other one) | Close; on another page, turn to this one |
@@ -1168,6 +1170,18 @@ Reminders and critical notifications are *sticky*: their time only runs while
 someone is at the computer; any notification waits for them so too, as GNOME's
 banner does. Right-clicking an alert puts it away without opening it.
 
+A notification whose words don't fit on their two lines has a chevron beside them (16 px in a 28 px button, level with its
+icon). The pointer resting on it as long as opens the island (`hover-delay`, with Open on click too) unfolds it: the alert
+grows down through the usual morph to show all that is kept of its words (500 characters), its icon and chevron staying
+where they are and its buttons under the words. One that comes under a still pointer is timed, and unfolds once the pointer
+moves on it. It never unfolds from under a press. The pointer leaving folds it, then it goes 1.5 s later as any other. A
+click on the chevron neither opens the notification nor the island: it keeps the alert open, the chevron turned up, with no
+time of its own, the alerts behind it waiting. The chevron again folds it, back on its usual time; its × and a click on it
+do as always; a press anywhere else, a window's included, folds it, then it goes. That press reaches what it was meant for,
+and the island takes no key meanwhile. Updated by its app it stays open with its new words; with words that fit, or hidden
+as the screen is shared, it is an alert as any other. Behind the volume or a critical notification it comes back open.
+Words that fit have no chevron, and nothing else unfolds.
+
 | Alert | Badge | Title / subtitle | Right | Time |
 |---|---|---|---|---|
 | Charging | green bolt | Charging / Charger connected | 76% | 2.6 s |
@@ -1390,7 +1404,7 @@ match GNOME's: low-urgency and already-seen notifications never pop up, and
 apps whose banners are turned off in Settings stay quiet. Do Not Disturb is
 GNOME's own setting, so it stays in sync with Quick Settings; while it is on,
 only critical notifications pop up, and a line under the heading says so. Clicking a notification alert opens it;
-hovering opens the Notifications page.
+hovering opens the Notifications page, or unfolds one whose words are cut (see Alerts).
 
 ## 7. Data and reliability
 
@@ -1420,6 +1434,7 @@ hovering opens the Notifications page.
   while it runs; the System card shows the System page's own samples (every 2 s, sampled only while Home or that page
   shows); Apps' totals are asked once as Home shows, as the Apps page asks. Nothing else moves: open and idle, no
   frame is drawn.
+- Presses elsewhere are watched only while a notification's alert is kept open, by events alone.
 - The open island ticks only the visible page (scrubber 4×/s, timer 1×/s; the scrubber's wave, when on, with
   each of cava's frames, only while a song plays there); the closed island's timer
   ring moves every 5 s, only while on screen, and nothing there ticks each second, except the clock and a timer's time left while it shows

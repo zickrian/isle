@@ -15,6 +15,7 @@ import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {namesProject} from './actionRules.js';
 import * as Alerts from './alerts.js';
 import {AlertSwipe} from './alertSwipe.js';
+import {unfold} from './alertUnfoldRules.js';
 import {AppUsage} from './appUsage.js';
 import {paletteFor} from './bot.js';
 import {ClipboardHistory} from './clipboard.js';
@@ -27,7 +28,7 @@ import {BarItems} from './barItems.js';
 import {EdgeReveal, hidePanel} from './standalone.js';
 import {QuickSettingsLink} from './quickSettings.js';
 import {MirrorIsland} from './mirror.js';
-import {paced} from './motion.js';
+import {MOTION_MS, paced} from './motion.js';
 import {AudioOutputs} from './audio.js';
 import {CallMonitor} from './call.js';
 import {FocusMode} from './focusMode.js';
@@ -36,6 +37,7 @@ import {refreshClocks} from './wallClock.js';
 import {NotificationCenter, holdBanners} from './notifications.js';
 import {PrivacyMonitor} from './privacy.js';
 import {PeekView} from './peek.js';
+import {watchPresses} from './pressWatch.js';
 import {pageOrder} from './pageOrder.js';
 import * as Playback from './playback.js';
 import {OtherBars} from './otherBars.js';
@@ -244,6 +246,7 @@ export class Controller {
         this._warmHeld = null;
         this._expandWanted = false;
         this._alert = null;
+        this._unwatchPresses = null;
         this._queue = [];
         this._keyboardGrab = null;
         /** Esc taken from the compositor while the island is open (see `_syncEscape`). */
@@ -900,8 +903,10 @@ export class Controller {
         this._voice.connect('orb-clicked', () => this._onVoiceKey());
         // The × on an answer or an alert puts it away, as a click on the answer or a right click on the alert does.
         this._voice.connect('close-requested', () => this.collapse());
-        for (const peek of this._peeks)
+        for (const peek of this._peeks) {
             peek.connect('close-requested', () => this._alert && !this._expandWanted && this._dismissAlert(true));
+            peek.connect('unfold-requested', () => this._onChevron());
+        }
         this._voice.connect('type-requested', () => this._startTyping(''));
         this._voice.connect('typed', (_view, text) => this._ask(text));
         this._voice.connect('typed-with-images', (_view, text, images) => this._ask(text, images));
@@ -1080,6 +1085,7 @@ export class Controller {
                     this._syncAutoHide();
                 },
                 onClose: () => this._alert && !this._expandWanted && this._dismissAlert(true),
+                onUnfold: () => this._onChevron(),
                 fullscreenOn: shownOn => this._fullscreenOn(shownOn),
             });
             mirror.island.connect('auto-hide-settled', () => this._syncScanout());
@@ -1939,6 +1945,7 @@ export class Controller {
         this._voice.setActive(presentation === 'voice');
         // A new alert under the pointer: its × shows (or not) at once.
         this._syncClose();
+        this._syncPressWatch();
         this._syncTint();
         this._renderMirrors();
         if (presentation === 'compact' && this._pointedByTap && !this._island.hovered)
@@ -2293,7 +2300,10 @@ export class Controller {
         }
         // An alert waits while the pointer is on it, as a notification should; not the volume's.
         if (this._alert && !this._alert.transient && this._presentation === 'peek') {
-            if (this._island.hovered)
+            // Unfolded under the pointer, it folds first; kept open, it stays.
+            if (!this._island.hovered)
+                this._unfoldAlert('leave');
+            if (this._island.hovered || this._alert.unfolded)
                 this._cancel('alert');
             // One that waits for an answer (Allow) or a reminder (Join) keeps its own time; a notification goes
             // soon, its button with it, as one without does.
@@ -2305,7 +2315,8 @@ export class Controller {
         }
         if (this._island.hovered) {
             this._cancel('collapse');
-            if (!this._expandWanted && this._settings.get_string('open-on') === 'hover' && !this._alertHoldsHover)
+            if (!this._expandWanted && (this._alertUnfolds ||
+                (this._settings.get_string('open-on') === 'hover' && !this._alertHoldsHover)))
                 this._expandOnRest();
         } else {
             this._cancel('expand');
@@ -2333,12 +2344,17 @@ export class Controller {
         this._peek.showClose(on && this._presentation === 'peek' && !opens);
     }
 
-    /** An alert with buttons (Join, Allow…), or one that opens no page (the assistant's answer), is on show: the
-     * pointer goes there to press or read it, not to open the island. */
+    /** An alert with buttons (Join, Allow…), one with more to read, or one that opens no page (the assistant's answer),
+     * is on show: the pointer goes there to press or read it, not to open the island. */
     get _alertHoldsHover() {
         const alert = this._alert;
         return this._presentation === 'peek' &&
-            Boolean(alert?.action || alert?.actions?.length || (alert?.onActivate && !this._alertPage));
+            Boolean(alert?.action || alert?.actions?.length || (alert?.onActivate && !this._alertPage) || this._alertUnfolds);
+    }
+
+    /** The alert on show is a notification whose words are cut: the pointer resting on it unfolds it. */
+    get _alertUnfolds() {
+        return this._presentation === 'peek' && this._peek.cut;
     }
 
     /** The page the alert shown opens, unless that page is left out in Settings. */
@@ -2347,17 +2363,23 @@ export class Controller {
         return page && !this._expanded.pageNamed(page)?.hidden ? page : null;
     }
 
-    // Opens once the pointer rests on the island, so passing over it along the top bar opens nothing.
+    // Opens, or unfolds its alert, once the pointer rests on the island, so passing over it along the top bar opens
+    // nothing.
     _expandOnRest() {
         const [x, y] = global.get_pointer();
         this._later('expand', this._settings.get_int('hover-delay'), () => {
             // Nor an alert held aside (see `AlertSwipe`): the pointer resting there is still dragging it.
-            if (this._alertHoldsHover || this._alertSwipe.busy)
+            const unfolds = this._alertUnfolds;
+            if ((this._alertHoldsHover && !unfolds) || this._alertSwipe.busy)
                 return;
-            const [nowX, nowY] = global.get_pointer();
+            const [nowX, nowY, buttons] = global.get_pointer();
             // The assistant still at work: its progress, rather than the pages (as a click does).
-            const rested = Math.hypot(nowX - x, nowY - y) <= px(REST_DISTANCE_PX);
-            if (rested && this._voiceWorking)
+            // An alert's buttons go down as it unfolds: never from under a press.
+            const rested = Math.hypot(nowX - x, nowY - y) <= px(REST_DISTANCE_PX) &&
+                !(unfolds && buttons & Clutter.ModifierType.BUTTON1_MASK);
+            if (rested && unfolds)
+                this._unfoldAlert('rest');
+            else if (rested && this._voiceWorking)
                 this._reopenVoice({byHover: true});
             else if (rested)
                 this.expand();
@@ -2833,6 +2855,8 @@ export class Controller {
     _post(alert) {
         if (!alert)
             return;
+        // A newer version of one kept open, on show or behind another, stays open.
+        alert.unfolded ??= [this._alert, ...this._queue].find(older => older?.key === alert.key)?.unfolded;
         // Hidden by a fullscreen window: shown once it is gone, but a volume or Caps Lock change is stale by then.
         if (!this._alertsAllowed) {
             if (!alert.transient)
@@ -2910,6 +2934,8 @@ export class Controller {
             this._peek = this._peeks[1 - this._peeks.indexOf(this._peek)];
         this._shownAlertKey = alert.key;
         this._alert = alert;
+        if (!inPlace)
+            alert.unfolded = unfold(alert.unfolded, 'again');
         try {
             if (!alert.shown) {
                 alert.shown = true;
@@ -2920,6 +2946,9 @@ export class Controller {
             // Shown on every display: the copies show it too.
             for (const mirror of this._mirrors)
                 mirror.setAlert(alert, this._alertDone(alert), {inPlace, turn});
+            // Updated, or private now, with nothing more to read: an alert as any other.
+            if (alert.unfolded && !this._peek.cut)
+                alert.unfolded = null;
         } catch (e) {
             // One that can't be shown must not hold up those behind it, never timed out.
             console.warn(`Isle: could not show an alert: ${e.message}`);
@@ -2936,6 +2965,67 @@ export class Controller {
             if (this._presentation === 'peek')
                 this._render();
         });
+        if (!inPlace)
+            this._awaitPointer();
+    }
+
+    /** A notification with more to read that came, or folded, under a still pointer is timed, and unfolds once the
+     * pointer moves on it (see `_onHoverChanged`). */
+    _awaitPointer() {
+        if (!this._alertUnfolds || !this._island.hovered)
+            return;
+        this._onHoverChanged();
+        this._timeAlert();
+    }
+
+    /** Shows all the words of the alert on show, or cuts them again, as `event` has it (see `unfold`). */
+    _unfoldAlert(event) {
+        const alert = this._alert;
+        const unfolded = unfold(alert.unfolded, event);
+        if (unfolded === (alert.unfolded ?? null))
+            return;
+        alert.unfolded = unfolded;
+        this._showAlert(alert, {inPlace: true});
+    }
+
+    /** The chevron: keeps the alert open, all its words shown, or folds it. */
+    _onChevron() {
+        if (!this._alertUnfolds)
+            return;
+        this._cancel('expand');
+        this._unfoldAlert('chevron');
+        if (!this._alert?.unfolded)
+            this._awaitPointer();
+    }
+
+    /** Presses are watched only while an alert is kept open, on show or behind a passing one (the volume). */
+    _syncPressWatch() {
+        const kept = [this._alert, ...this._queue].some(alert => alert?.unfolded === 'kept');
+        if (kept === Boolean(this._unwatchPresses))
+            return;
+        if (!kept) {
+            this._unwatchPresses();
+            this._unwatchPresses = null;
+            return;
+        }
+        this._unwatchPresses = watchPresses(target => {
+            const islands = [this._island, ...this._mirrors.map(mirror => mirror.island)];
+            // Once the press has gone on its way.
+            if (!target || !islands.some(island => island.contains(target)))
+                this._later('press-elsewhere', 0, () => this._onPressElsewhere());
+        });
+    }
+
+    /** Pressed elsewhere, an alert kept open folds, then goes. */
+    _onPressElsewhere() {
+        for (const alert of this._queue)
+            alert.unfolded = null;
+        if (this._presentation === 'peek' && this._alert?.unfolded === 'kept') {
+            this._unfoldAlert('elsewhere');
+            this._later('alert', paced(MOTION_MS), () => this._dismissAlert(true));
+        } else {
+            this._syncPressWatch();
+        }
     }
 
     /** Its button does what it says, and that is the end of `alert` (not of one fading in over it). */
@@ -2958,8 +3048,8 @@ export class Controller {
         }
         // On screen with someone there: a notification is read.
         alert.onSeen?.();
-        // Not while someone reads it (see `_onHoverChanged`).
-        if (this._pointerOn && !alert.transient) {
+        // Not while someone reads it (see `_onHoverChanged`), nor while it is kept open.
+        if (alert.unfolded === 'kept' || (this._pointerOn && !alert.transient)) {
             this._cancel('alert');
             return;
         }
@@ -4016,6 +4106,7 @@ export class Controller {
         // What waits goes with Isle, never shown (a notification marked read, its sound played) as it goes.
         this._queue = [];
         this._alertSwipe.destroy();
+        this._unwatchPresses?.();
         Alerts.stopWatching();
         global.display.get_selection().disconnect(this._primaryChanged);
         Main.layoutManager.uiGroup.disconnect(this._panelAdded);

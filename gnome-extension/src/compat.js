@@ -78,6 +78,21 @@ export function isWayland() {
     return Meta.is_wayland_compositor?.() ?? true;
 }
 
+/** Whether `event` is a press, of a button or a finger. */
+export function isPress(event) {
+    return [Clutter.EventType.BUTTON_PRESS, Clutter.EventType.TOUCH_BEGIN].includes(event?.type());
+}
+
+/** Whether a window's `user-time` changes now for a press on it, not a key. On X11 (up to GNOME 49) the window in front
+ * takes its presses itself and only tells their time: a button still held says it was one. */
+export function windowPressed() {
+    const event = Clutter.get_current_event();
+    if (event || isWayland())
+        return isPress(event);
+    return Boolean(global.get_pointer()[2] & (Clutter.ModifierType.BUTTON1_MASK | Clutter.ModifierType.BUTTON2_MASK |
+        Clutter.ModifierType.BUTTON3_MASK));
+}
+
 /** The stage's theme context, looked up once: the stage is the shell's for its whole life, and finding the context
  * costs ten times reading its scale, which the island does several times a frame as it moves. */
 let stageTheme = null;

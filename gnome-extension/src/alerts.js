@@ -352,6 +352,7 @@ export function notification(item, urgent, seconds, {onShown, onSeen, onWithdraw
                 labels(redone) === labels(alert) && redone.gicon === alert.gicon)
                 return alert;
             redone.shown = alert.shown;
+            redone.unfolded = alert.unfolded;
             return redone;
         },
     };
