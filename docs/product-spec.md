@@ -427,7 +427,9 @@ with the wheel or touchpad and never show a scrollbar.
   (each side has half the bar less half the island), the ones furthest from the system's wait behind "+n"; each
   press on it shows the ones before, a group at a time, and round to the first group again, so all can be reached. On the left Isle's own give way, the Window
   menu first, then the app's name, then the workspaces. Menus are GNOME's popup menus in the island's look
-  (black, or the glass in use). The bar is black or white (Settings → Bar and Dock → Colour) at its opacity; white
+  (black, or the glass in use). GNOME's Quick Settings take that look behind them too, in the shell's dark style only: in
+  its light style their tiles are light and their text dark, so they keep GNOME's own light ground, and change with
+  the Dark Style switch while they are open. The bar is black or white (Settings → Bar and Dock → Colour) at its opacity; white
   from 35% up turns its text and icons dark, and the island keeps its own look on it. None of this while the bar
   is hidden, is not at the top of the screen, or sits in another extension's panel: the bar is then left as it is.
 - Isle's dock (Settings → Bar and Dock → Dock; off by default): GNOME's own dash, at the bottom middle of the

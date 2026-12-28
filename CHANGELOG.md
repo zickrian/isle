@@ -6,6 +6,12 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Quick Settings are light all through in GNOME's light style** (GNOME, Isle's items in the top bar): their ground was
+  the island's black under GNOME's light tiles and dark text. They keep GNOME's own ground there, and change with the
+  Dark Style switch while they are open.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a

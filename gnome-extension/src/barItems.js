@@ -15,6 +15,7 @@ import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.j
 import {fitCount, overflowRange} from './barRules.js';
 import {iconSize, maximize, unmaximize} from './compat.js';
 import {MenuGlass} from './menuGlass.js';
+import {lightStyle, watchStyle} from './shellStyle.js';
 import {icon} from './widgets.js';
 
 /** Isle's items in the bar, by their role there; each has a switch in Settings (`top-bar-<name>`). */
@@ -57,6 +58,7 @@ export class BarItems extends Signals.EventEmitter {
         this._items = {};
         this._skins = [];
         this._watch = [];
+        this._unwatchStyle = null;
         this._laters = {};
         /** Other extensions' items Isle keeps behind "+n" now. */
         this._tucked = new Set();
@@ -117,12 +119,16 @@ export class BarItems extends Signals.EventEmitter {
         }
 
         // GNOME's Quick Settings beside Isle's items: the island's look behind it too, as behind their menus. Only
-        // what is behind changes: the menu, its grid and its sliders are GNOME's.
+        // what is behind changes: the menu, its grid and its sliders are GNOME's. In GNOME's light style those are light
+        // with dark text, which the island's look would leave on black: the menu then keeps GNOME's own ground, and
+        // changes with its Dark Style switch while it is open.
         const quick = Main.panel.statusArea.quickSettings?.menu;
         if (quick) {
             const skin = new MenuGlass(quick, this._controller, 'isleBarQuickMenu');
             this._skins.push(skin);
-            listen(quick, 'open-state-changed', (_menu, open) => open && skin.show());
+            const dress = () => (lightStyle() ? skin.hide() : skin.show());
+            listen(quick, 'open-state-changed', (_menu, open) => open && dress());
+            this._unwatchStyle = watchStyle(() => quick.isOpen && dress());
         }
 
         this._add('more', this._buildMore(), 'right');
@@ -482,6 +488,8 @@ export class BarItems extends Signals.EventEmitter {
         this._built = false;
         this._dropLaters();
         this._watch.splice(0).forEach(([source, id]) => source.disconnect(id));
+        this._unwatchStyle?.();
+        this._unwatchStyle = null;
         this._topBar.disconnect(this._reserved);
         if (this._window)
             this._window.disconnect(this._windowGone);
