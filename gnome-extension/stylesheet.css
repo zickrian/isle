@@ -289,7 +289,7 @@
 }
 /* Its buttons; the space between them is ACTIONS_SPACING in peek.js. */
 .isle-peek-actions { padding-top: 10px; }
-/* The × on an alert's icon under the pointer (widgets.js `cornerClose`). */
+/* The × on the assistant's icon under the pointer (widgets.js `cornerClose`), and an alert's below. */
 .isle-corner-close {
   padding: 0;
   width: 18px;
@@ -300,6 +300,8 @@
 }
 .isle-corner-close:hover { color: #ffffff; background-color: #4a4a4e; }
 .isle-corner-close:active { background-color: #5a5a5e; }
+/* In an alert's icon's place (`iconClose`): the size an app's icon is seen at, its rim included. */
+.isle-icon-close { width: 26px; height: 26px; }
 .isle-peek-answered { spacing: 6px; padding-top: 9px; }
 .isle-peek-answered-text { font-size: 12px; font-weight: 600; }
 .isle-peek-allowed { color: #30d158; }
