@@ -430,7 +430,12 @@ with the wheel or touchpad and never show a scrollbar.
   (black, or the glass in use). GNOME's Quick Settings take that look behind them too, in the shell's dark style only: in
   its light style their tiles are light and their text dark, so they keep GNOME's own light ground, and change with
   the Dark Style switch while they are open. The bar is black or white (Settings → Bar and Dock → Colour) at its opacity; white
-  from 35% up turns its text and icons dark, and the island keeps its own look on it. None of this while the bar
+  from 35% up turns its text and icons dark, and the island keeps its own look on it. **Follow GNOME** there makes it
+  white while GNOME Shell's own style is light and black while it is dark, at once as the style changes, with the menus
+  of Isle's items in the same style (GNOME's light menu colours in the light one, the island's look in the dark one); Black top bar
+  beside windows then reads Solid top bar beside windows, and turns the bar solid in the colour it has. The shell's style is
+  not always the desktop's: GNOME's usual session keeps the shell dark in the light style, Ubuntu's does not. Over
+  the overview the bar is black in every choice. None of this while the bar
   is hidden, is not at the top of the screen, or sits in another extension's panel: the bar is then left as it is.
 - Isle's dock (Settings → Bar and Dock → Dock; off by default): GNOME's own dash, at the bottom middle of the
   desktop, 6 px clear of the screen's edge, in a 20 px rounded bar that is Black, Glass (its own Glass slider, Clear to Dark,

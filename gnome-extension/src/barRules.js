@@ -22,6 +22,16 @@ export function blendsWithBar({theme, colors, light = false, opacity = 0, backgr
         background.red === 0 && background.green === 0 && background.blue === 0;
 }
 
+/** Whether a bar Isle colours is light (white at its opacity, its text dark) rather than black, as `tone` (Settings →
+ * Colour) says: 'light' is, but for a window turning it black (`windowAtBar`); 'gnome' is as GNOME Shell's own style
+ * (`lightStyle`), beside a window too, where it only turns solid. Never over the overview, dark behind the bar whatever
+ * the wallpaper. */
+export function lightBar({tone, lightStyle = false, windowAtBar = false, overview = false}) {
+    if (overview)
+        return false;
+    return tone === 'gnome' ? lightStyle : tone === 'light' && !windowAtBar;
+}
+
 /** Whether `actor` ({x, y, width, height}), one of the shell's own, is a bar along the top of `monitor`. */
 export function isTopBar({x, y, width, height}, monitor) {
     return x >= monitor.x && x + width <= monitor.x + monitor.width && width > monitor.width / 2 &&

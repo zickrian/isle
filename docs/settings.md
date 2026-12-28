@@ -108,9 +108,9 @@ Other extensions' items stay theirs. Those with no room beside the island wait b
 | Setting | What it does | Default |
 |---|---|---|
 | Colour the top bar | Isle sets how see-through the bar is. Off, your theme or another extension styles it, and Isle only fits it round the island | On |
-| Colour | Black with white text, or white with dark text | Black |
+| Colour | Black with white text, white with dark text, or Follow GNOME: white while GNOME Shell's style is light, with light menus for Isle's items, else black | Black |
 | Opacity | From see-through glass (0%) to solid (100%) | 0% |
-| Black top bar beside windows | The bar turns black while a window reaches it | Off |
+| Black top bar beside windows | The bar turns black while a window reaches it. With Follow GNOME it reads Solid top bar beside windows, and turns white in the light style | Off |
 | Dark text on a light wallpaper | The text and one-colour icons of a see-through bar turn dark over a light wallpaper | Off |
 
 ### Dock

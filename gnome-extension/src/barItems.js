@@ -57,6 +57,8 @@ export class BarItems extends Signals.EventEmitter {
         this._controller = controller;
         this._items = {};
         this._skins = [];
+        /** Each menu with a skin, dressed anew if it is open (see `_dress`). */
+        this._dressings = [];
         this._watch = [];
         this._unwatchStyle = null;
         this._laters = {};
@@ -120,16 +122,11 @@ export class BarItems extends Signals.EventEmitter {
 
         // GNOME's Quick Settings beside Isle's items: the island's look behind it too, as behind their menus. Only
         // what is behind changes: the menu, its grid and its sliders are GNOME's. In GNOME's light style those are light
-        // with dark text, which the island's look would leave on black: the menu then keeps GNOME's own ground, and
-        // changes with its Dark Style switch while it is open.
+        // with dark text, which the island's look would leave on black: the menu then keeps GNOME's own ground.
         const quick = Main.panel.statusArea.quickSettings?.menu;
-        if (quick) {
-            const skin = new MenuGlass(quick, this._controller, 'isleBarQuickMenu');
-            this._skins.push(skin);
-            const dress = () => (lightStyle() ? skin.hide() : skin.show());
-            listen(quick, 'open-state-changed', (_menu, open) => open && dress());
-            this._unwatchStyle = watchStyle(() => quick.isOpen && dress());
-        }
+        if (quick)
+            this._dress(quick, {own: false});
+        this._unwatchStyle = watchStyle(() => this._dressings.forEach(dress => dress()));
 
         this._add('more', this._buildMore(), 'right');
         this._add('separator', barButton('', new St.Widget({style_class: 'isle-bar-line', y_align: Clutter.ActorAlign.CENTER}), {plain: true}), 'right');
@@ -151,15 +148,34 @@ export class BarItems extends Signals.EventEmitter {
         this.emit('changed');
     }
 
-    /** Puts `button` in the bar; a menu of Isle's takes the island's look while open. */
+    /** Gives `menu` the island's look while it is open, but for one that is light then: GNOME's Quick Settings in GNOME's
+     * light style, and Isle's `own` menus with a bar that follows it. Looked at as it opens, and as the style changes
+     * under it (the Dark Style switch is in Quick Settings). */
+    _dress(menu, {own}) {
+        const skin = own ? new MenuGlass(menu, this._controller) : new MenuGlass(menu, this._controller, 'isleBarQuickMenu');
+        this._skins.push(skin);
+        const dress = () => {
+            const light = own ? this._topBar.lightMenus : lightStyle();
+            if (own && light)
+                menu.actor.add_style_class_name('isle-light-menu');
+            else if (own)
+                menu.actor.remove_style_class_name('isle-light-menu');
+            if (light)
+                skin.hide();
+            else
+                skin.show();
+        };
+        this._watch.push([menu, menu.connect('open-state-changed', (_menu, open) => open && dress())]);
+        this._dressings.push(() => menu.isOpen && dress());
+    }
+
+    /** Puts `button` in the bar; a menu of Isle's takes the island's look while open (see `_dress`). */
     _add(name, button, side) {
         this._items[name] = button;
         // One with no menu of its own has GNOME's stand-in for one, which opens as the pointer comes from an open menu.
         if (button.menu instanceof PopupMenu.PopupMenu) {
             button.menu.actor.add_style_class_name('isle-bar-menu');
-            const skin = new MenuGlass(button.menu, this._controller);
-            this._skins.push(skin);
-            button.menu.connect('open-state-changed', (_menu, open) => open && skin.show());
+            this._dress(button.menu, {own: true});
         }
         Main.panel.addToStatusArea(ROLE[name], button, side === 'left' ? LEFT.indexOf(name) : 0, side);
     }
@@ -490,6 +506,7 @@ export class BarItems extends Signals.EventEmitter {
         this._watch.splice(0).forEach(([source, id]) => source.disconnect(id));
         this._unwatchStyle?.();
         this._unwatchStyle = null;
+        this._dressings = [];
         this._topBar.disconnect(this._reserved);
         if (this._window)
             this._window.disconnect(this._windowGone);

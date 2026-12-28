@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {alongTop, blendsWithBar, centreRoom, clockUnderIsland, fitCount, isTopBar, overflowRange} from '../../gnome-extension/src/barRules.js';
+import {alongTop, blendsWithBar, centreRoom, clockUnderIsland, fitCount, isTopBar, lightBar, overflowRange} from '../../gnome-extension/src/barRules.js';
 
 const monitor = {x: 0, y: 0, width: 1280, height: 720};
 
@@ -140,6 +140,27 @@ test('a black island grows out of a bar Isle colours black, not a lighter one', 
     assert.equal(blendsWithBar({theme: 'black', colors: true, opacity: 100}), true);
     assert.equal(blendsWithBar({theme: 'black', colors: true, opacity: 80}), false);
     assert.equal(blendsWithBar({theme: 'black', colors: true, opacity: 100, light: true}), false);
+});
+
+test('a bar set to Black or White is that in GNOME\'s light and dark style alike', () => {
+    for (const lightStyle of [true, false]) {
+        assert.equal(lightBar({tone: 'dark', lightStyle}), false);
+        assert.equal(lightBar({tone: 'light', lightStyle}), true);
+        // Black top bar beside windows.
+        assert.equal(lightBar({tone: 'light', lightStyle, windowAtBar: true}), false);
+    }
+});
+
+test('a bar that follows GNOME is light in its light style, beside a window too', () => {
+    for (const windowAtBar of [true, false]) {
+        assert.equal(lightBar({tone: 'gnome', lightStyle: true, windowAtBar}), true);
+        assert.equal(lightBar({tone: 'gnome', lightStyle: false, windowAtBar}), false);
+    }
+});
+
+test('no bar is light over the overview', () => {
+    for (const tone of ['dark', 'light', 'gnome'])
+        assert.equal(lightBar({tone, lightStyle: true, overview: true}), false);
 });
 
 test('a bar Isle leaves to the theme blends in while the theme draws it black, as GNOME\'s own', () => {

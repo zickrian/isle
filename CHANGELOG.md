@@ -6,8 +6,16 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A top bar that follows GNOME** (GNOME, Settings → Bar and Dock → Colour → Follow GNOME): white with dark text while
+  GNOME Shell's style is light, black with white text while it is dark, and the menus of Isle's items with it. The
+  island stays as it is. Black stays the default.
+
 ### Fixed
 
+- **Status icons show on a light top bar on Ubuntu** (GNOME, Settings → Bar and Dock → Colour → White, and Dark text on a
+  light wallpaper): Ubuntu's theme kept them near-white there.
 - **Quick Settings are light all through in GNOME's light style** (GNOME, Isle's items in the top bar): their ground was
   the island's black under GNOME's light tiles and dark text. They keep GNOME's own ground there, and change with the
   Dark Style switch while they are open.
