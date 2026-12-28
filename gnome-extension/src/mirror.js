@@ -14,7 +14,7 @@ import {PeekView} from './peek.js';
 export class MirrorIsland {
     /** `services` are what the closed view watches; `onHover` runs as the pointer comes onto the copy or leaves it,
      * `onRelease` as a click or a tap on it ends, `onResize` as its closed view changes width. */
-    constructor(monitor, {daemon, settings, privacy, call}, {onHover, onRelease, onResize, onShown, onClose, fullscreenOn}) {
+    constructor(monitor, {daemon, settings, privacy, call}, {onHover, onRelease, onResize, onShown, onClose, onUnfold, fullscreenOn}) {
         this.monitor = monitor;
         this._settings = settings;
         this._onShown = onShown;
@@ -47,8 +47,10 @@ export class MirrorIsland {
         this.island.connect('touch-event', (_actor, event) =>
             event.type() === Clutter.EventType.TOUCH_END ? onRelease(this, event) : Clutter.EVENT_STOP);
         this.compact.connect('width-changed', () => onResize(this));
-        for (const peek of this._peeks)
+        for (const peek of this._peeks) {
             peek.connect('close-requested', onClose);
+            peek.connect('unfold-requested', onUnfold);
+        }
         // GNOME's rule for chrome over a fullscreen window (layout.js `_updateActorVisibility`), here.
         this._fullscreenChanged = global.display.connect('in-fullscreen-changed', () => this.syncVisible());
         this._windowsShown = global.window_group.connect('notify::visible', () => this.syncVisible());

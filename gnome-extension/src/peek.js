@@ -7,13 +7,14 @@ import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
+import {UNFOLDED_LINES, growth} from './alertUnfoldRules.js';
 import {BotIcon} from './botIcon.js';
 import {VERTICAL, iconSize, onUiScale, px} from './compat.js';
 import {paced} from './motion.js';
 import * as Palette from './palette.js';
 import * as Theme from './theme.js';
-import {Art, LevelBar, VolumeGlyph, WrapLayout, cornerClose, icon, isSymbolic, ownIcon, pillButton, playMotion,
-    revealClose, wrapLines} from './widgets.js';
+import {Art, LevelBar, VolumeGlyph, WrapLayout, cornerClose, icon, iconButton, isSymbolic, ownIcon, pillButton, playMotion,
+    revealClose, setButtonIcon, wrapLines} from './widgets.js';
 
 /** The widest an alert gets; narrower, it fits its content. Sizes are in CSS pixels (see `px`). */
 const MAX_WIDTH = 400;
@@ -45,6 +46,8 @@ const ACTIONS_SPACING = 8;
 const BOT_SIZE = 46;
 /** Its texts' widest: less its padding, the assistant and the spacing (12); see .isle-peek-row-asks. */
 const DECISION_TEXT_WIDTH = DECISION_WIDTH - 2 * PADDING - BOT_SIZE - 12;
+/** The chevron beside words that are cut (28), and the space before it. */
+const CHEVRON_ROOM = 28 + 12;
 /** Its answer shows this long (ms), the assistant hopping or shaking, before the alert goes. */
 const ANSWERED_MS = 850;
 /** Buttons that answer (Allow, Run) take no press this soon after they show. */
@@ -89,8 +92,8 @@ function styleNow(actor) {
 
 /** An alert's content inside the island: badge, texts, and the buttons that answer. */
 export const PeekView = GObject.registerClass({
-    // The × on its icon (see `showClose`).
-    Signals: {'close-requested': {}},
+    // The × on its icon (see `showClose`), and the chevron beside words that are cut.
+    Signals: {'close-requested': {}, 'unfold-requested': {}},
 }, class PeekView extends St.Widget {
     /** Builds every piece once; each alert only picks which are shown. */
     _init() {
@@ -163,6 +166,8 @@ export const PeekView = GObject.registerClass({
         this._subtitle.clutter_text.line_wrap = false;
         this._subtitleLines = 1;
         this._subtitleLineHeight = 0;
+        // How many lines it has cut, and their height, while it may be unfolded.
+        this._folded = [1, 0];
         // What an agent wants to run, and the answers to give it.
         this._code = new St.Label({style_class: 'isle-peek-code', x_align: Clutter.ActorAlign.START});
         // Whole, over as many lines as it takes: what is allowed is all there to read.
@@ -193,6 +198,10 @@ export const PeekView = GObject.registerClass({
         this._levelBox.add_child(this._level);
         this._levelBox.add_child(this._levelText);
         this._row.add_child(this._accessory);
+        this._chevron = iconButton('isle-chevron-down-symbolic', 'isle-button-flat', () => this.emit('unfold-requested'));
+        this._chevron.visible = false;
+        this._row.add_child(this._chevron);
+        this._cut = false;
 
         this._actionButton = null;
         this._forget();
@@ -241,6 +250,8 @@ export const PeekView = GObject.registerClass({
         this._lit = Boolean(alert.glow);
         this._row.style_class = decision ? `isle-peek-row isle-peek-row-asks${this._lit ? ' isle-peek-row-glow' : ''}` : 'isle-peek-row';
         this._lead.y_align = this._texts.y_align = decision ? Clutter.ActorAlign.START : Clutter.ActorAlign.CENTER;
+        this._chevron.y_align = this._lead.y_align;
+        this._lead.translation_y = this._chevron.translation_y = 0;
         // One that asks is answered with its own buttons; the volume and the like pass by themselves.
         // From what it is, not where its button went: one moved under its words keeps its ×.
         this._closable = alert.closable ?? (!(alert.actions?.length || alert.code) && !alert.transient);
@@ -309,9 +320,21 @@ export const PeekView = GObject.registerClass({
         let subtitle = (title !== (alert.title ?? '') && alert.cutSubtitle) || alert.subtitle || '';
         // A notification's words may take a second line before they are cut.
         this._subtitleLines = 1;
+        this._cut = false;
         if (alert.subtitleLines > 1 && subtitle) {
-            [subtitle, this._subtitleLines, this._subtitleLineHeight] = this._fitLines(subtitle, alert.subtitleLines,
-                px(textWidth), this._subtitle);
+            const words = subtitle;
+            const fit = (lines, width) => ([subtitle, this._subtitleLines, this._subtitleLineHeight] =
+                this._fitLines(words, lines, px(width), this._subtitle));
+            fit(alert.subtitleLines, textWidth);
+            // A notification with more to read has a chevron beside its words, and unfolded all of them.
+            this._cut = alert.kind === 'notification' && subtitle !== words;
+            if (this._cut) {
+                fit(alert.subtitleLines, textWidth - CHEVRON_ROOM);
+                // Kept: a line can be another height once they are whole (the … may come from another font).
+                this._folded = [this._subtitleLines, this._subtitleLineHeight];
+                if (alert.unfolded)
+                    fit(UNFOLDED_LINES, textWidth - CHEVRON_ROOM);
+            }
         }
         const wrapSubtitle = this._subtitleLines > 1;
         this._subtitle.clutter_text.line_wrap = wrapSubtitle;
@@ -370,6 +393,44 @@ export const PeekView = GObject.registerClass({
         }
         // Fitted once the island measures it, on the stage and styled (see `_fit`).
         this._unfitted = alert.action || alert.actions?.length ? {alert, onDone, under} : null;
+        this._chevron.visible = this._cut;
+        if (this._cut) {
+            const kept = alert.unfolded === 'kept';
+            setButtonIcon(this._chevron, `isle-chevron-${kept ? 'up' : 'down'}-symbolic`);
+            this._chevron.accessible_name = kept ? 'Show less' : 'Show the whole message';
+            if (alert.unfolded && this.get_stage())
+                this._fitUnfolded();
+        }
+    }
+
+    /** Whether its words are cut, so it unfolds (see `unfold` in alertUnfoldRules.js). */
+    get cut() {
+        this._fit();
+        return this._cut;
+    }
+
+    /** Unfolded, its lines counted at the width they really have, a little more than `setAlert` goes by: over many
+     * lines that left an empty one at the end. The icon and the chevron stay where they were. */
+    _fitUnfolded() {
+        // Its button moved under the words first, which are wider there and maybe no longer cut.
+        this._fit();
+        if (!this._cut)
+            return;
+        styleNow(this._row);
+        const [, row] = this._row.get_preferred_width(-1);
+        const [, texts] = this._texts.get_preferred_width(-1);
+        [, this._subtitleLines] = this._fitLines(this._subtitle.text, UNFOLDED_LINES, this.preferredWidth - (row - texts),
+            this._subtitle);
+        this._subtitle.height = Math.ceil(this._subtitleLines * this._subtitleLineHeight);
+        // With buttons both are at the top already.
+        if (!this._asks)
+            this._lead.translation_y = this._chevron.translation_y = -this._growth / 2;
+    }
+
+    /** How much taller it is than with its words cut. */
+    get _growth() {
+        const [lines, lineHeight] = this._folded;
+        return this._cut ? growth(this._subtitleLines * this._subtitleLineHeight - lines * lineHeight) : 0;
     }
 
     /** Its button, placed once it can be measured: one beside words that would be cut goes under them. */
@@ -478,8 +539,9 @@ export const PeekView = GObject.registerClass({
             const [, lead] = this._lead.get_preferred_height(-1);
             return Math.round(Math.max(lead, natural) + px(2 * (this._lit ? GLOW_PADDING : PADDING)));
         }
-        return px(HEIGHT) + Math.round((this._titleLines - 1) * this._lineHeight +
-            (this._subtitleLines - 1) * this._subtitleLineHeight);
+        const [lines, lineHeight] = this._cut ? this._folded : [this._subtitleLines, this._subtitleLineHeight];
+        return px(HEIGHT) + Math.round((this._titleLines - 1) * this._lineHeight + (lines - 1) * lineHeight) +
+            this._growth;
     }
 
     /** `text` cut to whole words that fit in `max` lines `width` (stage px) wide, with … if cut (by letters when one word is
