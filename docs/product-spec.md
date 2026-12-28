@@ -293,7 +293,7 @@ place, dimmed, so the layout never jumps.
 | Click | Open now (an alert opens on its page) | Normal button clicks |
 | Middle-click | Play / pause | Play / pause |
 | Right-click | On an alert: put it away; else bring the call, or the music player, to the front | Bring the music player to the front |
-| Pointer on an alert | Holds it; it goes 1.5 s after the pointer leaves (one asking, a reminder or an event keeps its own time). One the pointer doesn't open (with a button) and an answer show a × on their icon to put them away | – |
+| Pointer on an alert | Holds it; it goes 1.5 s after the pointer leaves (one asking, a reminder or an event keeps its own time). A notification, with buttons or not, goes as GNOME's banner does: 200 ms after, or 800 ms if the pointer is still within 20 px of where it left, so it can come back; a critical one keeps its own time. One the pointer doesn't open (with a button) and an answer show a × on their icon to put them away | – |
 | Two-finger swipe up / down on an alert | Put it away / open it | – |
 | Hold an alert that can be put away and slide it left or right | It follows the pointer, fading; let go 40% of its width or more and it slides out over 180 ms and is put away, short of that it springs back. One that asks (Allow, Deny) is not dragged; the pointer resting on one held aside does not open the island | – |
 | Super+V (GNOME's calendar shortcut) | Open the Calendar page, held open (Settings → Pages → Shortcuts may give it to the clipboard history instead, search ready, pressed on the Shelf's row; with the page it opens left out of the island, it opens the other one) | Close; on another page, turn to this one |
