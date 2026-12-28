@@ -202,10 +202,11 @@
       <choices>
         <choice value="dark"/>
         <choice value="light"/>
+        <choice value="gnome"/>
       </choices>
       <default>'dark'</default>
-      <summary>Whether the top bar is black or white at its opacity</summary>
-      <description>"dark": black at top-bar-opacity, its text white. "light": white at that opacity, its text dark from 35% up (below it the wallpaper decides, as on glass); the island keeps its own look and never blends into it. Black all the same over the overview, and beside a window with top-bar-black-with-windows.</description>
+      <summary>Whether the top bar is black or white at its opacity, or as GNOME's style</summary>
+      <description>"dark": black at top-bar-opacity, its text white. "light": white at that opacity, its text dark from 35% up (below it the wallpaper decides, as on glass); the island keeps its own look and never blends into it. Black all the same over the overview, and beside a window with top-bar-black-with-windows. "gnome": as "light" while GNOME Shell's own style is light, with the menus of Isle's items light too, else as "dark"; beside a window the bar turns solid in that colour.</description>
     </key>
     <key name="top-bar-items" type="b">
       <default>false</default>

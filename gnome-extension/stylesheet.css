@@ -130,6 +130,11 @@
 #panel.isle-light-bar .panel-button#panelActivities .workspace-dot { background-color: #1d1d1f; }
 #panel.isle-light-bar .panel-button.screen-recording-indicator,
 #panel.isle-light-bar .panel-button.screen-sharing-indicator { color: #ffffff; }
+/* Ubuntu's theme colours the status icons themselves near-white, for a bar it keeps dark in its light style too. */
+#panel.isle-light-bar .system-status-icon { color: #1d1d1f !important; }
+#panel.isle-light-bar .panel-button.screen-recording-indicator .system-status-icon,
+#panel.isle-light-bar .panel-button.screen-sharing-indicator .system-status-icon { color: #ffffff !important; }
+#panel.isle-light-bar .privacy-indicator { color: #e66100 !important; }
 /* Screen recording and sharing keep GNOME's own red and orange (its dark style's, as the bar is). */
 #panel.isle-panel .panel-button.screen-recording-indicator:focus,
 #panel.isle-panel .panel-button.screen-recording-indicator:hover { box-shadow: inset 0 0 0 100px #d61f2d; }
@@ -181,6 +186,19 @@
 .isle-bar-menu .popup-separator-menu-item-separator { height: 1px; margin: 5px 10px; background-color: rgba(255, 255, 255, 0.14); }
 .isle-bar-menu .popup-sub-menu { background-color: transparent; border-radius: 8px; box-shadow: none; }
 .isle-bar-menu .popup-menu-arrow { -arrow-rise: 0; }
+/* Light, under a bar that follows GNOME (Settings → Colour) in its light style: the shape above in GNOME's light colours. */
+.isle-bar-menu.isle-light-menu .popup-menu-content {
+  color: #1d1d1f;
+  border-color: rgba(0, 0, 0, 0.09);
+  background-color: #fafafb;
+  box-shadow: 0 2px 4px 0 rgba(0, 0, 0, 0.05);
+}
+.isle-bar-menu.isle-light-menu .popup-menu-item { color: #1d1d1f; }
+.isle-bar-menu.isle-light-menu .popup-menu-item:hover,
+.isle-bar-menu.isle-light-menu .popup-menu-item:focus,
+.isle-bar-menu.isle-light-menu .popup-menu-item:selected { background-color: rgba(0, 0, 0, 0.08); }
+.isle-bar-menu.isle-light-menu .popup-menu-item:active { background-color: rgba(0, 0, 0, 0.14); }
+.isle-bar-menu.isle-light-menu .popup-separator-menu-item-separator { background-color: rgba(0, 0, 0, 0.12); }
 
 /* ── Compact ──────────────────────────────────────────── */
 

@@ -677,10 +677,12 @@ export default class IslePreferences extends ExtensionPreferences {
         bar.add(whole);
         colour.add(switchRow(settings, 'top-bar-color', 'Colour the top bar',
             'Turn off to let your theme or another extension style the bar'));
-        const tone = choiceRow(settings, 'top-bar-tone', 'Colour', 'Black with white text, or white with dark text', [
-            ['dark', 'Black'],
-            ['light', 'White'],
-        ]);
+        const tone = choiceRow(settings, 'top-bar-tone', 'Colour',
+            'Black with white text, white with dark text, or one or the other with GNOME’s light and dark style', [
+                ['dark', 'Black'],
+                ['light', 'White'],
+                ['gnome', 'Follow GNOME'],
+            ]);
         settings.bind('top-bar-color', tone, 'sensitive', Gio.SettingsBindFlags.GET);
         colour.add(tone);
         colour.add(topBarRow(settings, window));
@@ -1282,7 +1284,7 @@ function glassRow(settings, window, key = 'glass-tint', look = 'island-theme') {
     return row;
 }
 
-/** The top bar beside the island, from glass to black, on a slider. */
+/** The top bar beside the island, from glass to black (or white, or GNOME's of the two), on a slider. */
 function topBarRow(settings, window) {
     const row = new Adw.ActionRow({title: 'Opacity'});
     const scale = new Gtk.Scale({
@@ -1296,15 +1298,16 @@ function topBarRow(settings, window) {
     const full = new Gtk.Label({css_classes: ['dim-label', 'caption']});
     ends.append(full);
     row.add_suffix(ends);
-    const light = () => settings.get_string('top-bar-tone') === 'light';
     row.activatable_widget = scale;
     // Unset, the older Glass or Black choice says (as TopBar.opacity in shell.js).
     const current = () => settings.get_user_value('top-bar-opacity') ? settings.get_int('top-bar-opacity')
         : settings.get_string('top-bar-style') === 'black' ? 100 : 0;
     const describe = value => {
-        full.label = light() ? 'White' : 'Black';
-        row.subtitle = value <= 0 ? 'See-through glass' : light() ? `${value}% white`
-            : value >= 100 ? 'The island blends into the bar' : `${value}% black`;
+        const tone = settings.get_string('top-bar-tone');
+        full.label = {light: 'White', gnome: 'Solid'}[tone] ?? 'Black';
+        row.subtitle = value <= 0 ? 'See-through glass' : tone === 'light' ? `${value}% white`
+            : tone === 'gnome' ? `${value}% black, or white in GNOME’s light style`
+                : value >= 100 ? 'The island blends into the bar' : `${value}% black`;
     };
     let syncing = false;
     scale.connect('value-changed', () => {
@@ -1386,7 +1389,8 @@ function darkTextRow(settings, window) {
     return row;
 }
 
-/** Whether the bar turns black beside a window that reaches it; only for a bar that is not black already. */
+/** Whether the bar turns black (or solid, following GNOME) beside a window that reaches it; only for a bar that is not
+ * black already. */
 function blackBesideWindowsRow(settings, window) {
     const row = switchRow(settings, 'top-bar-black-with-windows', 'Black top bar beside windows',
         'While a window reaches the top bar, maximized or tiled, the bar turns black');
@@ -1395,8 +1399,12 @@ function blackBesideWindowsRow(settings, window) {
         const opacity = settings.get_user_value('top-bar-opacity') ? settings.get_int('top-bar-opacity')
             : settings.get_string('top-bar-style') === 'black' ? 100 : 0;
         row.sensitive = opacity < 100 && settings.get_boolean('top-bar-color');
+        const follows = settings.get_string('top-bar-tone') === 'gnome';
+        row.title = follows ? 'Solid top bar beside windows' : 'Black top bar beside windows';
+        row.subtitle = follows ? 'While a window reaches the top bar, maximized or tiled, the bar turns solid black or white'
+            : 'While a window reaches the top bar, maximized or tiled, the bar turns black';
     };
-    const changed = ['top-bar-opacity', 'top-bar-style', 'top-bar-color'].map(key => settings.connect(`changed::${key}`, sync));
+    const changed = ['top-bar-opacity', 'top-bar-style', 'top-bar-color', 'top-bar-tone'].map(key => settings.connect(`changed::${key}`, sync));
     window.connect('close-request', () => {
         changed.forEach(id => settings.disconnect(id));
         return false;

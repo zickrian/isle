@@ -12,10 +12,11 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 
 import {BarBackdrop} from './barBackdrop.js';
-import {alongTop, blendsWithBar, centreRoom} from './barRules.js';
+import {alongTop, blendsWithBar, centreRoom, lightBar} from './barRules.js';
 import {clutterBackend, uiScale} from './compat.js';
 import * as Format from './format.js';
 import {normalized, restyle} from './panelStyle.js';
+import {lightStyle, watchStyle} from './shellStyle.js';
 import * as Theme from './theme.js';
 import {sendSuperV, watchRecorder} from './shortcutRecorder.js';
 import {watchClock} from './wallClock.js';
@@ -117,11 +118,19 @@ export class TopBar extends Signals.EventEmitter {
             });
         });
         this._toneOverview = ['showing', 'hidden'].map(signal => Main.overview.connect(signal, () => {
-            if (this._settings.get_string('top-bar-tone') !== 'light')
+            if (this._settings.get_string('top-bar-tone') === 'dark')
                 return;
             this._syncColor();
             this._syncLight();
         }));
+        // A bar that follows GNOME turns light or dark with it.
+        this._unwatchStyle = watchStyle(() => {
+            if (this._settings.get_string('top-bar-tone') !== 'gnome')
+                return;
+            this._syncColor();
+            this._syncLight();
+            this._syncBlend();
+        });
         this._windowWatch = [];
         this._syncWindowWatch();
         this._syncBackdrop();
@@ -326,7 +335,7 @@ export class TopBar extends Signals.EventEmitter {
         return this._settings.get_string('top-bar-style') === 'black' ? 100 : 0;
     }
 
-    /** The bar's opacity in % as shown: black while a window reaches it, if Settings say so. */
+    /** The bar's opacity in % as shown: solid while a window reaches it, if Settings say so. */
     get _shownOpacity() {
         return this._windowAtBar ? 100 : this.opacity;
     }
@@ -409,11 +418,16 @@ export class TopBar extends Signals.EventEmitter {
         this._syncLight();
     }
 
-    /** Whether Settings make the bar light (white at its opacity) rather than black; black beside a window all the
-     * same, if Settings say so. */
+    /** Whether Settings make the bar light (white at its opacity) rather than black now (see barRules.js). */
     get _lightTone() {
-        // Nor over the overview, which is dark behind the bar whatever the wallpaper.
-        return this._settings.get_string('top-bar-tone') === 'light' && !this._windowAtBar && !Main.overview.visible;
+        return lightBar({tone: this._settings.get_string('top-bar-tone'), lightStyle: lightStyle(),
+            windowAtBar: this._windowAtBar, overview: Main.overview.visible});
+    }
+
+    /** Whether the menus of Isle's items in the bar are light: only with a bar that follows GNOME, in its light style;
+     * else they have the island's look. */
+    get lightMenus() {
+        return this.colors && this._settings.get_string('top-bar-tone') === 'gnome' && lightStyle();
     }
 
     /** Whether the bar is as black as the island; otherwise the island hangs from the screen's top edge.
@@ -721,7 +735,7 @@ export class TopBar extends Signals.EventEmitter {
         this._syncColor();
     }
 
-    /** Black at `opacity` %, as a declaration; null for none (the theme's colour). */
+    /** Black, or white for a light bar, at `opacity` %, as a declaration; null for none (the theme's colour). */
     _barRule(opacity) {
         if (opacity === null)
             return null;
@@ -760,6 +774,7 @@ export class TopBar extends Signals.EventEmitter {
         // Tell no one about changes made while tearing down.
         this.disconnectAll();
         this._settingsChanged.forEach(id => this._settings.disconnect(id));
+        this._unwatchStyle();
         Main.panel.disconnect(this._heightChanged);
         Main.panel.disconnect(this._styleChanged);
         Main.panel.disconnect(this._barRestyled);
