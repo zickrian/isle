@@ -361,25 +361,40 @@ export function underGear(button, when = () => true) {
     return hang;
 }
 
-/** A small × over the top-left corner of an alert's icon, shown under the pointer (see `revealClose`), taking
- * no room. `out` (CSS px) sets it further out from the corner, for a round icon whose corner is empty. */
-export function cornerClose(onClick, {out = 8} = {}) {
-    const button = iconButton('isle-close-symbolic', 'isle-corner-close', onClick, {size: 8, accessibleName: 'Close'});
+/** A × for the icon it is laid over, shown under the pointer (see `revealClose`), taking no room. */
+function hiddenClose(onClick, styleClass, size, align) {
+    const button = iconButton('isle-close-symbolic', styleClass, onClick, {size, accessibleName: 'Close'});
     // Always there, only faded out and untouchable: showing and hiding it would restyle the icon beside it.
-    button.set({x_align: Clutter.ActorAlign.START, y_align: Clutter.ActorAlign.START, opacity: 0, reactive: false,
-        can_focus: false});
+    button.set({x_align: align, y_align: align, opacity: 0, reactive: false, can_focus: false});
+    return button;
+}
+
+/** A small × over the top-left corner of the assistant's icon. `out` (CSS px) sets it further out from the corner,
+ * which is empty on a round icon. */
+export function cornerClose(onClick, {out = 0} = {}) {
+    const button = hiddenClose(onClick, 'isle-corner-close', 8, Clutter.ActorAlign.START);
     onUiScale(button, scale => button.set_translation(-out * scale, -out * scale, 0));
     return button;
 }
 
-/** Fades a `cornerClose` × in or out. */
-export function revealClose(button, shown) {
+/** A × in the middle of an alert's icon, which makes way for it (`revealClose`'s `icon`). */
+export function iconClose(onClick) {
+    return hiddenClose(onClick, 'isle-corner-close isle-icon-close', 12, Clutter.ActorAlign.CENTER);
+}
+
+/** Fades a × in or out; the `icon` whose place it takes goes the other way. */
+export function revealClose(button, shown, icon = null) {
     if (shown === Boolean(button._shown))
         return;
     button._shown = shown;
     button.reactive = button.can_focus = shown;
-    button.remove_transition('opacity');
-    button.ease({opacity: shown ? 255 : 0, duration: shown ? 140 : 100, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+    const fade = (actor, visible) => {
+        actor.remove_transition('opacity');
+        actor.ease({opacity: visible ? 255 : 0, duration: shown ? 140 : 100, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+    };
+    fade(button, shown);
+    if (icon)
+        fade(icon, !shown);
 }
 
 /** The music bars move about this often (ms), whatever the display. A timer, not a timeline: a running

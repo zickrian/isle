@@ -12,7 +12,7 @@ import {VERTICAL, iconSize, onUiScale, px} from './compat.js';
 import {paced} from './motion.js';
 import * as Palette from './palette.js';
 import * as Theme from './theme.js';
-import {Art, LevelBar, VolumeGlyph, WrapLayout, cornerClose, icon, isSymbolic, ownIcon, pillButton, playMotion,
+import {Art, LevelBar, VolumeGlyph, WrapLayout, icon, iconClose, isSymbolic, ownIcon, pillButton, playMotion,
     revealClose, wrapLines} from './widgets.js';
 
 /** The widest an alert gets; narrower, it fits its content. Sizes are in CSS pixels (see `px`). */
@@ -89,7 +89,7 @@ function styleNow(actor) {
 
 /** An alert's content inside the island: badge, texts, and the buttons that answer. */
 export const PeekView = GObject.registerClass({
-    // The × on its icon (see `showClose`).
+    // The × in its icon's place (see `showClose`).
     Signals: {'close-requested': {}},
 }, class PeekView extends St.Widget {
     /** Builds every piece once; each alert only picks which are shown. */
@@ -138,8 +138,8 @@ export const PeekView = GObject.registerClass({
         this._volume = new VolumeGlyph();
         // The assistant, for what it or an AI agent asks or has done.
         this._bot = new BotIcon(BOT_SIZE, {}, {room: true});
-        // The badge, with a × on its corner under the pointer; a fixed-size box, so the × moves nothing.
-        this._close = cornerClose(() => this.emit('close-requested'));
+        // The badge, a × in its place under the pointer; a fixed-size box, so the × moves nothing.
+        this._close = iconClose(() => this.emit('close-requested'));
         this._lead = new St.Widget({layout_manager: new Clutter.BinLayout(), y_align: Clutter.ActorAlign.CENTER});
         this._lead.add_child(this._badge);
         this._lead.add_child(this._close);
@@ -461,9 +461,9 @@ export const PeekView = GObject.registerClass({
         this._answerTimer = 0;
     }
 
-    /** Shows the × on the icon, under the pointer, unless the alert has no use for one. */
+    /** Shows the × in the icon's place, under the pointer, unless the alert has no use for one. */
     showClose(shown) {
-        revealClose(this._close, shown && this._closable);
+        revealClose(this._close, shown && this._closable, this._badge);
     }
 
     /** The height below the top bar this alert needs: less with a title alone. */

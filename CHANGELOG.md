@@ -6,6 +6,11 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **An alert's × takes its icon's place** (GNOME): under the pointer the icon fades out and the × fades in where it was,
+  larger and easier to hit, instead of covering the icon's corner. The words and the alert's width stay as they are.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a
