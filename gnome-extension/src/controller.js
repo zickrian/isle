@@ -96,6 +96,11 @@ const COLLAPSE_DELAY_MS = 300;
 const PINNED_GAP_MS = 5000;
 /** An alert the pointer rested on stays this long once it leaves, to finish reading. */
 const ALERT_LEAVE_MS = 1500;
+/** A notification goes as soon as GNOME's own banner does (messageTray.js): this long after the pointer left it, and
+ * this much longer if the pointer is still near (CSS px), so one that slipped off can come back. */
+const NOTIFICATION_LEAVE_MS = 200;
+const NOTIFICATION_NEAR_MS = 600;
+const NOTIFICATION_NEAR_PX = 20;
 /** Touchpad travel over an alert that puts it away (up) or opens the island (down); a wheel's click is one. */
 const ALERT_SWIPE = 1.5;
 /** A pause this long between scroll events starts a new swipe. */
@@ -2295,9 +2300,11 @@ export class Controller {
         if (this._alert && !this._alert.transient && this._presentation === 'peek') {
             if (this._island.hovered)
                 this._cancel('alert');
-            // One that waits for an answer (Allow) or a reminder (Join) keeps its own time; a notification goes
-            // soon, its button with it, as one without does.
-            else if (this._alert.sticky || this._alert.actions?.length || (this._alert.action && this._alert.kind !== 'notification'))
+            // A notification goes at once, its buttons with it, as GNOME's banner does; not a critical one.
+            else if (this._alert.kind === 'notification' && !this._alert.sticky)
+                this._leaveNotification();
+            // One that waits for an answer (Allow) or a reminder (Join) keeps its own time.
+            else if (this._alert.sticky || this._alert.actions?.length || this._alert.action)
                 this._timeAlert();
             else
                 this._later('alert', Math.min(ALERT_LEAVE_MS, this._alert.duration ?? ALERT_LEAVE_MS),
@@ -2317,6 +2324,23 @@ export class Controller {
             else
                 this._later('collapse', COLLAPSE_DELAY_MS, () => this._collapseUnlessHeld());
         }
+    }
+
+    /** Puts a notification away once the pointer left it; back on it in time, it is held (see `_onHoverChanged`). */
+    _leaveNotification() {
+        const [x, y] = global.get_pointer();
+        const leave = () => {
+            // Held aside (see `AlertSwipe`), it is timed again once let go.
+            if (!this._alertSwipe.busy)
+                this._dismissAlert(true);
+        };
+        this._later('alert', NOTIFICATION_LEAVE_MS, () => {
+            const [nowX, nowY] = global.get_pointer();
+            if (Math.max(Math.abs(nowX - x), Math.abs(nowY - y)) < px(NOTIFICATION_NEAR_PX))
+                this._later('alert', NOTIFICATION_NEAR_MS, leave);
+            else
+                leave();
+        });
     }
 
     /** Opened by hovering and only showing its work: the pointer leaving puts it back in the background. Once

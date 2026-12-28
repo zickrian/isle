@@ -6,6 +6,12 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **A notification's alert goes with the pointer** (GNOME), as soon as GNOME's own banner does: 0.2 s after the pointer
+  leaves it instead of 1.5 s, or 0.8 s if the pointer is still beside it, so one that slipped off can come back. One with
+  two or three buttons does too, where it stayed its whole time again. A critical one still keeps its time.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a
