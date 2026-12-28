@@ -2333,12 +2333,13 @@ export class Controller {
         this._peek.showClose(on && this._presentation === 'peek' && !opens);
     }
 
-    /** An alert with buttons (Join, Allow…), or one that opens no page (the assistant's answer), is on show: the
-     * pointer goes there to press or read it, not to open the island. */
+    /** An alert with buttons (Join, Allow…), a notification, or one that opens no page (the assistant's answer), is
+     * on show: the pointer goes there to press or read it, not to open the island. */
     get _alertHoldsHover() {
         const alert = this._alert;
         return this._presentation === 'peek' &&
-            Boolean(alert?.action || alert?.actions?.length || (alert?.onActivate && !this._alertPage));
+            Boolean(alert?.kind === 'notification' || alert?.action || alert?.actions?.length ||
+                (alert?.onActivate && !this._alertPage));
     }
 
     /** The page the alert shown opens, unless that page is left out in Settings. */
