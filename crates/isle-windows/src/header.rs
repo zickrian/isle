@@ -51,6 +51,8 @@ pub struct Parts {
     pub assistant: bool,
     /// The capture button (Settings → Capture button).
     pub capture: bool,
+    /// The wallpaper switcher button (Settings → Wallpaper).
+    pub wallpaper: bool,
     /// Icon-only tabs (Settings): no tab says its name, the open one too.
     pub icon_only: bool,
     pub bars: bool,
@@ -67,6 +69,8 @@ pub struct Fit {
     pub ring: bool,
     /// The open tab says its name.
     pub name: bool,
+    /// The wallpaper button fits in the header.
+    pub wallpaper: bool,
 }
 
 /// The header's width with `day`, and the bars, the ring and the open tab's name or not.
@@ -95,6 +99,10 @@ pub(crate) fn width(parts: &Parts, day: Day, bars: bool, ring: bool, name: bool)
         right += gap + GEAR_ICON + 8.0;
         gap = STATUS_SPACING;
     }
+    if parts.wallpaper {
+        right += gap + GEAR_ICON + 8.0;
+        gap = STATUS_SPACING;
+    }
     if bars && parts.bars {
         right += gap + BARS;
         gap = STATUS_SPACING;
@@ -110,22 +118,28 @@ pub(crate) fn width(parts: &Parts, day: Day, bars: bool, ring: bool, name: bool)
 pub fn fit(parts: &Parts, least: f64, most: f64) -> Fit {
     let most = most.max(least);
     let tries = [
-        (Day::Long, true, true, true),
-        (Day::Short, true, true, true),
-        (Day::Gone, true, true, true),
-        (Day::Gone, false, true, true),
-        (Day::Gone, false, false, true),
-        (Day::Gone, false, false, false),
+        (Day::Long, true, true, true, true),
+        (Day::Short, true, true, true, true),
+        (Day::Gone, true, true, true, true),
+        (Day::Gone, false, true, true, true),
+        (Day::Gone, false, false, true, true),
+        (Day::Gone, false, false, false, true),
+        (Day::Gone, false, false, false, false),
     ];
     let mut fitted = None;
-    for (day, bars, ring, name) in tries {
-        let needs = width(parts, day, bars, ring, name);
+    for (day, bars, ring, name, wallpaper) in tries {
+        let candidate = Parts {
+            wallpaper: parts.wallpaper && wallpaper,
+            ..*parts
+        };
+        let needs = width(&candidate, day, bars, ring, name);
         fitted = Some(Fit {
             width: needs.ceil().clamp(least, most),
             day,
             bars,
             ring,
             name: name && !parts.icon_only,
+            wallpaper: candidate.wallpaper,
         });
         if needs <= most {
             break;
@@ -137,6 +151,7 @@ pub fn fit(parts: &Parts, least: f64, most: f64) -> Fit {
         bars: false,
         ring: false,
         name: false,
+        wallpaper: false,
     })
 }
 
@@ -163,6 +178,7 @@ mod tests {
             ring: false,
             assistant: true,
             capture: false,
+            wallpaper: false,
             icon_only: false,
             bars: false,
             dots: 0.0,
@@ -179,7 +195,8 @@ mod tests {
                 day: Day::Long,
                 bars: true,
                 ring: true,
-                name: true
+                name: true,
+                wallpaper: false,
             }
         );
     }
@@ -266,6 +283,7 @@ mod tests {
                 ring: (next() & 1) == 1,
                 assistant: (next() & 1) == 1,
                 capture: (next() & 1) == 1,
+                wallpaper: (next() & 1) == 1,
                 icon_only: (next() & 1) == 1,
                 bars: (next() & 1) == 1,
                 dots: (next() % 30) as f64,
@@ -352,5 +370,35 @@ mod tests {
         assert!(fit(&named, 600.0, 720.0).width > 600.0);
         // The lyrics' 720 stays the lyrics' 720.
         assert_eq!(fit(&icons, 720.0, 720.0).width, 720.0);
+    }
+
+    #[test]
+    fn wallpaper_button_adds_its_own_header_space() {
+        let off = parts(5);
+        let on = Parts {
+            wallpaper: true,
+            ..off
+        };
+        assert_eq!(
+            width(&on, Day::Long, true, true, true) - width(&off, Day::Long, true, true, true),
+            STATUS_SPACING + GEAR_ICON + 8.0
+        );
+        // When extremely crowded (all 12 tabs + assistant + capture + wallpaper + dots), wallpaper yields last.
+        let crowded = Parts {
+            tabs: 12,
+            assistant: true,
+            capture: true,
+            wallpaper: true,
+            bars: true,
+            ring: true,
+            dots: 22.0,
+            ..off
+        };
+        let tight = fit(&crowded, 600.0, 720.0);
+        let check = Parts {
+            wallpaper: tight.wallpaper,
+            ..crowded
+        };
+        assert!(width(&check, tight.day, tight.bars, tight.ring, tight.name) <= tight.width);
     }
 }

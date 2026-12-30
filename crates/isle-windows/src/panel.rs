@@ -117,6 +117,13 @@ pub enum Key {
     Glass,
     /// The capture button in the open island's header (GNOME's `capture-button`).
     CaptureButton,
+    /// Optional wallpaper switcher icon in the open island's header and its gallery/directory controls.
+    WallpaperSwitcher,
+    WallpaperPickDir,
+    WallpaperClearDir,
+    WallpaperShowFavourites,
+    WallpaperSmoothTransition,
+    WallpaperOpenGallery,
     /// The tabs without their names (GNOME's `icon-only-tabs`).
     IconOnlyTabs,
     ClockFormat,
@@ -1254,10 +1261,54 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
                 subtitle: "While music plays, the song\u{2019}s title and artist take the clock\u{2019}s place",
                 control: Control::Switch,
             });
+            let mut wallpaper = vec![Row {
+                key: Key::WallpaperSwitcher,
+                title: "Wallpaper switcher",
+                subtitle: "A button in the open island to browse, favourite and apply wallpapers",
+                control: Control::Switch,
+            }];
+            if settings.wallpaper_switcher {
+                wallpaper.push(Row {
+                    key: Key::WallpaperPickDir,
+                    title: "Default wallpaper folder",
+                    subtitle: kept(&crate::wallpaper::dir_subtitle(&settings.wallpaper_dir)),
+                    control: Control::Button("Choose\u{2026}"),
+                });
+                if !settings.wallpaper_dir.trim().is_empty() {
+                    wallpaper.push(Row {
+                        key: Key::WallpaperClearDir,
+                        title: "Clear default folder",
+                        subtitle: "Remove the default folder shortcut",
+                        control: Control::Button("Clear"),
+                    });
+                }
+                wallpaper.push(Row {
+                    key: Key::WallpaperShowFavourites,
+                    title: "Show favourites in quick switcher",
+                    subtitle: "Offer a Favourites filter in the expanded island",
+                    control: Control::Switch,
+                });
+                wallpaper.push(Row {
+                    key: Key::WallpaperSmoothTransition,
+                    title: "Smooth wallpaper transitions",
+                    subtitle: "Uses Windows\u{2019} native wallpaper cross-fade when animation effects are on",
+                    control: Control::Switch,
+                });
+                wallpaper.push(Row {
+                    key: Key::WallpaperOpenGallery,
+                    title: "Wallpaper gallery",
+                    subtitle: "Browse folders, manage favourites, import images and preview layouts",
+                    control: Control::Button("Open gallery"),
+                });
+            }
             vec![
                 Group {
                     title: "Look",
                     rows: look,
+                },
+                Group {
+                    title: "Wallpaper",
+                    rows: wallpaper,
                 },
                 Group {
                     title: "Clock",
@@ -1877,6 +1928,12 @@ pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value 
         Key::BarClock => Value::On(settings.bar_clock),
         Key::Glass => Value::Level(settings.glass_light),
         Key::CaptureButton => Value::On(settings.capture_button),
+        Key::WallpaperSwitcher => Value::On(settings.wallpaper_switcher),
+        Key::WallpaperShowFavourites => Value::On(settings.wallpaper_show_favourites),
+        Key::WallpaperSmoothTransition => Value::On(settings.wallpaper_smooth_transition),
+        Key::WallpaperPickDir | Key::WallpaperClearDir | Key::WallpaperOpenGallery => {
+            Value::On(false)
+        }
         Key::IconOnlyTabs => Value::On(settings.icon_only_tabs),
         Key::ClockFormat => Value::Chosen(match settings.clock_format {
             ClockFormat::Windows => 0,
@@ -2038,6 +2095,10 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
         }
         (Key::Look, Value::Chosen(i)) => next.look = if i == 1 { Look::Glass } else { Look::Black },
         (Key::CaptureButton, Value::On(on)) => next.capture_button = on,
+        (Key::WallpaperSwitcher, Value::On(on)) => next.wallpaper_switcher = on,
+        (Key::WallpaperShowFavourites, Value::On(on)) => next.wallpaper_show_favourites = on,
+        (Key::WallpaperSmoothTransition, Value::On(on)) => next.wallpaper_smooth_transition = on,
+        (Key::WallpaperClearDir, _) => next.wallpaper_dir.clear(),
         (Key::IconOnlyTabs, Value::On(on)) => next.icon_only_tabs = on,
         (Key::Shape, Value::Chosen(i)) => {
             next.shape = if i == 1 { Shape::Pill } else { Shape::Notch }
@@ -2545,6 +2606,57 @@ mod tests {
         assert!(!enabled(Key::SystemCardLook, &system));
         // Every other row as before.
         assert!(enabled(Key::CaptureButton, &hidden));
+        assert!(enabled(Key::WallpaperSwitcher, &hidden));
+        let wall_off = groups(Section::Island, &Settings::default())
+            .into_iter()
+            .find(|g| g.title == "Wallpaper")
+            .unwrap();
+        assert_eq!(
+            wall_off.rows.iter().map(|r| r.key).collect::<Vec<_>>(),
+            [Key::WallpaperSwitcher]
+        );
+        let wall_on = set(
+            &Settings::default(),
+            Key::WallpaperSwitcher,
+            Value::On(true),
+        );
+        assert!(wall_on.wallpaper_switcher);
+        let wall_rows = groups(Section::Island, &wall_on)
+            .into_iter()
+            .find(|g| g.title == "Wallpaper")
+            .unwrap();
+        assert_eq!(
+            wall_rows.rows.iter().map(|r| r.key).collect::<Vec<_>>(),
+            [
+                Key::WallpaperSwitcher,
+                Key::WallpaperPickDir,
+                Key::WallpaperShowFavourites,
+                Key::WallpaperSmoothTransition,
+                Key::WallpaperOpenGallery,
+            ]
+        );
+        let mut with_dir = wall_on;
+        with_dir.wallpaper_dir = "C:\\Wallpapers".into();
+        let with_dir_rows = groups(Section::Island, &with_dir)
+            .into_iter()
+            .find(|g| g.title == "Wallpaper")
+            .unwrap();
+        assert_eq!(
+            with_dir_rows.rows.iter().map(|r| r.key).collect::<Vec<_>>(),
+            [
+                Key::WallpaperSwitcher,
+                Key::WallpaperPickDir,
+                Key::WallpaperClearDir,
+                Key::WallpaperShowFavourites,
+                Key::WallpaperSmoothTransition,
+                Key::WallpaperOpenGallery,
+            ]
+        );
+        assert!(
+            set(&with_dir, Key::WallpaperClearDir, Value::On(false))
+                .wallpaper_dir
+                .is_empty()
+        );
         // The Home tab says where its cards come from.
         let tabs = &pages[0].rows;
         let home_tab = tabs

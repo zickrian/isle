@@ -112,24 +112,24 @@ const ABOUT_LINE: f64 = 32.0;
 
 /// The colours of Windows 11's Settings in its dark or light mode, or high contrast's.
 #[derive(Clone, Copy)]
-struct Palette {
+pub(super) struct Palette {
     /// The window's own colour, where Mica can't be behind it (high contrast, Windows before 11 22H2).
-    background: D2D1_COLOR_F,
-    text: D2D1_COLOR_F,
-    secondary: D2D1_COLOR_F,
-    card: D2D1_COLOR_F,
+    pub background: D2D1_COLOR_F,
+    pub text: D2D1_COLOR_F,
+    pub secondary: D2D1_COLOR_F,
+    pub card: D2D1_COLOR_F,
     /// A row under the pointer, lit inside its card; the hairline between a card's rows.
-    card_hover: D2D1_COLOR_F,
-    separator: D2D1_COLOR_F,
-    stroke: D2D1_COLOR_F,
-    nav_on: D2D1_COLOR_F,
-    nav_hover: D2D1_COLOR_F,
-    control: D2D1_COLOR_F,
-    accent: D2D1_COLOR_F,
-    on_accent: D2D1_COLOR_F,
+    pub card_hover: D2D1_COLOR_F,
+    pub separator: D2D1_COLOR_F,
+    pub stroke: D2D1_COLOR_F,
+    pub nav_on: D2D1_COLOR_F,
+    pub nav_hover: D2D1_COLOR_F,
+    pub control: D2D1_COLOR_F,
+    pub accent: D2D1_COLOR_F,
+    pub on_accent: D2D1_COLOR_F,
     /// The focus ring's outer and inner lines (Windows 11's: the text's colour, then the window's).
-    focus: D2D1_COLOR_F,
-    focus_inner: D2D1_COLOR_F,
+    pub focus: D2D1_COLOR_F,
+    pub focus_inner: D2D1_COLOR_F,
 }
 
 impl Palette {
@@ -146,7 +146,7 @@ impl Palette {
     }
 }
 
-fn palette(dark: bool, accent: D2D1_COLOR_F) -> Palette {
+pub(super) fn palette(dark: bool, accent: D2D1_COLOR_F) -> Palette {
     if high_contrast() {
         // The user's high-contrast colours, as every window takes them.
         let system = |index: SYS_COLOR_INDEX| {
@@ -406,6 +406,12 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         Key::BotColor | Key::BotGlow => symbolic("isle-sun-symbolic"),
         Key::TallNotifications | Key::TallNotificationsFit => symbolic("isle-bell"),
         Key::CaptureButton => symbolic("isle-capture"),
+        Key::WallpaperSwitcher
+        | Key::WallpaperPickDir
+        | Key::WallpaperClearDir
+        | Key::WallpaperShowFavourites
+        | Key::WallpaperSmoothTransition
+        | Key::WallpaperOpenGallery => symbolic("isle-image"),
         Key::IconOnlyTabs => symbolic("isle-apps"),
         Key::HomeCardsNote => symbolic("isle-home"),
         Key::HomeCard(name) => row_icon(panel::tab_key(name)),
@@ -1754,6 +1760,11 @@ impl SettingsWindow {
 /// Where Settings first opens, before what was kept (`show`) puts it back: the middle of the display the pointer is
 /// on, at that display's scale, within its work area. Screen pixels: left, top, width, height.
 pub fn first_place() -> (i32, i32, i32, i32) {
+    placed_window(SIZE)
+}
+
+/// Computes a DPI-scaled, work-area-clamped, centered rectangle for an app window of `logical` size (at 96 DPI).
+pub(super) fn placed_window(logical: (f64, f64)) -> (i32, i32, i32, i32) {
     let mut at = POINT::default();
     let _ = unsafe { GetCursorPos(&mut at) };
     let monitor = unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST) };
@@ -1767,14 +1778,41 @@ pub fn first_place() -> (i32, i32, i32, i32) {
     let scale = f64::from(dpi.max(96)) / 96.0;
     let work = info.rcWork;
     let room = (work.right - work.left, work.bottom - work.top);
-    let width = ((SIZE.0 * scale) as i32).min(room.0 - 32).max(1);
-    let height = ((SIZE.1 * scale) as i32).min(room.1 - 32).max(1);
+    let width = ((logical.0 * scale) as i32).min(room.0 - 32).max(1);
+    let height = ((logical.1 * scale) as i32).min(room.1 - 32).max(1);
     (
         work.left + (room.0 - width) / 2,
         work.top + (room.1 - height) / 2,
         width,
         height,
     )
+}
+
+/// Configures title-bar theme and Windows 11 Mica backdrop exactly like Settings' window.
+/// Returns `true` when Mica is active; otherwise the caller must fill an opaque `palette.background`.
+pub(super) fn apply_mica_and_theme(hwnd: HWND) -> bool {
+    let contrast = high_contrast();
+    let dark = i32::from(dark_mode() && !contrast);
+    unsafe {
+        let _ = DwmExtendFrameIntoClientArea(
+            hwnd,
+            &MARGINS {
+                cxLeftWidth: -1,
+                cxRightWidth: -1,
+                cyTopHeight: -1,
+                cyBottomHeight: -1,
+            },
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&raw const dark).cast(),
+            4,
+        );
+        let mica = DWMSBT_MAINWINDOW;
+        DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, (&raw const mica).cast(), 4).is_ok()
+            && !contrast
+    }
 }
 
 /// Shows Settings' window where it was last (Windows moves it onto a display if that one is gone), maximized if it
@@ -2723,7 +2761,7 @@ pub fn high_contrast() -> bool {
 }
 
 /// Windows' accent colour, lighter in dark mode as Windows' own controls take it.
-fn accent() -> D2D1_COLOR_F {
+pub(super) fn accent() -> D2D1_COLOR_F {
     let pick = if dark_mode() {
         UIColorType::AccentLight2
     } else {

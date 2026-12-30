@@ -32,6 +32,7 @@ mod identity;
 mod island;
 mod lyrics;
 mod media;
+mod menu;
 mod notifications;
 mod osd;
 mod pages;
@@ -55,6 +56,8 @@ mod tray;
 mod updates;
 mod usage;
 mod voice;
+mod wallpaper;
+mod wallpaper_gallery;
 pub mod wave;
 
 use std::cell::RefCell;
@@ -251,6 +254,8 @@ struct App {
     osd: osd::Service,
     online: connectivity::Service,
     caps_lock: capslock::CapsLock,
+    wallpaper: wallpaper::Service,
+    wallpaper_gallery: Option<wallpaper_gallery::WallpaperGallery>,
     /// The music heard for the seekbar's wave.
     wave: wave::Wave,
     call: call::Service,
@@ -580,6 +585,8 @@ unsafe fn start() -> windows::core::Result<App> {
         osd,
         online,
         caps_lock: capslock::CapsLock::default(),
+        wallpaper: wallpaper::Service::new(hwnd, &dir),
+        wallpaper_gallery: None,
         wave: wave::Wave::new(hwnd),
         call,
         agents,
@@ -1029,6 +1036,13 @@ impl App {
             }
             WM_MOUSEMOVE => {
                 let (x, y) = point(lparam);
+                if self.island.wallpaper_panel.open
+                    && self.island.wallpaper_panel.drag_move(f64::from(x))
+                {
+                    self.wallpaper_request_visible_thumbs();
+                    let _ = self.island.draw(&self.graphics);
+                    return done;
+                }
                 if self.shelf_drags(x, y) {
                     return (Some(LRESULT(0)), Then::Drag);
                 }
@@ -1183,6 +1197,11 @@ impl App {
             }
             WM_LBUTTONDOWN => {
                 let (x, y) = point(lparam);
+                if self.island.wallpaper_panel.open {
+                    self.island
+                        .wallpaper_panel
+                        .press(f64::from(x), f64::from(y));
+                }
                 self.shelf_press(x, y);
                 // A click is a press and its release on the same target, as Windows' own buttons have it.
                 self.pressed = self.island.target_at(x, y);
@@ -1238,6 +1257,12 @@ impl App {
                 self.drag = None;
                 self.shelf_release();
                 let (x, y) = point(lparam);
+                if self.island.wallpaper_panel.open && self.island.wallpaper_panel.release() {
+                    self.pressed = None;
+                    self.wallpaper_request_visible_thumbs();
+                    let _ = self.island.draw(&self.graphics);
+                    return done;
+                }
                 let pressed = self.pressed.take();
                 if self.island.state == State::Closed {
                     // A click on a sign opens that sign's page; anywhere else, as it opens.
@@ -1285,7 +1310,8 @@ impl App {
                 }
                 let page = self.island.page();
                 // On the volume slider ("Volume and output"): 5% a notch, as GNOME's slider's step.
-                if self.island.shows(pages::Kind::Music)
+                if !self.island.wallpaper_panel.open
+                    && self.island.shows(pages::Kind::Music)
                     && self
                         .island
                         .music
@@ -1304,6 +1330,9 @@ impl App {
                         self.island
                             .go(&self.graphics, self.island.state, &self.settings);
                         self.usage_opened();
+                    } else if self.island.wallpaper_panel.open {
+                        self.wallpaper_request_visible_thumbs();
+                        let _ = self.island.draw(&self.graphics);
                     } else if !self.island.moving() {
                         let _ = self.island.draw(&self.graphics);
                     }
@@ -1314,7 +1343,7 @@ impl App {
                 done
             }
             windows::Win32::UI::WindowsAndMessaging::WM_MOUSEHWHEEL => {
-                // Tilted or swiped sideways: the Shelf's cards move the same way.
+                // Tilted or swiped sideways: the Wallpaper carousel when open, else the Shelf's cards.
                 let delta = ((wparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
                 let mut at = POINT {
                     x: (lparam.0 & 0xFFFF) as i16 as i32,
@@ -1323,7 +1352,13 @@ impl App {
                 unsafe {
                     let _ = ScreenToClient(self.island.hwnd, &mut at);
                 }
-                self.shelf_wheel(-delta, at.x, at.y);
+                if self.island.hwheel(delta, at.x, at.y) {
+                    self.wallpaper_request_visible_thumbs();
+                    let _ = self.island.draw(&self.graphics);
+                    self.follow_ticks();
+                } else {
+                    self.shelf_wheel(-delta, at.x, at.y);
+                }
                 done
             }
             windows::Win32::UI::WindowsAndMessaging::WM_CLIPBOARDUPDATE => {
@@ -1407,6 +1442,14 @@ impl App {
             }
             wave::MESSAGE => {
                 self.wave_message();
+                done
+            }
+            wallpaper::MESSAGE => {
+                self.wallpaper_message();
+                done
+            }
+            wallpaper::GALLERY_MESSAGE => {
+                self.open_wallpaper_gallery();
                 done
             }
             WM_TIMER if wparam.0 == capslock::TIMER => {
@@ -1979,6 +2022,22 @@ impl App {
                 if unsafe { SetTimer(Some(self.island.hwnd), CAPTURE_TIMER, wait, None) } == 0 {
                     self.open_capture();
                 }
+            }
+            Action::Wallpaper => {
+                let open = !self.island.wallpaper_panel.open;
+                self.island.wallpaper_panel.open = open;
+                self.island.wallpaper_panel.status = None;
+                if open {
+                    self.wallpaper.refresh(&self.settings.wallpaper_dir);
+                    self.wallpaper_sync_panel();
+                }
+                self.island
+                    .go(&self.graphics, self.island.state, &self.settings);
+                self.follow_ticks();
+                self.redraw();
+            }
+            Action::WallpaperQuick(ask) => {
+                self.wallpaper_quick_ask(ask);
             }
             Action::Update => {
                 self.update();
@@ -2674,6 +2733,313 @@ impl App {
         self.follow_ticks();
         self.draw_settings();
         self.agents_adopted(&before);
+    }
+
+    /// Handles completion of background wallpaper scan/thumb/apply work and updates notch + gallery.
+    fn wallpaper_message(&mut self) {
+        let (outcomes, lib_changed, thumbs_changed) = self.wallpaper.drain();
+        for outcome in outcomes {
+            match outcome {
+                crate::wallpaper::Outcome::Applied(path) => {
+                    let (title, subtitle) = crate::wallpaper::applied_words(&path);
+                    self.island.wallpaper_panel.status = Some(("Applied".into(), true));
+                    self.post(Alert {
+                        key: "wallpaper",
+                        motion: Some(crate::motion::IconMotion::Bounce),
+                        lead: Lead::Icon("isle-image"),
+                        title,
+                        subtitle,
+                        tone: Some(crate::look::GREEN),
+                        millis: 3200,
+                        ..Default::default()
+                    });
+                }
+                crate::wallpaper::Outcome::Cancelled => {}
+                crate::wallpaper::Outcome::Failed(message) => {
+                    self.island.wallpaper_panel.status = Some(("Failed".into(), false));
+                    self.post(Alert {
+                        key: "wallpaper",
+                        lead: Lead::Icon("isle-warning-symbolic"),
+                        title: "Couldn\u{2019}t change wallpaper".into(),
+                        subtitle: message,
+                        tone: Some(crate::look::RED),
+                        millis: 4500,
+                        ..Default::default()
+                    });
+                }
+            }
+        }
+        if lib_changed || thumbs_changed {
+            self.wallpaper_sync_panel();
+            self.wallpaper_gallery_draw();
+            self.redraw();
+        }
+    }
+
+    fn wallpaper_sync_panel(&mut self) {
+        let panel = &mut self.island.wallpaper_panel;
+        panel.show_favourites = self.settings.wallpaper_show_favourites;
+        if !panel.show_favourites {
+            panel.favourites_tab = false;
+        }
+        let cur = self.wallpaper.current_item();
+        panel.current_is_fav = cur
+            .as_ref()
+            .is_some_and(|i| self.wallpaper.library.is_favourite(&i.path));
+        panel.current = cur.clone();
+        panel.items = self
+            .wallpaper
+            .quick_items(panel.show_favourites, panel.favourites_tab);
+        if panel.selected_key.is_none() {
+            panel.selected_key = panel.items.first().map(|i| i.key.clone());
+        }
+        let mut req = Vec::new();
+        if let Some(c) = cur {
+            req.push(c);
+        }
+        req.extend(panel.items.iter().take(12).cloned());
+        if !req.is_empty() {
+            self.wallpaper.request_thumbs(req, 360, 220);
+        }
+        let thumbs = &self.wallpaper.thumbs;
+        let _ = self.graphics.measure(|ctx| {
+            self.island.wallpaper_panel.sync_thumbs(ctx, thumbs);
+        });
+    }
+
+    fn wallpaper_request_visible_thumbs(&mut self) {
+        let req = self.island.wallpaper_panel.visible_items();
+        if !req.is_empty() {
+            self.wallpaper.request_thumbs(req, 360, 220);
+        }
+    }
+
+    fn wallpaper_quick_ask(&mut self, ask: pages::wallpaper::Ask) {
+        use pages::wallpaper::Ask;
+        match ask {
+            Ask::Select(key) => {
+                self.island
+                    .wallpaper_panel
+                    .ensure_visible(&key, std::time::Instant::now());
+                self.island.wallpaper_panel.selected_key = Some(key);
+                self.island.wallpaper_panel.status = None;
+                self.wallpaper_request_visible_thumbs();
+                self.redraw();
+                self.follow_ticks();
+            }
+            Ask::ToggleFav(path) => {
+                self.wallpaper.toggle_favourite(&path);
+                self.wallpaper_sync_panel();
+                self.wallpaper_gallery_draw();
+                self.redraw();
+            }
+            Ask::FilterFavourites(favs) => {
+                self.island.wallpaper_panel.favourites_tab = favs;
+                self.island.wallpaper_panel.selected_key = None;
+                self.island.wallpaper_panel.reset_scroll();
+                self.wallpaper_sync_panel();
+                self.redraw();
+            }
+            Ask::Prev => {
+                self.island
+                    .wallpaper_panel
+                    .step(-1, std::time::Instant::now());
+                self.wallpaper_request_visible_thumbs();
+                self.redraw();
+                self.follow_ticks();
+            }
+            Ask::Next => {
+                self.island
+                    .wallpaper_panel
+                    .step(1, std::time::Instant::now());
+                self.wallpaper_request_visible_thumbs();
+                self.redraw();
+                self.follow_ticks();
+            }
+            Ask::Apply => {
+                if let Some(item) = self.island.wallpaper_panel.selected_item().cloned() {
+                    self.wallpaper
+                        .apply_async(item.path, None, self.wallpaper.library.fit);
+                }
+            }
+            Ask::Browse => {
+                self.island.wallpaper_panel.open = false;
+                self.island
+                    .go(&self.graphics, self.island.state, &self.settings);
+                self.open_wallpaper_gallery();
+                self.follow_ticks();
+                self.redraw();
+            }
+        }
+    }
+
+    pub(super) fn open_wallpaper_gallery(&mut self) {
+        if let Some(ref g) = self.wallpaper_gallery {
+            g.focus_existing();
+            return;
+        }
+        let owner = self.settings_window.as_ref().map(|w| w.hwnd);
+        if let Ok(g) = wallpaper_gallery::WallpaperGallery::open(&self.graphics, owner) {
+            self.wallpaper_gallery = Some(g);
+            self.wallpaper.refresh(&self.settings.wallpaper_dir);
+            self.wallpaper_gallery_draw();
+        }
+    }
+
+    fn wallpaper_gallery_resize(&mut self) {
+        if let Some(ref mut g) = self.wallpaper_gallery {
+            let _ = g.resize(&self.graphics);
+        }
+        self.wallpaper_gallery_draw();
+    }
+
+    fn wallpaper_gallery_draw(&mut self) {
+        let needed = {
+            let Some(ref mut g) = self.wallpaper_gallery else {
+                return;
+            };
+            g.draw(
+                &self.graphics,
+                &self.wallpaper.library,
+                &self.wallpaper.items,
+                &self.wallpaper.displays,
+                &self.wallpaper.thumbs,
+                &self.wallpaper.hydrating,
+                self.wallpaper.hydrate_error.as_ref(),
+                self.settings.wallpaper_smooth_transition,
+                self.wallpaper.scanning,
+            )
+        };
+        if !needed.is_empty() {
+            self.wallpaper.request_thumbs(needed, 480, 300);
+        }
+    }
+
+    fn wallpaper_gallery_move(&mut self, x: i32, y: i32) {
+        let changed = self
+            .wallpaper_gallery
+            .as_mut()
+            .is_some_and(|g| g.on_move(x, y));
+        if changed {
+            self.wallpaper_gallery_draw();
+        }
+    }
+
+    fn wallpaper_gallery_wheel(&mut self, delta: i32, x: i32) {
+        let changed = self
+            .wallpaper_gallery
+            .as_mut()
+            .is_some_and(|g| g.on_wheel(delta, x));
+        if changed {
+            self.wallpaper_gallery_draw();
+        }
+    }
+
+    fn wallpaper_gallery_click(&mut self, x: i32, y: i32) {
+        let ask = {
+            let Some(ref mut g) = self.wallpaper_gallery else {
+                return;
+            };
+            g.on_click(
+                x,
+                y,
+                &self.wallpaper.library,
+                &self.wallpaper.items,
+                &self.wallpaper.displays,
+                self.settings.wallpaper_smooth_transition,
+            )
+        };
+        self.handle_gallery_ask(ask);
+    }
+
+    fn wallpaper_gallery_key(&mut self, vk: u16) {
+        let ask = {
+            let Some(ref mut g) = self.wallpaper_gallery else {
+                return;
+            };
+            g.on_key(
+                vk,
+                &self.wallpaper.library,
+                &self.wallpaper.items,
+                &self.wallpaper.displays,
+            )
+        };
+        self.handle_gallery_ask(ask);
+    }
+
+    fn wallpaper_gallery_char(&mut self, ch: char) {
+        let changed = self
+            .wallpaper_gallery
+            .as_mut()
+            .is_some_and(|g| g.on_char(ch));
+        if changed {
+            self.wallpaper_gallery_draw();
+        }
+    }
+
+    fn wallpaper_gallery_import_paths(&mut self, paths: Vec<std::path::PathBuf>) {
+        if self.wallpaper.add_imported(&paths) {
+            self.wallpaper.refresh(&self.settings.wallpaper_dir);
+            self.wallpaper_sync_panel();
+        }
+        self.wallpaper_gallery_draw();
+    }
+
+    fn handle_gallery_ask(&mut self, ask: wallpaper_gallery::GalleryAsk) {
+        use wallpaper_gallery::GalleryAsk;
+        let owner = self.wallpaper_gallery.as_ref().map(|g| g.hwnd);
+        match ask {
+            GalleryAsk::None => {}
+            GalleryAsk::AddFolder => {
+                if let Some(dir) =
+                    nested(|| wallpaper::pick_folder(owner, &self.settings.wallpaper_dir))
+                {
+                    self.wallpaper.add_folder(&dir);
+                    self.wallpaper.refresh(&self.settings.wallpaper_dir);
+                }
+            }
+            GalleryAsk::RemoveFolder(f) => {
+                self.wallpaper.remove_folder(&f);
+                self.wallpaper.refresh(&self.settings.wallpaper_dir);
+            }
+            GalleryAsk::Import => {
+                let paths = nested(|| wallpaper::pick_images(owner, &self.settings.wallpaper_dir));
+                if !paths.is_empty() {
+                    self.wallpaper.add_imported(&paths);
+                    self.wallpaper.refresh(&self.settings.wallpaper_dir);
+                    self.wallpaper_sync_panel();
+                }
+            }
+            GalleryAsk::DownloadCloud(item) => {
+                self.wallpaper.download_single(item);
+            }
+            GalleryAsk::ToggleFav(path) => {
+                self.wallpaper.toggle_favourite(&path);
+                self.wallpaper_sync_panel();
+            }
+            GalleryAsk::Apply {
+                path,
+                monitor_id,
+                fit,
+            } => {
+                self.wallpaper.apply_async(path, monitor_id, fit);
+            }
+            GalleryAsk::SetFit(fit) => {
+                self.wallpaper.set_fit(fit);
+            }
+            GalleryAsk::SetViewMode(mode) => {
+                self.wallpaper.set_view_mode(mode);
+            }
+            GalleryAsk::ToggleSmooth(on) => {
+                let mut next = self.settings.clone();
+                next.wallpaper_smooth_transition = on;
+                self.adopt(next);
+            }
+            GalleryAsk::OpenSettings => {
+                self.open_settings();
+            }
+        }
+        self.wallpaper_gallery_draw();
     }
 
     /// Downloads, checks and runs the newer version's setup (it closes this Isle and starts the new one).

@@ -104,6 +104,14 @@ pub struct Settings {
     /// A button in the open island's header that starts Snipping Tool's capture (GNOME's `capture-button`); off
     /// until said.
     pub capture_button: bool,
+    /// Optional wallpaper switcher icon in the open island's header; off until enabled.
+    pub wallpaper_switcher: bool,
+    /// Default directory opened by the wallpaper switcher's native image picker and gallery.
+    pub wallpaper_dir: String,
+    /// Whether the quick switcher shows favourite wallpapers alongside recent ones.
+    pub wallpaper_show_favourites: bool,
+    /// Whether Windows' native wallpaper transition animation is requested.
+    pub wallpaper_smooth_transition: bool,
     /// No tab says its name, the open one a small pill round its icon (GNOME's `icon-only-tabs`), so the island
     /// stays narrow with many tabs on.
     pub icon_only_tabs: bool,
@@ -357,6 +365,10 @@ impl Default for Settings {
             tall_notifications_fit: true,
             split_pills: false,
             capture_button: false,
+            wallpaper_switcher: false,
+            wallpaper_dir: String::new(),
+            wallpaper_show_favourites: true,
+            wallpaper_smooth_transition: true,
             icon_only_tabs: false,
             notifications_direct: false,
             hide_from_capture: false,
@@ -791,6 +803,8 @@ mod tests {
         // And no second pill, no capture button: off until said (as GNOME's).
         assert!(!settings.split_pills);
         assert!(!settings.capture_button);
+        assert!(!settings.wallpaper_switcher);
+        assert!(settings.wallpaper_dir.is_empty());
         // Covers show until switched off.
         assert!(settings.album_covers);
         assert!(!Settings::parse(r#"{"album_covers": false}"#).album_covers);
@@ -806,7 +820,15 @@ mod tests {
         assert!(!on.tall_notifications_fit);
         let text = serde_json::to_string(&on).unwrap();
         assert!(text.contains(r#""split_pills":true"#));
-        assert_eq!(Settings::parse(&text), on);
+        assert_eq!(Settings::parse(&serde_json::to_string(&on).unwrap()), on);
+        let wall =
+            Settings::parse(r#"{"wallpaper_switcher": true, "wallpaper_dir": "C:\\Wallpapers"}"#);
+        assert!(wall.wallpaper_switcher);
+        assert_eq!(wall.wallpaper_dir, "C:\\Wallpapers");
+        assert_eq!(
+            Settings::parse(&serde_json::to_string(&wall).unwrap()),
+            wall
+        );
         // The Large size of a build before it was taken out: loads, and changes nothing.
         let large = Settings::parse(r#"{"shape": "pill", "large": true}"#);
         assert_eq!(large.shape, Shape::Pill);
