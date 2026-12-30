@@ -56,7 +56,7 @@ use crate::layout::{self, HEADER, PAGE_INSET, PILL_GAP, PILL_HEADER_TOP, State, 
 use crate::look::{self, PILL_EDGE, Paint};
 use crate::motion::{APPEAR, Curve, Ease, Lift, Spot, Touches, Views, paced};
 use crate::privacy::{self, Dots};
-use crate::settings::{Look, Settings, Shape};
+use crate::settings::{BorderStyle, Look, Settings, Shape};
 use crate::spring::{GENTLE, Spring, gentle};
 
 /// The gear's icon (GEAR_ICON in widgets.js) and the nav's (expanded.js); how wide each of the header's parts is
@@ -2344,21 +2344,29 @@ impl Island {
                 let top = outline.pill.map(|(gap, _)| gap).unwrap_or(0.0);
                 let _ = music::wash(context, &shape, tint, (top, bottom), strength);
             }
-            if let Some(edge) = paint.edge.or(pill_on_black.then_some(PILL_EDGE)) {
-                let top = outline.pill.map(|(gap, _)| gap).unwrap_or(0.0);
-                let skip = if outline.pill.is_some() { 0.0 } else { scale };
-                let rim = paint::Rim {
-                    rgb: edge.color,
-                    top: edge.top,
-                    bottom: edge.bottom,
-                    from: top,
-                    to: bottom,
-                    skip,
-                };
-                let _ = paint::rim(context, &shape, &rim, scale);
-            }
-            if paint.light > 0.0 {
-                let _ = paint::glass_edge(context, &outline, paint.light, scale);
+            // Decorative outline controlled by Settings → Island → Notch border.
+            // High-contrast accessibility themes always retain their full outline.
+            let border_scale = border_opacity(
+                self.last_settings.notch_border,
+                super::settings_window::high_contrast(),
+            );
+            if border_scale > 0.0 {
+                if let Some(edge) = paint.edge.or(pill_on_black.then_some(PILL_EDGE)) {
+                    let top = outline.pill.map(|(gap, _)| gap).unwrap_or(0.0);
+                    let skip = if outline.pill.is_some() { 0.0 } else { scale };
+                    let rim = paint::Rim {
+                        rgb: edge.color,
+                        top: edge.top * border_scale,
+                        bottom: edge.bottom * border_scale,
+                        from: top,
+                        to: bottom,
+                        skip,
+                    };
+                    let _ = paint::rim(context, &shape, &rim, scale);
+                }
+                if paint.light > 0.0 {
+                    let _ = paint::glass_edge(context, &outline, paint.light * border_scale, scale);
+                }
             }
             let cx = |alpha: f64, live: bool, shift: f64| Cx {
                 context,
@@ -4786,5 +4794,32 @@ fn clipped(context: &ID2D1DeviceContext5, rect: Rect, draw: impl FnOnce()) {
         );
         draw();
         context.PopAxisAlignedClip();
+    }
+}
+
+/// Opacity multiplier for the notch's decorative outline; high-contrast themes always keep 1.0.
+fn border_opacity(style: BorderStyle, high_contrast: bool) -> f64 {
+    if high_contrast {
+        return 1.0;
+    }
+    match style {
+        BorderStyle::Default => 1.0,
+        BorderStyle::Subtle => 0.42,
+        BorderStyle::None => 0.0,
+    }
+}
+
+#[cfg(test)]
+mod border_tests {
+    use super::*;
+
+    #[test]
+    fn border_opacity_respects_style_and_high_contrast() {
+        assert_eq!(border_opacity(BorderStyle::Default, false), 1.0);
+        assert_eq!(border_opacity(BorderStyle::Subtle, false), 0.42);
+        assert_eq!(border_opacity(BorderStyle::None, false), 0.0);
+        assert_eq!(border_opacity(BorderStyle::Default, true), 1.0);
+        assert_eq!(border_opacity(BorderStyle::Subtle, true), 1.0);
+        assert_eq!(border_opacity(BorderStyle::None, true), 1.0);
     }
 }

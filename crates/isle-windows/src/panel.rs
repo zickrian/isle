@@ -5,7 +5,7 @@ use isle_assistant::provider::Provider;
 
 use crate::clock::Seconds;
 use crate::settings::{
-    AutoHide, ClockFormat, Look, Monitor, Settings, Shape, SystemCard, UsageLayout,
+    AutoHide, BorderStyle, ClockFormat, Look, Monitor, Settings, Shape, SystemCard, UsageLayout,
 };
 
 /// A section on the left.
@@ -104,6 +104,8 @@ const PERCENTS: [&str; 51] = [
 pub enum Key {
     Look,
     Shape,
+    /// Decorative outline around the notch and expanded panel (`Default`, `Subtle`, `None`).
+    NotchBorder,
     /// The second and third activities in pills of their own (GNOME's `split-pills`; the pill shape only).
     SplitPills,
     /// The top bar's contents, all of them (also keeps the top for the island when turned on), and each of them.
@@ -1107,6 +1109,12 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
                     control: Control::Switch,
                 });
             }
+            look.push(Row {
+                key: Key::NotchBorder,
+                title: "Notch border",
+                subtitle: "Decorative outline around the collapsed and expanded notch",
+                control: Control::Choice(&["Default", "Subtle", "None"]),
+            });
             // No Size and no Island height on Windows: the island follows Windows' scale for its display, at
             // most OPEN_SHARE of its width (docs/platforms.md). What came after main's rows follows them.
             look.push(Row {
@@ -1867,6 +1875,11 @@ pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value 
     match key {
         Key::Look => Value::Chosen(usize::from(settings.look == Look::Glass)),
         Key::Shape => Value::Chosen(usize::from(settings.shape == Shape::Pill)),
+        Key::NotchBorder => Value::Chosen(match settings.notch_border {
+            BorderStyle::Default => 0,
+            BorderStyle::Subtle => 1,
+            BorderStyle::None => 2,
+        }),
         Key::SplitPills => Value::On(settings.split_pills),
         Key::BarShow => Value::On(bar_shown(settings)),
         Key::BarApp => Value::On(settings.bar_app),
@@ -2041,6 +2054,10 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
         (Key::IconOnlyTabs, Value::On(on)) => next.icon_only_tabs = on,
         (Key::Shape, Value::Chosen(i)) => {
             next.shape = if i == 1 { Shape::Pill } else { Shape::Notch }
+        }
+        (Key::NotchBorder, Value::Chosen(i)) => {
+            next.notch_border =
+                [BorderStyle::Default, BorderStyle::Subtle, BorderStyle::None][i.min(2)];
         }
         (Key::SplitPills, Value::On(on)) => next.split_pills = on,
         (Key::BarShow, Value::On(on)) => {
@@ -2294,7 +2311,22 @@ mod tests {
         let keys: Vec<_> = look.rows.iter().map(|r| r.key).collect();
         assert_eq!(
             keys,
-            [Key::Look, Key::Shape, Key::CaptureButton, Key::IconOnlyTabs]
+            [
+                Key::Look,
+                Key::Shape,
+                Key::NotchBorder,
+                Key::CaptureButton,
+                Key::IconOnlyTabs
+            ]
+        );
+        assert_eq!(value(Key::NotchBorder, &settings, false), Value::Chosen(0));
+        assert_eq!(
+            set(&settings, Key::NotchBorder, Value::Chosen(1)).notch_border,
+            BorderStyle::Subtle
+        );
+        assert_eq!(
+            set(&settings, Key::NotchBorder, Value::Chosen(2)).notch_border,
+            BorderStyle::None
         );
         assert_eq!(value(Key::AlbumCovers, &settings, false), Value::On(true));
         assert!(!set(&settings, Key::AlbumCovers, Value::On(false)).album_covers);

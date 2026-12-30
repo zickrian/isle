@@ -37,6 +37,19 @@ pub enum Shape {
     Pill,
 }
 
+/// Decorative outline around the notch and expanded panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum BorderStyle {
+    /// Original Isle border preserved exactly.
+    #[default]
+    Default,
+    /// Softer border with reduced opacity.
+    Subtle,
+    /// Borderless seamless appearance (high-contrast themes still keep their outline).
+    None,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Look {
@@ -98,6 +111,8 @@ pub struct Settings {
     /// The glass from dark (0) to light (100, GNOME's Crystal, as it comes), in steps of 5.
     pub glass_light: u8,
     pub shape: Shape,
+    /// Decorative outline around the notch and expanded panel.
+    pub notch_border: BorderStyle,
     /// The second and third activities in pills of their own at the closed island's right edge (GNOME's
     /// `split-pills`; only with the pill shape).
     pub split_pills: bool,
@@ -355,6 +370,7 @@ impl Default for Settings {
             windows_banners: false,
             tall_notifications: true,
             tall_notifications_fit: true,
+            notch_border: BorderStyle::Default,
             split_pills: false,
             capture_button: false,
             icon_only_tabs: false,
@@ -791,6 +807,19 @@ mod tests {
         // And no second pill, no capture button: off until said (as GNOME's).
         assert!(!settings.split_pills);
         assert!(!settings.capture_button);
+        assert_eq!(settings.notch_border, BorderStyle::Default);
+        for (raw, expected) in [
+            ("default", BorderStyle::Default),
+            ("subtle", BorderStyle::Subtle),
+            ("none", BorderStyle::None),
+        ] {
+            let parsed = Settings::parse(&format!(r#"{{"notch_border": "{raw}"}}"#));
+            assert_eq!(parsed.notch_border, expected);
+            assert_eq!(
+                Settings::parse(&serde_json::to_string(&parsed).unwrap()),
+                parsed
+            );
+        }
         // Covers show until switched off.
         assert!(settings.album_covers);
         assert!(!Settings::parse(r#"{"album_covers": false}"#).album_covers);
