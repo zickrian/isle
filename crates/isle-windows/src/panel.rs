@@ -176,6 +176,12 @@ pub enum Key {
     UsageWarn,
     UsageCritical,
     SystemPage,
+    /// Optional Workspaces tab (`workspaces_enabled`) and its management/behaviour controls.
+    WorkspacesPage,
+    WorkspacesManage,
+    WorkspacesCapture,
+    WorkspacesRestorePositions,
+    WorkspacesVirtualDesktops,
     /// How Home's System card looks.
     SystemCardLook,
     ReplaceOsd,
@@ -1344,8 +1350,8 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
                 })
                 // Each titled as its Tabs row (its icon too: `win/settings_window.rs`), in Isle's own order.
                 .chain(page_rows().into_iter().filter_map(|row| {
-                    let name =
-                        tab_name(row.key).filter(|name| !["home", "shelf"].contains(name))?;
+                    let name = tab_name(row.key)
+                        .filter(|name| !["home", "shelf", "workspaces"].contains(name))?;
                     Some(Row {
                         key: Key::HomeCard(name),
                         title: row.title,
@@ -1360,6 +1366,35 @@ fn listed(section: Section, settings: &Settings) -> Vec<Group> {
                     control: Control::Choice(&["Bars", "Tiles"]),
                 }))
                 .collect(),
+            },
+            Group {
+                title: "Workspaces",
+                rows: vec![
+                    Row {
+                        key: Key::WorkspacesRestorePositions,
+                        title: "Restore window positions",
+                        subtitle: "Apply saved layouts and presets across your displays on launch",
+                        control: Control::Switch,
+                    },
+                    Row {
+                        key: Key::WorkspacesVirtualDesktops,
+                        title: "Virtual desktop support",
+                        subtitle: "Use Windows\u{2019} desktop shortcuts and IVirtualDesktopManager",
+                        control: Control::Switch,
+                    },
+                    Row {
+                        key: Key::WorkspacesManage,
+                        title: "Manage workspaces",
+                        subtitle: "Open the visual workspace editor to arrange apps and desktops",
+                        control: Control::Button("Manage\u{2026}"),
+                    },
+                    Row {
+                        key: Key::WorkspacesCapture,
+                        title: "Capture open windows",
+                        subtitle: "Save the current window arrangement as a new workspace profile",
+                        control: Control::Button("Capture\u{2026}"),
+                    },
+                ],
             },
             Group {
                 title: "Shortcuts",
@@ -1663,6 +1698,12 @@ fn page_rows() -> Vec<Row> {
             subtitle: "Live CPU, GPU, memory, disk and network use",
             control: Control::Ordered,
         },
+        Row {
+            key: Key::WorkspacesPage,
+            title: "Workspaces",
+            subtitle: "One-click workspace profiles with apps, links, files and layouts",
+            control: Control::Ordered,
+        },
     ]
 }
 
@@ -1711,6 +1752,7 @@ pub fn tab_key(name: &'static str) -> Key {
         "devices" => Key::DevicesPage,
         "usage" => Key::UsageEnabled,
         "system" => Key::SystemPage,
+        "workspaces" => Key::WorkspacesPage,
         name => Key::PageTab(name),
     }
 }
@@ -1723,6 +1765,7 @@ pub fn tab_name(key: Key) -> Option<&'static str> {
         Key::DevicesPage => Some("devices"),
         Key::UsageEnabled => Some("usage"),
         Key::SystemPage => Some("system"),
+        Key::WorkspacesPage => Some("workspaces"),
         _ => None,
     }
 }
@@ -1970,6 +2013,10 @@ pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value 
             UsageLayout::Columns => 2,
         }),
         Key::SystemPage => Value::On(settings.system_enabled),
+        Key::WorkspacesPage => Value::On(settings.workspaces_enabled),
+        Key::WorkspacesRestorePositions => Value::On(settings.workspaces_restore_positions),
+        Key::WorkspacesVirtualDesktops => Value::On(settings.workspaces_virtual_desktops),
+        Key::WorkspacesManage | Key::WorkspacesCapture => Value::On(false),
         Key::SystemCardLook => {
             Value::Chosen(usize::from(settings.system_card_look == SystemCard::Tiles))
         }
@@ -2126,6 +2173,13 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
         (Key::LyricsNetease, Value::On(on)) => next.lyrics_netease = on,
         (Key::UsageEnabled, Value::On(on)) => next.usage_enabled = on,
         (Key::SystemPage, Value::On(on)) => next.system_enabled = on,
+        (Key::WorkspacesPage, Value::On(on)) => next.workspaces_enabled = on,
+        (Key::WorkspacesRestorePositions, Value::On(on)) => {
+            next.workspaces_restore_positions = on;
+        }
+        (Key::WorkspacesVirtualDesktops, Value::On(on)) => {
+            next.workspaces_virtual_desktops = on;
+        }
         (Key::SystemCardLook, Value::Chosen(i)) => {
             next.system_card_look = [SystemCard::Bars, SystemCard::Tiles][i.min(1)];
         }

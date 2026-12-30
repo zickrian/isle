@@ -104,6 +104,8 @@ mod updating;
 mod usage;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod voice;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod workspace;
 
 #[cfg(windows)]
 mod win;

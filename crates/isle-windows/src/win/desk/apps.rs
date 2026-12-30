@@ -6,12 +6,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::UI::Shell::PropertiesSystem::PSGetPropertyKeyFromName;
 use windows::Win32::UI::Shell::{
     BHID_EnumItems, FOLDERID_CommonPrograms, FOLDERID_Programs, IEnumShellItems, IShellItem,
-    SHCreateItemFromParsingName, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+    IShellItem2, SHCreateItemFromParsingName, SIGDN, SIGDN_NORMALDISPLAY,
+    SIGDN_PARENTRELATIVEPARSING,
 };
-use windows::core::w;
+use windows::core::{Interface, PCWSTR, w};
 
 use super::{reg, window};
 use crate::desk::{self, Outcome};
@@ -28,6 +31,8 @@ pub const MOST_ALL: usize = 220;
 pub struct App {
     pub name: String,
     pub id: String,
+    pub search: String,
+    pub executable: String,
 }
 
 /// What the Start menu lists beside apps: their manuals, websites and uninstallers.
@@ -123,6 +128,7 @@ pub fn warm() {
 /// The Start menu's list, read: every app it lists, by name.
 fn read() -> Vec<App> {
     let mut apps = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     unsafe {
         let Ok(folder) =
             SHCreateItemFromParsingName::<_, _, IShellItem>(w!("shell:AppsFolder"), None)
@@ -132,7 +138,14 @@ fn read() -> Vec<App> {
         let Ok(items) = folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else {
             return apps;
         };
-        loop {
+        let key = |name: PCWSTR| {
+            let mut key = PROPERTYKEY::default();
+            PSGetPropertyKeyFromName(name, &mut key).ok().map(|()| key)
+        };
+        let executable_key = key(w!("System.Link.TargetParsingPath"));
+        let id_key = key(w!("System.AppUserModel.ID"));
+        // A bounded cache of launchable Shell identities, including registered packaged apps.
+        while apps.len() < 2048 {
             let mut item = [None];
             let mut fetched = 0u32;
             if items.Next(&mut item, Some(&mut fetched)).is_err() || fetched != 1 {
@@ -141,24 +154,40 @@ fn read() -> Vec<App> {
             let Some(item) = item[0].take() else {
                 break;
             };
-            let (Some(name), Some(id)) = (
+            let (Some(name), Some(parsing)) = (
                 shown(&item, SIGDN_NORMALDISPLAY),
                 shown(&item, SIGDN_PARENTRELATIVEPARSING),
             ) else {
                 continue;
             };
+            let properties = item.cast::<IShellItem2>().ok();
+            let property = |key: Option<&PROPERTYKEY>| {
+                let value = properties.as_ref()?.GetString(key?).ok()?;
+                let string = value.to_string().ok();
+                CoTaskMemFree(Some(value.0.cast()));
+                string.filter(|value| !value.is_empty())
+            };
+            let id = property(id_key.as_ref()).unwrap_or(parsing);
             let lower = name.to_lowercase();
             let id_lower = id.to_lowercase();
             if NOT_APPS.iter().any(|word| lower.contains(word))
                 || NOT_PROGRAMS.iter().any(|kind| id_lower.ends_with(kind))
+                || !seen.insert(id_lower.clone())
             {
                 continue;
             }
-            apps.push(App { name, id });
+            let executable = property(executable_key.as_ref()).unwrap_or_default();
+            let filename = executable.rsplit(['\\', '/']).next().unwrap_or_default();
+            let search = format!("{lower}\n{id_lower}\n{}", filename.to_lowercase());
+            apps.push(App {
+                name,
+                id,
+                search,
+                executable,
+            });
         }
     }
     apps.sort_by_key(|app| app.name.to_lowercase());
-    apps.dedup_by(|a, b| a.name == b.name);
     apps
 }
 

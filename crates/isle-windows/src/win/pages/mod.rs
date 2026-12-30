@@ -13,6 +13,7 @@ pub mod shelf;
 pub mod system;
 pub mod timer;
 pub mod usage;
+pub mod workspaces;
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -42,11 +43,12 @@ pub enum Kind {
     Devices,
     Usage,
     System,
+    Workspaces,
 }
 
 impl Kind {
     /// Every page, in order.
-    pub const ALL: [Kind; 12] = [
+    pub const ALL: [Kind; 13] = [
         Kind::Call,
         Kind::Home,
         Kind::Music,
@@ -59,6 +61,7 @@ impl Kind {
         Kind::Devices,
         Kind::Usage,
         Kind::System,
+        Kind::Workspaces,
     ];
 
     /// The tab's icon: drawn in lines, filled while its page is open.
@@ -76,6 +79,7 @@ impl Kind {
             Kind::Devices => ["isle-headphones", "isle-headphones-fill"],
             Kind::Usage => ["isle-gauge", "isle-gauge-fill"],
             Kind::System => ["isle-laptop-symbolic", "isle-laptop-fill"],
+            Kind::Workspaces => ["isle-workspaces", "isle-workspaces-fill"],
         };
         if open { filled } else { lines }
     }
@@ -102,6 +106,7 @@ impl Kind {
             Kind::Devices => Some("devices"),
             Kind::Usage => Some("usage"),
             Kind::System => Some("system"),
+            Kind::Workspaces => Some("workspaces"),
             other => other.setting(),
         }
     }
@@ -120,6 +125,7 @@ impl Kind {
             Kind::Devices => "Devices",
             Kind::Usage => "Usage",
             Kind::System => "System",
+            Kind::Workspaces => "Workspaces",
         }
     }
 }
@@ -209,6 +215,7 @@ pub enum Action {
     Devices(devices::Ask),
     Usage(usage::Ask),
     Call(call::Ask),
+    Workspaces(workspaces::Ask),
     /// A button of the alert on show that asks, by its place (decision.rs: armed, answered, then its own action).
     Decide(usize),
     /// An AI agent's ask answered, its window brought up, its Settings (win/agents).

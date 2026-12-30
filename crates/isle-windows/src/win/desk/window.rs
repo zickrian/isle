@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::{CloseHandle, E_ACCESSDENIED, HANDLE, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+    DWM_CLOAKED_SHELL, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
@@ -53,6 +53,10 @@ impl Open {
 
 /// The windows the taskbar shows, front to back; not Isle's own, nor Windows' own parts.
 pub fn open_windows() -> Vec<Open> {
+    workspace_windows(false)
+}
+
+pub(in crate::win) fn workspace_windows(all_desktops: bool) -> Vec<Open> {
     unsafe extern "system" fn each(window: HWND, lparam: LPARAM) -> BOOL {
         let found = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
         found.push(window);
@@ -66,7 +70,7 @@ pub fn open_windows() -> Vec<Open> {
     let shown: Vec<(HWND, String, u32)> = all
         .into_iter()
         .filter_map(|hwnd| {
-            let title = shown(hwnd)?;
+            let title = shown(hwnd, all_desktops)?;
             let mut pid = 0u32;
             unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
             (pid != 0 && pid != own).then_some((hwnd, title, pid))
@@ -98,7 +102,7 @@ pub fn open_windows() -> Vec<Open> {
 
 /// `window`'s title, if it is one the taskbar shows: seen, titled, a window of its own (no tool window, none
 /// another owns), not hidden by Windows (another desktop's, a Store app put to sleep).
-fn shown(window: HWND) -> Option<String> {
+fn shown(window: HWND, all_desktops: bool) -> Option<String> {
     unsafe {
         if !IsWindowVisible(window).as_bool() || identity::is_shell_window(window) {
             return None;
@@ -117,7 +121,7 @@ fn shown(window: HWND) -> Option<String> {
             (&raw mut cloaked).cast(),
             size_of::<u32>() as u32,
         );
-        if cloaked != 0 {
+        if cloaked != 0 && !(all_desktops && cloaked == DWM_CLOAKED_SHELL) {
             return None;
         }
         let mut title = [0u16; 512];

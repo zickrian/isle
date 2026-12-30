@@ -46,6 +46,7 @@ use super::pages::shelf::ShelfPage;
 use super::pages::system::SystemPage;
 use super::pages::timer::{self, TimerPage};
 use super::pages::usage::UsagePage;
+use super::pages::workspaces::WorkspacesPage;
 use super::pages::{Action, Cx, HOVER, HOVER_TAB, Kind, Rect};
 use super::paint::{self, Text, WHITE, color};
 use super::text::{Style, Texts};
@@ -411,6 +412,7 @@ pub struct Island {
     pub devices: DevicesPage,
     pub usage: UsagePage,
     pub system: SystemPage,
+    pub workspaces: WorkspacesPage,
     pub call: CallPage,
     /// The pages Settings leaves out (their names in `hidden-pages`).
     left_out: Vec<String>,
@@ -615,6 +617,7 @@ impl Island {
             devices: DevicesPage::default(),
             usage: UsagePage::default(),
             system: SystemPage::default(),
+            workspaces: WorkspacesPage::default(),
             call: CallPage::new(hwnd, settings.call_preview),
             left_out: settings.hidden_pages.clone(),
             voice: VoiceView::new(settings),
@@ -1845,6 +1848,7 @@ impl Island {
             Kind::Notifications if self.switch.is_none() => {
                 self.notifications.wheel(delta, self.scale)
             }
+            Kind::Workspaces if self.switch.is_none() => self.workspaces.scroll(delta),
             _ => false,
         }
     }
@@ -2852,6 +2856,7 @@ impl Island {
             Kind::Devices => self.devices.draw(cx, area),
             Kind::Usage => self.usage.draw(cx, area),
             Kind::System => self.system.draw(cx, area),
+            Kind::Workspaces => self.workspaces.draw(cx, area),
             Kind::Call => self.call.draw(cx, area),
         }
     }
@@ -2876,6 +2881,7 @@ impl Island {
                 Kind::Devices => self.devices.available(),
                 Kind::Usage => self.usage.available(),
                 Kind::System => self.system.available(),
+                Kind::Workspaces => self.workspaces.available(),
                 Kind::Call => self.call.available(),
             })
             .collect();
@@ -2960,6 +2966,7 @@ impl Island {
             Kind::Devices => self.devices.ticks(),
             Kind::Usage => self.usage.ticks(),
             Kind::System => self.system.ticks(),
+            Kind::Workspaces => self.workspaces.ticks(),
             Kind::Call => self.call.ticks(),
         }
     }
@@ -4557,6 +4564,7 @@ impl Island {
             Kind::Devices => self.devices.news(),
             Kind::Usage => self.usage.news(),
             Kind::System => self.system.news(),
+            Kind::Workspaces => self.workspaces.news(),
         }
     }
 
