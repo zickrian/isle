@@ -32,6 +32,7 @@ mod identity;
 mod island;
 mod lyrics;
 mod media;
+mod menu;
 mod notifications;
 mod osd;
 mod pages;
@@ -54,8 +55,11 @@ mod toasts;
 mod tray;
 mod updates;
 mod usage;
+mod virtual_desktop;
 mod voice;
 pub mod wave;
+mod workspace;
+mod workspace_dialog;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -251,6 +255,11 @@ struct App {
     osd: osd::Service,
     online: connectivity::Service,
     caps_lock: capslock::CapsLock,
+    workspaces: workspace::Service,
+    workspace_manager: Option<workspace_dialog::WorkspaceManager>,
+    workspace_icons: std::collections::HashMap<String, Option<workspace::AppIconPixels>>,
+    workspace_icons_loading: bool,
+    workspace_icon_rx: IconQueue,
     /// The music heard for the seekbar's wave.
     wave: wave::Wave,
     call: call::Service,
@@ -303,6 +312,10 @@ impl Drop for App {
         }
     }
 }
+
+type IconQueue = std::sync::Arc<std::sync::Mutex<Vec<(String, Option<workspace::AppIconPixels>)>>>;
+
+const WORKSPACE_ICONS_MSG: u32 = WM_APP + 0x74;
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -550,6 +563,7 @@ unsafe fn start() -> windows::core::Result<App> {
     let apps = apps::Service::start(hwnd, &dir);
     let devices = devices::Service::start(hwnd, &dir);
     let usage = usage::Service::start(hwnd, &dir);
+    let workspaces = workspace::Service::start(hwnd, &dir);
     let lyrics = lyrics::Service::start(hwnd);
     let osd = osd::Service::start(hwnd);
     let online = connectivity::Service::start(hwnd);
@@ -580,6 +594,11 @@ unsafe fn start() -> windows::core::Result<App> {
         osd,
         online,
         caps_lock: capslock::CapsLock::default(),
+        workspaces,
+        workspace_manager: None,
+        workspace_icons: std::collections::HashMap::new(),
+        workspace_icons_loading: false,
+        workspace_icon_rx: std::sync::Arc::default(),
         wave: wave::Wave::new(hwnd),
         call,
         agents,
@@ -634,6 +653,7 @@ unsafe fn start() -> windows::core::Result<App> {
     app.devices_settings();
     app.usage_settings();
     app.system_settings();
+    app.workspaces_sync();
     app.lyrics_settings();
     app.assistant_shortcut();
     // The assistant as it looks in Settings, beside an alert that asks too.
@@ -908,6 +928,7 @@ enum Then {
     Nothing,
     Menu(Option<POINT>),
     Drag,
+    WorkspacesDialog(bool),
 }
 
 unsafe extern "system" fn window_proc(
@@ -940,6 +961,10 @@ unsafe extern "system" fn window_proc(
         }
         Some((result, Then::Drag)) => {
             nested(shelf::drag_out);
+            result.unwrap_or(LRESULT(0))
+        }
+        Some((result, Then::WorkspacesDialog(capture_now))) => {
+            settings_asks::open_workspaces_dialog(None, capture_now);
             result.unwrap_or(LRESULT(0))
         }
         _ => {
@@ -1407,6 +1432,15 @@ impl App {
             }
             wave::MESSAGE => {
                 self.wave_message();
+                done
+            }
+            workspace::MESSAGE => {
+                self.workspaces_message();
+                done
+            }
+            workspace::DIALOG_MESSAGE => (Some(LRESULT(0)), Then::WorkspacesDialog(wparam.0 != 0)),
+            WORKSPACE_ICONS_MSG => {
+                self.workspace_icons_drain();
                 done
             }
             WM_TIMER if wparam.0 == capslock::TIMER => {
@@ -2018,6 +2052,7 @@ impl App {
             Action::Devices(ask) => self.devices_ask(ask),
             Action::Usage(ask) => self.usage_ask(ask),
             Action::Call(ask) => self.call_ask(ask),
+            Action::Workspaces(ask) => self.workspaces_ask(ask),
             Action::Decide(index) => self.decide(index),
             Action::Agents(ask) => self.agents_ask(ask),
             Action::Assistant(ask) => self.assistant_ask(ask),
@@ -2669,11 +2704,327 @@ impl App {
         self.devices_settings();
         self.usage_settings();
         self.system_settings();
+        self.workspaces_sync();
         self.lyrics_settings();
         self.call_adopted();
         self.follow_ticks();
         self.draw_settings();
         self.agents_adopted(&before);
+    }
+
+    /// Keeps the notch Workspaces page synchronized with settings, saved profiles, and app icons.
+    fn workspaces_sync(&mut self) {
+        self.island.workspaces.enabled = self.settings.workspaces_enabled;
+        self.island.workspaces.profiles = self.workspaces.config.profiles.clone();
+        self.island.workspaces.progress = self.workspaces.progress.clone();
+        self.island.workspaces.last_summary = self.workspaces.last_summary.clone();
+        let entries: Vec<crate::workspace::Entry> = self
+            .workspaces
+            .config
+            .profiles
+            .iter()
+            .flat_map(|p| p.desktops.iter())
+            .flat_map(|g| g.entries.iter())
+            .cloned()
+            .collect();
+        self.workspace_request_icons(&entries);
+        let icons = &self.workspace_icons;
+        let _ = self.graphics.measure(|ctx| {
+            self.island.workspaces.sync_icons(ctx, icons);
+        });
+        self.workspace_manager_draw();
+    }
+
+    fn workspace_request_icons(&mut self, entries: &[crate::workspace::Entry]) {
+        if self.workspace_icons_loading {
+            return;
+        }
+        if self.workspace_icons.len() >= 256 {
+            self.workspace_icons.retain(|target, _| {
+                entries
+                    .iter()
+                    .take(112)
+                    .any(|entry| &entry.target == target)
+            });
+        }
+        let mut todo = Vec::new();
+        for entry in entries {
+            if entry.kind == crate::workspace::EntryKind::Url {
+                continue;
+            }
+            if !self.workspace_icons.contains_key(&entry.target) {
+                self.workspace_icons.insert(entry.target.clone(), None);
+                todo.push(entry.clone());
+            }
+            if todo.len() >= 24 {
+                break;
+            }
+        }
+        if todo.is_empty() {
+            return;
+        }
+        let rx = std::sync::Arc::clone(&self.workspace_icon_rx);
+        let window = self.island.hwnd.0 as isize;
+        let started = std::thread::Builder::new()
+            .name("isle-workspace-icons".into())
+            .spawn(move || {
+                let mut found = Vec::new();
+                for entry in todo {
+                    let px = workspace::extract_entry_icon(&entry, 48);
+                    found.push((entry.target, px));
+                }
+                if let Ok(mut q) = rx.lock() {
+                    q.extend(found);
+                }
+                unsafe {
+                    let _ = PostMessageW(
+                        Some(HWND(window as *mut _)),
+                        WORKSPACE_ICONS_MSG,
+                        WPARAM(0),
+                        LPARAM(0),
+                    );
+                }
+            });
+        self.workspace_icons_loading = started.is_ok();
+        if started.is_err() {
+            self.workspace_icons.retain(|_, pixels| pixels.is_some());
+        }
+    }
+
+    fn workspace_icons_drain(&mut self) {
+        self.workspace_icons_loading = false;
+        let batch: Vec<(String, Option<workspace::AppIconPixels>)> = self
+            .workspace_icon_rx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain(..)
+            .collect();
+        if batch.is_empty() {
+            return;
+        }
+        for (target, px) in batch {
+            self.workspace_icons.insert(target, px);
+        }
+        let icons = &self.workspace_icons;
+        let _ = self.graphics.measure(|ctx| {
+            self.island.workspaces.sync_icons(ctx, icons);
+        });
+        self.workspace_manager_draw();
+        self.redraw();
+    }
+
+    pub(super) fn open_workspace_manager(&mut self, owner: Option<HWND>, capture_now: bool) {
+        if let Some(ref mgr) = self.workspace_manager {
+            mgr.focus_existing();
+            return;
+        }
+        if let Ok(mgr) = workspace_dialog::WorkspaceManager::open(
+            &self.graphics,
+            owner,
+            self.workspaces.config.clone(),
+            capture_now,
+        ) {
+            self.workspace_manager = Some(mgr);
+            self.workspace_manager_draw();
+        }
+    }
+
+    fn workspace_manager_resize(&mut self) {
+        if let Some(ref mut mgr) = self.workspace_manager {
+            let _ = mgr.resize(&self.graphics);
+        }
+        self.workspace_manager_draw();
+    }
+
+    fn workspace_manager_draw(&mut self) {
+        if let Some(ref mut mgr) = self.workspace_manager {
+            let entries: Vec<crate::workspace::Entry> = mgr
+                .picker_icons()
+                .chain(
+                    mgr.config
+                        .profiles
+                        .iter()
+                        .flat_map(|p| &p.desktops)
+                        .flat_map(|g| &g.entries)
+                        .cloned(),
+                )
+                .collect();
+            self.workspace_request_icons(&entries);
+        }
+        let icons = &self.workspace_icons;
+        if let Some(ref mut mgr) = self.workspace_manager {
+            mgr.draw(&self.graphics, icons);
+        }
+    }
+
+    fn workspace_manager_down(&mut self, x: i32, y: i32) {
+        let ask = match self.workspace_manager.as_mut() {
+            Some(mgr) => mgr.on_down(x, y),
+            None => return,
+        };
+        match ask {
+            workspace_dialog::ManagerAsk::None => self.workspace_manager_draw(),
+            workspace_dialog::ManagerAsk::Save(config) => {
+                self.workspaces.config = config;
+                if let Err(err) = self.workspaces.save() {
+                    crate::report::trouble(&format!("Could not save workspaces.json: {err}"));
+                }
+                if let Some(mgr) = self.workspace_manager.take() {
+                    mgr.close();
+                }
+                self.workspaces_sync();
+                self.redraw();
+            }
+            workspace_dialog::ManagerAsk::Persist(config) => {
+                self.workspaces.config = config;
+                if let Err(err) = self.workspaces.save() {
+                    crate::report::trouble(&format!("Could not save workspaces.json: {err}"));
+                }
+                self.workspaces_sync();
+                self.redraw();
+            }
+            workspace_dialog::ManagerAsk::Launch(profile_id, config) => {
+                self.workspaces.config = config;
+                let _ = self.workspaces.save();
+                self.workspaces.launch_with_options(
+                    &profile_id,
+                    self.settings.workspaces_restore_positions,
+                    self.settings.workspaces_virtual_desktops,
+                );
+                self.workspaces_sync();
+                self.redraw();
+                self.follow_ticks();
+            }
+            workspace_dialog::ManagerAsk::Cancel => {
+                if let Some(mgr) = self.workspace_manager.take() {
+                    mgr.close();
+                }
+            }
+        }
+    }
+
+    fn workspace_manager_move(&mut self, x: i32, y: i32) {
+        if self
+            .workspace_manager
+            .as_mut()
+            .is_some_and(|m| m.on_move(x, y))
+        {
+            self.workspace_manager_draw();
+        }
+    }
+
+    fn workspace_manager_up(&mut self) {
+        if let Some(ref mut m) = self.workspace_manager {
+            m.on_up();
+        }
+    }
+
+    fn workspace_manager_wheel(&mut self, delta: i32, x: i32) {
+        if self
+            .workspace_manager
+            .as_mut()
+            .is_some_and(|m| m.on_wheel(delta, x))
+        {
+            self.workspace_manager_draw();
+        }
+    }
+
+    fn workspace_manager_rdown(&mut self, x: i32, y: i32) {
+        if let Some(ref mut m) = self.workspace_manager
+            && m.on_rdown(x, y)
+        {
+            self.workspace_manager_draw();
+        }
+    }
+
+    fn workspace_manager_key(&mut self, vk: u16) {
+        let ask = self.workspace_manager.as_mut().and_then(|m| m.on_key(vk));
+        if let Some(workspace_dialog::ManagerAsk::Persist(config)) = ask {
+            self.workspaces.config = config;
+            let _ = self.workspaces.save();
+            self.workspaces_sync();
+            self.redraw();
+        } else if ask.is_some() {
+            self.workspace_manager_draw();
+        }
+    }
+
+    fn workspace_manager_char(&mut self, ch: char) {
+        if self
+            .workspace_manager
+            .as_mut()
+            .is_some_and(|m| m.on_char(ch))
+        {
+            self.workspace_manager_draw();
+        }
+    }
+
+    /// Processes worker updates from an active workspace launch.
+    fn workspaces_message(&mut self) {
+        let finished = self.workspaces.drain();
+        self.workspaces_sync();
+        if let Some(summary) = finished {
+            let tone = if summary.is_clean() {
+                crate::look::GREEN
+            } else {
+                crate::look::ORANGE
+            };
+            self.post(Alert {
+                key: "workspaces",
+                lead: Lead::Icon(if summary.is_clean() {
+                    "isle-workspaces"
+                } else {
+                    "isle-warning-symbolic"
+                }),
+                title: summary.title(),
+                subtitle: summary.subtitle(),
+                tone: Some(tone),
+                page: Some(pages::Kind::Workspaces),
+                millis: 4200,
+                ..Default::default()
+            });
+        }
+        let _ = self.island.draw(&self.graphics);
+        self.follow_ticks();
+    }
+
+    /// Handles clicks on the Workspaces page inside the notch.
+    fn workspaces_ask(&mut self, ask: pages::workspaces::Ask) {
+        match ask {
+            pages::workspaces::Ask::Launch(profile_id) => {
+                if self.workspaces.launch_with_options(
+                    &profile_id,
+                    self.settings.workspaces_restore_positions,
+                    self.settings.workspaces_virtual_desktops,
+                ) {
+                    self.workspaces_sync();
+                    let _ = self.island.draw(&self.graphics);
+                    self.follow_ticks();
+                }
+            }
+            pages::workspaces::Ask::Cancel => {
+                self.workspaces.cancel_launch();
+            }
+            pages::workspaces::Ask::Create => {
+                self.open_workspace_manager(None, false);
+            }
+            pages::workspaces::Ask::Capture => unsafe {
+                let _ = PostMessageW(
+                    Some(self.island.hwnd),
+                    workspace::DIALOG_MESSAGE,
+                    WPARAM(1),
+                    LPARAM(0),
+                );
+            },
+            pages::workspaces::Ask::Manage => unsafe {
+                let _ = PostMessageW(
+                    Some(self.island.hwnd),
+                    workspace::DIALOG_MESSAGE,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            },
+        }
     }
 
     /// Downloads, checks and runs the newer version's setup (it closes this Isle and starts the new one).

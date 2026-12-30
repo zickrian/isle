@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-mod apps;
+pub(super) mod apps;
 mod command;
 mod look;
 #[cfg(feature = "probe")]
 pub mod probe;
-mod reg;
+pub(super) mod reg;
 pub(super) mod switches;
-mod window;
+pub(super) mod window;
 mod wmi;
 
 use std::io::Read;

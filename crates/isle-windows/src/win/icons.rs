@@ -156,6 +156,42 @@ static UNMASKED: &[(&str, &str)] = &[
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="2" width="5" height="4" rx="1"/><rect x="1.5" y="10.5" width="4" height="3.5" rx="1"/><rect x="10.5" y="10.5" width="4" height="3.5" rx="1"/><path d="M8 6v2.25M3.5 10.5V8.25h9v2.25"/></svg>"##,
     ),
     (
+        "isle-workspaces",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.25" width="6" height="11.5" rx="1.5"/><rect x="9.75" y="2.25" width="4.5" height="5" rx="1.5"/><rect x="9.75" y="8.75" width="4.5" height="5" rx="1.5"/></svg>"##,
+    ),
+    (
+        "isle-workspaces-fill",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="#ffffff"><rect x="1.5" y="2" width="6.5" height="12" rx="1.8"/><rect x="9.5" y="2" width="5" height="5.25" rx="1.6"/><rect x="9.5" y="8.75" width="5" height="5.25" rx="1.6"/></svg>"##,
+    ),
+    (
+        "isle-layout-split",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="3" width="12.4" height="10" rx="1.5"/><path d="M8 3v10"/></svg>"##,
+    ),
+    (
+        "isle-layout-grid",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="3" width="12.4" height="10" rx="1.5"/><path d="M8 3v10M1.8 8h12.4"/></svg>"##,
+    ),
+    (
+        "isle-layout-max",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="3" width="12.4" height="10" rx="1.5"/></svg>"##,
+    ),
+    (
+        "isle-layout-custom",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="3" width="7.2" height="6.2" rx="1.2"/><rect x="6.8" y="6.8" width="7.4" height="6.2" rx="1.2"/></svg>"##,
+    ),
+    (
+        "isle-code",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5M9 3l-2 10"/></svg>"##,
+    ),
+    (
+        "isle-more",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="#ffffff"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>"##,
+    ),
+    (
+        "isle-folder",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.4 1.6h4.6A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7z"/></svg>"##,
+    ),
+    (
         "isle-nav-pages",
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 48 48"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6CC4FF"/><stop offset="1" stop-color="#2A78E4"/></linearGradient><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C39BFF"/><stop offset="1" stop-color="#7B4BE6"/></linearGradient><linearGradient id="c" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7FE3A0"/><stop offset="1" stop-color="#24A85A"/></linearGradient><linearGradient id="d" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFC56B"/><stop offset="1" stop-color="#F0832A"/></linearGradient></defs><rect x="5" y="5" width="17" height="17" rx="5" fill="url(#a)"/><rect x="26" y="5" width="17" height="17" rx="5" fill="url(#b)"/><rect x="5" y="26" width="17" height="17" rx="5" fill="url(#c)"/><rect x="26" y="26" width="17" height="17" rx="5" fill="url(#d)"/></svg>"##,
     ),

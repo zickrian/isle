@@ -29,6 +29,12 @@ pub(super) fn press(key: Key) {
             });
         }
         Key::AddIgnoredApp => add_ignored(owner),
+        Key::WorkspacesManage => {
+            with_app(|app| app.open_workspace_manager(owner, false));
+        }
+        Key::WorkspacesCapture => {
+            with_app(|app| app.open_workspace_manager(owner, true));
+        }
         Key::BotColor | Key::BotGlow => own_colour(owner, key),
         Key::Update => {
             with_app(App::settings_update);
@@ -57,6 +63,11 @@ pub(super) fn press(key: Key) {
 thread_local! {
     /// The colour dialog's sixteen colours of one's own, kept for as long as Isle runs.
     static CUSTOM: std::cell::Cell<[COLORREF; 16]> = const { std::cell::Cell::new([COLORREF(0xff_ff_ff); 16]) };
+}
+
+/// Opens the redesigned Direct2D Workspace Manager window.
+pub(super) fn open_workspaces_dialog(owner: Option<HWND>, capture_now: bool) {
+    with_app(|app| app.open_workspace_manager(owner, capture_now));
 }
 
 /// A colour of one's own for `key`'s row (the assistant's or its glow's), picked in Windows' own colour dialog,

@@ -181,7 +181,7 @@ impl HomePage {
             Kind::Apps => apps(cx, body, s.apps),
             Kind::Devices => devices(cx, body, s.devices),
             Kind::System => s.system.draw_home(cx, body, cx.px(ROW + 10.0)),
-            Kind::Home | Kind::Call | Kind::Shelf | Kind::Timer => {}
+            Kind::Home | Kind::Call | Kind::Shelf | Kind::Timer | Kind::Workspaces => {}
         }
     }
 

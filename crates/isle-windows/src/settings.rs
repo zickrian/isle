@@ -200,6 +200,12 @@ pub struct Settings {
     /// The System page (`system-enabled`), and how its card on Home looks (`system-card-look`).
     pub system_enabled: bool,
     pub system_card_look: SystemCard,
+    /// Optional Workspaces tab (`workspaces_enabled`); off until enabled.
+    pub workspaces_enabled: bool,
+    /// Whether launching a workspace restores saved window positions and sizes.
+    pub workspaces_restore_positions: bool,
+    /// Whether launching a workspace uses virtual desktop creation/switching shortcuts.
+    pub workspaces_virtual_desktops: bool,
     /// The volume and the brightness show in the island as they change (`replace-osd`); Windows' own still shows.
     pub replace_osd: bool,
     /// An alert when the network drops (`alert-network`), and as Caps Lock turns on or off (`alert-caps-lock`).
@@ -345,6 +351,9 @@ impl Default for Settings {
             usage_critical: 95,
             system_enabled: false,
             system_card_look: SystemCard::Tiles,
+            workspaces_enabled: false,
+            workspaces_restore_positions: true,
+            workspaces_virtual_desktops: true,
             replace_osd: true,
             alert_network: true,
             alert_caps_lock: true,
@@ -545,7 +554,7 @@ fn keep_aside(path: &Path, bytes: &[u8]) -> bool {
 
 /// The pages that can be moved, in Isle's own order (pageOrder.js's DEFAULT_ORDER); the Call's tab is not among
 /// them: it comes first, and only during a call.
-pub const PAGE_ORDER: [&str; 11] = [
+pub const PAGE_ORDER: [&str; 12] = [
     "home",
     "music",
     "notifications",
@@ -557,6 +566,7 @@ pub const PAGE_ORDER: [&str; 11] = [
     "devices",
     "usage",
     "system",
+    "workspaces",
 ];
 
 /// `wanted` (`page-order`) made whole (pageOrder.js's `pageOrder`): names Isle doesn't know and repeats dropped, and
@@ -636,6 +646,7 @@ mod tests {
                 "devices",
                 "usage",
                 "system",
+                "workspaces",
                 "music",
                 "notifications",
                 "focus",
@@ -661,6 +672,10 @@ mod tests {
         assert!(!older.hidden_pages.iter().any(|page| page == "home"));
         assert!(Settings::default().hidden_pages.is_empty());
         assert_eq!(page_order(&[])[0], "home");
+        assert!(!Settings::default().workspaces_enabled);
+        let ws = Settings::parse(r#"{"workspaces_enabled": true}"#);
+        assert!(ws.workspaces_enabled);
+        assert_eq!(Settings::parse(&serde_json::to_string(&ws).unwrap()), ws);
     }
 
     #[test]
