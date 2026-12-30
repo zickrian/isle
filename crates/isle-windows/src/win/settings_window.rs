@@ -338,9 +338,12 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         Key::AgentCodex | Key::AgentAsksCodex => ("isle-openai", true),
         Key::Look => symbolic("isle-image"),
         Key::TopBar => symbolic("isle-sun-symbolic"),
-        Key::Shape | Key::IslandMonitor | Key::ReserveTop | Key::SplitPills | Key::BarShow => {
-            symbolic("isle-display-symbolic")
-        }
+        Key::Shape
+        | Key::NotchBorder
+        | Key::IslandMonitor
+        | Key::ReserveTop
+        | Key::SplitPills
+        | Key::BarShow => symbolic("isle-display-symbolic"),
         Key::BarApp => symbolic("isle-apps"),
         Key::Glass => symbolic("isle-sun-symbolic"),
         Key::BarMicrophone => symbolic("isle-mic-symbolic"),
