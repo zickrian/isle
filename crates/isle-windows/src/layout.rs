@@ -182,6 +182,12 @@ pub const PAGE_INSET: f64 = 20.0;
 pub const PILL_HEADER_TOP: f64 = 8.0;
 /// Open on the lyrics, the island widens to this (LYRICS_WIDTH in media.js).
 pub const LYRICS_WIDTH: f64 = 720.0;
+/// Expanded Wallpaper Switcher dimensions: wider and taller than the standard page so preview,
+/// filter pills, single-row horizontal carousel, and action buttons fit without vertical scrolling.
+/// Matches `win::pages::wallpaper::NATURAL_HEIGHT` (`PAGE_HEIGHT + WALLPAPER_GROWTH == 247.0`).
+pub const WALLPAPER_WIDTH: f64 = 660.0;
+pub const WALLPAPER_PAGE_HEIGHT: f64 = 247.0;
+pub const WALLPAPER_GROWTH: f64 = WALLPAPER_PAGE_HEIGHT - PAGE_HEIGHT;
 
 /// Where a size goes, in CSS pixels: the body's width and height (from the top of the screen), its corners'
 /// radius, its shoulders, and a pill's gap above it.
@@ -379,6 +385,11 @@ pub fn room(settings: &Settings) -> (f64, f64) {
     };
     let tallest = if settings.tall_notifications {
         tallest.max(open.height + EXTRA_ROWS * NOTIFICATION_STEP)
+    } else {
+        tallest
+    };
+    let tallest = if settings.wallpaper_switcher {
+        tallest.max(open.height + WALLPAPER_GROWTH)
     } else {
         tallest
     };
@@ -922,6 +933,7 @@ mod tests {
                                     ring: true,
                                     assistant: voice,
                                     capture: !few,
+                                    wallpaper: !few,
                                     icon_only,
                                     bars: true,
                                     dots: 2.0 * crate::privacy::DOT + crate::privacy::DOT_SPACING,
@@ -935,9 +947,13 @@ mod tests {
                                 ];
                                 for least in pages {
                                     let fit = header::fit(&parts, least, LYRICS_WIDTH);
+                                    let shown = header::Parts {
+                                        wallpaper: fit.wallpaper,
+                                        ..parts
+                                    };
                                     assert!(
                                         header::width(
-                                            &parts, fit.day, fit.bars, fit.ring, fit.name
+                                            &shown, fit.day, fit.bars, fit.ring, fit.name
                                         ) <= fit.width,
                                         "{at}: header over itself at {least}: {fit:?}"
                                     );
@@ -962,9 +978,13 @@ mod tests {
                                     );
                                     let fit =
                                         header::fit(&parts, width, widest_home.max(OPEN_WIDTH));
+                                    let shown = header::Parts {
+                                        wallpaper: fit.wallpaper,
+                                        ..parts
+                                    };
                                     assert!(
                                         header::width(
-                                            &parts, fit.day, fit.bars, fit.ring, fit.name
+                                            &shown, fit.day, fit.bars, fit.ring, fit.name
                                         ) <= fit.width,
                                         "{at}: Home's header over itself: {fit:?}"
                                     );

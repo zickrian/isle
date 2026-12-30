@@ -29,6 +29,17 @@ pub(super) fn press(key: Key) {
             });
         }
         Key::AddIgnoredApp => add_ignored(owner),
+        Key::WallpaperPickDir => pick_wallpaper_dir(owner),
+        Key::WallpaperOpenGallery => {
+            with_app(App::open_wallpaper_gallery);
+        }
+        Key::WallpaperClearDir => {
+            with_app(|app| {
+                let mut next = app.settings.clone();
+                next.wallpaper_dir.clear();
+                app.adopt(next);
+            });
+        }
         Key::BotColor | Key::BotGlow => own_colour(owner, key),
         Key::Update => {
             with_app(App::settings_update);
@@ -57,6 +68,19 @@ pub(super) fn press(key: Key) {
 thread_local! {
     /// The colour dialog's sixteen colours of one's own, kept for as long as Isle runs.
     static CUSTOM: std::cell::Cell<[COLORREF; 16]> = const { std::cell::Cell::new([COLORREF(0xff_ff_ff); 16]) };
+}
+
+/// Lets the user choose the default wallpaper folder using Windows' native folder picker.
+fn pick_wallpaper_dir(owner: Option<HWND>) {
+    let current = with_app(|app| app.settings.wallpaper_dir.clone()).unwrap_or_default();
+    let picked = nested(|| super::wallpaper::pick_folder(owner, &current));
+    if let Some(dir) = picked {
+        with_app(|app| {
+            let mut next = app.settings.clone();
+            next.wallpaper_dir = dir.to_string_lossy().into_owned();
+            app.adopt(next);
+        });
+    }
 }
 
 /// A colour of one's own for `key`'s row (the assistant's or its glow's), picked in Windows' own colour dialog,

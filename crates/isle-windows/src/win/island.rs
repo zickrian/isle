@@ -46,6 +46,7 @@ use super::pages::shelf::ShelfPage;
 use super::pages::system::SystemPage;
 use super::pages::timer::{self, TimerPage};
 use super::pages::usage::UsagePage;
+use super::pages::wallpaper::WallpaperPanel;
 use super::pages::{Action, Cx, HOVER, HOVER_TAB, Kind, Rect};
 use super::paint::{self, Text, WHITE, color};
 use super::text::{Style, Texts};
@@ -412,6 +413,7 @@ pub struct Island {
     pub usage: UsagePage,
     pub system: SystemPage,
     pub call: CallPage,
+    pub wallpaper_panel: WallpaperPanel,
     /// The pages Settings leaves out (their names in `hidden-pages`).
     left_out: Vec<String>,
     /// The assistant's view, and whether the assistant is on (an AI to ask was found; its shortcut opens it).
@@ -616,6 +618,7 @@ impl Island {
             usage: UsagePage::default(),
             system: SystemPage::default(),
             call: CallPage::new(hwnd, settings.call_preview),
+            wallpaper_panel: WallpaperPanel::default(),
             left_out: settings.hidden_pages.clone(),
             voice: VoiceView::new(settings),
             voice_on: assistant_shown(settings),
@@ -1012,8 +1015,13 @@ impl Island {
             }
         };
         let mut target = layout::target(state, settings, content);
-        // Home a row of cards taller for each row past the first (`crate::home::rows`).
-        if state == State::Open && self.page == Kind::Home {
+        // Expanded Wallpaper Switcher grows smoothly while staying within the display's top area.
+        if state == State::Open && self.wallpaper_panel.open {
+            let height = self.display.bottom - self.display.top - 2 * self.below;
+            let room = (f64::from(height) / self.scale - target.height).max(0.0);
+            target.height += layout::WALLPAPER_GROWTH.min(room);
+        } else if state == State::Open && self.page == Kind::Home {
+            // Home a row of cards taller for each row past the first (`crate::home::rows`).
             target.height +=
                 crate::home::rows_height(self.home_layout().2.len(), layout::PAGE_HEIGHT);
         }
@@ -1187,6 +1195,7 @@ impl Island {
             && (self.switch.is_some()
                 || self.until.is_some_and(|until| Instant::now() < until)
                 || (self.shows(Kind::Music) && self.music.waving())
+                || (self.wallpaper_panel.open && self.wallpaper_panel.moving(Instant::now()))
                 || self.alert_moving()
                 || self.aside.is_some_and(|aside| aside.glide.is_some())
                 || self.state == State::Voice
@@ -1773,6 +1782,7 @@ impl Island {
 
     /// Opens on `kind`'s page; sliding to it if the island is open already.
     pub fn show_page(&mut self, kind: Kind) {
+        self.wallpaper_panel.open = false;
         if kind != Kind::Music {
             self.music.leave_audio();
         }
@@ -1826,8 +1836,28 @@ impl Island {
         true
     }
 
+    /// Horizontal wheel or touchpad gesture (`WM_MOUSEHWHEEL`): routed to the open Wallpaper quick
+    /// switcher carousel before falling through to Shelf.
+    pub fn hwheel(&mut self, delta: i32, x: i32, y: i32) -> bool {
+        if self.state == State::Open && self.wallpaper_panel.open {
+            return self.wallpaper_panel.wheel(
+                delta,
+                true,
+                f64::from(x),
+                f64::from(y),
+                Instant::now(),
+            );
+        }
+        false
+    }
+
     /// The wheel over the page settled on screen: whether a list on it scrolled (drawn again by the caller).
     fn page_wheel(&mut self, delta: i32, x: f64, y: f64) -> bool {
+        if self.wallpaper_panel.open {
+            return self
+                .wallpaper_panel
+                .wheel(delta, false, x, y, Instant::now());
+        }
         match self.page {
             Kind::Calendar if self.switch.is_none() => self.calendar.wheel(delta, x, y),
             Kind::Reminders if self.switch.is_none() => self.reminders.wheel(delta, x, y),
@@ -2491,30 +2521,42 @@ impl Island {
                                 (at, self.page_area(&at))
                             };
                             self.draw_header(&cx(alpha, live, shift), &header);
-                            match &self.switch {
-                                Some(switch) => {
-                                    let t = ease_out(switch.share(now));
-                                    let way = if switch.forward { 1.0 } else { -1.0 };
-                                    let distance = SLIDE_DISTANCE * scale;
-                                    translated(context, -way * distance * t, 0.0, || {
-                                        self.draw_page(
-                                            &cx(alpha * (1.0 - t), false, shift),
-                                            switch.from,
-                                            area,
-                                            now_ms,
+                            if self.wallpaper_panel.open {
+                                self.wallpaper_panel.draw(&cx(alpha, live, shift), area);
+                            } else {
+                                match &self.switch {
+                                    Some(switch) => {
+                                        let t = ease_out(switch.share(now));
+                                        let way = if switch.forward { 1.0 } else { -1.0 };
+                                        let distance = SLIDE_DISTANCE * scale;
+                                        translated(context, -way * distance * t, 0.0, || {
+                                            self.draw_page(
+                                                &cx(alpha * (1.0 - t), false, shift),
+                                                switch.from,
+                                                area,
+                                                now_ms,
+                                            );
+                                        });
+                                        translated(
+                                            context,
+                                            way * distance * (1.0 - t),
+                                            0.0,
+                                            || {
+                                                self.draw_page(
+                                                    &cx(alpha * t, false, shift),
+                                                    self.page,
+                                                    area,
+                                                    now_ms,
+                                                );
+                                            },
                                         );
-                                    });
-                                    translated(context, way * distance * (1.0 - t), 0.0, || {
-                                        self.draw_page(
-                                            &cx(alpha * t, false, shift),
-                                            self.page,
-                                            area,
-                                            now_ms,
-                                        );
-                                    });
-                                }
-                                None => {
-                                    self.draw_page(&cx(alpha, live, shift), self.page, area, now_ms)
+                                    }
+                                    None => self.draw_page(
+                                        &cx(alpha, live, shift),
+                                        self.page,
+                                        area,
+                                        now_ms,
+                                    ),
                                 }
                             }
                         }
@@ -4255,6 +4297,7 @@ impl Island {
             // No ✦ in the header here: the assistant opens by its shortcut.
             assistant: false,
             capture: self.last_settings.capture_button,
+            wallpaper: self.last_settings.wallpaper_switcher,
             icon_only: self.last_settings.icon_only_tabs,
             bars: self.header_music(),
             dots: self.dots.width(),
@@ -4265,7 +4308,9 @@ impl Island {
             let (_, cards, _) = self.home_layout();
             return header::fit(&parts, cards, widest.max(layout::OPEN_WIDTH));
         }
-        let least = if self.page == Kind::Music && self.music.wide() {
+        let least = if self.wallpaper_panel.open {
+            layout::WALLPAPER_WIDTH
+        } else if self.page == Kind::Music && self.music.wide() {
             layout::LYRICS_WIDTH
         } else if self.page == Kind::Calendar {
             // Wide enough for its add row whole (and its time row while a time is set), up to the lyrics' width.
@@ -4507,6 +4552,45 @@ impl Island {
             };
             cx.button_icon(capture, "isle-capture", GEAR_ICON * scale, ink);
             cx.target(capture, Action::Capture);
+            gap = STATUS_SPACING;
+        }
+        // Optional wallpaper switcher button, while Settings shows it and the header has room.
+        if fit.wallpaper && self.last_settings.wallpaper_switcher {
+            let size = (GEAR_ICON + 8.0) * scale;
+            x -= gap * scale + size;
+            let wall = Rect::new(x, middle - size / 2.0, size, size);
+            let lit = cx.hover(wall, HOVER);
+            if self.wallpaper_panel.open {
+                cx.pill(wall, size / 2.0, cx.rgba(look::accent(), 0.22));
+            } else if lit > 0.0 {
+                cx.pill(
+                    wall,
+                    size / 2.0,
+                    cx.white(if cx.glass { 0.16 } else { 0.1 } * lit),
+                );
+            }
+            if self.wallpaper_panel.open {
+                let s = GEAR_ICON * scale;
+                cx.icons.draw_colored(
+                    cx.context,
+                    "isle-image",
+                    wall.x + (wall.w - s) / 2.0,
+                    wall.y + (wall.h - s) / 2.0,
+                    s,
+                    1.0,
+                    look::accent(),
+                );
+            } else {
+                let ink = if cx.hovered(wall) {
+                    1.0
+                } else if cx.glass {
+                    0.73
+                } else {
+                    0.6
+                };
+                cx.button_icon(wall, "isle-image", GEAR_ICON * scale, ink);
+            }
+            cx.target(wall, Action::Wallpaper);
             gap = STATUS_SPACING;
         }
         // The music's bars: the closed island's, moved here (`place_bars`), dimmed while paused.

@@ -13,6 +13,7 @@ pub mod shelf;
 pub mod system;
 pub mod timer;
 pub mod usage;
+pub mod wallpaper;
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -191,6 +192,8 @@ pub enum Action {
     /// The header's gear: Settings.
     Settings,
     Capture,
+    Wallpaper,
+    WallpaperQuick(wallpaper::Ask),
     /// The alert on show: the page it is about.
     OpenAlert,
     /// An update's alert: download and run the new version's setup.

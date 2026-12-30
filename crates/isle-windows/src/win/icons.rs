@@ -156,6 +156,38 @@ static UNMASKED: &[(&str, &str)] = &[
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="2" width="5" height="4" rx="1"/><rect x="1.5" y="10.5" width="4" height="3.5" rx="1"/><rect x="10.5" y="10.5" width="4" height="3.5" rx="1"/><path d="M8 6v2.25M3.5 10.5V8.25h9v2.25"/></svg>"##,
     ),
     (
+        "isle-heart",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13.4s-5.3-3.1-5.3-7A3 3 0 0 1 8 4.4a3 3 0 0 1 5.3 2c0 3.9-5.3 7-5.3 7z"/></svg>"##,
+    ),
+    (
+        "isle-heart-fill",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="#ffffff"><path d="M8 14.1l-.4-.24C5.4 12.5 2 9.7 2 6.4A3.7 3.7 0 0 1 8 3.6a3.7 3.7 0 0 1 6 2.8c0 3.3-3.4 6.1-5.6 7.46L8 14.1z"/></svg>"##,
+    ),
+    (
+        "isle-folder",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.4 1.6h4.6A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7z"/></svg>"##,
+    ),
+    (
+        "isle-grid",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1"/><rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1"/><rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1"/><rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1"/></svg>"##,
+    ),
+    (
+        "isle-list",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"><path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01"/></svg>"##,
+    ),
+    (
+        "isle-upload",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10.5v-7M5 6.2L8 3.2l3 3M2.5 11.2v1.3a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-1.3"/></svg>"##,
+    ),
+    (
+        "isle-cloud",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 12.2h7.9a2.7 2.7 0 0 0 .4-5.37A3.8 3.8 0 0 0 5.3 5.7a3.1 3.1 0 0 0-1.1 6.5z"/></svg>"##,
+    ),
+    (
+        "isle-download-symbolic",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.8v7M5 7l3 3 3-3M2.5 11.4v1.2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-1.2"/></svg>"##,
+    ),
+    (
         "isle-nav-pages",
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 48 48"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6CC4FF"/><stop offset="1" stop-color="#2A78E4"/></linearGradient><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C39BFF"/><stop offset="1" stop-color="#7B4BE6"/></linearGradient><linearGradient id="c" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7FE3A0"/><stop offset="1" stop-color="#24A85A"/></linearGradient><linearGradient id="d" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFC56B"/><stop offset="1" stop-color="#F0832A"/></linearGradient></defs><rect x="5" y="5" width="17" height="17" rx="5" fill="url(#a)"/><rect x="26" y="5" width="17" height="17" rx="5" fill="url(#b)"/><rect x="5" y="26" width="17" height="17" rx="5" fill="url(#c)"/><rect x="26" y="26" width="17" height="17" rx="5" fill="url(#d)"/></svg>"##,
     ),
