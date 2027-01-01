@@ -12,6 +12,7 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as AppFavorites from 'resource:///org/gnome/shell/ui/appFavorites.js';
+import {barHosted} from './panelHost.js';
 import {Dash, DashItemContainer} from 'resource:///org/gnome/shell/ui/dash.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
@@ -246,7 +247,8 @@ export class Dock {
 
     /** Why the dock cannot show though it is on: '' when it can. Kept for Settings to say (`dock-blocked`). */
     get _blocked() {
-        if (this._settings.get_boolean('standalone-island'))
+        // Isle's own island holding the bar is no other extension's panel.
+        if (this._settings.get_boolean('standalone-island') || barHosted())
             return '';
         return Main.panel.get_parent() === Main.layoutManager.panelBox ? '' : 'panel';
     }

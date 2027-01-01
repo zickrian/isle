@@ -11,6 +11,7 @@ import {Controller} from './src/controller.js';
 import {LockLevel} from './src/lockLevel.js';
 import {setMotionTime} from './src/motion.js';
 import {holdBanners} from './src/notifications.js';
+import {hostMode} from './src/hostRules.js';
 import {DISPLAY_KEYS, TAB_KEYS, applyZoom, wantedZoom} from './src/textSize.js';
 import {releaseIconTheme, setIconDir} from './src/widgets.js';
 
@@ -19,6 +20,9 @@ export default class IsleExtension extends Extension {
     /** The song last seen playing (title and artist), kept across the islands built as the screen unlocks or the
      * size changes, so only a new one peeks (see `Controller._onNowPlaying`). */
     lastTrack = null;
+    /** GNOME's bar could not be taken into the island, or another extension took it from there: left to it until the
+     * setting changes or Isle starts again, so the two never fight over it. */
+    barRefused = false;
 
     /** Icons first: the widgets the controller builds look them up; then the size Text Size gives it. */
     enable() {
@@ -54,8 +58,16 @@ export default class IsleExtension extends Extension {
                 return GLib.SOURCE_REMOVE;
             });
         };
+        this.barRefused = false;
         this._resizers = [
             [this._settings, this._settings.connect('changed::island-motion-ms', motion)],
+            // GNOME's bar in the island or not: another island altogether; which way it shows there, the same one.
+            [this._settings, this._settings.connect('changed::bar-in-island', () => {
+                this.barRefused = false;
+                const wanted = hostMode(this._settings.get_string('bar-in-island')) !== null;
+                if (wanted !== Boolean(this._controller?.hostsBar))
+                    this.rebuildIsland();
+            })],
             [this._desktop, this._desktop.connect('changed::text-scaling-factor', resize)],
             [Main.layoutManager, Main.layoutManager.connect('monitors-changed', resize)],
             [this._settings, this._settings.connect('changed::open-size', resize)],
@@ -90,6 +102,16 @@ export default class IsleExtension extends Extension {
         this._lockLevel = null;
     }
 
+    /** Builds the island anew, as after unlocking, once what is running is over. */
+    rebuildIsland() {
+        this._anew ||= GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._anew = 0;
+            this._controller?.destroy();
+            this._controller = this._locked ? null : new Controller(this);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
     /** Takes the island down, and takes the stylesheet off after. On the lock screen it stays on (`unlock-dialog`
      * in metadata.json) to keep GNOME's banners blocked until the island is back, and to show the volume's and the
      * brightness's level (lockLevel.js). */
@@ -98,7 +120,9 @@ export default class IsleExtension extends Extension {
         this._resizers.forEach(([source, id]) => source.disconnect(id));
         if (this._rebuild)
             GLib.Source.remove(this._rebuild);
-        this._rebuild = 0;
+        if (this._anew)
+            GLib.Source.remove(this._anew);
+        this._rebuild = this._anew = 0;
         this._controller?.destroy();
         this._controller = null;
         this.releaseLockLevel();

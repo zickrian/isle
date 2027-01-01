@@ -23,6 +23,11 @@ export function cursorTracker() {
     return global.backend.get_cursor_tracker?.() ?? Meta.CursorTracker.get_for_display(global.display);
 }
 
+/** An St.Button pressed with the left or the right button; GNOME 51 gave the masks these names. */
+export const BOTH_BUTTONS = 'PRIMARY' in St.ButtonMask
+    ? St.ButtonMask.PRIMARY | St.ButtonMask.SECONDARY
+    : St.ButtonMask.ONE | St.ButtonMask.THREE;
+
 /** Clutter's backend; GNOME 51 only reaches it through the stage's context. */
 export function clutterBackend() {
     return Clutter.get_default_backend

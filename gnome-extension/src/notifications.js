@@ -289,6 +289,11 @@ export function plainBody(notification) {
         .replace(/&amp;/g, '&');
 }
 
+/** The icon of the app a notification is from, rather than its picture (a screenshot's is the screenshot). */
+export function appIcon(notification) {
+    return notification.source?.icon ?? notificationIcon(notification);
+}
+
 /** The notification's icon, falling back to its app's. */
 export function notificationIcon(notification) {
     return notification.gicon ?? notification.source?.icon ?? null;

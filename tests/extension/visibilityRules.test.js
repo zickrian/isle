@@ -31,6 +31,12 @@ test('only a closed island on screen hides, after the wait, with the pointer awa
     assert.equal(autoHide({...closed, visible: false}), false);
 });
 
+test('in the overview it makes way for the search at once, unless pointed at', () => {
+    assert.equal(autoHide({...closed, mode: 'off', overview: true}), 'now');
+    assert.equal(autoHide({...closed, mode: 'off', overview: true, hovered: true}), false);
+    assert.equal(autoHide({...closed, mode: 'off', overview: true, presentation: 'expanded'}), false);
+});
+
 test('with the top bar, it hides at once as the bar goes and shows as it comes back', () => {
     assert.equal(autoHide({...closed, mode: 'top-bar', barHidden: true}), 'now');
     assert.equal(autoHide({...closed, mode: 'top-bar', barHidden: true, hovered: true}), 'now');

@@ -66,6 +66,8 @@ export class QuickSettingsLink {
     }
 
     _open() {
+        // The button it hangs from is out of sight while the bar is over the header.
+        this._controller._hideBarOver();
         // GNOME owns the original grid and its flyouts, sliders and actions.
         // Only the menu's anchor and return focus move to the island.
         this._controller._setKeyboard(false);

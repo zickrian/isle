@@ -36,6 +36,75 @@
       <summary>Capture button in the open island</summary>
       <description>When on, the open island's header has a screenshot button beside the assistant's sparkle: the island closes and GNOME's screenshot tool opens, the shot then shown in the island. Off, the button isn't built.</description>
     </key>
+    <key name="bar-in-island" type="s">
+      <choices>
+        <choice value="off"/>
+        <choice value="strip"/>
+        <choice value="full"/>
+      </choices>
+      <default>'off'</default>
+      <summary>GNOME's top bar inside the island</summary>
+      <description>"off": the top bar stays along the top. Else the bar itself, with every item and menu in it, is inside the island and the top of the screen is free. "strip": resting the pointer on the island shows the bar alone, the pages coming out under it when asked for. "full": the island opens on its pages alone; the pointer kept at its top edge brings the bar in the place of the tabs.</description>
+    </key>
+    <key name="bar-hold" type="i">
+      <range min="200" max="2000"/>
+      <default>500</default>
+      <summary>How long the pointer stays at the open island's top edge before the bar shows (ms)</summary>
+    </key>
+    <key name="bar-back" type="i">
+      <range min="0" max="2000"/>
+      <default>450</default>
+      <summary>How long after the pointer leaves the bar for the pages the tabs come back (ms)</summary>
+    </key>
+    <key name="bar-workspaces" type="b">
+      <default>true</default>
+      <summary>Show the workspace dots in the bar inside the island</summary>
+      <description>Off, the bar is only as wide as its clock and icons.</description>
+    </key>
+    <key name="bar-keeps-space" type="b">
+      <default>false</default>
+      <summary>Keep the top bar's space clear of windows</summary>
+      <description>With the top bar inside the island: on, windows start below where the bar was, so the closed island covers none; off, they take the whole screen.</description>
+    </key>
+    <key name="bar-icons-at-rest" type="b">
+      <default>false</default>
+      <summary>Show the pinned icons on the closed island</summary>
+      <description>With the top bar inside the island: GNOME's own after the clock, the others before it. Resting the pointer on them a while shows the bar; the wheel and a click on them work at once.</description>
+    </key>
+    <key name="bar-signs-side" type="s">
+      <choices>
+        <choice value="start"/>
+        <choice value="end"/>
+      </choices>
+      <default>'start'</default>
+      <summary>The side of the clock the camera, microphone and screen sharing signs are at</summary>
+      <description>With the top bar inside the island. They show only while in use.</description>
+    </key>
+    <key name="bar-notification-icons" type="i">
+      <range min="-1" max="6"/>
+      <default>0</default>
+      <summary>The apps with notifications, beside the closed island's clock</summary>
+      <description>With the top bar inside the island: at most this many, newest first. 0 for none, -1 for as many as keep both sides of the clock even.</description>
+    </key>
+    <key name="bar-icons-white" type="b">
+      <default>false</default>
+      <summary>Apps' icons beside the closed island's clock in white</summary>
+      <description>With the top bar inside the island: the notifications' and the pinned tray icons, as GNOME's own signs. Off, in their own colours.</description>
+    </key>
+    <key name="pinned-icons" type="as">
+      <default>['system:network', 'system:bluetooth', 'system:volume', 'system:battery']</default>
+      <summary>The top bar's icons pinned to the closed island</summary>
+      <description>"system:…" for GNOME's own, "tray:…" for an app's tray icon, "panel:…" for another extension's item.</description>
+    </key>
+    <key name="pinned-sides" type="a{ss}">
+      <default>{}</default>
+      <summary>The side of the clock a pinned icon was moved to</summary>
+      <description>By id, "start" or "end". Those not listed are at their usual side: GNOME's status icons after the clock, the others before it.</description>
+    </key>
+    <key name="bar-icons" type="a(ss)">
+      <default>[]</default>
+      <summary>The icons there are to pin (id and label), as the island last found them; not a setting</summary>
+    </key>
     <key name="open-size" type="s">
       <choices>
         <choice value="standard"/>

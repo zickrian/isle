@@ -2071,20 +2071,41 @@ export const Slider = GObject.registerClass({
     }
 });
 
+/** GNOME's own signs for what is in use, as its bar shows them. */
+const PRIVACY_SIGNS = {
+    camera: 'camera-web-symbolic',
+    microphone: 'microphone-sensitivity-high-symbolic',
+    screenShare: 'screen-shared-symbolic',
+};
+
 /** Coloured dots for what is in use: green camera, orange microphone, blue screen sharing. */
 export const PrivacyDots = GObject.registerClass(
 class PrivacyDots extends St.BoxLayout {
-    /** A hidden dot per kind, always in the same order. */
-    _init() {
+    /** A hidden dot per kind, always in the same order; with `signs`, GNOME's own sign rather than a dot (those
+     * in its bar being away with it). */
+    _init({signs = false} = {}) {
         super._init({style_class: 'isle-privacy-dots', y_align: Clutter.ActorAlign.CENTER, visible: false});
         this._dots = {};
         // `phone`: the Shelf shared with a phone, a port open on the network.
         for (const kind of ['camera', 'microphone', 'screenShare', 'phone']) {
-            const dot = new St.Widget({style_class: `isle-privacy-dot ${kind}`, visible: false, y_align: Clutter.ActorAlign.CENTER});
+            const dot = signs && PRIVACY_SIGNS[kind]
+                ? new St.Icon({icon_name: PRIVACY_SIGNS[kind], icon_size: iconSize(16), style_class: 'isle-privacy-sign',
+                    visible: false, y_align: Clutter.ActorAlign.CENTER})
+                : new St.Widget({style_class: `isle-privacy-dot ${kind}`, visible: false, y_align: Clutter.ActorAlign.CENTER});
             dot.set_pivot_point(0.5, 0.5);
             this._dots[kind] = dot;
             this.add_child(dot);
         }
+    }
+
+    /** The microphone's sign or dot. */
+    get microphone() {
+        return this._dots.microphone;
+    }
+
+    /** Its sign red, as a call's is while muted. */
+    set muted(muted) {
+        this.microphone[muted ? 'add_style_class_name' : 'remove_style_class_name']('muted');
     }
 
     /** Shows a dot for each of `privacy`'s camera, microphone, screenShare and phone. */

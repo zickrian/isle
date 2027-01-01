@@ -1,0 +1,6 @@
+{
+  "uuid": "isle-probe@local",
+  "name": "Isle probe",
+  "description": "Checks Isle inside a throwaway GNOME Shell (tests/shell/run.sh).",
+  "shell-version": ["46", "47", "48", "49", "50", "51"]
+}

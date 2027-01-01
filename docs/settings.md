@@ -438,3 +438,22 @@ too. **Colour** goes from see-through glass (as it comes) to black. Each item ha
   the selected text and notifications (both off), and its shape, colour and glow. There is no speech recognition: it
   is typed to.
 - **About** has the version, **Look for new versions** (on), **Copy a bug report** and **Reset all settings**.
+
+## Top bar in the island (GNOME)
+
+Settings → Bar and Dock → Top Bar in the Island.
+
+| Key | What it does | Default |
+|---|---|---|
+| `bar-in-island` | Show it: off, the island first, or the bar first | `'off'` |
+| `bar-hold` | Hold at the top edge before the bar shows | `500` |
+| `bar-back` | Delay back to the tabs | `450` |
+| `bar-workspaces` | Workspace dots | `true` |
+| `bar-keeps-space` | Keep windows below the island | `false` |
+| `bar-notification-icons` | Apps with notifications beside the clock | `0` |
+| `bar-signs-side` | Side of the camera, microphone and screen signs | `'start'` |
+| `bar-icons-white` | White app icons | `false` |
+| `bar-icons-at-rest` | Icons pinned to the closed island | `false` |
+| `pinned-icons, pinned-sides, bar-icons` | Which icons are pinned and where | empty |
+
+With the keyboard, Ctrl+Alt+Tab reaches the bar and its icons. In the open island, a click on the clock shows the bar.

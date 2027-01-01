@@ -12,6 +12,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {uiScale} from './compat.js';
 import {blurShrink, overlaps, shrunkFrame} from './glassRules.js';
+import {barHosted} from './panelHost.js';
 import {effectPoint, shaderEffect} from './shader.js';
 
 // The texture is `width` × `height`; the shape in it reaches down to `bottom`.
@@ -731,7 +732,8 @@ class GlassBackdrop extends St.Widget {
             ({x, y} = {x: bar.x + bar.translation_x + Main.panel.x, y: bar.y + bar.translation_y + Main.panel.y});
         // Hide the top bar keeps it mapped, at no opacity (see `hidePanel`). Away from the frame its copy is hidden, as
         // whatever changes in the bar (its clock, a graph) would blur the frame again.
-        this._bar.visible = Main.panel.mapped && bar.opacity > 0 &&
+        // In the island itself, the bar is no more behind it: copied, the copy would hold itself.
+        this._bar.visible = !barHosted() && Main.panel.mapped && bar.opacity > 0 &&
             overlaps({x, y, width: Main.panel.width, height: Main.panel.height}, rect);
         place(this._bar, x, y);
         // A window scales its surfaces up itself on a display scaled without scaled views (GNOME 46 at 200%).

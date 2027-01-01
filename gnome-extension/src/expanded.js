@@ -8,6 +8,7 @@ import Meta from 'gi://Meta';
 import St from 'gi://St';
 
 import {Choices} from './choices.js';
+import {LevelSign} from './barView.js';
 import {timerColor} from './compact.js';
 import {VERTICAL, displayScale, iconSize, onUiScale, px, uiScale} from './compat.js';
 import * as Format from './format.js';
@@ -71,6 +72,13 @@ const SWIPE_STEP = 1.5;
 const WHEEL_STEP = 1;
 /** Minimum time between pages turned by a spinning wheel. */
 const WHEEL_REPEAT_MS = 200;
+/** GNOME's bar and the header in each other's place, one fading out before the other comes. */
+const HEADER_OUT_MS = 110;
+const HEADER_IN_MS = 180;
+/** The line at the top edge: its width filled and the room kept beside it (CSS px), and its time going away. */
+const EDGE_WIDTH = 72;
+const EDGE_CLEAR = 16;
+const EDGE_AWAY_MS = 160;
 /** A pause this long between scroll events starts a new gesture. */
 const GESTURE_GAP_MS = 180;
 
@@ -116,6 +124,7 @@ export const ExpandedView = GObject.registerClass({
         /** The display the island opens on: its logical width, the island's shoulders there (CSS px) and the room
          * kept each side; see `room`. */
         this._room = {monitor: Infinity, shoulder: 0, side: 0};
+        this._stripWidth = 0;
         /** Whether the tabs leave out the open one's name: with every name the header would pass the display. */
         this._tabsCompact = false;
         /** Settings → Icon-only tabs: no tab says its name, the open one today's pill round its icon alone. */
@@ -220,7 +229,11 @@ export const ExpandedView = GObject.registerClass({
     _buildHeader() {
         // Reactive from the start (never toggled, no hover tracked): scrolls over it turn pages.
         const header = new St.Widget({layout_manager: new Clutter.BinLayout(), style_class: 'isle-header', reactive: true});
-        header.connect('scroll-event', (_actor, event) => this._flipFromScroll(event));
+        header.connect('scroll-event', (_actor, event) => {
+            if (this._onStatusScroll && this._status.contains(global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, ...event.get_coords())))
+                return this._onStatusScroll(event);
+            return this._flipFromScroll(event);
+        });
         this._choices = this._buildTabs();
         this._tabsBox = this._choices.row;
         header.add_child(this._choices);
@@ -252,18 +265,22 @@ export const ExpandedView = GObject.registerClass({
         this._captureButton = null;
         this._syncCaptureButton();
 
-        const clock = new St.BoxLayout({y_align: Clutter.ActorAlign.CENTER, style_class: 'isle-header-clock'});
+        const clock = this._clock = new St.BoxLayout({y_align: Clutter.ActorAlign.CENTER, reactive: true});
         this._headerRing = new Ring({size: 15, lineWidth: 2.5, hand: true});
         this._date = label('', 'isle-header-date');
         this._time = label('', 'isle-header-time', {y_align: Clutter.ActorAlign.END});
         // With a 12-hour clock, AM or PM after it, smaller (a label of its own, as in the closed island).
         this._meridiem = label('', 'isle-header-meridiem', {y_align: Clutter.ActorAlign.END, visible: false});
-        const time = new St.BoxLayout({style_class: 'isle-header-time-box', y_align: Clutter.ActorAlign.CENTER});
+        const time = this._timeBox = new St.BoxLayout({style_class: 'isle-header-time-box', y_align: Clutter.ActorAlign.CENTER});
         time.add_child(this._time);
         time.add_child(this._meridiem);
-        clock.add_child(this._headerRing);
-        clock.add_child(this._date);
-        clock.add_child(time);
+        // In a row of their own: a level in the clock's place (see LevelSign) puts the row away whole, and the timer's
+        // ring comes and goes in it meanwhile.
+        const row = new St.BoxLayout({style_class: 'isle-header-clock'});
+        row.add_child(this._headerRing);
+        row.add_child(this._date);
+        row.add_child(time);
+        clock.add_child(row);
         status.add_child(clock);
         this.quickSettingsButton = iconButton('open-menu-symbolic', 'isle-button-flat isle-header-settings',
             () => this.emit('quick-settings-requested'), {size: 15, accessibleName: _('Quick Settings')});
@@ -495,6 +512,58 @@ export const ExpandedView = GObject.registerClass({
         this._header.height = height;
     }
 
+    /** The least width, in stage px, for GNOME's bar to fit in the header's place (see panelHost.js); 0 for none. */
+    set stripWidth(width) {
+        if (width === this._stripWidth)
+            return;
+        this._stripWidth = width;
+        this._syncWidth();
+    }
+
+    /** With GNOME's bar in the island: a short line at the top edge shows the time left to it (see `holdEdge`), and `onScroll` hears the wheel over the status side. */
+    hostBar({onScroll}) {
+        this._edge = new St.Widget({style_class: 'isle-edge', x_expand: true, y_expand: true, x_align: Clutter.ActorAlign.START,
+            y_align: Clutter.ActorAlign.START, opacity: 0});
+        this._edge.set_pivot_point(0.5, 0);
+        this._header.add_child(this._edge);
+        this._onStatusScroll = onScroll;
+        this._level = new LevelSign(this._clock);
+    }
+
+    /** The line at the edge grows from its middle over `ms`, the time left for the pointer to stay there; 0 puts it away.
+     * It sits in the middle of the room between the tabs and the status, so never over either, however many tabs. */
+    holdEdge(ms) {
+        const line = this._edge;
+        if (!line)
+            return;
+        line.remove_all_transitions();
+        if (!ms) {
+            line.ease({opacity: 0, duration: EDGE_AWAY_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+            return;
+        }
+        const [tabs, status] = [this._choices, this._status].map(actor => actor.get_allocation_box());
+        const [from, to] = tabs.x1 < status.x1 ? [tabs.x2, status.x1] : [status.x2, tabs.x1];
+        line.width = Math.round(Math.max(0, Math.min(px(EDGE_WIDTH), to - from - px(EDGE_CLEAR))));
+        line.translation_x = Math.round((from + to - line.width) / 2 - line.get_allocation_box().x1);
+        line.scale_x = 0;
+        line.opacity = 255;
+        line.ease({scale_x: 1, duration: ms, mode: Clutter.AnimationMode.EASE_IN_OUT_QUAD});
+    }
+
+    /** Whether GNOME's bar is in the header's place: the same row, so nothing below it moves. */
+    set headerAway(away) {
+        if (away === this._headerAway)
+            return;
+        this._headerAway = away;
+        this._header.ease({opacity: away ? 0 : 255, duration: away ? HEADER_OUT_MS : HEADER_IN_MS, delay: away ? 0 : HEADER_OUT_MS,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+    }
+
+    /** Shows a level in the clock's place for a moment (see LevelSign). */
+    flashLevel(alert, gicon) {
+        this._level?.flash(alert, gicon);
+    }
+
     /** The open page. */
     get page() {
         return this._pages[this._index];
@@ -588,7 +657,7 @@ export const ExpandedView = GObject.registerClass({
      * never past the display (see `room`). Home's cards are fitted here, whichever page shows, so it is ready. */
     get preferredWidth() {
         const header = this._headerWidth();
-        const least = Math.max(px(this._large ? LARGE_WIDTH : EXPANDED_WIDTH), header);
+        const least = Math.max(px(this._large ? LARGE_WIDTH : EXPANDED_WIDTH), header, this._stripWidth);
         const room = this._fittingRoom(least);
         this._fitHome(header, room);
         // A page asks for more than the usual width (lyrics, Home's cards, the Calendar's words), never less.
