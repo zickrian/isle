@@ -44,6 +44,8 @@ use crate::voice::{
 /// What a click on the assistant asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
+    /// The sparkle in the open island: open the assistant ready to type to.
+    Open,
     /// The face: the keys come to the field.
     Face,
     /// The keys come to the field (the shortcut, with the assistant open).

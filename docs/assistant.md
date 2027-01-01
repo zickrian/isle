@@ -176,7 +176,8 @@ anything it started with it. Both run at a lower priority than your apps.
 
 ## On Windows
 
-- It is typed to: no microphone and no speech recognition. The shortcut is **Win+Alt+I**.
+- It is typed to: no microphone and no speech recognition. The shortcut is **Win+Alt+I**. Settings → Assistant →
+  Show AI Assistant button (off by default) also puts the sparkle in the open island while an AI is available.
 - Claude Code, Codex and Antigravity answer it. It is there once one of them is installed.
 - It puts text for you on the clipboard rather than typing it into another app.
 - The commands it may propose are a fixed few: installing, upgrading or removing a named package with winget, restart,

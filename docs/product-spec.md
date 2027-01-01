@@ -544,6 +544,9 @@ in Isle's order (Home, Music, Notifications, Timer, Reminders, Shelf, Calendar, 
 Settings → Pages → Tabs moves them: its arrows move a tab left or right, at once, the open page staying
 open, and Reset Order puts Isle's order back. Ctrl+1–9 and Ctrl+Tab follow the order shown. Scrolling or swiping over the header changes
 the page (see §3).
+On Windows the assistant's sparkle in the open header is optional (Settings → Assistant → Show AI Assistant button;
+off by default). It shows only when the assistant can be used, and opens the existing typed assistant as its shortcut
+does. It uses the same button, hover and pressed treatment as the capture button; no work is started by showing it.
 
 Pages sit 20 px in from the island's sides and from its bottom (cards' 12 px corners concentric with
 the island's 32); on each page rows and columns line up on shared edges, and buttons and switches

@@ -435,6 +435,6 @@ too. **Colour** goes from see-through glass (as it comes) to black. Each item ha
 
 - **AI Usage** lists Claude, ChatGPT and Antigravity (off), with the same layouts, order and warnings as on GNOME.
 - **Assistant** has its switch (on), the shortcut (Win+Alt+I), the AI and its model, how long a conversation is kept,
-  the selected text and notifications (both off), and its shape, colour and glow. There is no speech recognition: it
-  is typed to.
+  the selected text and notifications (both off), and its shape, colour and glow. **Show AI Assistant button** (off)
+  puts the sparkle in the open island when the assistant is available. There is no speech recognition: it is typed to.
 - **About** has the version, **Look for new versions** (on), **Copy a bug report** and **Reset all settings**.
