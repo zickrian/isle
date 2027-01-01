@@ -255,6 +255,8 @@ pub struct Settings {
     /// The assistant (GNOME's `voice-*` and `bot-*` keys): on, its shortcut, the AI it asks and the model each answers
     /// with ("" its own default), speech recognition's model and language, how long a conversation is kept.
     pub voice_assistant: bool,
+    /// Show the assistant's sparkle in the open island when an AI is available.
+    pub assistant_button: bool,
     pub voice_shortcut: String,
     pub voice_provider: String,
     pub voice_claude_model: String,
@@ -374,6 +376,7 @@ impl Default for Settings {
             agent_asks_codex: true,
             agents_announced: Vec::new(),
             voice_assistant: true,
+            assistant_button: false,
             voice_shortcut: VOICE_SHORTCUT.into(),
             voice_provider: "auto".into(),
             voice_claude_model: "sonnet".into(),
@@ -661,6 +664,18 @@ mod tests {
         assert!(!older.hidden_pages.iter().any(|page| page == "home"));
         assert!(Settings::default().hidden_pages.is_empty());
         assert_eq!(page_order(&[])[0], "home");
+    }
+
+    #[test]
+    fn the_assistant_button_is_off_by_default_and_keeps_its_choice() {
+        assert!(!Settings::default().assistant_button);
+        assert!(!Settings::parse(r#"{"voice_assistant": true}"#).assistant_button);
+        let on = Settings {
+            assistant_button: true,
+            ..Settings::default()
+        };
+        let kept = Settings::parse(&serde_json::to_string(&on).unwrap());
+        assert!(kept.assistant_button);
     }
 
     #[test]

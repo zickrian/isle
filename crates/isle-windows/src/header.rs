@@ -29,6 +29,11 @@ pub fn tick_draws_strip_only(ring_running: bool) -> bool {
     !ring_running
 }
 
+/// The optional assistant button uses the same availability as the assistant's shortcut.
+pub fn assistant_button_visible(enabled: bool, available: bool) -> bool {
+    enabled && available
+}
+
 /// How the day is written: "Thu 26 Nov", "Thu 26", or not at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Day {
@@ -143,6 +148,14 @@ pub fn fit(parts: &Parts, least: f64, most: f64) -> Fit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn assistant_button_is_shown_only_when_enabled_and_available() {
+        assert!(!assistant_button_visible(false, false));
+        assert!(!assistant_button_visible(false, true));
+        assert!(!assistant_button_visible(true, false));
+        assert!(assistant_button_visible(true, true));
+    }
 
     #[test]
     fn a_running_timer_ring_is_drawn_with_each_tick() {

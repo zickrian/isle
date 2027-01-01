@@ -399,7 +399,7 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         Key::AboutAi(_) => symbolic("isle-info-symbolic"),
         Key::Update => symbolic("isle-update-symbolic"),
         Key::BugReport => symbolic("isle-text"),
-        Key::VoiceAssistant | Key::VoiceProvider | Key::VoiceModel => {
+        Key::VoiceAssistant | Key::AssistantButton | Key::VoiceProvider | Key::VoiceModel => {
             symbolic("isle-sparkle-symbolic")
         }
         Key::BotShape => symbolic("isle-image"),

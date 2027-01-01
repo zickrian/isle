@@ -49,7 +49,7 @@ use super::pages::usage::UsagePage;
 use super::pages::{Action, Cx, HOVER, HOVER_TAB, Kind, Rect};
 use super::paint::{self, Text, WHITE, color};
 use super::text::{Style, Texts};
-use super::voice::VoiceView;
+use super::voice::{Ask as VoiceAsk, VoiceView};
 use crate::clock::{self, Hours, Moment};
 use crate::header;
 use crate::layout::{self, HEADER, PAGE_INSET, PILL_GAP, PILL_HEADER_TOP, State, Target};
@@ -4252,8 +4252,10 @@ impl Island {
             day_long: wide(&clock::long_day(self.now), Style::HeaderDate),
             day_short: wide(&clock::short_day(self.now), Style::HeaderDate),
             ring: self.header_ring(),
-            // No ✦ in the header here: the assistant opens by its shortcut.
-            assistant: false,
+            assistant: header::assistant_button_visible(
+                self.last_settings.assistant_button,
+                self.voice_on,
+            ),
             capture: self.last_settings.capture_button,
             icon_only: self.last_settings.icon_only_tabs,
             bars: self.header_music(),
@@ -4483,8 +4485,31 @@ impl Island {
                 cx.rgba(rgb, 0.18),
             );
         }
-        // Then the status items, right to left: the capture button, the music's bars, the privacy dots.
+        // Then the status items, right to left: the ✦, capture, the music's bars, the privacy dots.
         let mut gap = HEADER_SPACING;
+        if header::assistant_button_visible(self.last_settings.assistant_button, self.voice_on) {
+            let size = (GEAR_ICON + 8.0) * scale;
+            x -= gap * scale + size;
+            let button = Rect::new(x, middle - size / 2.0, size, size);
+            let lit = cx.hover(button, HOVER);
+            if lit > 0.0 {
+                cx.pill(
+                    button,
+                    size / 2.0,
+                    cx.white(if cx.glass { 0.16 } else { 0.1 } * lit),
+                );
+            }
+            let ink = if cx.hovered(button) {
+                1.0
+            } else if cx.glass {
+                0.73
+            } else {
+                0.6
+            };
+            cx.button_icon(button, "isle-sparkle-symbolic", GEAR_ICON * scale, ink);
+            cx.target(button, Action::Assistant(VoiceAsk::Open));
+            gap = STATUS_SPACING;
+        }
         // The same for Snipping Tool's capture, while Settings shows it.
         if self.last_settings.capture_button {
             let size = (GEAR_ICON + 8.0) * scale;

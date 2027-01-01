@@ -211,6 +211,7 @@ pub enum Key {
     AgentAsksCodex,
     /// The assistant (GNOME's Assistant page).
     VoiceAssistant,
+    AssistantButton,
     VoiceShortcut,
     VoiceProvider,
     /// The model of the AI picked (Claude's when Automatic).
@@ -649,8 +650,14 @@ fn assistant(settings: &Settings) -> Vec<Group> {
                     subtitle: if installed.is_empty() {
                         "Off until Isle finds an AI: install one of the three below"
                     } else {
-                        "Opens with the shortcut below. Off: Isle never asks an AI"
+                        "Opens with the shortcut or the sparkle. Off: Isle never asks an AI"
                     },
+                    control: Control::Switch,
+                },
+                Row {
+                    key: Key::AssistantButton,
+                    title: "Show AI Assistant button",
+                    subtitle: "A sparkle in the open island, while the assistant is available",
                     control: Control::Switch,
                 },
                 Row {
@@ -1989,6 +1996,7 @@ pub fn value(key: Key, settings: &Settings, starts_with_windows: bool) -> Value 
         Key::AgentAsksCodex => Value::On(settings.agent_asks_codex),
         // Off while no AI is found, whatever is kept: on by itself once one is installed.
         Key::VoiceAssistant => Value::On(settings.voice_assistant && !installed_ids().is_empty()),
+        Key::AssistantButton => Value::On(settings.assistant_button),
         Key::VoiceShortcut => Value::Shortcut(settings.voice_shortcut.clone()),
         Key::VoiceProvider => Value::Chosen(place(
             &offered_providers(&installed_ids(), &settings.voice_provider),
@@ -2179,6 +2187,7 @@ pub fn set(settings: &Settings, key: Key, value: Value) -> Settings {
                 next.voice_assistant = on;
             }
         }
+        (Key::AssistantButton, Value::On(on)) => next.assistant_button = on,
         (Key::VoiceShortcut, Value::Shortcut(text)) => next.voice_shortcut = text,
         (Key::VoiceProvider, Value::Chosen(i)) => {
             let offered = offered_providers(&installed_ids(), &settings.voice_provider);

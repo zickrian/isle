@@ -6,6 +6,11 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Optional AI Assistant button** (Windows, Settings → Assistant, #212): the sparkle in the open island opens the
+  existing typed assistant. Off by default and only shown while an AI is available; the shortcut stays as it was.
+
 ## [1.9.2] - 2026-12-25
 
 Every small part of the island now moves when you touch it, on GNOME and Windows. Windows gets a System Monitor and a
