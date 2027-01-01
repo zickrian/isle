@@ -1665,7 +1665,7 @@ function barInIslandGroup(settings, window) {
         'Notification and tray icons in white like GNOME’s; off, in their own colours');
     group.add(white);
     const icons = new Adw.ExpanderRow({title: 'Pinned icons', show_enable_switch: true,
-        subtitle: 'At both sides of the closed island’s clock; click one for its menu'});
+        subtitle: 'At both sides of the closed island’s clock; click one for its menu. One with no room at its side is left out: try the other'});
     settings.bind('bar-icons-at-rest', icons, 'enable-expansion', Gio.SettingsBindFlags.DEFAULT);
     group.add(icons);
     let rows = [];

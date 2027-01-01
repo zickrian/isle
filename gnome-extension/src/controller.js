@@ -24,7 +24,7 @@ import {CompactView} from './compact.js';
 import {HAS_ACCENT, cssLength, displayScale, grabsKeyboard, inhibitScanout, isWayland, onUiScale, px, uiScale} from './compat.js';
 import {Daemon} from './daemon.js';
 import {BOTTOM_PADDING, ExpandedView, PAGE_HEIGHT} from './expanded.js';
-import {canHost, edgeHold, hostMode, openTarget, restBeforeOpening} from './hostRules.js';
+import {canHost, edgeHold, hostMode, iconSide, openTarget, restBeforeOpening} from './hostRules.js';
 import {Island} from './island.js';
 import {BarItems} from './barItems.js';
 import {EdgeReveal, hidePanel} from './standalone.js';
@@ -553,7 +553,11 @@ export class Controller {
         const icons = this._host.icons;
         const pinned = this._settings.get_boolean('bar-icons-at-rest') ? this._settings.get_strv('pinned-icons') : [];
         const room = (this._monitor?.width ?? 0) * PINS_SHARE / uiScale();
-        this._pins.sync(icons, {pinned, sides: this._settings.get_value('pinned-sides').deepUnpack(), room,
+        const sides = this._settings.get_value('pinned-sides').deepUnpack();
+        // The system menu is one item, whatever parts of it are pinned.
+        this._host.placePinned(new Map(icons.filter(({id, indicator}) => pinned.includes(id) &&
+            indicator !== Main.panel.statusArea.quickSettings).map(({id, indicator}) => [indicator, iconSide(id, sides)])));
+        this._pins.sync(icons, {pinned, sides, room,
             white: this._settings.get_boolean('bar-icons-white')});
         const known = new Map(icons.map(({id, label}) => [id, label]));
         const offered = new GLib.Variant('a(ss)', [...known]);
@@ -2573,6 +2577,7 @@ export class Controller {
         }
         if (this._island.hovered) {
             this._cancel('collapse');
+            this._leaveBarOver();
             if (!this._expandWanted && this._settings.get_string('open-on') === 'hover' && !this._alertHoldsHover)
                 this._expandOnRest();
         } else {
@@ -2584,7 +2589,13 @@ export class Controller {
             if (this._island.changedUnderPointer)
                 this._collapseOnMove(global.get_pointer());
             else
-                this._later('collapse', COLLAPSE_DELAY_MS, () => this._collapseUnlessHeld());
+                this._later('collapse', COLLAPSE_DELAY_MS, () => {
+                    // An item's tooltip that closes as the pointer leaves it has GNOME tell of a leave into it after
+                    // the pointer is already back on the island, and of nothing since.
+                    this._island.syncHover();
+                    if (!this._island.hovered)
+                        this._collapseUnlessHeld();
+                });
         }
     }
 

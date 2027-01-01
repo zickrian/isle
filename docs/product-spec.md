@@ -562,8 +562,9 @@ actor with all its items, menus and shortcuts, into the island; the main display
   system menu shows sliders instead of GNOME's power button, as it opens the settings. A menu asked for with the bar
   away (Super+S, an app) shows the bar first; Ctrl+Alt+Tab reaches it too.
 - Pinned icons (`pinned-icons`, shown with `bar-icons-at-rest`): GNOME's status icons after the clock, the workspaces,
-  tray and other extensions' icons before it; Left or Right on an icon's row moves it (`pinned-sides`). Each side takes
-  at most 20% of the display. They are live pictures of the bar's, 30 px apart; one not in use (Bluetooth off) takes no
+  tray and other extensions' icons before it; Left or Right on an icon's row moves it (`pinned-sides`). In the bar a pinned
+  item is at that same side of the clock, next to it, and back in its own place once unpinned or the bar is given back.
+  Each side takes at most 20% of the display; an icon with no room there is left out. They are live pictures of the bar's, 30 px apart; one not in use (Bluetooth off) takes no
   room. A click opens the icon's menu below it, the island staying as it is (the workspaces, the overview; an item with no
   menu, the bar). They take the pointer up to the display's edge, the nearest one lit; the wheel over an app's icon goes to that app, and
   over GNOME's own turns the volume, shown in the clock's place with the island closed until the pointer moves on.
@@ -582,6 +583,7 @@ actor with all its items, menus and shortcuts, into the island; the main display
   else its own without colour.
 - Maximized windows take the whole screen unless Keep windows below the island (`bar-keeps-space`) is on. In the
   overview the closed island rests as the small tab, clear of the search.
+- Its space is given back as it was too: not reserved again where another extension (Hide Top Bar) had freed it.
 - The bar is back in its place, as it was, when this is turned off, the screen locks or Isle stops. If another
   extension takes the bar, Isle leaves it there until the setting is changed or Isle starts again.
 

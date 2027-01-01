@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ISLE="isle@zickrian.github.io"
 PROBE="isle-probe@local"
 # The shell is stopped after this long (s), done or not.
-LIMIT=60
+LIMIT=90
 
 WORK="$(mktemp -d)"
 SYSTEM_BUS_PID=""

@@ -162,6 +162,9 @@ export class PanelHost extends Signals.EventEmitter {
         /** The menus hung from the island, and how GNOME or their extension lined them up. */
         this._hung = new Map();
         this._systemImage = null;
+        /** The items put at the other side of the clock, in the order they were: each container's `to` box, and the
+         * `home` it came from with those that were `after` it there (see `placePinned`). */
+        this._placed = new Map();
         /** The item whose menu is open at its pinned icon, the strip away (see `openMenuAt`). */
         this._openAtPin = null;
         try {
@@ -205,6 +208,7 @@ export class PanelHost extends Signals.EventEmitter {
         const shortcut = new CalendarShortcut(this._settings, page => this.emit('calendar-requested', page));
         this._undo.push(() => shortcut.destroy());
 
+        this._undo.push(() => this.placePinned(new Map()));
         // The system menu's parts come a moment after GNOME starts.
         const system = panel.statusArea.quickSettings?._indicators;
         const boxes = [panel._leftBox, panel._centerBox, panel._rightBox, system].filter(Boolean);
@@ -267,11 +271,15 @@ export class PanelHost extends Signals.EventEmitter {
         this._undo.push(() => (panelBox.opacity = opacity));
     }
 
-    /** The bar's space to the windows, unless Settings keep it. */
+    /** The bar's space to the windows, unless Settings keep it. Given back as it was: another extension may have freed
+     * it already (Hide Top Bar), before the bar came here or while it is. */
     _freeSpace(panelBox) {
+        const tracked = () => Main.layoutManager._trackedActors?.find(({actor}) => actor === panelBox);
+        let ours = null;
+        let reserved = true;
         const track = affectsStruts => {
             // Another extension may have taken the box off GNOME's chrome: left so.
-            if (!Main.layoutManager._trackedActors?.some(({actor}) => actor === panelBox))
+            if (!tracked())
                 return;
             const params = {affectsStruts, trackFullscreen: true};
             // Empty, it must not keep the pointer from the windows below it on X11.
@@ -279,14 +287,23 @@ export class PanelHost extends Signals.EventEmitter {
                 params.affectsInputRegion = !this._taken;
             Main.layoutManager.untrackChrome(panelBox);
             Main.layoutManager.trackChrome(panelBox, params);
+            ours = tracked();
         };
         this._taken = true;
-        const sync = () => track(this._settings.get_boolean('bar-keeps-space'));
+        const sync = () => {
+            const now = tracked();
+            // Not as Isle left it: as GNOME or another extension wants it.
+            if (now && now !== ours)
+                reserved = now.affectsStruts;
+            track(this._settings.get_boolean('bar-keeps-space'));
+        };
         const id = this._settings.connect('changed::bar-keeps-space', sync);
         this._undo.push(() => {
             this._settings.disconnect(id);
             this._taken = false;
-            track(true);
+            // Tracked anew by another extension meanwhile: as that one has it.
+            if (tracked() === ours)
+                track(reserved);
         });
         sync();
     }
@@ -540,6 +557,38 @@ export class PanelHost extends Signals.EventEmitter {
             icons.push({id, label, source, indicator});
         }
         return icons;
+    }
+
+    /** Puts the items of `sides` (indicator to 'start' or 'end') at that side of the clock, as their pinned icons are on
+     * the closed island, so none changes sides as the bar opens; those no longer in it go back to their place. */
+    placePinned(sides) {
+        const {_leftBox: start, _rightBox: end} = Main.panel;
+        const wanted = new Map([...sides].map(([indicator, side]) => [indicator.container, side === 'start' ? start : end]));
+        // The last moved first, so each finds those it was beside.
+        for (const [container, {home, to, after}] of [...this._placed].reverse()) {
+            if (wanted.get(container) === to)
+                continue;
+            this._placed.delete(container);
+            container.disconnectObject(this);
+            // Moved again by its extension or GNOME: left there.
+            if (container.get_parent() !== to)
+                continue;
+            to.remove_child(container);
+            const there = home.get_children();
+            const next = there.findIndex(other => after.includes(other));
+            home.insert_child_at_index(container, next < 0 ? there.length : next);
+        }
+        const moves = [...wanted].filter(([container, to]) =>
+            [start, end].includes(container.get_parent()) && container.get_parent() !== to && !this._placed.has(container));
+        // By the clock, in the order they had: after those at its left, before those at its right.
+        for (const [container, to] of [...moves.filter(([, to]) => to === start), ...moves.filter(([, to]) => to === end).reverse()]) {
+            const home = container.get_parent();
+            const beside = home.get_children();
+            this._placed.set(container, {home, to, after: beside.slice(beside.indexOf(container) + 1)});
+            container.connectObject('destroy', () => this._placed.delete(container), this);
+            home.remove_child(container);
+            to.insert_child_at_index(container, to === start ? to.get_n_children() : 0);
+        }
     }
 
     _scanLater() {
